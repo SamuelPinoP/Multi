@@ -33,6 +33,26 @@ knowingly clear an existing one, regenerate the baseline:
 
 Do not add new entries to the baseline to silence your own code.
 
+## Room schema changes
+
+`EventDatabase` (`events.db`) holds everyone's notes, events and goals, so a
+schema change must never lose a row:
+
+1. Bump `EventDatabase.LATEST_VERSION`.
+2. Write a `Migration(old, new)` in `EventDatabase` and add it to
+   `ALL_MIGRATIONS`.
+3. Build once. Room exports the new schema to
+   `app/schemas/com.example.multi.data.EventDatabase/<version>.json`. Commit it,
+   and never edit an exported schema: the migration tests check against it.
+4. Add a test to `EventDatabaseMigrationTest` that fills the old version with
+   data, migrates it and checks every row.
+
+There is no destructive fallback: a missing migration stops the app at start
+instead of deleting data. Only databases older than version 15, from before
+migrations were written, still start over. Installing an older build over a
+newer database also stops at start; uninstall the app first if you mean to
+start fresh.
+
 ## Branching & PRs
 
 * Branch off `master`, e.g. `feature/…`, `fix/…`, `chore/…`.
@@ -47,8 +67,7 @@ Do not add new entries to the baseline to silence your own code.
 * No data access from composables or `Activity` bodies — go through a repository.
 * Every new piece of non-UI logic ships with a unit test. Prefer pure-JVM tests
   with a fake over Robolectric where possible.
-* Room schema changes require a bumped `version` and a `Migration` (never rely on
-  `fallbackToDestructiveMigration` for shipped schema).
+* Room schema changes follow [Room schema changes](#room-schema-changes) above.
 
 ## Commit messages
 

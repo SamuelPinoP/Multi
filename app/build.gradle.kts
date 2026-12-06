@@ -48,6 +48,27 @@ android {
         warningsAsErrors = false
         abortOnError = true
     }
+    sourceSets {
+        // Room's MigrationTestHelper reads the exported schemas (see kapt below)
+        // as assets, so migration tests run against the exact schema of every
+        // version the app has had. Robolectric only sees the debug variant's
+        // merged assets (not src/test), so the schemas ride along in debug
+        // builds, a few KB each; release builds don't include them.
+        getByName("debug").assets.srcDir("$projectDir/schemas")
+    }
+    testOptions {
+        // Robolectric needs the merged resources and assets, including the
+        // schemas above, to run Room migration tests on the JVM.
+        unitTests.isIncludeAndroidResources = true
+    }
+}
+
+kapt {
+    arguments {
+        // Room writes each database version's schema to app/schemas/. The files
+        // are committed: they are what the migration tests check against.
+        arg("room.schemaLocation", "$projectDir/schemas")
+    }
 }
 
 dependencies {

@@ -208,7 +208,7 @@ interface TrashedEventDao {
         TrashedEventEntity::class,
         DailyCompletionEntity::class
     ],
-    version = 16  // Incremented for overageCount and trash clearing
+    version = EventDatabase.LATEST_VERSION
 )
 abstract class EventDatabase : RoomDatabase() {
     abstract fun eventDao(): EventDao
@@ -220,29 +220,48 @@ abstract class EventDatabase : RoomDatabase() {
     abstract fun dailyCompletionDao(): DailyCompletionDao
 
     companion object {
+        /**
+         * The schema version. Changing the schema means bumping this, adding a
+         * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
+         * app/schemas/, and testing the migration (see CONTRIBUTING.md).
+         */
+        const val LATEST_VERSION = 16
+
+        /** The oldest version a migration exists from; older databases start over. */
+        internal const val FIRST_MIGRATABLE_VERSION = 15
+
+        internal const val DATABASE_NAME = "events.db"
+
         @Volatile
         private var INSTANCE: EventDatabase? = null
 
-        private val MIGRATION_15_16 = object : Migration(15, 16) {
+        internal val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE weekly_goal_records ADD COLUMN overageCount INTEGER NOT NULL DEFAULT 0")
             }
         }
 
+        /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
+        internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_15_16)
+
         fun getInstance(context: Context): EventDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
-                    context.applicationContext,
-                    EventDatabase::class.java,
-                    "events.db"
-                )
-                    .addMigrations(MIGRATION_15_16)
-                    .fallbackToDestructiveMigration()
-                    .build()
-                INSTANCE = instance
-                instance
+                INSTANCE ?: build(context.applicationContext, DATABASE_NAME).also { INSTANCE = it }
             }
         }
+
+        /**
+         * Builds the database the way the app opens it. There is deliberately no
+         * `fallbackToDestructiveMigration()`: a missing migration must stop the
+         * app instead of silently deleting every note, event and goal. Only
+         * databases from before [FIRST_MIGRATABLE_VERSION], for which no
+         * migrations were ever written, still start over, as they always have.
+         */
+        internal fun build(context: Context, name: String): EventDatabase =
+            Room.databaseBuilder(context, EventDatabase::class.java, name)
+                .addMigrations(*ALL_MIGRATIONS)
+                .fallbackToDestructiveMigrationFrom(*(1 until FIRST_MIGRATABLE_VERSION).toList().toIntArray())
+                .build()
     }
 }
 

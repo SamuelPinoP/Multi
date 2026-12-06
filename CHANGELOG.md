@@ -17,8 +17,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   * Reusable components: `MultiCard`, `Pill`, `SectionHeader`, `EmptyState`,
     `MonogramAvatar`, `StatValue`.
 * One-tap light/dark toggle in every screen's app bar.
+* **Room schema export and migration tests.** Each database version's schema
+  is committed under `app/schemas/`, and `EventDatabaseMigrationTest` proves that
+  upgrading keeps every note, event and goal.
 
 ### Changed
+* The database no longer deletes everything when a migration is missing or an
+  older build is installed over it: the app stops at start instead. Only
+  databases older than version 15 still start over, as before.
 * **Notes list and Note editor redesigned** to a portfolio finish; every other
   screen (except the home screen) inherits the new theme automatically.
 * The **home screen keeps its original design** — layout, "sophisticated"
