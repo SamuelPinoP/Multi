@@ -6,6 +6,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **House rules** for people and AI agents in `AGENTS.md` (loaded by
+  `CLAUDE.md`), and bug, feature, chore and epic issue templates adapted from
+  AI Multi.
 * **Design system** (`ui/theme/` + `ui/components/`), documented in `DESIGN.md`.
   * Full Material 3 light **and** dark colour schemes generated from a single
     indigo brand seed (`#4C3BCF`), plus extended `success` / `warning` roles and
