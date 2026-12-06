@@ -85,6 +85,7 @@ point and a `setNotesRepository()` seam for instrumentation tests.
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, trash copy + timestamp, 30-day retention purge |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities |
 | `TrashedNoteDaoTest` | Robolectric + Room | DAO queries |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).
 
