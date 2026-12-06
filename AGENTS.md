@@ -1,0 +1,110 @@
+# House rules
+
+Rules for everyone who works in this repository, people and AI coding agents alike. `CLAUDE.md` loads this file for Claude Code; other agents read it directly.
+
+Multi is becoming the Android app for [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management), a Next.js and PostgreSQL web app on Vercel's free plan. Today the app works on its own and keeps everything on the phone.
+
+## Start here
+
+The work order is the epic [AI Multi for Android (#725)](https://github.com/SamuelPinoP/Multi/issues/725): take its first open sub-issue whose blockers are closed, or the issue the owner names. Other sessions may work at the same time, so check open PRs and branches first.
+
+Each fact has one home: rules here, guides in the docs below, plans and decisions in issues and PRs. Link to it instead of copying it, and keep no handoff, plan or notes files, in the repository or outside it. GitHub wins over any copy.
+
+- Before you set up, build or test, read [CONTRIBUTING.md](CONTRIBUTING.md).
+- Before you write code, read [ARCHITECTURE.md](ARCHITECTURE.md): new code follows MVVM + repository.
+- Before you change anything people see, read [DESIGN.md](DESIGN.md).
+- Before you touch the Room schema, read the Room rules in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Rules
+
+- Work the way a strong team would: tickets, reviewed pull requests and tests. The repository is public: never put secrets or personal data in it (keys, tokens, passwords, signing keys, email addresses, or paths from your own machine).
+- Free tools only. Ask the owner before a new dependency, a behavior change, renaming anything, a non-additive migration or spending money.
+- Never ask for a key, token or password, and never put one in a command, file, PR or issue. When work needs one, or anything else only the owner can give (an account, a dashboard setting, a decision), say so in one line and carry on with what isn't blocked.
+- Prove a bug with a failing test before fixing it. Fix causes; never weaken a test. When CI fails, fix the cause; never just rerun it. Don't poll CI.
+
+## AI Multi and its free plan
+
+AI Multi runs on Vercel's Hobby plan, which allows 4 hours of function CPU in any 30 days. On 2026-12-05 it had used 3 h 16 min, and going over takes the live demo offline.
+
+- Phase 1, the current work, uses no Vercel at all: everything runs on the phone.
+- Phase 2, connecting to AI Multi, starts only when the owner says so.
+- Never test against AI Multi's production site or its Vercel previews, and never sign in or create data there. Run AI Multi on your PC instead; the Android emulator reaches the PC's `127.0.0.1` at `10.0.2.2`.
+- The app never checks the server on a timer. It syncs when it opens and when a Firebase Cloud Messaging push says something changed, and it asks only for what changed since its last sync.
+- Server work for the app (its API, sign-in and push) is opened as issues in AI Multi's repository, following its AGENTS.md, and built in AI Multi's own sessions, not here.
+- Voice requests go through AI Multi's assistant: no second chatbot and no AI keys in the app.
+
+## Releases
+
+- The app ID, the app's name, and when and where to publish are the owner's decisions.
+- The owner creates the signing key. It never goes in the repository, a commit, a log or an issue: builds read it from git-ignored files or CI secrets.
+
+## Keep sessions small
+
+Every step resends the whole conversation, so the number of steps and their size are the cost.
+
+- Send long Gradle output to a file and read the summary and the failures.
+- Search with `grep`, and read big files by section (`WeeklyGoalsActivity.kt` is over 1,400 lines).
+- Batch commands that don't depend on each other into one step.
+- Take screenshots only to prove a visible change, and look at each one once.
+- Before the end, run the three checks once on the final commit, and again only if the code changes after it.
+- Skip running commentary: the owner reads only the end-of-session summary, so tell them what blocks you there.
+- One issue per session and per pull request.
+
+## Issues
+
+Every issue is a ticket someone else could pick up without asking questions.
+
+- **Templates:** open issues from a template in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE): bug, feature, chore or epic. With `gh issue create`, use the same sections.
+- **Title:** the problem or the outcome, in plain words.
+- **Body:**
+  - **Summary:** one or two sentences.
+  - **Background:** links to the code, PRs and related issues.
+  - **Acceptance criteria:** a checklist someone can test.
+  - **Out of scope**, when it prevents a misunderstanding.
+  - **Open questions** or **Blocked on:** anything that waits on a decision or on the owner.
+  - **Details:** estimate (S, M, L, XL), migration, free-tier impact, related issues.
+  - Bugs add steps to reproduce, the expected and actual results, and the Android version and device.
+- **Keep the requester's words.** When rewriting someone's issue, keep their text in a collapsed "Original request" block at the end.
+- **Labels:**
+  - Exactly one `type:` (bug, feature, chore, epic, docs).
+  - One or more `area:` (notes, events, goals, calendar, tasks, voice, database, architecture, sync, design, ci, release).
+  - Exactly one `priority:` (high, medium, low).
+  - `status: needs info` while the issue waits on a decision or on the owner.
+- **Size:** one issue fits in one PR. Bigger work is an epic (`type: epic`) whose pieces are sub-issues. Split an issue that bundles unrelated problems, and link the pieces to each other.
+- **Owner:** every open issue has an assignee.
+- **Closing:**
+  - A PR that finishes an issue says `Fixes #N`; one that does part of it says `Part of #N`.
+  - Close an issue as soon as the PR that finishes it merges with CI green. The owner tests PRs as they go, so never keep one open for QA. Close an epic once its last piece merges.
+  - When closing by hand, start the body with a "Resolution" note naming the PRs and anything left undone. Leftover work gets its own issue, linked from the note.
+  - Close dropped work as "not planned".
+
+## Pull requests
+
+- Branch from `master` (`feature/…`, `fix/…`, `chore/…`), or work in your own worktree. Never commit to `master` directly.
+- When an AI agent finishes an issue, it opens a pull request without being asked and marks it ready for review as soon as it's done. It never merges a pull request or turns on auto-merge: merging is the owner's.
+- Give the PR a title that says what changes for the user, in plain words.
+- Fill in [`.github/pull_request_template.md`](.github/pull_request_template.md):
+  - **What & why** in words someone who doesn't read the code can follow, with `Fixes #N` or `Part of #N`.
+  - **Testing:** the real numbers from the Gradle runs on the PR's final commit: tests run and failed (`testDebugUnitTest`), lint errors and warnings (`lintDebug`, new ones and those in the baseline), the `assembleDebug` result, and how long they took. Copy them; never round or guess. Name anything you didn't run and why.
+  - **Screenshots** for visible changes, in light and dark.
+  - **Manual test notes:** steps a person can follow on a phone, each with the action, the result to expect and what it proves. Cover the main path and at least one edge case or error. Tick the steps you did yourself and say where (emulator and API level, or device), and leave the rest for the reviewer. When nothing in the app changes, give steps that show the change works instead.
+  - A Room change names its migration (from which version to which, additive or not) and the test that proves no data is lost.
+  - A new dependency or permission is named, with a link to the owner's OK.
+
+## Building
+
+- JDK 21 and Android SDK 35 (see [CONTRIBUTING.md](CONTRIBUTING.md)). Android Studio ships a JDK 21 in its `jbr` folder: point `JAVA_HOME` at it if no other JDK 21 is installed.
+- On Windows the wrapper is `.\gradlew.bat`; elsewhere `./gradlew`.
+- CI runs `testDebugUnitTest`, `lintDebug` and `assembleDebug` on every push and pull request. Run all three before you open or update a PR.
+
+## End of a session
+
+An AI agent ends every session with a short summary for the owner:
+
+- What changed, with the PR links.
+- What's next.
+- **Still pending:** first what waits on the owner, then what waits on an AI agent, each in plain words the owner can act on without asking.
+- Any command the owner must run, each in its own PowerShell block that starts by changing to the project folder.
+- Last, the one question that waits on the owner, if there is one.
+
+Anything that must outlast the session goes in an issue, a PR or these docs.

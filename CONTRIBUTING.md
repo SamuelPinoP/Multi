@@ -1,5 +1,8 @@
 # Contributing to Multi
 
+The rules for people and AI agents (issues, pull requests, and what needs the
+owner's OK) are in [AGENTS.md](AGENTS.md).
+
 ## Prerequisites
 
 * Android Studio Ladybug or newer
@@ -7,6 +10,8 @@
 * Android SDK with API 35 installed
 
 ## Building & testing from the command line
+
+On Windows, run `.\gradlew.bat` in place of `./gradlew`.
 
 ```bash
 # Unit tests (fast, no device needed)
@@ -36,7 +41,7 @@ Do not add new entries to the baseline to silence your own code.
 ## Branching & PRs
 
 * Branch off `master`, e.g. `feature/…`, `fix/…`, `chore/…`.
-* Keep `main` deployable; open a pull request rather than pushing to it.
+* Keep `master` deployable; open a pull request rather than pushing to it.
 * A PR should build green in CI before review.
 
 ## Code conventions

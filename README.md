@@ -122,11 +122,11 @@ Git / GitHub (multi-branch workflow)
 🚀 Getting Started
 Prerequisites
 
-Android Studio Hedgehog or later
+Android Studio Ladybug or later
 
-JDK 11+
+JDK 21 (Android Studio's bundled `jbr` works)
 
-Android SDK installed
+Android SDK with API 35 (details in [CONTRIBUTING.md](CONTRIBUTING.md))
 
 🔧 Building the App
 Using Android Studio
