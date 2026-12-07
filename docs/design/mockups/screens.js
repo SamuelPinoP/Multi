@@ -1,277 +1,485 @@
-// Screens for the design mockups of Multi's redesign (#755). Open index.html?look=a (or b, c).
-const LOOK = new URLSearchParams(location.search).get("look") || "a";
-const I = window.ICONS;
+// Draws Multi's redesign mockups (#755), look A (Twin): AI Multi's tokens, type and phone layout.
+// index.html?sheet=tabs | editors | menu | ai draws one sheet; with no sheet it draws all four.
+// The data is made up but consistent from screen to screen: today is Monday, December 7, 2026,
+// and the week runs from Sunday the 6th to Saturday the 12th, as Weekly Goals counts it.
+(() => {
+  const LUCIDE = window.ICONS.lucide;
+  const NAMES = {
+    home: "house", tasks: "square-check-big", calendar: "calendar-days", notes: "notebook-pen", goals: "target",
+    trash: "trash-2", settings: "settings", menu: "menu", search: "search", plus: "plus", filter: "list-filter",
+    more: "ellipsis", chevDown: "chevron-down", chevRight: "chevron-right", chevLeft: "chevron-left", send: "arrow-up",
+    back: "arrow-left", flag: "flag", check: "check", close: "x", pin: "map-pin", bell: "bell", repeat: "repeat",
+    backspace: "delete", shift: "arrow-big-up", enter: "corner-down-left", history: "history", newChat: "square-pen",
+    status: "circle-dot", note: "file-text", linkedNote: "notebook-text", share: "share-2", textSize: "a-large-small",
+    restore: "rotate-ccw", external: "external-link", phone: "smartphone", info: "info", quote: "quote", desc: "align-left",
+    theme: "sun-moon", day: "calendar", doneCircle: "circle-check",
+  };
 
-// One name per meaning: [Lucide for looks A and B, Material for look C].
-const ICON = {
-  menu: ["menu", "menu"], search: ["search", "search"], home: ["house", "home"], tasks: ["square-check-big", "task_alt"],
-  calendar: ["calendar-days", "calendar_month"], notes: ["notebook-pen", "sticky_note_2"], goals: ["target", "track_changes"],
-  plus: ["plus", "add"], filter: ["list-filter", "filter_list"], more: ["ellipsis", "more_vert"],
-  chevDown: ["chevron-down", "expand_more"], chevRight: ["chevron-right", "chevron_right"], chevLeft: ["chevron-left", "chevron_left"],
-  send: ["arrow-up", "arrow_upward"], flag: ["flag", "flag"], pin: ["map-pin", "place"], bell: ["bell", "notifications"],
-  repeat: ["repeat", "repeat"], check: ["check", "check"], minimize: ["chevron-down", "keyboard_arrow_down"],
-  today: ["calendar", "today"], backspace: ["delete", "backspace"], shift: ["arrow-big-up", "keyboard_capslock"],
-  enter: ["corner-down-left", "keyboard_return"], mic: ["mic", "mic"], keyboard: ["keyboard", "keyboard_arrow_down"],
-};
-
-function icon(name, size = 20, { filled = false, stroke = 2, look = LOOK } = {}) {
-  const [lucide, material] = ICON[name] || [name, name];
-  if (look === "c") {
-    const paths = (!filled && I.materialOutlined[material]) || I.material[material];
-    if (!paths) throw new Error("missing material icon " + material);
-    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${paths
-      .map((p) => `<path d="${p.d}"${p.o < 1 ? ` opacity="${p.o}"` : ""}/>`)
-      .join("")}</svg>`;
+  /** A Lucide icon, drawn as AI Multi draws them: 24-unit grid, round caps, current color. */
+  function icon(name, size = 20, stroke = 2) {
+    const nodes = LUCIDE[NAMES[name] || name];
+    if (!nodes) return `<svg width="${size}" height="${size}"><rect width="${size}" height="${size}" fill="red"/></svg>`;
+    const inner = nodes.map(([tag, attrs]) => `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${v}"`).join(" ")}/>`).join("");
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   }
-  const nodes = I.lucide[lucide];
-  if (!nodes) throw new Error("missing lucide icon " + lucide);
-  const inner = nodes.map(([tag, a]) => `<${tag} ${Object.entries(a).map(([k, v]) => `${k}="${v}"`).join(" ")}/>`).join("");
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
-}
 
-// The AI's mark, from AI Multi's ai-spark.tsx: the big star in the accent, the small one in --ai-spark.
-const spark = (size = 18) =>
-  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--accent)" d="M10.5 4.5C11.2 10.1 12.9 11.8 18.5 12.5C12.9 13.2 11.2 14.9 10.5 20.5C9.8 14.9 8.1 13.2 2.5 12.5C8.1 11.8 9.8 10.1 10.5 4.5Z"/><path fill="var(--ai-spark)" d="M19 2.5C19.3 4.4 19.6 4.7 21.5 5C19.6 5.3 19.3 5.6 19 7.5C18.7 5.6 18.4 5.3 16.5 5C18.4 4.7 18.7 4.4 19 2.5Z"/></svg>`;
+  /** AI Multi's spark: the big star in the accent, the small one in the AI spark color. */
+  function spark(size = 22) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--accent)" d="M10.5 4.5C11.2 10.1 12.9 11.8 18.5 12.5C12.9 13.2 11.2 14.9 10.5 20.5C9.8 14.9 8.1 13.2 2.5 12.5C8.1 11.8 9.8 10.1 10.5 4.5Z"/><path fill="var(--ai-spark)" d="M19 2.5C19.3 4.4 19.6 4.7 21.5 5C19.6 5.3 19.3 5.6 19 7.5C18.7 5.6 18.4 5.3 16.5 5C18.4 4.7 18.7 4.4 19 2.5Z"/></svg>`;
+  }
 
-const C = LOOK === "c";
-const B = LOOK === "b";
+  // ---------- The phone, its bars and the parts every screen shares ----------
 
-// ---------- System chrome ----------
-const statusBar = () => `<div class="statusbar"><span>10:15</span><span class="cam"></span><span class="sys">
-  <svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M12 20.5 1.2 7.9C4.1 5.4 7.9 4 12 4s7.9 1.4 10.8 3.9z"/></svg>
-  <svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M3 21h18V3z"/></svg>
-  <svg width="9" height="16" viewBox="0 0 10 17"><rect x=".5" y="1.6" width="9" height="15.2" rx="2.2" fill="currentColor"/><rect x="3" y="0" width="4" height="2.4" rx=".7" fill="currentColor"/></svg>
-</span></div>`;
+  function statusBar() {
+    const wifi = `<svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M12 20.5 1.2 7.9C4.1 5.4 7.9 4 12 4s7.9 1.4 10.8 3.9z"/></svg>`;
+    const signal = `<svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M3 21h18V3z"/></svg>`;
+    const battery = `<svg width="23" height="13" viewBox="0 0 23 13"><rect x=".75" y=".75" width="19" height="11.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/><rect x="2.5" y="2.5" width="12" height="8" rx="1.5" fill="currentColor"/><rect x="21" y="4" width="1.6" height="5" rx=".8" fill="currentColor" opacity=".45"/></svg>`;
+    return `<div class="statusbar"><span>10:15</span><span class="cam"></span><span class="sys">${wifi}${signal}${battery}</span></div>`;
+  }
 
-// ---------- Top bars ----------
-const topBar = () => `<header class="topbar">
-  <span class="iconbtn">${icon("menu", 21)}</span>
-  <span class="brand"><span class="mark">M</span>Multi</span>
-  <span class="spacer"></span>
-  <span class="iconbtn">${icon("search", 20)}</span>
-</header>`;
+  function phone(screen, theme) {
+    return `<div class="phone ${theme}"><div class="viewport">${screen}</div>${statusBar()}<div class="gesture"></div></div>`;
+  }
 
-const appBar = (title, { trailing = ["search"], dropdown = false } = {}) => `<header class="topbar">
-  <span class="iconbtn lead">${icon("menu", 24)}</span>
-  <span class="apptitle">${title}${dropdown ? icon("chevDown", 24) : ""}</span>
-  ${trailing.map((t) => `<span class="iconbtn">${icon(t, 24)}</span>`).join("")}
-</header>`;
+  /** The top bar: the menu, Multi's mark and search (#765). */
+  function topBar() {
+    return `<header class="topbar"><span class="iconbtn ink">${icon("menu", 22)}</span>`
+      + `<span class="brand"><span class="mark">M</span>Multi</span><span class="spacer"></span>`
+      + `<span class="iconbtn ink">${icon("search", 21)}</span></header>`;
+  }
 
-// ---------- Tabs, the + and the AI bar ----------
-const TABS = [["home", "Home"], ["tasks", "Tasks"], null, ["calendar", "Calendar"], ["notes", "Notes"]];
+  const TABS = [["home", "Home"], ["tasks", "Tasks"], null, ["calendar", "Calendar"], ["notes", "Notes"]];
 
-function tabBar(active) {
-  return `<nav class="tabbar">${TABS.map((t) => {
-    if (!t) return `<span class="plusbtn">${icon("plus", C ? 24 : 22, { stroke: 2.25 })}</span>`;
-    const [key, label] = t;
-    const on = key === active;
-    const glyph = C ? icon(key, 24, { filled: on }) : icon(key, 21, { stroke: on ? 2.2 : 1.9 });
-    return `<span class="tab${on ? " on" : ""}" data-sec="${key}">${LOOK === "a" ? glyph : `<span class="ind">${glyph}</span>`}<span>${label}</span></span>`;
-  }).join("")}</nav>`;
-}
+  /** The tabs, with the + in the middle. `active` is a tab's name, or nothing on a page from the menu. */
+  function tabBar(active) {
+    return `<nav class="tabbar">${TABS.map((tab) => {
+      if (!tab) return `<div class="plusbtn">${icon("plus", 24, 2.25)}</div>`;
+      const on = tab[1] === active;
+      return `<div class="tab${on ? " on" : ""}">${icon(tab[0], 22, on ? 2.25 : 1.9)}<span>${tab[1]}</span></div>`;
+    }).join("")}</nav>`;
+  }
 
-const aiBar = (text = "") => `<div class="aibar">${spark(C ? 22 : 19)}
-  <span class="ph-text"${text ? ' style="color:var(--ink)"' : ""}>${text || "Add a task…"}</span>
-  <span class="send${text ? " ready" : ""}">${icon("send", 20, { stroke: 2.25 })}</span></div>`;
+  const DRAFT = "Buy flowers for Lisa’s birthd";
 
-// ---------- Shared pieces ----------
-const tile = (sec, name, size = 16) => (B ? `<span class="tile" data-sec="${sec}">${icon(name, size)}</span>` : "");
+  /** The AI bar resting above the tabs: its placeholder, or the text kept from before (#757). */
+  function aiBar(text) {
+    return `<div class="aibar">${spark(22)}<span class="ph-text${text ? " typed" : ""}">${text || "Add a task…"}</span>`
+      + `<span class="send${text ? " ready" : ""}">${icon("send", 20, 2.25)}</span></div>`;
+  }
 
-function taskRow(title, sub, prio = "", danger = false) {
-  const label = { high: "High", med: "Med", low: "Low" }[prio];
-  return `<div class="trow"><span class="check${danger ? " danger" : ""}"></span>
-    <div class="body"><div class="t">${title}</div><div class="s">${sub}</div></div>
-    ${label ? `<span class="prio ${prio}">${label}</span>` : ""}</div>`;
-}
+  function aiButton() {
+    return `<div class="aifab">${spark(26)}</div>`;
+  }
 
-const bars = (heights, onIndex) =>
-  `<div class="bars">${heights.map((h, i) => `<i class="${i === onIndex ? "on" : ""}" style="height:${h}px"></i>`).join("")}</div>`;
+  function header(title, action, sub) {
+    return `<div class="ph"><h1>${title}</h1>${action || ""}</div>${sub ? `<div class="ph-sub">${sub}</div>` : ""}`;
+  }
 
-const pips = (done, total) => `<span class="pips">${Array.from({ length: total }, (_, i) => `<i class="${i < done ? "on" : ""}"></i>`).join("")}</span>`;
+  function addButton(label) {
+    return `<span class="btn quiet sm">${icon("plus", 16, 2.25)}${label}</span>`;
+  }
 
-// ---------- Home ----------
-function homePage() {
-  return `${B ? '<div class="tint aurora"></div>' : ""}
-  ${C ? appBar("Multi") : topBar()}
-  <main class="page stack">
-    <div>
-      <div class="date">Monday, December 7</div>
-      <div class="greeting">Good morning</div>
-      <div class="summary">3 tasks due today and <b>1 overdue</b>.</div>
-    </div>
-    <section class="card nownext" data-sec="events">
-      <div><div class="kicker"><span class="dot"></span>Next · in 15 min</div>
-        <div class="ev-title">Team standup</div><div class="ev-sub">10:30 AM · Room 4B</div>
-        <div class="meter"><i style="width:75%"></i></div></div>
-      <div><div class="kicker">Later today</div>
-        <div class="ev-title">Dentist</div><div class="ev-sub">4:30 PM · 2 Elm St</div></div>
-    </section>
-    <section class="card stats" data-sec="tasks">
-      <div><div class="stat-label">Due today</div><div class="stat-num">3</div>${bars([3, 3, 3, 3, 3, 3, 16], 6)}</div>
-      <div><div class="stat-label">Overdue</div><div class="stat-num" style="color:var(--danger)">1</div>${bars([3, 3, 3, 3, 3, 3, 9], 6)}</div>
-      <div><div class="stat-label">Done this week</div><div class="stat-num">6</div>${bars([5, 9, 3, 12, 7, 16, 3], 5)}</div>
-    </section>
-    <section class="card quickadd" data-sec="tasks"><span class="plus">${icon("plus", 20)}</span><span>Add a task</span>
-      <span class="tools">${icon("today", 19)}${icon("flag", 19)}</span></section>
-    <section class="card" data-sec="tasks">
-      <div class="card-head">${tile("tasks", "tasks")}<h3>Focus</h3><a>View all</a></div>
-      ${taskRow("Pay the electricity bill", '<span class="overdue">Yesterday</span>', "high", true)}
-      ${taskRow("Call the bank about the card", '<span class="today">Today</span>', "med")}
-      ${taskRow("Return the library books", '<span class="today">Today</span>')}
-    </section>
-    <section class="card goalcard" data-sec="goals">
-      <div class="card-head">${tile("goals", "goals")}<h3>This week</h3><a>Weekly Goals</a></div>
-      <div class="goal"><span class="name">Run</span>${pips(2, 3)}<span class="count">2 of 3</span></div>
-      <div class="goal"><span class="name">Read 20 pages</span>${pips(4, 7)}<span class="count">4 of 7</span></div>
-    </section>
-  </main>`;
-}
+  function keyboard(words) {
+    const keys = (letters) => [...letters].map((c) => `<span class="key">${c}</span>`).join("");
+    return `<div class="kbd"><div class="sugg">${words.map((w, i) => `<span>${i === 1 ? `<b>${w}</b>` : w}</span>`).join("")}</div>`
+      + `<div class="krow">${keys("qwertyuiop")}</div>`
+      + `<div class="krow">${keys("asdfghjkl")}</div>`
+      + `<div class="krow"><span class="key fn">${icon("shift", 20)}</span>${keys("zxcvbnm")}<span class="key fn">${icon("backspace", 20)}</span></div>`
+      + `<div class="krow"><span class="key fn">?123</span><span class="key sm">,</span><span class="key space">English</span><span class="key sm">.</span><span class="key enter">${icon("enter", 20)}</span></div>`
+      + `<div class="navrow">${icon("chevDown", 18)}</div></div>`;
+  }
 
-// ---------- Tasks ----------
-function tasksPage() {
-  const head = C
-    ? `${appBar("", { trailing: ["search", "filter"] })}<div class="medium-title">Tasks</div>`
-    : `${topBar()}<div class="ph" data-sec="tasks">${tile("tasks", "tasks", 20)}<h1>Tasks</h1><span class="iconbtn">${icon("filter", 21)}</span></div>`;
-  const seg = (label, on) => `<span class="${on ? "on" : ""}">${C && on ? icon("check", 18) : ""}${label}</span>`;
-  const group = (label, n, cls = "", folded = false) =>
-    `<div class="group ${cls}">${folded ? `<span class="chev">${icon("chevRight", 16)}</span>` : ""}${label} <span class="n">${n}</span></div>`;
-  return `${B ? '<div class="tint" data-sec="tasks"></div>' : ""}${head}
-  <div class="segmented">${seg("All", true)}${seg("Active")}${seg("Done")}</div>
-  <div class="list"${C ? "" : ' style="margin-top:14px;background:var(--surface);border-top:1px solid var(--line);position:relative;z-index:1;padding-bottom:200px"'}>
-    ${group("Overdue", 1, "danger")}
-    ${taskRow("Pay the electricity bill", '<span class="overdue">Yesterday</span>', "high", true)}
-    ${group("Today", 3)}
-    ${taskRow("Call the bank about the card", '<span class="today">Today</span>', "med")}
-    ${taskRow("Return the library books", '<span class="today">Today</span>')}
-    ${taskRow("Buy groceries for the week", '<span class="today">Today</span>', "low")}
-    ${group("Upcoming", 2)}
-    ${taskRow("Renew the car insurance", "Fri, Dec 11", "med")}
-    ${taskRow("Plan Lisa’s birthday dinner", "Sat, Dec 19")}
-    ${group("Done", 4, "", true)}
-  </div>`;
-}
+  // ---------- Tasks ----------
 
-// ---------- Calendar ----------
-const WEEK = [
-  { d: 6, cls: "past", dots: ["g f"] },
-  { d: 7, cls: "sel", dots: ["f", "f", "t"] },
-  { d: 8, dots: ["f"] },
-  { d: 9, dots: [] },
-  { d: 10, dots: ["f", "g f"] },
-  { d: 11, dots: ["t"] },
-  { d: 12, dots: ["f"] },
-];
+  const PRIO = { High: "high", Medium: "med", Low: "" };
 
-function eventRow(time, title, sub) {
-  return `<div class="erow"><span class="time">${time}</span><div class="ev"><div class="t">${title}</div><div class="s">${sub}</div></div></div>`;
-}
+  /** A task row. `when` is [text, kind], kind being overdue, today, soon or nothing. */
+  function taskRow(title, when, prio, extra = "") {
+    const due = when ? `<span class="${when[1] || ""}">${when[0]}</span>` : "";
+    return `<div class="trow"><span class="check${when && when[1] === "overdue" ? " danger" : ""}"></span>`
+      + `<div class="body"><div class="t">${title}</div><div class="s">${due}${extra}</div></div>`
+      + `${prio ? `<span class="prio ${PRIO[prio]}">${prio}</span>` : ""}</div>`;
+  }
 
-function calendarPage() {
-  const head = C
-    ? `${appBar("December", { dropdown: true, trailing: ["today", "search"] })}
-       <div class="chips"><span class="chip on">${icon("check", 18)}Agenda</span><span class="chip">Month</span><span class="chip">Goals</span>
-       <span class="tonalbtn">${icon("plus", 20)}Event</span></div>`
-    : `${topBar()}<div class="ph">${tile("calendar", "calendar", 20)}<h1>Calendar</h1>
-         <span class="btn primary">${icon("plus", 18, { stroke: 2.25 })}Event</span></div>
-       <div class="ph-sub">2 events today · 6 this week</div>
-       <div class="views"><span class="on">Agenda</span><span>Month</span><span>Goals</span></div>`;
-  const week = `<div class="week">
-      ${C ? "" : `<div class="week-head"><h2>December 2026</h2><span class="pillbtn">Today</span>
-        <span class="iconbtn" style="width:40px;height:40px">${icon("chevLeft", 20)}</span><span class="iconbtn" style="width:40px;height:40px">${icon("chevRight", 20)}</span></div>`}
-      <div class="dow">${"SMTWTFS".split("").map((x) => `<span>${x}</span>`).join("")}</div>
-      <div class="days">${WEEK.map((w) => `<span class="day ${w.cls || ""}"><b>${w.d}</b><span class="dots">${w.dots.map((k) => `<i class="${k}"></i>`).join("")}</span></span>`).join("")}</div>
-    </div>${C ? '<div class="divider"></div>' : ""}`;
-  return `${B ? '<div class="tint" data-sec="calendar"></div>' : ""}
-  <div class="page-calendar" data-sec="calendar" style="position:relative;z-index:1">
-    ${head}${week}
-    <div class="agenda-day now">Today · Monday, Dec 7</div>
-    ${eventRow("10:30 AM", "Team standup", `${icon("bell", 14)}Reminder 10:15 · Room 4B`)}
-    ${eventRow("4:30 PM", "Dentist", `${icon("pin", 14)}2 Elm St`)}
-    <div class="erow task"><span class="time">Due</span><div class="ev"><span class="check"></span>
-      <div><div class="t" style="font-weight:500">Call the bank about the card</div><div class="s">Task · Today</div></div></div></div>
-    <div class="agenda-day">Tuesday, Dec 8</div>
-    ${eventRow("7:00 PM", "Yoga class", `${icon("pin", 14)}Riverside Studio`)}
-    <div class="agenda-day">Thursday, Dec 10</div>
-    ${eventRow("All day", "Mom’s birthday", `${icon("repeat", 14)}Every year`)}
-  </div>`;
-}
+  const OVERDUE = taskRow("Pay the electricity bill", ["Yesterday", "overdue"], "High");
+  const TODAY = [
+    taskRow("Call the bank about the card", ["Today", "today"], "Medium"),
+    taskRow("Return the library books", ["Today", "today"]),
+    taskRow("Buy groceries", ["Today", "today"], "Low"),
+  ];
 
-// ---------- The AI bar open, over Calendar, with half a sentence typed ----------
-const TYPED = "Buy flowers for Lisa’s birthd";
+  function taskList() {
+    return `<div class="list">`
+      + `<div class="group danger">Overdue <span class="n">1</span></div>${OVERDUE}`
+      + `<div class="group">Today <span class="n">3</span></div>${TODAY.join("")}`
+      + `<div class="group">Upcoming <span class="n">2</span></div>`
+      + taskRow("Renew the car insurance", ["Fri, Dec 11", "soon"], "Medium")
+      + taskRow("Plan Lisa’s birthday dinner", ["Sat, Dec 19"])
+      + `<div class="group"><span class="chev">${icon("chevRight", 16, 2.25)}</span>Done <span class="n">9</span></div>`
+      + `</div>`;
+  }
 
-function keyboard() {
-  const k = (s, cls = "") => `<span class="key ${cls}">${s}</span>`;
-  const sys = (name, size = 22) => icon(name, size, { look: "c" });
-  return `<div class="kbd" style="position:absolute;left:0;right:0;bottom:0;z-index:35;height:296px">
-    <div class="sugg"><span>birthd</span><span><b>birthday</b></span><span>birthday’s</span></div>
-    <div class="krow">${"qwertyuiop".split("").map((c) => k(c)).join("")}</div>
-    <div class="krow">${"asdfghjkl".split("").map((c) => k(c)).join("")}</div>
-    <div class="krow">${k(sys("shift"), "fn")}${"zxcvbnm".split("").map((c) => k(c)).join("")}${k(sys("backspace"), "fn")}</div>
-    <div class="krow">${k("?123", "fn")}${k(",", "sm")}${k("English", "space")}${k(".", "sm")}${k(sys("enter"), "enter")}</div>
-    <div class="navrow">${sys("minimize", 24)}</div>
-  </div>`;
-}
+  function tasksPage(bar = aiBar()) {
+    return topBar()
+      + header("Tasks", `<span class="iconbtn ink">${icon("filter", 21)}</span>`, "6 open · 1 overdue")
+      + `<div class="segmented"><span class="on">All</span><span>Active</span><span>Done</span></div>`
+      + taskList() + bar + tabBar("Tasks");
+  }
 
-function aiOpen() {
-  return `<div class="scrim"></div>
-  <div class="aisheet" style="bottom:296px">
-    <div class="grab"></div>
-    <div class="aihead"><span class="title">${spark(C ? 22 : 20)}Add a task</span>
-      <span class="iconbtn">${icon("more", C ? 24 : 20)}</span><span class="iconbtn">${icon("minimize", C ? 24 : 22)}</span></div>
-    <div class="aibody">${spark(C ? 48 : 44)}<div class="lead">Add a task from any screen</div>
-      <div class="note">Send shows the task before it’s saved. Nothing leaves this phone.</div></div>
-    <div class="composer"><div class="text">${TYPED}<span class="caret"></span></div><span class="send ready">${icon("send", 20, { stroke: 2.25 })}</span></div>
-    <div class="foot">${icon("check", 14, { stroke: 2.5 })}Kept on this phone until you send it</div>
-  </div>
-  ${keyboard()}`;
-}
+  function taskEditor() {
+    return tasksPage() + `<div class="scrim"></div><div class="fsheet">`
+      + `<div class="grab"></div>`
+      + `<div class="fhead"><span class="title">New task</span><span class="iconbtn">${icon("close", 20)}</span></div>`
+      + `<div class="ftitle">Book the car service</div>`
+      + `<div class="fdesc">Before the trip on the 19th. Ask them to check the brakes.</div>`
+      + `<div class="props"><span class="prop set">${icon("day", 17)}Thu, Dec 10</span>`
+      + `<span class="prop warn">${icon("flag", 17)}Medium</span>`
+      + `<span class="prop">${icon("status", 17)}To do</span></div>`
+      + `<div class="ffoot"><span class="note">Closing keeps your draft.</span>`
+      + `<span class="btn quiet">Discard</span><span class="btn primary">Create task</span></div></div>`;
+  }
 
-// ---------- One phone, one sheet ----------
-function phone(screen, theme) {
-  const page = {
-    home: () => homePage() + aiBar() + tabBar("home"),
-    tasks: () => tasksPage() + aiBar() + tabBar("tasks"),
-    calendar: () => calendarPage() + aiBar() + tabBar("calendar"),
-    ai: () => calendarPage() + aiBar(TYPED) + tabBar("calendar") + aiOpen(),
-  }[screen]();
-  return `<div class="phone look-${LOOK} ${theme}"><div class="viewport">${page}</div>${statusBar()}<div class="gesture"></div></div>`;
-}
+  // ---------- Home ----------
 
-const SHEETS = {
-  a: {
-    kicker: "Look A",
-    title: "Twin",
-    desc: "AI Multi’s own look on Android: its teal accent on a neutral canvas, Geist type, and the same top bar, tabs, + and AI bar. The phone and the web look like one product.",
-    swatches: [["#0a6f68", "#3fc2b4", "Accent"], ["#f6f8f7", "#0a0f0e", "Canvas"], ["#ffffff", "#182221", "Cards"], ["#101a19", "#e3ebe9", "Text"]],
-    type: "Geist",
-  },
-  b: {
-    kicker: "Look B",
-    title: "Elements",
-    desc: "Look A, plus the medallion’s elements as section colors: Notes ice blue, Calendar rock gray, events magma red, Weekly Goals wood green. Home, Tasks, the + and the AI keep the teal; Home’s top glows in all four, and the logo is a tiny medallion.",
-    swatches: [["#0a6f68", "#3fc2b4", "Home, Tasks"], ["#1d5fc6", "#8ab4ff", "Notes · ice"], ["#4d5a6b", "#aeb9c7", "Calendar · rock"], ["#b8400f", "#ff9466", "Events · magma"], ["#2b6a49", "#7fcc9d", "Goals · wood"]],
-    type: "Geist",
-  },
-  c: {
-    kicker: "Look C",
-    title: "Android native",
-    desc: "The same layout in stock Material 3: Roboto, Android’s navigation bar with its pill, tonal cards, square checkboxes and chips. On Android 12 and later the colors come from the phone’s wallpaper (shown: a blue wallpaper); older phones get Multi’s teal.",
-    swatches: [["#415f91", "#aac7ff", "Wallpaper color (sample)"], ["#006a62", "#80d5ca", "Teal without wallpaper colors"], ["#f9f9ff", "#111318", "Surface"]],
-    type: "Roboto",
-  },
-};
+  function home() {
+    const bars = [2, 4, 0, 0, 0, 0, 0].map((n, i) => `<i class="${i === 1 ? "on" : ""}" style="height:${n ? 4 + n * 3.5 : 3}px"></i>`).join("");
+    return topBar() + `<div class="page stack">`
+      + `<div><div class="date">Monday, December 7</div><div class="greeting">Good morning</div>`
+      + `<div class="summary">3 tasks due today and <b>1 overdue</b>.</div></div>`
+      + `<div class="card">`
+      + `<div class="card-head"><h3>Today</h3><a>Calendar</a></div>`
+      + todayEvent("Team standup", `${icon("repeat", 14)}Every Monday`, "10:15 AM")
+      + todayEvent("Dentist", `${icon("pin", 14)}2 Elm St`, "4:00 PM")
+      + `<div class="tnext"><span class="kicker">Next</span><b>Yoga class</b>Tomorrow</div>`
+      + `</div>`
+      + `<div class="card stats">`
+      + `<div><div class="stat-label">Due today</div><div class="stat-num">3</div></div>`
+      + `<div><div class="stat-label">Overdue</div><div class="stat-num danger">1</div></div>`
+      + `<div><div class="stat-label">Done this week</div><div class="numrow"><span class="stat-num">6</span><span class="bars">${bars}</span></div></div>`
+      + `</div>`
+      + `<div class="card quickadd"><span class="plus">${icon("plus", 20, 2.25)}</span><span>Add a task</span>`
+      + `<span class="tools"><span>${icon("day", 19)}</span><span>${icon("flag", 19)}</span></span></div>`
+      + `<div class="card"><div class="card-head"><h3>Focus</h3><a>All tasks</a></div>${OVERDUE}${TODAY.join("")}</div>`
+      + `<div class="card"><div class="card-head"><h3>This week</h3><a>Weekly Goals</a></div>`
+      + homeGoal("Run 3× a week", 1, 3) + homeGoal("Read 20 pages", 2, 7) + `</div>`
+      + `</div>` + aiBar() + tabBar("Home");
+  }
 
-function render() {
-  const s = SHEETS[LOOK];
-  const cols = [["home", "Home", ""], ["tasks", "Tasks", ""], ["calendar", "Calendar", ""], ["ai", "AI bar open", " · on Calendar, half a sentence typed"]];
-  const row = (theme) => `<div><div class="row-label">${theme === "light" ? "Light" : "Dark"}</div><div class="row">${cols
-    .map(([screen, label, more]) => `<div><div class="cell-label">${label}<span>${more}</span></div>${phone(screen, theme)}</div>`)
-    .join("")}</div></div>`;
-  document.body.innerHTML = `<div class="sheet">
-    <div class="sheet-head"><div><div class="sheet-kicker">Multi redesign · ${s.kicker} · #755</div><div class="sheet-title">${s.title}</div><div class="sheet-desc">${s.desc}</div></div>
-      <div class="swatches">${s.swatches.map(([l, d, name]) => `<span class="swatch"><i class="split" style="--l:${l};--d:${d}"></i>${name}</span>`).join("")}
-        <span class="swatch"><i style="background:#fff;display:grid;place-items:center;font:600 13px/1 '${s.type}'">Aa</i>${s.type}</span></div></div>
-    <div class="rows">${row("light")}${row("dark")}</div></div>`;
-}
+  /** An event on Home's Today card. Events have a day and an optional reminder, not a start time. */
+  function todayEvent(title, sub, reminder) {
+    return `<div class="tev"><div class="body"><div class="t">${title}</div><div class="s">${sub}</div></div>`
+      + `<span class="when">${icon("bell", 14)}${reminder}</span></div>`;
+  }
 
-render();
+  function homeGoal(name, done, of) {
+    const pips = Array.from({ length: of }, (_, i) => `<i class="${i < done ? "on" : ""}"></i>`).join("");
+    return `<div class="goal"><span class="name">${name}</span><span class="pips">${pips}</span><span class="count">${done}/${of}</span></div>`;
+  }
+
+  // ---------- Calendar ----------
+
+  const DOW = ["S", "M", "T", "W", "T", "F", "S"];
+
+  /** Dots under a day: f an event (filled), t a task (a ring), g a goal done (filled, green). */
+  function dots(list) {
+    return `<span class="dots">${(list || "").split("").map((d) => `<i class="${{ f: "f", t: "t", g: "g f" }[d]}"></i>`).join("")}</span>`;
+  }
+
+  function calendarTop(view) {
+    return topBar()
+      + header("Calendar", addButton("Event"), "2 events today · 5 this week")
+      + `<div class="views">${["Agenda", "Month", "Goals"].map((v) => `<span class="${v === view ? "on" : ""}">${v}</span>`).join("")}</div>`;
+  }
+
+  function monthHead() {
+    return `<div class="week-head"><h2>December 2026</h2><span class="pillbtn">Today</span>`
+      + `<span class="iconbtn ink">${icon("chevLeft", 20)}</span><span class="iconbtn ink">${icon("chevRight", 20)}</span></div>`
+      + `<div class="dow">${DOW.map((d) => `<span>${d}</span>`).join("")}</div>`;
+  }
+
+  function eventRow(title, parts, task) {
+    if (task) {
+      return `<div class="erow task"><div class="ev"><span class="check"></span><span class="t">${title}</span><span class="kind">Task</span></div></div>`;
+    }
+    return `<div class="erow"><div class="ev"><div class="t">${title}</div><div class="s">${parts.join(`<span class="sep">·</span>`)}</div></div></div>`;
+  }
+
+  const STANDUP = eventRow("Team standup", [`${icon("bell", 14)}10:15 AM`, `${icon("repeat", 14)}Every Monday`]);
+  const DENTIST = eventRow("Dentist", [`${icon("bell", 14)}4:00 PM`, `${icon("pin", 14)}2 Elm St`]);
+
+  function calendarPage(bar = aiBar()) {
+    const week = [[6, "t", "past"], [7, "fft", "sel"], [8, "f"], [9, ""], [10, "f"], [11, "t"], [12, "f"]];
+    return calendarTop("Agenda")
+      + `<div class="week">${monthHead()}<div class="days">${week.map(([n, d, cls]) => `<div class="day ${cls || ""}"><b>${n}</b>${dots(d)}</div>`).join("")}</div></div>`
+      + `<div class="agenda-day now">Today · Monday, Dec 7</div>`
+      + STANDUP + DENTIST
+      + eventRow("Call the bank about the card", null, true)
+      + eventRow("Return the library books", null, true)
+      + eventRow("Buy groceries", null, true)
+      + `<div class="agenda-day">Tuesday, Dec 8</div>`
+      + eventRow("Yoga class", [`${icon("bell", 14)}6:30 PM`, `${icon("pin", 14)}Riverside Studio`])
+      + `<div class="agenda-day">Thursday, Dec 10</div>`
+      + eventRow("Book club", [`${icon("repeat", 14)}Every other Thursday`])
+      + bar + tabBar("Calendar");
+  }
+
+  /** The month from Sunday, November 29 to Saturday, January 2. */
+  function monthGrid(marks, selected) {
+    const cells = [];
+    for (let i = 0; i < 35; i++) {
+      const date = new Date(2026, 10, 29 + i);
+      const n = date.getDate();
+      const inMonth = date.getMonth() === 11;
+      const key = inMonth ? String(n) : `${date.getMonth() === 10 ? "nov" : "jan"}${n}`;
+      const cls = [!inMonth ? "out" : inMonth && n < 7 ? "past" : "", n === selected && inMonth ? "sel" : "", n === 7 && inMonth && selected !== 7 ? "today" : ""];
+      cells.push(`<div class="day ${cls.join(" ")}"><b>${n}</b>${dots(marks[key])}</div>`);
+    }
+    return `<div class="mgrid">${cells.join("")}</div>`;
+  }
+
+  const EVENT_MARKS = { nov30: "f", 6: "t", 7: "fft", 8: "f", 10: "f", 11: "t", 12: "f", 14: "f", 19: "t", 21: "f", 24: "f", 25: "f", 28: "f" };
+
+  function monthPage() {
+    return calendarTop("Month")
+      + `<div class="week">${monthHead()}${monthGrid(EVENT_MARKS, 7)}</div>`
+      + `<div class="agenda-day now">Today · Monday, Dec 7</div>`
+      + STANDUP + DENTIST
+      + eventRow("Call the bank about the card", null, true)
+      + aiBar() + tabBar("Calendar");
+  }
+
+  const GOAL_MARKS = { nov30: "g", 1: "gg", 2: "g", 3: "ggg", 4: "g", 5: "gg", 6: "gg", 7: "g" };
+
+  function goalsCalendarPage() {
+    return calendarTop("Goals")
+      + `<div class="week">${monthHead()}${monthGrid(GOAL_MARKS, 6)}</div>`
+      + `<div class="agenda-day">Goals done on Sunday, Dec 6</div>`
+      + `<div class="card gdone">`
+      + goalDone("Run 3× a week", "1 of 3 this week")
+      + goalDone("Read 20 pages every day", "2 of 7 this week")
+      + `</div>`
+      + aiBar() + tabBar("Calendar");
+  }
+
+  function goalDone(name, progress) {
+    return `<div class="trow"><span class="okdot">${icon("check", 14, 3)}</span><div class="body"><div class="t">${name}</div><div class="s">${progress}</div></div></div>`;
+  }
+
+  function eventEditor() {
+    return calendarPage() + `<div class="scrim"></div><div class="fsheet">`
+      + `<div class="grab"></div>`
+      + `<div class="fhead"><span class="title">New event</span><span class="iconbtn">${icon("close", 20)}</span></div>`
+      + `<div class="ftitle">Dentist</div>`
+      + `<div class="fdesc">Bring the insurance card.</div>`
+      + `<div class="frows">`
+      + `<div class="frow">${icon("day", 20)}<div class="v">Monday, December 7<small>Doesn’t repeat</small></div>${icon("chevRight", 18)}</div>`
+      + `<div class="frow">${icon("bell", 20)}<div class="v">Reminder<small>4:00 PM</small></div><span class="toggle on"></span></div>`
+      + `<div class="frow">${icon("pin", 20)}<div class="v">2 Elm St</div><span class="link">Open in Maps${icon("external", 15)}</span></div>`
+      + `<div class="frow">${icon("linkedNote", 20)}<div class="v">Dentist questions<small>Note</small></div>${icon("chevRight", 18)}</div>`
+      + `</div>`
+      + `<div class="ffoot"><span class="note">Closing keeps your draft.</span>`
+      + `<span class="btn quiet">Discard</span><span class="btn primary">Save event</span></div></div>`;
+  }
+
+  // ---------- Notes ----------
+
+  function noteCard(title, text, meta, chip) {
+    return `<div class="card note"><div class="t">${title}</div><div class="x">${text}</div>`
+      + `<div class="m">${meta}${chip || ""}</div></div>`;
+  }
+
+  function notesPage(bar = aiBar()) {
+    return topBar() + header("Notes", addButton("Note"), "14 notes")
+      + `<div class="notes">`
+      + noteCard("Dentist questions", "Is the night guard still needed? Ask whether the crown on the left side needs redoing before the trip.", "Edited today", `<span class="chip accent">${icon("day", 13)}Event · Dentist</span>`)
+      + noteCard("Lisa’s birthday ideas", "Dinner on Saturday the 19th at the Italian place on Elm. Book a table for six by Wednesday, and ask for the corner by the window.", "Edited Dec 5")
+      + noteCard("Lease renewal", "The landlord’s letter: the new rent starts in February, the deposit stays the same, and the parking spot is no longer included.", "Edited Dec 2", `<span class="chip">${icon("note", 13)}File</span>`)
+      + noteCard("Reading list", "Two novels for the holidays, the gardening book Mom lent me, and the history of maps Dad keeps talking about.", "Edited Nov 28")
+      + noteCard("Grocery staples", "Oats, eggs, spinach, rice, coffee, lemons, olive oil, yogurt, frozen berries.", "Edited Nov 20")
+      + `</div>` + bar + tabBar("Notes");
+  }
+
+  function noteEditor() {
+    return `<header class="topbar"><span class="iconbtn ink">${icon("back", 22)}</span><span class="spacer"></span>`
+      + `<span class="saved">${icon("check", 15, 2.5)}Saved</span>`
+      + `<span class="iconbtn">${icon("textSize", 21)}</span><span class="iconbtn">${icon("share", 20)}</span><span class="iconbtn">${icon("more", 20)}</span></header>`
+      + `<div class="editor"><h1>Lisa’s birthday ideas</h1><div class="meta">Edited just now · 72 words</div><div class="text">`
+      + `<p>Dinner on Saturday the 19th at the Italian place on Elm. Book a table for six by Wednesday, and ask for the corner by the window.</p>`
+      + `<p>Gift: the ceramics class she keeps mentioning, or a good pair of gardening gloves and a new trowel. Flowers on the day, peonies if they have them.</p>`
+      + `<p>Ask Mom to bring the photo album from the beach trip, and get everyone to sign a card before<span class="caret"></span></p>`
+      + `</div></div>` + keyboard(["the", "Saturday", "dinner"]);
+  }
+
+  // ---------- The menu and its pages ----------
+
+  function menuOverHome() {
+    const item = (name, label, on, n) => `<div class="nav-item${on ? " on" : ""}">${icon(name, 21)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ""}</div>`;
+    return home() + `<div class="scrim"></div><nav class="drawer">`
+      + `<div class="dhead"><span class="brand"><span class="mark">M</span>Multi</span><span class="spacer"></span>`
+      + `<span class="iconbtn">${icon("theme", 20)}</span><span class="iconbtn">${icon("close", 20)}</span></div>`
+      + item("home", "Home", true) + item("tasks", "Tasks") + item("calendar", "Calendar") + item("notes", "Notes")
+      + `<div class="nav-sep"></div>`
+      + item("goals", "Weekly Goals") + item("trash", "Trash", false, 5)
+      + `<div class="nav-sep"></div>`
+      + item("settings", "Settings")
+      + `<div class="dfoot">${icon("phone", 16)}<span>Everything stays on this phone.</span></div></nav>`;
+  }
+
+  /** A goal's card. `days` has one letter per day from Sunday: C done, M missed, - nothing yet. Today is Monday. */
+  function goalCard(name, why, done, of, days) {
+    const chips = [...days].map((d, i) => {
+      const cls = [d === "C" ? "done" : d === "M" ? "missed" : "", i === 1 ? "today" : ""].join(" ");
+      return `<span class="dc ${cls}">${DOW[i]}</span>`;
+    }).join("");
+    return `<div class="card goalcard"><div class="top"><span class="name">${name}</span><span class="count">${done} <small>of ${of}</small></span></div>`
+      + `<div class="why">${why}</div><div class="daychips">${chips}</div></div>`;
+  }
+
+  function weeklyGoals() {
+    return topBar() + header("Weekly Goals", addButton("Goal"), `Dec 6 – 12 · 6 days left<a>Past weeks${icon("chevRight", 16)}</a>`)
+      + `<div class="goals">`
+      + `<div class="mindset">${icon("quote", 20)}<div><div class="k">Mindset</div><p>Small steps every day. Done beats perfect.</p></div></div>`
+      + goalCard("Run 3× a week", "For energy, and to sleep better.", 1, 3, "C------")
+      + goalCard("Read 20 pages every day", "Two books before the new year.", 2, 7, "CC-----")
+      + goalCard("Meditate 5× a week", "Ten minutes before work.", 0, 5, "M------")
+      + goalCard("Gym 2× a week", "Strength for the ski trip.", 0, 2, "-------")
+      + `</div>` + aiBar() + tabBar();
+  }
+
+  function trashRow(kind, title, what, left, warn) {
+    const kindIcon = { Note: "note", Task: "tasks", Event: "calendar" }[kind];
+    return `<div class="trow"><span class="ticon">${icon(kindIcon, 18)}</span>`
+      + `<div class="body"><div class="t">${title}</div><div class="s">${kind}${what ? ` · ${what}` : ""} · <span class="${warn ? "soon" : ""}">${left}</span></div></div>`
+      + `<span class="btn quiet sm">${icon("restore", 15)}Restore</span></div>`;
+  }
+
+  function trashPage() {
+    return topBar() + header("Trash", `<span class="btn danger">Empty trash</span>`, "Deleted items stay 30 days, then they’re gone for good.")
+      + `<div class="segmented"><span class="on">All</span><span>Notes</span><span>Events</span><span>Tasks</span></div>`
+      + `<div class="list trash">`
+      + trashRow("Note", "Old packing list", "", "29 days left")
+      + trashRow("Task", "Book the hotel", "", "26 days left")
+      + trashRow("Event", "Piano lessons", "", "20 days left")
+      + trashRow("Note", "Lease questions", "", "9 days left")
+      + trashRow("Note", "Summer recipes", "", "3 days left", true)
+      + `</div>` + aiBar() + tabBar();
+  }
+
+  function settingsPage() {
+    const seg = (options, on) => `<span class="segmented sm">${options.map((o) => `<span class="${o === on ? "on" : ""}">${o}</span>`).join("")}</span>`;
+    return topBar() + header("Settings")
+      + `<div class="slabel">Appearance</div><div class="card scard">`
+      + `<div class="srow">${icon("theme", 20)}<div class="v">Theme</div>${seg(["System", "Light", "Dark"], "System")}</div></div>`
+      + `<div class="slabel">AI bar</div><div class="card scard">`
+      + `<div class="srow">${spark(20)}<div class="v">On pages</div>${seg(["Bar", "Button", "Hidden"], "Bar")}</div>`
+      + `<div class="srow sub"><div class="v"><small>When it’s hidden, the + in the tabs still adds a task.</small></div></div></div>`
+      + `<div class="slabel">Calendar</div><div class="card scard">`
+      + `<div class="srow">${icon("tasks", 20)}<div class="v">Show tasks on the calendar<small>On their due day</small></div><span class="toggle on"></span></div></div>`
+      + `<div class="slabel">About</div><div class="card scard">`
+      + `<div class="srow">${icon("info", 20)}<div class="v">Multi<small>Version 1.0</small></div></div>`
+      + `<div class="srow">${icon("phone", 20)}<div class="v">Everything stays on this phone<small>Notes, tasks, events and goals are saved only here.</small></div></div></div>`
+      + aiBar() + tabBar();
+  }
+
+  // ---------- The AI bar's states ----------
+
+  function aiHead() {
+    return `<div class="grab"></div><div class="aihead"><span class="title">${spark(20)}Add a task</span>`
+      + `<span class="iconbtn">${icon("more", 20)}</span><span class="iconbtn">${icon("chevDown", 21)}</span></div>`;
+  }
+
+  function aiTyping() {
+    return calendarPage("") + `<div class="scrim"></div><div class="aisheet kb">${aiHead()}`
+      + `<div class="aibody">${spark(44)}<div class="lead">Add a task from any screen</div>`
+      + `<div class="note">Send shows the task before it’s saved. Everything stays on this phone.</div></div>`
+      + `<div class="composer focus"><div class="text">${DRAFT}<span class="caret"></span></div><span class="send ready">${icon("send", 20, 2.25)}</span></div>`
+      + `<div class="foot">${icon("check", 14, 2.5)}Your text stays here until the task is saved.</div></div>`
+      + keyboard(["birthd", "birthday", "birthday’s"]);
+  }
+
+  function aiSent() {
+    return calendarPage("") + `<div class="scrim"></div><div class="aisheet">${aiHead()}`
+      + `<div class="thread"><div class="bubble">Buy flowers for Lisa’s birthday</div>`
+      + `<div class="card proposal"><div class="k">${spark(16)}New task</div><div class="t">Buy flowers for Lisa’s birthday</div>`
+      + `<div class="props"><span class="prop">${icon("day", 16)}No date</span><span class="prop">${icon("flag", 16)}No priority</span></div>`
+      + `<div class="acts"><span class="btn quiet sm">Edit</span><span class="btn primary sm">Save task</span></div></div></div>`
+      + `<div class="composer"><div class="text placeholder">Add a task…</div><span class="send">${icon("send", 20, 2.25)}</span></div>`
+      + `<div class="foot">${icon("info", 14)}Not saved yet. It waits here until you save it.</div></div>`;
+  }
+
+  function aiPage() {
+    return topBar()
+      + `<div class="chathead"><span class="iconbtn">${icon("history", 20)}</span><span class="title">Plan the week</span>`
+      + `<span class="iconbtn">${icon("newChat", 20)}</span><span class="iconbtn">${icon("more", 20)}</span></div>`
+      + `<div class="thread"><div class="bubble">What’s left for this week?</div>`
+      + `<div class="answer">${spark(22)}<div>Six open tasks. Three are due today, and the electricity bill is overdue since yesterday:`
+      + `<ul><li>Pay the electricity bill</li><li>Call the bank about the card</li><li>Return the library books</li><li>Buy groceries</li></ul>`
+      + `<p class="more">Renew the car insurance is due Friday. Want me to move the library books to tomorrow?</p></div></div></div>`
+      + `<div class="pagecomposer"><div class="composer"><div class="text placeholder">Create a task, ask, or create an event</div>`
+      + `<span class="send">${icon("send", 20, 2.25)}</span></div></div>`
+      + tabBar();
+  }
+
+  // ---------- The sheets ----------
+
+  const SHEETS = {
+    tabs: {
+      title: "The tabs",
+      desc: "Home, Tasks, Calendar and Notes, with the + in the middle of the tabs and the AI bar resting above them. Colors, type and shapes are AI Multi’s.",
+      cells: [
+        ["Home", "today at a glance (#760)", home],
+        ["Tasks", "overdue, today, upcoming", () => tasksPage()],
+        ["Calendar", "Agenda: events and tasks by day", () => calendarPage()],
+        ["Notes", "the list (#762)", () => notesPage()],
+      ],
+    },
+    editors: {
+      title: "Editors and the calendar’s views",
+      desc: "Tasks and events open in a sheet over the page they came from; a note opens as its own page. While the keyboard is up, the tabs and the AI bar step aside.",
+      cells: [
+        ["Task editor", "the + or a task (#734)", taskEditor],
+        ["Calendar", "Month", monthPage],
+        ["Calendar", "Goals: the days goals were done", goalsCalendarPage],
+        ["Event editor", "everything events have today", eventEditor],
+        ["Note editor", "typing", noteEditor],
+      ],
+    },
+    menu: {
+      title: "The menu and its pages",
+      desc: "☰ opens the menu, which reaches every section. Weekly Goals, Trash and Settings live there; on those pages no tab is lit.",
+      cells: [
+        ["Menu", "over Home", menuOverHome],
+        ["Weekly Goals", "this week (#763)", weeklyGoals],
+        ["Trash", "notes, events and tasks (#764)", trashPage],
+        ["Settings", "theme, AI bar, calendar", settingsPage],
+      ],
+    },
+    ai: {
+      title: "The AI bar",
+      desc: "Phase 1 adds tasks on the phone alone (#759): a tap opens the bar over the page, Send shows the task before it’s saved, and the text is kept until then, on every screen. Phase 2 adds the AI page (#766).",
+      cells: [
+        ["Typing", "opened from Calendar", aiTyping],
+        ["Sent", "the task before it’s saved", aiSent],
+        ["Text kept", "closed, then on Tasks", () => tasksPage(aiBar(DRAFT))],
+        ["Minimized", "the ✦ button", () => notesPage(aiButton())],
+        ["AI page", "Phase 2, the look only", aiPage],
+      ],
+    },
+  };
+
+  const ORDER = ["tabs", "editors", "menu", "ai"];
+
+  function drawSheet(key) {
+    const sheet = SHEETS[key];
+    const number = ORDER.indexOf(key) + 1;
+    const row = (theme) => `<div><div class="row-label">${theme === "light" ? "Light" : "Dark"}</div><div class="row">`
+      + sheet.cells.map(([name, note, draw]) => `<div><div class="cell-label">${name} <span>· ${note}</span></div>${phone(draw(), theme)}</div>`).join("")
+      + `</div></div>`;
+    return `<section class="sheet"><div class="sheet-head"><div class="sheet-kicker">Multi’s redesign · ${number} of 4</div>`
+      + `<div class="sheet-title">${sheet.title}</div><div class="sheet-desc">${sheet.desc}</div></div>`
+      + `<div class="rows">${row("light")}${row("dark")}</div></section>`;
+  }
+
+  const wanted = new URLSearchParams(location.search).get("sheet");
+  document.body.innerHTML = (SHEETS[wanted] ? [wanted] : ORDER).map(drawSheet).join("");
+})();

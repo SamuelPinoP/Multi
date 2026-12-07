@@ -28,6 +28,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   `AppLaunchTest`: a fresh install opens on the home screen.
 
 ### Changed
+* **`DESIGN.md` describes the redesign** (#754) in the look the owner chose
+  in #755: AI Multi's phone layout, its teal colors and its Geist type. It
+  covers navigation, the AI bar's states, the rules, color, type, shapes,
+  motion, components, where today's 13 screens go, and accessibility, with
+  mockups of every screen in light and dark in `docs/design/screens/`. The
+  app's code keeps the old theme until #768.
 * **CI is four checks instead of one**: unit tests, Android Lint, the debug
   build and the emulator tests, each reported on its own on the pull request.
   Each run's summary lists the test results and new lint findings and links the
