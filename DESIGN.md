@@ -63,11 +63,12 @@ In Phase 1 the bar adds tasks on the phone alone. Its placeholder says so: "Add 
    - Every list and page ends with 72 dp of space, so its last row scrolls above the bar.
    - While the keyboard is up for any other field, the tabs and the AI bar step aside.
    - Sheets and the menu cover the bar, and it comes back when they close.
-4. **Events have a day, not a start time.**
-   - An event has a date or a weekly repeat ("Every Monday", "Every other Thursday"), an optional reminder, an address and a linked note (`Event.kt`). [#761](https://github.com/SamuelPinoP/Multi/issues/761) keeps that data.
-   - The agenda lists a day's events without a reminder first, then the rest by reminder time.
-   - The reminder shows with a bell, never as a start time.
-   - Home shows today's events and the next one by day (see [Open questions](#open-questions)).
+4. **Events have a day, and can have a start time.**
+   - An event has a date or a weekly repeat ("Every Monday", "Every other Thursday"), an address, a linked note and a reminder (`Event.kt`).
+   - The owner decided on 2026-12-07 that events also get an optional start time, with no end time. [#769](https://github.com/SamuelPinoP/Multi/issues/769) adds it.
+   - The agenda lists a day's events with no start time first, marked "All day". The rest follow in order of start time, which shows on the left in the phone's 12- or 24-hour format.
+   - The reminder keeps its own time and shows with a bell.
+   - Home shows the next event today, with the time until it starts, and the one after it. Without an end time, nothing is shown as happening now.
 5. **Color is never the only cue.**
    - An overdue task is red and also says when it was due.
    - On the calendar, a task's dot is a ring and an event's dot is filled.
@@ -113,7 +114,7 @@ Dynamic color, which takes colors from the wallpaper, stays off, so Multi looks 
 
 ## Type
 
-Everything is set in Geist. Geist Mono is for numbers that line up: counts, reminder times and stats. Both are variable fonts under the SIL Open Font License, bundled with the app (#768), as on AI Multi. Sizes are in sp, so they grow with the phone's font size.
+Everything is set in Geist. Geist Mono is for numbers that line up: counts, start and reminder times, and stats. Both are variable fonts under the SIL Open Font License, bundled with the app (#768), as on AI Multi. Sizes are in sp, so they grow with the phone's font size.
 
 | Style | Size / line height | Weight | Used for |
 |---|---|---|---|
@@ -126,7 +127,7 @@ Everything is set in Geist. Geist Mono is for numbers that line up: counts, remi
 | Small | 12.5 / 17 | 400 to 550 | Chips and notes under a sheet (AI Multi's `xs`) |
 | Label | 11 / 16 | 650, +0.07 em, capitals | Section labels such as OVERDUE and MINDSET (AI Multi's `2xs`) |
 | Tab label | 11.5 / 16 | 500, and 700 when selected | The tabs |
-| Numbers | 13 / 18 and 26 / 32 | 500 to 600 | Geist Mono, for reminder times, counts and stats |
+| Numbers | 12.5 / 18 to 26 / 32 | 500 to 600 | Geist Mono, for start and reminder times, counts and stats |
 
 ## Shape, spacing and size
 
@@ -166,7 +167,7 @@ Motion uses the tokens in `Motion.kt`.
 | **Sheet** | `raised`, with 24 dp top corners, a 40 × 4 dp handle, a 52 dp header (the title, then actions) and a scrim behind. An editor sheet holds the item's title and description, property chips and detail rows, then a footer with "Closing keeps your draft.", Discard and the primary button. The AI sheet reaches up to the status bar. |
 | **Card** (`MultiCard`) | `surface` with a `line` border and 16 dp corners. An optional header row has a title and a link on the right. |
 | **List row** | At least 56 dp. It has a 22 dp check ring (`muted`, or `danger` when overdue), the title and a second line in which the due date takes its meaning's color, with an optional priority badge on the right. Dividers start where the text does. |
-| **Event row** | A card with a 4 dp `accent` bar on its left edge. It shows the title, then the reminder (with a bell), the repeat and the place. Tasks shown on the calendar get a `line` bar and a check ring instead. |
+| **Event row** | A 62 dp column on the left shows the start time, "All day", or "Due" for tasks. Beside it is a card with a 4 dp `accent` bar on its left edge, showing the title, then the reminder (with a bell), the repeat and the place. Tasks shown on the calendar get a `line` bar and a check ring instead. |
 | **Chip** (`Pill`) | 24 dp tall with 8 dp corners and 12 sp text. Neutral chips have a `line` border; a linked event is `accent-soft`; warnings are `warning-soft`. A tappable chip has a 48 dp target. |
 | **Property chip** | 38 dp with 12 dp corners: an icon and a value, such as the due date, priority or status. A set value shows its icon in `accent`, and a tap opens its picker. |
 | **Segmented control** | A `sunken` track. The selected segment is `surface` with bold `ink` text; the others are `muted`. |
@@ -241,17 +242,12 @@ Each of today's 13 activities, and the piece of #754 that moves it.
 | ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
 | A task row | Its title, due date, priority and whether it's done, as [#734](https://github.com/SamuelPinoP/Multi/issues/734) asks. The check ring says "Mark done". |
 | A calendar day | For example, "Monday, December 7, 2 events, 1 task, selected" |
+| An event in the agenda | For example, "Team standup, 10:30 AM, reminder at 10:15 AM, every Monday" |
 | A day chip | For example, "Sunday, done" or "Monday, today, not done yet" |
 
 **Font size:** layouts reflow up to 200%. Titles wrap and rows grow; the tab labels may be shortened, but they never overlap.
 
 **Motion:** "Remove animations" turns off all motion.
-
-## Open questions
-
-- **Event times:** [#760](https://github.com/SamuelPinoP/Multi/issues/760) asks Home to show "the event happening now with the time left", but events have no start or end time, and #761 keeps their data as it is.
-  - Until the owner decides, Home shows today's events and the next one by day, as drawn.
-  - Giving events a start and an end time would be an additive migration. It would let Home and the agenda show times, as AI Multi does.
 
 ## The mockups
 

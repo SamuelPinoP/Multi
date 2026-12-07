@@ -146,11 +146,9 @@
     return topBar() + `<div class="page stack">`
       + `<div><div class="date">Monday, December 7</div><div class="greeting">Good morning</div>`
       + `<div class="summary">3 tasks due today and <b>1 overdue</b>.</div></div>`
-      + `<div class="card">`
-      + `<div class="card-head"><h3>Today</h3><a>Calendar</a></div>`
-      + todayEvent("Team standup", `${icon("repeat", 14)}Every Monday`, "10:15 AM")
-      + todayEvent("Dentist", `${icon("pin", 14)}2 Elm St`, "4:00 PM")
-      + `<div class="tnext"><span class="kicker">Next</span><b>Yoga class</b>Tomorrow</div>`
+      + `<div class="card nownext">`
+      + `<div><div class="kicker"><span class="dot"></span>Next · in 15 min</div><div class="ev-title">Team standup</div><div class="ev-sub">10:30 AM · Every Monday</div></div>`
+      + `<div><div class="kicker">Later today</div><div class="ev-title">Dentist</div><div class="ev-sub">4:30 PM · 2 Elm St</div></div>`
       + `</div>`
       + `<div class="card stats">`
       + `<div><div class="stat-label">Due today</div><div class="stat-num">3</div></div>`
@@ -163,12 +161,6 @@
       + `<div class="card"><div class="card-head"><h3>This week</h3><a>Weekly Goals</a></div>`
       + homeGoal("Run 3× a week", 1, 3) + homeGoal("Read 20 pages", 2, 7) + `</div>`
       + `</div>` + aiBar() + tabBar("Home");
-  }
-
-  /** An event on Home's Today card. Events have a day and an optional reminder, not a start time. */
-  function todayEvent(title, sub, reminder) {
-    return `<div class="tev"><div class="body"><div class="t">${title}</div><div class="s">${sub}</div></div>`
-      + `<span class="when">${icon("bell", 14)}${reminder}</span></div>`;
   }
 
   function homeGoal(name, done, of) {
@@ -197,15 +189,19 @@
       + `<div class="dow">${DOW.map((d) => `<span>${d}</span>`).join("")}</div>`;
   }
 
-  function eventRow(title, parts, task) {
-    if (task) {
-      return `<div class="erow task"><div class="ev"><span class="check"></span><span class="t">${title}</span><span class="kind">Task</span></div></div>`;
-    }
-    return `<div class="erow"><div class="ev"><div class="t">${title}</div><div class="s">${parts.join(`<span class="sep">·</span>`)}</div></div></div>`;
+  /** An agenda row: the start time (optional, #769) or "All day" on the left, then the event's card. */
+  function eventRow(time, title, parts) {
+    return `<div class="erow"><span class="time">${time}</span><div class="ev"><div class="t">${title}</div>`
+      + `<div class="s">${parts.join(`<span class="sep">·</span>`)}</div></div></div>`;
   }
 
-  const STANDUP = eventRow("Team standup", [`${icon("bell", 14)}10:15 AM`, `${icon("repeat", 14)}Every Monday`]);
-  const DENTIST = eventRow("Dentist", [`${icon("bell", 14)}4:00 PM`, `${icon("pin", 14)}2 Elm St`]);
+  /** A task on its due day, when Settings shows tasks on the calendar. */
+  function taskOnDay(title, time = "") {
+    return `<div class="erow task"><span class="time">${time}</span><div class="ev"><span class="check"></span><span class="t">${title}</span><span class="kind">Task</span></div></div>`;
+  }
+
+  const STANDUP = eventRow("10:30 AM", "Team standup", [`${icon("bell", 14)}10:15 AM`, `${icon("repeat", 14)}Every Monday`]);
+  const DENTIST = eventRow("4:30 PM", "Dentist", [`${icon("bell", 14)}4:00 PM`, `${icon("pin", 14)}2 Elm St`]);
 
   function calendarPage(bar = aiBar()) {
     const week = [[6, "t", "past"], [7, "fft", "sel"], [8, "f"], [9, ""], [10, "f"], [11, "t"], [12, "f"]];
@@ -213,13 +209,13 @@
       + `<div class="week">${monthHead()}<div class="days">${week.map(([n, d, cls]) => `<div class="day ${cls || ""}"><b>${n}</b>${dots(d)}</div>`).join("")}</div></div>`
       + `<div class="agenda-day now">Today · Monday, Dec 7</div>`
       + STANDUP + DENTIST
-      + eventRow("Call the bank about the card", null, true)
-      + eventRow("Return the library books", null, true)
-      + eventRow("Buy groceries", null, true)
+      + taskOnDay("Call the bank about the card", "Due")
+      + taskOnDay("Return the library books")
+      + taskOnDay("Buy groceries")
       + `<div class="agenda-day">Tuesday, Dec 8</div>`
-      + eventRow("Yoga class", [`${icon("bell", 14)}6:30 PM`, `${icon("pin", 14)}Riverside Studio`])
+      + eventRow("6:30 PM", "Yoga class", [`${icon("pin", 14)}Riverside Studio`])
       + `<div class="agenda-day">Thursday, Dec 10</div>`
-      + eventRow("Book club", [`${icon("repeat", 14)}Every other Thursday`])
+      + eventRow("All day", "Book club", [`${icon("repeat", 14)}Every other Thursday`])
       + bar + tabBar("Calendar");
   }
 
@@ -244,7 +240,7 @@
       + `<div class="week">${monthHead()}${monthGrid(EVENT_MARKS, 7)}</div>`
       + `<div class="agenda-day now">Today · Monday, Dec 7</div>`
       + STANDUP + DENTIST
-      + eventRow("Call the bank about the card", null, true)
+      + taskOnDay("Call the bank about the card", "Due")
       + aiBar() + tabBar("Calendar");
   }
 
@@ -273,6 +269,7 @@
       + `<div class="fdesc">Bring the insurance card.</div>`
       + `<div class="frows">`
       + `<div class="frow">${icon("day", 20)}<div class="v">Monday, December 7<small>Doesn’t repeat</small></div>${icon("chevRight", 18)}</div>`
+      + `<div class="frow">${icon("clock", 20)}<div class="v">4:30 PM<small>Starts (optional)</small></div>${icon("close", 18)}</div>`
       + `<div class="frow">${icon("bell", 20)}<div class="v">Reminder<small>4:00 PM</small></div><span class="toggle on"></span></div>`
       + `<div class="frow">${icon("pin", 20)}<div class="v">2 Elm St</div><span class="link">Open in Maps${icon("external", 15)}</span></div>`
       + `<div class="frow">${icon("linkedNote", 20)}<div class="v">Dentist questions<small>Note</small></div>${icon("chevRight", 18)}</div>`

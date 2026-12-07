@@ -127,15 +127,6 @@ svg { display: block; flex-shrink: 0; }
 .stat-num.danger { color: var(--danger); }
 .numrow { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px; }
 .numrow .bars { margin: 0 0 7px; }
-/* Home's Today card: events have a day and an optional reminder, not a start time (Event.kt). */
-.tev { display: flex; align-items: center; gap: 12px; padding: 6px 14px 6px 16px; }
-.tev::before { content: ""; width: 3px; align-self: stretch; border-radius: 2px; background: var(--accent); }
-.tev .body { flex: 1; min-width: 0; }
-.tev .t { font-size: 15.5px; line-height: 21px; font-weight: 600; }
-.tev .s { font-size: 13px; line-height: 18px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
-.when { font: 500 13px/18px "Geist Mono"; color: var(--muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.tnext { display: flex; align-items: center; gap: 8px; padding: 10px 16px 12px; margin-top: 6px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
-.tnext b { color: var(--ink); font-weight: 600; }
 
 /* ---------- Task rows ---------- */
 .trow { display: flex; align-items: center; gap: 12px; padding: 9px 14px 9px 16px; min-height: 56px; position: relative; }
@@ -188,8 +179,9 @@ svg { display: block; flex-shrink: 0; }
 .dots i.g { --ev: var(--success); }
 .agenda-day { display: flex; align-items: baseline; gap: 8px; padding: 16px 16px 6px; font-size: 13px; font-weight: 650; letter-spacing: .02em; color: var(--muted); }
 .agenda-day.now { color: var(--accent); }
-.erow { padding: 4px 16px; }
-.erow .ev { border-radius: 12px; padding: 8px 12px 9px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); box-shadow: var(--shadow-card); }
+.erow { display: flex; gap: 10px; padding: 4px 16px; align-items: stretch; }
+.erow .time { width: 62px; flex-shrink: 0; font: 500 12.5px/18px "Geist Mono"; color: var(--muted); padding-top: 10px; text-align: right; white-space: nowrap; }
+.erow .ev { flex: 1; min-width: 0; border-radius: 12px; padding: 8px 12px 9px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); box-shadow: var(--shadow-card); }
 .erow .ev .t { font-size: 15px; line-height: 21px; font-weight: 600; }
 .erow .ev .s { font-size: 13px; line-height: 18px; color: var(--muted); display: flex; align-items: center; gap: 5px; margin-top: 1px; }
 .erow .ev .s .sep { margin: 0 2px; }

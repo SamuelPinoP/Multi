@@ -28,5 +28,6 @@ for spec in tabs:1-tabs:1888 editors:2-editors:2340 menu:3-menu:1888 ai:4-ai-bar
     --screenshot="$out/$name.png" "file:///$here/index.html?sheet=$sheet" 2>/dev/null
   python -c "from PIL import Image; p = r'$out/$name.png'; Image.open(p).convert('RGB').quantize(256, dither=Image.Dither.FLOYDSTEINBERG).save(p, optimize=True)" 2>/dev/null || true
 done
-rm -rf "$profile"
+# Edge can hold a file in its profile for a moment after it exits; a leftover temp folder is harmless.
+rm -rf "$profile" 2>/dev/null || true
 echo "Wrote 1-tabs.png, 2-editors.png, 3-menu.png and 4-ai-bar.png in $out"
