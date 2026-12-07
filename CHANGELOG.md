@@ -32,6 +32,8 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   build and the emulator tests, each reported on its own on the pull request.
   Each run's summary lists the test results and new lint findings and links the
   debug APK, and the build fails when the exported Room schema isn't committed.
+  A ruleset on `master` requires all four to pass before a pull request can
+  merge.
 * The database no longer deletes everything when a migration is missing or an
   older build is installed over it: the app stops at start instead. Only
   databases older than version 15 still start over, as before.

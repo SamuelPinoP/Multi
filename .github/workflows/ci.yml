@@ -20,6 +20,10 @@ concurrency:
 permissions:
   contents: read
 
+# The "Protect master" ruleset requires these four jobs to pass before a pull
+# request can merge, and it matches them by name. Renaming a job means the
+# owner must update the ruleset too, or pull requests wait for a check that
+# never reports.
 jobs:
   unit-tests:
     name: Unit tests
