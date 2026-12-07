@@ -86,6 +86,7 @@ point and a `setNotesRepository()` seam for instrumentation tests.
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities |
 | `TrashedNoteDaoTest` | Robolectric + Room | DAO queries |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).
 

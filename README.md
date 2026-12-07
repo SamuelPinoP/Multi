@@ -18,7 +18,8 @@ the ViewModel can be unit-tested against an in-memory fake with no device. A
 small `ServiceLocator` wires it together. See **[ARCHITECTURE.md](ARCHITECTURE.md)**
 for the diagram and the migration plan for the rest of the app.
 
-Every push and pull request runs unit tests, Android Lint and a debug build in
+Every push and pull request runs unit tests, Android Lint, a debug build and
+the instrumented tests on an Android 15 emulator in
 [GitHub Actions](.github/workflows/ci.yml). Contribution guide:
 **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
