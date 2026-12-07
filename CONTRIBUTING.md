@@ -64,6 +64,12 @@ Failed tests and lint errors also appear next to their line in the pull
 request. Reports and the APK are kept for 14 days. CI runs on GitHub's
 runners, which are free for a public repository, and never uses Vercel.
 
+A ruleset on `master`, "Protect master", accepts changes only through pull
+requests, blocks force pushes and deleting the branch, and lets a pull request
+merge only once all four checks pass. It matches the checks by job name, so
+renaming a job in `ci.yml` needs the owner to update the ruleset as well;
+otherwise pull requests wait for a check that never reports.
+
 ## Room schema changes
 
 `EventDatabase` (`events.db`) holds everyone's notes, events and goals, so a
