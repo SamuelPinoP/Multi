@@ -22,9 +22,17 @@ On Windows, run `.\gradlew.bat` in place of `./gradlew`.
 
 # Debug APK -> app/build/outputs/apk/debug/
 ./gradlew assembleDebug
+
+# Instrumented tests (app/src/androidTest) on a running emulator
+./gradlew connectedDebugAndroidTest
 ```
 
-CI (`.github/workflows/ci.yml`) runs all three on every push and pull request.
+CI runs all of these on every push and pull request: see
+[Continuous integration](#continuous-integration).
+
+`connectedDebugAndroidTest` installs the app on every connected emulator and
+phone and uninstalls it when the tests end, which deletes the app's data
+there. Run it on an emulator, with the phone you use the app on unplugged.
 
 ### Lint baseline
 
@@ -37,6 +45,24 @@ knowingly clear an existing one, regenerate the baseline:
 ```
 
 Do not add new entries to the baseline to silence your own code.
+
+## Continuous integration
+
+[`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and
+every push to `master`. Each one shows up on its own on the pull request:
+
+| Check | What it runs | It fails when |
+| --- | --- | --- |
+| **Unit tests** | `testDebugUnitTest` | a unit test fails |
+| **Android Lint** | `lintDebug` | lint finds an error that isn't in the baseline |
+| **Build debug APK** | `assembleDebug` | the app doesn't build, or the database changed without its exported schema in `app/schemas/` (see [Room schema changes](#room-schema-changes)) |
+| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` on a fresh emulator | an instrumented test fails, for example because the app crashes at start |
+
+Each run's summary page lists the test results and any new lint findings, and
+links the debug APK so you can install a pull request's build on a phone.
+Failed tests and lint errors also appear next to their line in the pull
+request. Reports and the APK are kept for 14 days. CI runs on GitHub's
+runners, which are free for a public repository, and never uses Vercel.
 
 ## Room schema changes
 

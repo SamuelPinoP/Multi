@@ -1,65 +1,170 @@
 name: CI
 
+# Checks every pull request and every push to master. Each job is its own
+# check on the pull request, so a red one says what broke, and each job writes
+# its results to the run's summary page. Everything runs on GitHub's runners,
+# which are free and unlimited for a public repository: nothing here uses
+# Vercel or touches AI Multi.
 on:
   push:
-    branches: [ main, master ]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
+# A new push to a pull request cancels its older run. Runs on master always
+# finish, so every merge gets a result.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-test:
-    name: Build & unit test
+  unit-tests:
+    name: Unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x ./gradlew
-
-      - name: Run unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
-
-      - name: Android Lint
-        run: ./gradlew --no-daemon lintDebug
-
-      - name: Assemble debug APK
-        run: ./gradlew --no-daemon assembleDebug
-
-      - name: Upload test report
-        if: always()
-        uses: actions/upload-artifact@v4
+      # Caches Gradle between runs and checks that gradle-wrapper.jar is
+      # genuine. Stays on v5: v6 moved the caching into a closed-source part
+      # with its own terms of use.
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Run the unit tests
+        run: ./gradlew testDebugUnitTest
+      - name: Summarize the results
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/ci_report.py tests --title "Unit tests" app/build/test-results/testDebugUnitTest
+      - name: Upload the test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
         with:
           name: unit-test-report
           path: app/build/reports/tests/testDebugUnitTest
           if-no-files-found: ignore
+          retention-days: 14
 
-      - name: Upload lint report
-        if: always()
-        uses: actions/upload-artifact@v4
+  lint:
+    name: Android Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      # Fails only on findings that aren't in app/lint-baseline.xml.
+      - name: Run Android Lint
+        run: ./gradlew lintDebug
+      - name: Summarize the findings
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/ci_report.py lint app/build/reports/lint-results-debug.xml
+      - name: Upload the lint report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
         with:
           name: lint-report
           path: app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
+          retention-days: 14
 
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+  build:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build the debug APK
+        run: ./gradlew assembleDebug
+      - name: Upload the APK
+        id: apk
+        uses: actions/upload-artifact@v7
         with:
           name: multi-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Link the APK from the run summary
+        env:
+          APK_URL: ${{ steps.apk.outputs.artifact-url }}
+        run: |
+          size=$(du -ch app/build/outputs/apk/debug/*.apk | tail -n 1 | cut -f1)
+          {
+            echo "### 📦 Debug APK ($size)"
+            echo ""
+            echo "[Download it]($APK_URL) to install this build on a phone. GitHub keeps it 14 days and asks you to sign in."
+          } >> "$GITHUB_STEP_SUMMARY"
+      # The build exports each database version's schema to app/schemas/, and
+      # the migration tests check against the committed files. A changed or new
+      # file there means the database changed without its exported schema.
+      - name: Check that the Room schema is committed
+        run: |
+          changes=$(git status --porcelain -- app/schemas)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            git --no-pager diff -- app/schemas | head -n 60
+            echo "::error title=Room schema not committed::The build changed or added files in app/schemas/: the database changed without its exported schema. Follow 'Room schema changes' in CONTRIBUTING.md: bump the version, add a migration and commit the new schema file."
+            exit 1
+          fi
+          echo "The exported Room schema matches the committed files."
+
+  emulator:
+    name: Emulator tests (Android 15)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      # Lets the emulator use the runner's hardware virtualization.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Built before the emulator starts, so it doesn't sit idle waiting on Gradle.
+      - name: Build the app and its instrumented tests
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
+      # A fresh Android 15 emulator (the app's target SDK) for every run, sized
+      # like a phone. The tests in app/src/androidTest install the app and
+      # open it, the way a person would.
+      - name: Run the instrumented tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: ./gradlew connectedDebugAndroidTest
+      - name: Summarize the results
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/ci_report.py tests --title "Emulator tests (Android 15)" app/build/outputs/androidTest-results/connected
+      # The results folder also holds the device log (logcat) of each test.
+      - name: Upload the test report and device logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulator-test-report
+          path: |
+            app/build/reports/androidTests/connected
+            app/build/outputs/androidTest-results/connected
           if-no-files-found: ignore
+          retention-days: 14

@@ -23,8 +23,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 * **Room schema export and migration tests.** Each database version's schema
   is committed under `app/schemas/`, and `EventDatabaseMigrationTest` proves that
   upgrading keeps every note, event and goal.
+* **Emulator tests in CI.** Every pull request installs the app on a fresh
+  Android 15 emulator and runs the instrumented tests, starting with
+  `AppLaunchTest`: a fresh install opens on the home screen.
 
 ### Changed
+* **CI is four checks instead of one**: unit tests, Android Lint, the debug
+  build and the emulator tests, each reported on its own on the pull request.
+  Each run's summary lists the test results and new lint findings and links the
+  debug APK, and the build fails when the exported Room schema isn't committed.
 * The database no longer deletes everything when a migration is missing or an
   older build is installed over it: the app stops at start instead. Only
   databases older than version 15 still start over, as before.
