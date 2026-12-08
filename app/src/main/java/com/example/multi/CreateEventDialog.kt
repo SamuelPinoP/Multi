@@ -1,7 +1,6 @@
 package com.example.multi
 
 import android.Manifest
-import android.app.AlarmManager
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
@@ -38,13 +37,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,20 +51,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toEntity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.ui.events.CreateEventResult
+import com.example.multi.ui.events.CreateEventViewModel
 import com.example.multi.util.capitalizeSentences
 import com.example.multi.util.openAddressInMaps
 import com.example.multi.util.showModernToast
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Calendar
 import com.example.multi.ui.components.optionButtonColors
 
+/**
+ * The new-event form, shared by the Events list and the calendar screens. It
+ * keeps the form's text; [viewModel] saves the event and schedules its reminder.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateEventDialog(
+    viewModel: CreateEventViewModel,
     onDismiss: () -> Unit,
     onCreated: (Event) -> Unit,
     initialDate: String? = null,
@@ -109,7 +111,32 @@ fun CreateEventDialog(
     }
     var notificationTime by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.onDialogClosed() }
+    }
+    uiState.result?.let { result ->
+        LaunchedEffect(result) {
+            when (result) {
+                is CreateEventResult.Created -> {
+                    onCreated(result.event)
+                    context.showModernToast(
+                        if (result.event.notificationEnabled) {
+                            "Event created with notification scheduled!"
+                        } else {
+                            "Event created without notification!"
+                        }
+                    )
+                    onDismiss()
+                }
+                CreateEventResult.ReminderFailed -> context.showModernToast("Failed to schedule notification")
+                CreateEventResult.ExactAlarmPermissionNeeded -> context.requestExactAlarmPermission()
+                is CreateEventResult.Error -> context.showModernToast(result.text)
+            }
+            viewModel.consumeResult()
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
@@ -129,36 +156,16 @@ fun CreateEventDialog(
             ) {
                 Button(
                     onClick = {
-                        if (title.isNotBlank() && notificationTime != null) {
-                            scope.launch {
-                                val (hour, minute) = notificationTime!!
-                                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                                    context.startActivity(intent)
-                                    context.showModernToast("Please grant 'Alarms & reminders' permission to schedule exact notifications.")
-                                } else {
-                                    val dao = EventDatabase.getInstance(context).eventDao()
-                                    val event = Event(
-                                        title = title,
-                                        description = description,
-                                        date = previewDate,
-                                        address = address
-                                    ).apply { setNotificationTime(hour, minute) }
-                                    val id = withContext(Dispatchers.IO) { dao.insert(event.toEntity()) }
-                                    val savedEvent = event.copy(id = id)
-                                    val success = scheduleEventNotification(context, savedEvent)
-                                    if (success) {
-                                        onCreated(savedEvent)
-                                        context.showModernToast("Event created with notification scheduled!")
-                                        onDismiss()
-                                    } else {
-                                        cancelEventNotification(context, savedEvent)
-                                        withContext(Dispatchers.IO) { dao.delete(savedEvent.toEntity()) }
-                                        context.showModernToast("Failed to schedule notification")
-                                    }
-                                }
-                            }
+                        val time = notificationTime
+                        if (title.isNotBlank() && time != null) {
+                            viewModel.create(
+                                Event(
+                                    title = title,
+                                    description = description,
+                                    date = previewDate,
+                                    address = address
+                                ).apply { setNotificationTime(time.first, time.second) }
+                            )
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -167,19 +174,14 @@ fun CreateEventDialog(
                 OutlinedButton(
                     onClick = {
                         if (title.isNotBlank()) {
-                            scope.launch {
-                                val dao = EventDatabase.getInstance(context).eventDao()
-                                val event = Event(
+                            viewModel.create(
+                                Event(
                                     title = title,
                                     description = description,
                                     date = previewDate,
                                     address = address
                                 )
-                                val id = withContext(Dispatchers.IO) { dao.insert(event.toEntity()) }
-                                onCreated(event.copy(id = id))
-                                context.showModernToast("Event created without notification!")
-                                onDismiss()
-                            }
+                            )
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -324,3 +326,13 @@ fun CreateEventDialog(
     }
 }
 
+/**
+ * Opens Android's "Alarms & reminders" setting, which Android 12 and newer need
+ * before a reminder can be scheduled, and says why.
+ */
+internal fun Context.requestExactAlarmPermission() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+    }
+    showModernToast("Please grant 'Alarms & reminders' permission to schedule exact notifications.")
+}

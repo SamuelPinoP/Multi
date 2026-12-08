@@ -1,11 +1,9 @@
 package com.example.multi
 
-import android.app.AlarmManager
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.provider.Settings
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,11 +30,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,20 +40,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.events.CreateEventViewModel
+import com.example.multi.ui.events.EventsMessage
+import com.example.multi.ui.events.EventsUiState
+import com.example.multi.ui.events.EventsViewModel
 import com.example.multi.util.openAddressInMaps
 import com.example.multi.util.showModernToast
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toEntity
-import com.example.multi.data.toModel
 import com.example.multi.ui.theme.MultiTheme
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieComposition
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.lifecycle.lifecycleScope
 import java.util.Calendar
 
 const val EXTRA_DATE = "extra_date"
@@ -69,65 +63,59 @@ const val EXTRA_AUTO_CREATE_EVENT = "extra_auto_create_event"
 class EventsActivity : SegmentActivity("Events") {
     override val hasOverflowMenu: Boolean get() = true
 
-    private val events = mutableStateListOf<Event>()
-    private val eventNotes = mutableStateMapOf<Long, Note>()
-    private val showAttachDialogState = mutableStateOf(false)
-
-    override fun onResume() {
-        super.onResume()
-        lifecycleScope.launch {
-            val db = EventDatabase.getInstance(this@EventsActivity)
-            val eventsStored = withContext(Dispatchers.IO) { db.eventDao().getEvents() }
-            val notesStored = withContext(Dispatchers.IO) { db.noteDao().getNotes() }
-            events.clear(); events.addAll(eventsStored.map { it.toModel() })
-            eventNotes.clear()
-            notesStored.map { it.toModel() }.forEach { note ->
-                note.attachmentUri?.takeIf { it.startsWith("event:") && note.content.isNotBlank() }?.let {
-                    val eventId = it.removePrefix("event:").toLongOrNull()
-                    if (eventId != null) eventNotes[eventId] = note
-                }
-            }
-        }
+    private val viewModel: EventsViewModel by viewModels {
+        EventsViewModel.factory(
+            ServiceLocator.provideEventsRepository(this),
+            ServiceLocator.provideNotesRepository(this),
+            ServiceLocator.provideEventReminders(this),
+        )
     }
+    private val createEventViewModel: CreateEventViewModel by viewModels {
+        CreateEventViewModel.factory(
+            ServiceLocator.provideEventsRepository(this),
+            ServiceLocator.provideEventReminders(this),
+        )
+    }
+    private val showAttachDialogState = mutableStateOf(false)
 
     @Composable
     override fun SegmentContent() {
-        val events = remember { this@EventsActivity.events }
-        val notes = remember { this@EventsActivity.eventNotes }
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val context = LocalContext.current
-        val scope = rememberCoroutineScope()
         val showAttachDialog by showAttachDialogState
         val openEventId = remember { intent.getLongExtra(EXTRA_EVENT_ID, -1L).takeIf { it >= 0 } }
         val startWithCreate = remember { intent.getBooleanExtra(EXTRA_AUTO_CREATE_EVENT, false) }
         LaunchedEffect(Unit) { intent.removeExtra(EXTRA_EVENT_ID) }
         LaunchedEffect(Unit) { intent.removeExtra(EXTRA_AUTO_CREATE_EVENT) }
-        EventsScreen(events, notes, openEventId, startWithCreate)
-        val attachable = events.filter { !notes.containsKey(it.id) }
+        uiState.message?.let { message ->
+            LaunchedEffect(message) {
+                context.showEventsMessage(message)
+                viewModel.consumeMessage()
+            }
+        }
+        uiState.noteToOpen?.let { note ->
+            LaunchedEffect(note) {
+                context.openAttachedNote(note)
+                viewModel.consumeNoteToOpen()
+            }
+        }
+        EventsScreen(
+            uiState = uiState,
+            openEventId = openEventId,
+            startWithCreate = startWithCreate,
+            createEventViewModel = createEventViewModel,
+            onEdit = viewModel::edit,
+            onMoveToTrash = viewModel::moveToTrash,
+            onRemoveNotification = viewModel::removeNotification,
+            onSetNotificationTime = viewModel::setNotificationTime,
+        )
         if (showAttachDialog) {
             AttachNoteDialog(
-                events = attachable,
+                events = uiState.eventsWithoutNote,
                 onDismiss = { showAttachDialogState.value = false },
                 onAttach = { event ->
                     showAttachDialogState.value = false
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).noteDao()
-                        val now = System.currentTimeMillis()
-                        val note = Note(
-                            header = event.title,
-                            content = "",
-                            created = now,
-                            lastOpened = now,
-                            attachmentUri = "event:${event.id}"
-                        )
-                        val id = withContext(Dispatchers.IO) { dao.insert(note.toEntity()) }
-                        val intent = Intent(context, NoteEditorActivity::class.java)
-                        intent.putExtra(EXTRA_NOTE_ID, id)
-                        intent.putExtra(EXTRA_NOTE_HEADER, note.header)
-                        intent.putExtra(EXTRA_NOTE_CONTENT, note.content)
-                        intent.putExtra(EXTRA_NOTE_CREATED, note.created)
-                        intent.putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
-                        context.startActivity(intent)
-                    }
+                    viewModel.attachNote(event)
                 }
             )
         }
@@ -155,22 +143,27 @@ class EventsActivity : SegmentActivity("Events") {
 
 @Composable
 private fun EventsScreen(
-    events: MutableList<Event>,
-    notes: MutableMap<Long, Note>,
+    uiState: EventsUiState,
     openEventId: Long?,
     startWithCreate: Boolean,
+    createEventViewModel: CreateEventViewModel,
+    onEdit: (event: Event, title: String, description: String, date: String?, address: String?) -> Unit,
+    onMoveToTrash: (Event) -> Unit,
+    onRemoveNotification: (Event) -> Unit,
+    onSetNotificationTime: (event: Event, hour: Int, minute: Int) -> Unit,
 ) {
+    val events = uiState.events
+    val notes = uiState.attachedNotes
     val context = LocalContext.current
-    var editingIndex by remember { mutableStateOf<Int?>(null) }
+    var editingEventId by remember { mutableStateOf<Long?>(null) }
     var showCreateDialog by remember { mutableStateOf(startWithCreate) }
-    val scope = rememberCoroutineScope()
     var pendingOpenEventId by remember { mutableStateOf(openEventId) }
-    var pendingNotificationRequest by remember { mutableStateOf<NotificationRequest?>(null) }
-    LaunchedEffect(events.size, pendingOpenEventId) {
+    var pendingNotificationEvent by remember { mutableStateOf<Event?>(null) }
+    // Open the event the screen was asked to show, once the events have loaded.
+    LaunchedEffect(uiState.isLoading, pendingOpenEventId) {
         val id = pendingOpenEventId
-        if (id != null) {
-            val idx = events.indexOfFirst { it.id == id }
-            if (idx >= 0) editingIndex = idx
+        if (id != null && !uiState.isLoading) {
+            if (events.any { it.id == id }) editingEventId = id
             pendingOpenEventId = null
         }
     }
@@ -200,7 +193,7 @@ private fun EventsScreen(
                                 Modifier
                             }
                         )
-                        .clickable { editingIndex = index }
+                        .clickable { editingEventId = event.id }
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         val titleStyle = MaterialTheme.typography.titleMedium
@@ -262,11 +255,7 @@ private fun EventsScreen(
                                             onClick = {
                                                 notificationMenuExpanded = false
                                                 if (!hasNotification) {
-                                                    pendingNotificationRequest = NotificationRequest(
-                                                        index = index,
-                                                        event = event,
-                                                        isEditing = false
-                                                    )
+                                                    pendingNotificationEvent = event
                                                 }
                                             }
                                         )
@@ -276,11 +265,7 @@ private fun EventsScreen(
                                             onClick = {
                                                 notificationMenuExpanded = false
                                                 if (hasNotification) {
-                                                    pendingNotificationRequest = NotificationRequest(
-                                                        index = index,
-                                                        event = event,
-                                                        isEditing = true
-                                                    )
+                                                    pendingNotificationEvent = event
                                                 }
                                             }
                                         )
@@ -290,20 +275,7 @@ private fun EventsScreen(
                                             onClick = {
                                                 notificationMenuExpanded = false
                                                 if (hasNotification) {
-                                                    cancelEventNotification(context, event)
-                                                    scope.launch {
-                                                        val dao = EventDatabase.getInstance(context).eventDao()
-                                                        val updated = event.copy(
-                                                            notificationHour = null,
-                                                            notificationMinute = null,
-                                                            notificationEnabled = false
-                                                        )
-                                                        withContext(Dispatchers.IO) {
-                                                            dao.update(updated.toEntity())
-                                                        }
-                                                        events[index] = updated
-                                                        context.showModernToast("Notification removed")
-                                                    }
+                                                    onRemoveNotification(event)
                                                 }
                                             }
                                         )
@@ -366,54 +338,26 @@ private fun EventsScreen(
             }
         }
 
-        pendingNotificationRequest?.let { request ->
-            LaunchedEffect(request) {
+        pendingNotificationEvent?.let { event ->
+            LaunchedEffect(event) {
                 val calendar = Calendar.getInstance()
-                val initialHour = request.event.notificationHour ?: calendar.get(Calendar.HOUR_OF_DAY)
-                val initialMinute = request.event.notificationMinute ?: calendar.get(Calendar.MINUTE)
+                val initialHour = event.notificationHour ?: calendar.get(Calendar.HOUR_OF_DAY)
+                val initialMinute = event.notificationMinute ?: calendar.get(Calendar.MINUTE)
                 val dialog = TimePickerDialog(
                     context,
                     { _, selectedHour, selectedMinute ->
-                        scope.launch {
-                            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                                context.startActivity(intent)
-                                context.showModernToast("Please grant 'Alarms & reminders' permission to schedule exact notifications.")
-                            } else {
-                                val updated = request.event.copy(
-                                    notificationHour = selectedHour,
-                                    notificationMinute = selectedMinute,
-                                    notificationEnabled = true
-                                )
-                                val success = scheduleEventNotification(context, updated)
-                                if (success) {
-                                    val dao = EventDatabase.getInstance(context).eventDao()
-                                    withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                                    events[request.index] = updated
-                                    context.showModernToast(
-                                        if (request.isEditing) {
-                                            "Notification time updated"
-                                        } else {
-                                            "Notification scheduled"
-                                        }
-                                    )
-                                } else {
-                                    context.showModernToast("Failed to schedule notification")
-                                }
-                            }
-                        }
+                        onSetNotificationTime(event, selectedHour, selectedMinute)
                     },
                     initialHour,
                     initialMinute,
                     true
                 )
-                dialog.setOnDismissListener { pendingNotificationRequest = null }
+                dialog.setOnDismissListener { pendingNotificationEvent = null }
                 dialog.show()
             }
         }
 
-        if (events.isEmpty()) {
+        if (uiState.isEmpty) {
             val composition by rememberLottieComposition(
                 LottieCompositionSpec.RawRes(R.raw.events)
             )
@@ -463,55 +407,27 @@ private fun EventsScreen(
             )
         }
 
-        val index = editingIndex
-        if (index != null) {
-            val event = events[index]
+        val editingEvent = editingEventId?.let { id -> events.firstOrNull { it.id == id } }
+        if (editingEvent != null) {
             EventDialog(
-                initial = event,
-                onDismiss = { editingIndex = null },
+                initial = editingEvent,
+                onDismiss = { editingEventId = null },
                 onSave = { title, desc, date, addr ->
-                    editingIndex = null
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).eventDao()
-                        val updated = event.copy(
-                            title = title,
-                            description = desc,
-                            date = date,
-                            address = addr
-                        )
-                        withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                        events[index] = updated
-                    }
+                    editingEventId = null
+                    onEdit(editingEvent, title, desc, date, addr)
                 },
                 onDelete = {
-                    scope.launch {
-                        cancelEventNotification(context, event)
-                        val db = EventDatabase.getInstance(context)
-                        withContext(Dispatchers.IO) {
-                            db.trashedEventDao().insert(
-                                TrashedEvent(
-                                    title = event.title,
-                                    description = event.description,
-                                    date = event.date,
-                                    address = event.address
-                                ).toEntity()
-                            )
-                            db.eventDao().delete(event.toEntity())
-                        }
-                        events.removeAt(index)
-                        editingIndex = null
-                    }
+                    editingEventId = null
+                    onMoveToTrash(editingEvent)
                 }
             )
         }
 
         if (showCreateDialog) {
             CreateEventDialog(
+                viewModel = createEventViewModel,
                 onDismiss = { showCreateDialog = false },
-                onCreated = { newEvent ->
-                    events.add(newEvent)
-                    showCreateDialog = false
-                }
+                onCreated = { showCreateDialog = false }
             )
         }
     }
@@ -564,8 +480,23 @@ private fun AttachNoteDialog(
     )
 }
 
-private data class NotificationRequest(
-    val index: Int,
-    val event: Event,
-    val isEditing: Boolean
-)
+private fun Context.showEventsMessage(message: EventsMessage) {
+    when (message) {
+        EventsMessage.NotificationScheduled -> showModernToast("Notification scheduled")
+        EventsMessage.NotificationUpdated -> showModernToast("Notification time updated")
+        EventsMessage.NotificationRemoved -> showModernToast("Notification removed")
+        EventsMessage.NotificationFailed -> showModernToast("Failed to schedule notification")
+        EventsMessage.ExactAlarmPermissionNeeded -> requestExactAlarmPermission()
+        is EventsMessage.Error -> showModernToast(message.text)
+    }
+}
+
+private fun Context.openAttachedNote(note: Note) {
+    val intent = Intent(this, NoteEditorActivity::class.java)
+    intent.putExtra(EXTRA_NOTE_ID, note.id)
+    intent.putExtra(EXTRA_NOTE_HEADER, note.header)
+    intent.putExtra(EXTRA_NOTE_CONTENT, note.content)
+    intent.putExtra(EXTRA_NOTE_CREATED, note.created)
+    intent.putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
+    startActivity(intent)
+}

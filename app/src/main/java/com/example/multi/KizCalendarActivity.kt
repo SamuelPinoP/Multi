@@ -4,6 +4,9 @@ import android.app.AlarmManager
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
+import androidx.activity.viewModels
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.events.CreateEventViewModel
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.Composable
@@ -71,9 +74,16 @@ import com.example.multi.util.LastCalendarPreferences
 
 /** Activity showing the Kizitonwose calendar. */
 class KizCalendarActivity : SegmentActivity("Events Calendar") {
+    private val createEventViewModel: CreateEventViewModel by viewModels {
+        CreateEventViewModel.factory(
+            ServiceLocator.provideEventsRepository(this),
+            ServiceLocator.provideEventReminders(this),
+        )
+    }
+
     @Composable
     override fun SegmentContent() {
-        KizCalendarScreen()
+        KizCalendarScreen(createEventViewModel)
     }
 
     override fun onResume() {
@@ -90,7 +100,7 @@ private data class CalendarNotificationRequest(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun KizCalendarScreen() {
+private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
     val context = LocalContext.current
     val events = remember { mutableStateListOf<Event>() }
 
@@ -526,6 +536,7 @@ private fun KizCalendarScreen() {
 
         if (showCreateDialog) {
             CreateEventDialog(
+                viewModel = createEventViewModel,
                 onDismiss = { showCreateDialog = false },
                 onCreated = { event ->
                     if (event.date != null) {

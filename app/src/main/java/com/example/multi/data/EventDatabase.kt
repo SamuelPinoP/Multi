@@ -185,6 +185,9 @@ interface TrashedEventDao {
     @Query("SELECT * FROM trashed_events ORDER BY deleted DESC")
     suspend fun getEvents(): List<TrashedEventEntity>
 
+    @Query("SELECT * FROM trashed_events ORDER BY deleted DESC")
+    fun observeEvents(): Flow<List<TrashedEventEntity>>
+
     @Query("DELETE FROM trashed_events WHERE deleted < :threshold")
     suspend fun deleteExpired(threshold: Long)
 

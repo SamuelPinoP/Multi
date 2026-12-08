@@ -1,6 +1,9 @@
 package com.example.multi
 
 import android.content.Intent
+import androidx.activity.viewModels
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.events.CreateEventViewModel
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -43,6 +46,13 @@ import java.util.Date
 import java.util.Locale
 
 class CalendarMenuActivity : BaseActivity() {
+    private val createEventViewModel: CreateEventViewModel by viewModels {
+        CreateEventViewModel.factory(
+            ServiceLocator.provideEventsRepository(this),
+            ServiceLocator.provideEventReminders(this),
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -62,7 +72,7 @@ class CalendarMenuActivity : BaseActivity() {
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    CalendarMenuScreen()
+                    CalendarMenuScreen(createEventViewModel)
                 }
             }
         }
@@ -76,7 +86,7 @@ class CalendarMenuActivity : BaseActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarMenuScreen() {
+fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel) {
     val context = LocalContext.current
     var showPicker by remember { mutableStateOf(false) }
     val pickerState = rememberDatePickerState()
@@ -180,6 +190,7 @@ fun CalendarMenuScreen() {
 
     if (showCreateDialog) {
         CreateEventDialog(
+            viewModel = createEventViewModel,
             onDismiss = { showCreateDialog = false },
             onCreated = { _: Event -> showCreateDialog = false },
             initialDate = createDate
