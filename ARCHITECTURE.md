@@ -79,7 +79,7 @@ trash. Three ViewModels use it:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `EventsViewModel` | `EventsActivity` | the list, editing, moving to the trash, reminder times, attached notes |
+| `EventsViewModel` | `EventsActivity` and the events calendar | the list, editing, moving to the trash, reminder times, attached notes |
 | `EventTrashViewModel` | `EventTrashActivity` | the trash: restore, delete forever, empty, and the 30-day purge before the list shows |
 | `CreateEventViewModel` | `CreateEventDialog`, which the Events list and the calendar screens share | saving a new event and its reminder; the event is kept only if its reminder can be scheduled |
 
@@ -111,6 +111,26 @@ shows, and `WeeklyGoalsViewModel` takes a `Clock`, so tests choose the day. The
 midnight "Daily Activities" reminder in `NotificationReceiver` reads the goals
 through the repository too.
 
+### Calendars
+
+The two calendar screens read through the same repositories:
+
+| Screen | ViewModel | Owns |
+| --- | --- | --- |
+| Events calendar (`KizCalendarActivity`) | `EventsViewModel`, as on the Events list, and `CreateEventViewModel` | the events, editing them, their reminders and moving them to the trash |
+| Goals calendar (`WeeklyGoalsCalendarActivity`) | `GoalsCalendarViewModel` | the days goals were done, from a year before today to a year after, and adding a goal |
+
+The events calendar shows the same events, and offers the same changes, as the
+Events list, so it shares `EventsViewModel` instead of copying it. Which days
+things fall on is plain code: `eventsOn()` in `util/EventUtils.kt` picks the
+events of a day, recurring ones included, and `completionsByDate()` groups the
+days goals were done by date. When the goals calendar opens,
+`GoalsCalendarViewModel` starts the new week, as Weekly Goals does, then marks
+this week's earlier days that were never marked as missed
+(`markEarlierDaysMissed()`), as the calendar always has. Both calendars follow
+the database through Room `Flow`s, so a change made on another screen shows
+when you come back.
+
 ### Wiring — `ServiceLocator`
 
 A hand-rolled DI container. The app is small enough that Hilt/Dagger would add
@@ -131,10 +151,11 @@ point, and `setNotesRepository()`, `setEventsRepository()`,
 | `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
 | `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
+| `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, a year either side of today; adding a goal; error messages |
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
-| `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities |
+| `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
 | `TrashedNoteDaoTest` | Robolectric + Room | DAO queries |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
@@ -143,9 +164,8 @@ All of the above run in CI on every push and pull request (`.github/workflows/ci
 
 ## Legacy areas (not yet migrated)
 
-`KizCalendarActivity`, `NoteEditorActivity`, `TrashbinActivity`,
-`WeeklyGoalsCalendarActivity`, the home screen (`MainActivity`,
+`NoteEditorActivity`, `TrashbinActivity`, the home screen (`MainActivity`,
 `HomeQuickActions`, `Medallion`) and `LastNoteWidget` still talk to
-`EventDatabase` directly. Notes, Events and Weekly Goals show the pattern the
-rest of the app is moving to: extract a `*Repository` interface, put state +
-logic in a `*ViewModel`, leave the Activity as a renderer.
+`EventDatabase` directly. Notes, Events, Weekly Goals and the calendars show the
+pattern the rest of the app is moving to: extract a `*Repository` interface, put
+state + logic in a `*ViewModel`, leave the Activity as a renderer.
