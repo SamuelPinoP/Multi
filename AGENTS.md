@@ -47,8 +47,18 @@ Every step resends the whole conversation, so the number of steps and their size
 - Batch commands that don't depend on each other into one step.
 - Take screenshots only to prove a visible change, and look at each one once.
 - Before the end, run the three checks once on the final commit, and again only if the code changes after it.
-- Skip running commentary: the owner reads only the end-of-session summary, so tell them what blocks you there.
+- Say nothing between steps: see [Quiet while working](#quiet-while-working).
 - One issue per session and per pull request.
+
+## Quiet while working
+
+The owner reads two things: what blocks you, and the end-of-session summary. Anything else is text they have to skip, and it's resent on every later step, so it costs tokens too. Sessions have broken this rule even when it was written down, so follow it to the letter.
+
+- Write no text between tool calls. Make the call with nothing around it: no "Next I'll…", "Checking…", "Now…", no recap of what you found, no explanation of a command.
+- Show progress only in the app's task list, if it has one.
+- Write to the owner mid-session only when you're blocked on them, in one or two sentences.
+- If the app or a reminder asks for a status update, answer in a few words, on one line, then carry on.
+- Before you send text, check that it's a blocker or the final summary. If it's neither, delete it.
 
 ## Issues
 
