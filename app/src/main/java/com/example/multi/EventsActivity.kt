@@ -480,7 +480,8 @@ private fun AttachNoteDialog(
     )
 }
 
-private fun Context.showEventsMessage(message: EventsMessage) {
+/** Shows what an [EventsMessage] says. The Events list and the events calendar share it. */
+internal fun Context.showEventsMessage(message: EventsMessage) {
     when (message) {
         EventsMessage.NotificationScheduled -> showModernToast("Notification scheduled")
         EventsMessage.NotificationUpdated -> showModernToast("Notification time updated")
