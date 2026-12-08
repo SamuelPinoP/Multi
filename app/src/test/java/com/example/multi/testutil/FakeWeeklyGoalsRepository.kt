@@ -38,7 +38,7 @@ class FakeWeeklyGoalsRepository(
     var closeCallCount = 0
         private set
 
-    /** When true, [observeGoals] and [observeRecords] fail, to exercise the error messages. */
+    /** When true, [observeGoals], [observeRecords] and [observeCompletions] fail, to exercise the error messages. */
     var failObserve = false
 
     /** When true, every write fails, to exercise the error messages. */
