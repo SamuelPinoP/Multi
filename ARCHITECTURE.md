@@ -1,8 +1,9 @@
 # Architecture
 
 Multi is a single-module Android app written in **Kotlin** with a **Jetpack
-Compose** UI and **Room** persistence. It is migrating, feature by feature, from
-"logic-in-the-Activity" toward a testable **MVVM + repository** architecture.
+Compose** UI and **Room** persistence, in a testable **MVVM + repository**
+architecture: Activities render state from ViewModels, and only repositories
+touch the database.
 
 ## Layers
 
@@ -71,6 +72,21 @@ An interface with two implementations:
 `RoomNotesRepository` injects its `CoroutineDispatcher` and a `now: () -> Long`
 clock so trash-retention logic is deterministic under test.
 
+### Note editor and notes trash
+
+The rest of Notes goes through the same repository:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `NoteEditorViewModel` | `NoteEditorActivity` | opening a note, saving it as you type and when you leave, deleting a note whose title and text were emptied, moving it to the trash, and the cursor and scroll positions it reopens at |
+| `NoteTrashViewModel` | `TrashbinActivity` | the trash: restore, delete forever, empty, and the 30-day purge before the list shows |
+
+The editor's text fields hold what you type and hand each change to
+`NoteEditorViewModel`, which saves the note one save at a time, so a new note
+is inserted once however fast you type. Each save runs in `NonCancellable`, so
+it finishes even if the screen closes meanwhile. A note opened from the trash
+is read-only, and nothing about it is saved.
+
 ### Events
 
 Events follow the same pattern. `EventsRepository` (`RoomEventsRepository`
@@ -131,20 +147,35 @@ this week's earlier days that were never marked as missed
 the database through Room `Flow`s, so a change made on another screen shows
 when you come back.
 
+### Home screen
+
+`MainActivity` gets `HomeViewModel`, which reads the Notes, Events and Weekly
+Goals repositories for the medallion: the number of notes, the events today and
+this week, Monday to Sunday (`summarizeEvents()`), and this week's goal days
+done (`summarizeGoals()`). The home screen's Notes button opens the last opened
+note (`lastOpenedNote()`), and when the app starts, `HomeViewModel` drops what
+has been in the notes and events trash for over 30 days. `LastNoteWidget` opens
+the last opened note through `NotesRepository` as well.
+
 ### Wiring — `ServiceLocator`
 
 A hand-rolled DI container. The app is small enough that Hilt/Dagger would add
 more build cost than value; the service locator still gives a single wiring
 point, and `setNotesRepository()`, `setEventsRepository()`,
 `setEventReminders()`, `setWeeklyGoalsRepository()` and
-`setWeeklyGoalsPreferences()` seams for instrumentation tests.
+`setWeeklyGoalsPreferences()` seams for instrumentation tests. It is the only
+code that opens the database (`EventDatabase.getInstance()`): screens,
+receivers and the widget all go through a repository.
 
 ## Testing strategy
 
 | Test | Type | What it proves |
 | --- | --- | --- |
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge |
-| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, trash copy + timestamp, 30-day retention purge |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages |
+| `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
+| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, trash copy + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore, delete forever, empty |
+| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note, the purge at start |
 | `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, saving new events, error messages |
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, trash copy + timestamp, restore, 30-day retention purge |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
@@ -161,11 +192,3 @@ point, and `setNotesRepository()`, `setEventsRepository()`,
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).
-
-## Legacy areas (not yet migrated)
-
-`NoteEditorActivity`, `TrashbinActivity`, the home screen (`MainActivity`,
-`HomeQuickActions`, `Medallion`) and `LastNoteWidget` still talk to
-`EventDatabase` directly. Notes, Events, Weekly Goals and the calendars show the
-pattern the rest of the app is moving to: extract a `*Repository` interface, put
-state + logic in a `*ViewModel`, leave the Activity as a renderer.
