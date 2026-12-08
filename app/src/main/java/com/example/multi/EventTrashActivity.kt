@@ -1,5 +1,6 @@
 package com.example.multi
 
+import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -11,33 +12,37 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toEntity
-import com.example.multi.data.toModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.components.GradientDangerButton
 import com.example.multi.ui.components.PrettyConfirmDialog
+import com.example.multi.ui.events.EventTrashMessage
+import com.example.multi.ui.events.EventTrashViewModel
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.openAddressInMaps
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Activity showing deleted events. */
 class EventTrashActivity : SegmentActivity("Trash") {
+    private val viewModel: EventTrashViewModel by viewModels {
+        EventTrashViewModel.factory(ServiceLocator.provideEventsRepository(this))
+    }
+
     @Composable
     override fun SegmentContent() {
         val context = LocalContext.current
-        val events = remember { mutableStateListOf<TrashedEvent>() }
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val events = uiState.events
         val scope = rememberCoroutineScope()
         val snackbarHostState = remember { SnackbarHostState() }
         var showConfirm by remember { mutableStateOf(false) }
 
-        LaunchedEffect(Unit) {
-            val dao = EventDatabase.getInstance(context).trashedEventDao()
-            val threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
-            withContext(Dispatchers.IO) { dao.deleteExpired(threshold) }
-            val stored = withContext(Dispatchers.IO) { dao.getEvents() }
-            events.clear(); events.addAll(stored.map { it.toModel() })
+        uiState.message?.let { message ->
+            LaunchedEffect(message) {
+                viewModel.consumeMessage()
+                // The screen's scope, not this effect's, so a newer message queues behind this one.
+                scope.launch { snackbarHostState.showSnackbar(message.text()) }
+            }
         }
 
         val primaryTint = MaterialTheme.colorScheme.primary
@@ -74,32 +79,8 @@ class EventTrashActivity : SegmentActivity("Trash") {
                     items = events,
                     deletedTime = { it.deleted },
                     cardModifier = { Modifier.fillMaxWidth() },
-                    onRestore = { event ->
-                        scope.launch {
-                            val db = EventDatabase.getInstance(context)
-                            withContext(Dispatchers.IO) {
-                                db.eventDao().insert(
-                                    Event(
-                                        title = event.title,
-                                        description = event.description,
-                                        date = event.date,
-                                        address = event.address
-                                    ).toEntity()
-                                )
-                                db.trashedEventDao().delete(event.toEntity())
-                            }
-                            events.remove(event)
-                            snackbarHostState.showSnackbar("Event restored.")
-                        }
-                    },
-                    onDelete = { event ->
-                        scope.launch {
-                            val dao = EventDatabase.getInstance(context).trashedEventDao()
-                            withContext(Dispatchers.IO) { dao.delete(event.toEntity()) }
-                            events.remove(event)
-                            snackbarHostState.showSnackbar("Deleted forever.")
-                        }
-                    }
+                    onRestore = viewModel::restore,
+                    onDelete = viewModel::deleteForever,
                 ) { event ->
                     Text(event.title, style = MaterialTheme.typography.titleMedium)
                     if (event.description.isNotBlank()) {
@@ -136,15 +117,17 @@ class EventTrashActivity : SegmentActivity("Trash") {
                 onCancel = { showConfirm = false },
                 onConfirm = {
                     showConfirm = false
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).trashedEventDao()
-                        withContext(Dispatchers.IO) { dao.deleteAll() }
-                        events.clear()
-                        snackbarHostState.showSnackbar("Trash cleared.")
-                    }
+                    viewModel.emptyTrash()
                 }
             )
         }
     }
+}
+
+private fun EventTrashMessage.text(): String = when (this) {
+    EventTrashMessage.Restored -> "Event restored."
+    EventTrashMessage.DeletedForever -> "Deleted forever."
+    EventTrashMessage.Emptied -> "Trash cleared."
+    is EventTrashMessage.Error -> text
 }
 

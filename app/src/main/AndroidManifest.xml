@@ -78,9 +78,6 @@
             android:name=".EventsActivity"
             android:screenOrientation="portrait" />
         <activity
-            android:name=".CreateEventActivity"
-            android:screenOrientation="portrait" />
-        <activity
             android:name=".NotesActivity"
             android:screenOrientation="portrait" />
         <activity

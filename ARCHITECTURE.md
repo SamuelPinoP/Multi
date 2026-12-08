@@ -71,11 +71,29 @@ An interface with two implementations:
 `RoomNotesRepository` injects its `CoroutineDispatcher` and a `now: () -> Long`
 clock so trash-retention logic is deterministic under test.
 
+### Events
+
+Events follow the same pattern. `EventsRepository` (`RoomEventsRepository`
+in the app, `FakeEventsRepository` in tests) owns the events and the events
+trash. Three ViewModels use it:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `EventsViewModel` | `EventsActivity` | the list, editing, moving to the trash, reminder times, attached notes |
+| `EventTrashViewModel` | `EventTrashActivity` | the trash: restore, delete forever, empty, and the 30-day purge before the list shows |
+| `CreateEventViewModel` | `CreateEventDialog`, which the Events list and the calendar screens share | saving a new event and its reminder; the event is kept only if its reminder can be scheduled |
+
+Reminders go through `EventReminders`, an interface over AlarmManager
+(`AlarmEventReminders`, which calls `NotificationScheduler.kt`), so the
+ViewModels are tested with `FakeEventReminders`. `BootReceiver` reschedules
+every reminder after a reboot with `EventReminders.rescheduleAll()`.
+
 ### Wiring — `ServiceLocator`
 
 A hand-rolled DI container. The app is small enough that Hilt/Dagger would add
 more build cost than value; the service locator still gives a single wiring
-point and a `setNotesRepository()` seam for instrumentation tests.
+point, and `setNotesRepository()`, `setEventsRepository()` and
+`setEventReminders()` seams for instrumentation tests.
 
 ## Testing strategy
 
@@ -83,6 +101,10 @@ point and a `setNotesRepository()` seam for instrumentation tests.
 | --- | --- | --- |
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, trash copy + timestamp, 30-day retention purge |
+| `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, saving new events, error messages |
+| `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, trash copy + timestamp, restore, 30-day retention purge |
+| `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
+| `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities |
 | `TrashedNoteDaoTest` | Robolectric + Room | DAO queries |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
@@ -92,8 +114,7 @@ All of the above run in CI on every push and pull request (`.github/workflows/ci
 
 ## Legacy areas (not yet migrated)
 
-`EventsActivity`, `WeeklyGoalsActivity`, `KizCalendarActivity` and
-`NoteEditorActivity` still talk to `EventDatabase` directly. The Notes feature is
-the reference implementation for the pattern the rest of the app is moving to:
-extract a `*Repository` interface, put state + logic in a `*ViewModel`, leave the
-Activity as a renderer.
+`WeeklyGoalsActivity`, `KizCalendarActivity` and `NoteEditorActivity` still talk
+to `EventDatabase` directly. Notes and Events show the pattern the rest of the
+app is moving to: extract a `*Repository` interface, put state + logic in a
+`*ViewModel`, leave the Activity as a renderer.
