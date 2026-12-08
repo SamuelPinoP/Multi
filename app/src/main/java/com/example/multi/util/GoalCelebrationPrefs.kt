@@ -1,8 +1,8 @@
 package com.example.multi.util
 
 import android.content.Context
-import android.os.Build
-import androidx.annotation.RequiresApi
+import androidx.core.content.edit
+import com.example.multi.startOfWeek
 import java.time.LocalDate
 
 /**
@@ -13,34 +13,22 @@ object GoalCelebrationPrefs {
     private const val PREFS_NAME = "weekly_goals_prefs"
     private const val KEY_LAST_CELEBRATED_WEEK_START = "last_celebrated_week_start"
 
-    @RequiresApi(Build.VERSION_CODES.O)
-    private fun sundayStart(date: LocalDate = LocalDate.now()): LocalDate {
-        // dayOfWeek.value: Mon=1..Sun=7  → %7 turns Sun into 0
-        val shift = (date.dayOfWeek.value % 7).toLong()
-        return date.minusDays(shift)
-    }
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    @RequiresApi(Build.VERSION_CODES.O)
-    private fun currentWeekToken(): String = sundayStart().toString() // ISO yyyy-MM-dd for Sunday
+    /** ISO yyyy-MM-dd of the Sunday that starts [today]'s week. */
+    private fun weekToken(today: LocalDate): String = startOfWeek(today).toString()
 
-    /** True if the stored Sunday equals *this* week’s Sunday (i.e., already activated). */
-    @RequiresApi(Build.VERSION_CODES.O)
-    fun isActive(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val last = prefs.getString(KEY_LAST_CELEBRATED_WEEK_START, null)
-        return last == currentWeekToken()
-    }
+    /** True if the stored Sunday equals [today]'s week's Sunday (i.e., already activated). */
+    fun isActive(context: Context, today: LocalDate): Boolean =
+        prefs(context).getString(KEY_LAST_CELEBRATED_WEEK_START, null) == weekToken(today)
 
-    /** Mark the current week as “celebration active”. */
-    @RequiresApi(Build.VERSION_CODES.O)
-    fun activateForCurrentWeek(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_LAST_CELEBRATED_WEEK_START, currentWeekToken()).apply()
+    /** Mark [today]'s week as “celebration active”. */
+    fun activateForCurrentWeek(context: Context, today: LocalDate) {
+        prefs(context).edit { putString(KEY_LAST_CELEBRATED_WEEK_START, weekToken(today)) }
     }
 
     /** Optional: clear the flag (handy for testing). */
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().remove(KEY_LAST_CELEBRATED_WEEK_START).apply()
+        prefs(context).edit { remove(KEY_LAST_CELEBRATED_WEEK_START) }
     }
 }
