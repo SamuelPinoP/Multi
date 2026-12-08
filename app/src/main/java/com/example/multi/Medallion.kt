@@ -53,8 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import com.example.multi.data.EventEntity
-import com.example.multi.data.toModel
+import com.example.multi.ui.home.HomeUiState
 import com.example.multi.util.LastCalendarPreferences
 import kotlin.math.cos
 import kotlin.math.min
@@ -62,18 +61,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableIntStateOf
-import com.example.multi.data.EventDatabase
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
-import java.time.temporal.TemporalAdjusters
-import java.util.Locale
 
 /** Motion tuning */
 private object Motion {
@@ -148,19 +139,6 @@ private data class SegmentDefinition(
     val color: Color
 )
 
-private data class EventSummary(
-    val todayCount: Int = 0,
-    val weekCount: Int = 0
-)
-
-private data class WeeklyGoalSliceSummary(
-    val completed: Int = 0,
-    val total: Int = 0
-) {
-    val cappedCompleted: Int = completed.coerceAtMost(total)
-    val percent: Int = if (total <= 0) 0 else (cappedCompleted * 100) / total
-}
-
 private fun nextRandomResId(current: Int, options: IntArray): Int {
     if (options.isEmpty()) return current
     if (options.size == 1) return options[0]
@@ -169,43 +147,6 @@ private fun nextRandomResId(current: Int, options: IntArray): Int {
         candidate = options.random()
     }
     return candidate
-}
-
-private fun summarizeEvents(events: List<EventEntity>): EventSummary {
-    val today = LocalDate.now()
-    val todayDay = today.dayOfWeek
-    val startOfWeek = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    val endOfWeek = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
-    var todayCount = 0
-    var weekCount = 0
-
-    events.forEach { entity ->
-        val rawDate = entity.date?.trim().orEmpty()
-        if (rawDate.isEmpty()) return@forEach
-
-        if (rawDate.startsWith("Every", ignoreCase = true)) {
-            val normalized = rawDate.lowercase(Locale.ENGLISH)
-            val matchingDays = DayOfWeek.values().filter { day ->
-                val name = day.getDisplayName(TextStyle.FULL, Locale.ENGLISH).lowercase(Locale.ENGLISH)
-                normalized.contains(name)
-            }
-            if (matchingDays.contains(todayDay)) {
-                todayCount += 1
-            }
-            weekCount += matchingDays.size
-        } else {
-            val parsed = runCatching { LocalDate.parse(rawDate) }.getOrNull()
-            if (parsed != null) {
-                if (parsed == today) {
-                    todayCount += 1
-                }
-                if (!parsed.isBefore(startOfWeek) && !parsed.isAfter(endOfWeek)) {
-                    weekCount += 1
-                }
-            }
-        }
-    }
-    return EventSummary(todayCount = todayCount, weekCount = weekCount)
 }
 
 /** Animated backdrop (soft blobs) */
@@ -361,6 +302,7 @@ private fun DrawScope.drawSingleImageSlice(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Medallion(
+    uiState: HomeUiState,
     modifier: Modifier = Modifier,
     onSegmentClick: (MedallionSegment) -> Unit = {}
 ) {
@@ -381,27 +323,9 @@ fun Medallion(
     val eventsContentColor = contentColorFor(eventsDef.color)
     val weeklyGoalsDef = defs.getValue(MedallionSegment.WEEKLY_GOALS)
     val weeklyGoalsContentColor = contentColorFor(weeklyGoalsDef.color)
-    val appContext = remember(context) { context.applicationContext }
-    val database = remember(appContext) { EventDatabase.getInstance(appContext) }
-    val notesCountFlow = remember(database) { database.noteDao().observeCount() }
-    val notesCount by notesCountFlow.collectAsState(initial = 0)
-    val eventSummaryFlow = remember(database) {
-        database.eventDao().observeEvents().map(::summarizeEvents)
-    }
-    val eventSummary by eventSummaryFlow.collectAsState(initial = EventSummary())
-    val weeklyGoalsFlow = remember(database) { database.weeklyGoalDao().observeGoals() }
-    val weeklyGoals by weeklyGoalsFlow.collectAsState(initial = emptyList())
-    val weeklyGoalsSummary = remember(weeklyGoals) {
-        var completed = 0
-        var total = 0
-        weeklyGoals.map { it.toModel() }.forEach { goal ->
-            val frequency = goal.frequency.coerceAtLeast(0)
-            val done = goal.dayStates.count { it == 'C' }.coerceAtMost(frequency)
-            completed += done
-            total += frequency
-        }
-        WeeklyGoalSliceSummary(completed = completed, total = total)
-    }
+    val notesCount = uiState.notesCount
+    val eventSummary = uiState.events
+    val weeklyGoalsSummary = uiState.goals
     val calendarDef = defs.getValue(MedallionSegment.CALENDAR)
     val calendarContentColor = contentColorFor(calendarDef.color)
     val today = LocalDate.now()
@@ -737,7 +661,10 @@ fun Medallion(
 
 /** Whole screen scaffold */
 @Composable
-fun MedallionScreen() {
+fun MedallionScreen(
+    uiState: HomeUiState,
+    lastOpenedNote: suspend () -> Note?,
+) {
     val context = LocalContext.current
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -758,7 +685,7 @@ fun MedallionScreen() {
                     .weight(1f), // medallion takes most space
                 contentAlignment = Alignment.Center
             ) {
-                Medallion { segment ->
+                Medallion(uiState = uiState) { segment ->
                     when (segment) {
                         MedallionSegment.NOTES -> {
                             context.startActivity(Intent(context, NotesActivity::class.java))
@@ -785,6 +712,7 @@ fun MedallionScreen() {
             // Bump this spacer value up/down to move the quick action bar further from or closer to the medallion.
             //Spacer(Modifier.height(70.dp))
             HomeQuickActions(
+                lastOpenedNote = lastOpenedNote,
                 modifier = Modifier
                     .fillMaxWidth()
                     // Adjust this padding to control how close the buttons sit to the screen edges.

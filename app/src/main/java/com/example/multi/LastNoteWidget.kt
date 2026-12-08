@@ -6,8 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toModel
+import com.example.multi.di.ServiceLocator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,10 +33,8 @@ class LastNoteWidget : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == ACTION_OPEN) {
             CoroutineScope(Dispatchers.IO).launch {
-                val dao = EventDatabase.getInstance(context).noteDao()
-                val entity = dao.getNotes().firstOrNull()
-                if (entity != null) {
-                    val note = entity.toModel()
+                val note = ServiceLocator.provideNotesRepository(context).getNotes().firstOrNull()
+                if (note != null) {
                     val openIntent = Intent(context, NoteEditorActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
                         putExtra(EXTRA_NOTE_ID, note.id)

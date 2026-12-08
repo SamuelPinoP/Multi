@@ -70,6 +70,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   done are worked out by plain functions, tested across month and year
   boundaries. Nothing changes on screen, except that both calendars now follow
   the database: a change made on another screen shows when you come back.
+* **The note editor, the notes trash, the home screen and the widget read and
+  write through repositories and ViewModels** (#731), like the rest of the app,
+  so only `ServiceLocator` opens the database. `NoteEditorViewModel` saves the
+  note one save at a time, so a new note is inserted once however fast you
+  type, and each save finishes even if the screen closes meanwhile.
+  `NoteTrashViewModel` owns the notes trash, and `HomeViewModel` the home
+  screen's counts, its Notes button and the 30-day purge at start. Nothing
+  changes on screen.
 * **Notes list and Note editor redesigned** to a portfolio finish; every other
   screen (except the home screen) inherits the new theme automatically.
 * The **home screen keeps its original design** — layout, "sophisticated"

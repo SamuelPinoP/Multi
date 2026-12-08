@@ -9,14 +9,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.activity.viewModels
 import androidx.compose.material.Scaffold
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.home.HomeViewModel
 import com.example.multi.ui.theme.LegacyMultiTheme
-import androidx.lifecycle.lifecycleScope
-import com.example.multi.data.EventDatabase
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Main entry point of the application.
@@ -26,26 +26,28 @@ import kotlinx.coroutines.withContext
  */
 
 class MainActivity : ComponentActivity() {
+    // Also drops what has been in the notes and events trash for over 30 days.
+    private val viewModel: HomeViewModel by viewModels {
+        HomeViewModel.factory(
+            notesRepository = ServiceLocator.provideNotesRepository(this),
+            eventsRepository = ServiceLocator.provideEventsRepository(this),
+            weeklyGoalsRepository = ServiceLocator.provideWeeklyGoalsRepository(this),
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        lifecycleScope.launch {
-            val db = EventDatabase.getInstance(this@MainActivity)
-            val threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
-            withContext(Dispatchers.IO) {
-                db.trashedNoteDao().deleteExpired(threshold)
-                db.trashedEventDao().deleteExpired(threshold)
-            }
-        }
         scheduleDailyActivityReminder(this)
         enableEdgeToEdge()
         setContent {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             LegacyMultiTheme(darkTheme = ThemePreferences.isDarkTheme(this)) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     contentWindowInsets = WindowInsets.safeDrawing
                 ) { innerPadding ->
                     Box(modifier = Modifier.padding(innerPadding)) {
-                        MedallionScreen()
+                        MedallionScreen(uiState = uiState, lastOpenedNote = viewModel::lastOpenedNote)
                     }
                 }
             }
