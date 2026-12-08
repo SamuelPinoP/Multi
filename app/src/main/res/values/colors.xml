@@ -3,9 +3,9 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <!-- Window background shown during cold start, before Compose draws.
-         Matches colorScheme.background so there is no flash. -->
-    <color name="brand_background_light">#FFFCF8FF</color>
-    <color name="brand_background_dark">#FF131318</color>
-    <!-- Toast surface — a dark neutral that reads on both themes. -->
-    <color name="brand_toast">#FF2A2933</color>
+         Matches MultiTheme's canvas so there is no flash. -->
+    <color name="brand_background_light">#FFF6F8F7</color>
+    <color name="brand_background_dark">#FF0A0F0E</color>
+    <!-- Toast surface: the dark theme's raised color, which reads on both themes. -->
+    <color name="brand_toast">#FF202B2A</color>
 </resources>

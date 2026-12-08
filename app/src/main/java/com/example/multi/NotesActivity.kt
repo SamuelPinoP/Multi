@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +34,7 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -60,6 +60,7 @@ import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.components.MonogramAvatar
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.Pill
+import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.notes.NotesViewModel
 import com.example.multi.ui.theme.MultiTheme
@@ -85,7 +86,6 @@ class NotesActivity : SegmentActivity("Notes") {
     override fun SegmentContent() {
         val context = LocalContext.current
         val spacing = MultiTheme.spacing
-        val notesAccent = MultiTheme.extended.notes
 
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val notes = uiState.notes
@@ -131,7 +131,7 @@ class NotesActivity : SegmentActivity("Notes") {
         Box(modifier = Modifier.fillMaxSize()) {
             if (uiState.isEmpty) {
                 EmptyState(
-                    animation = R.raw.notebook,
+                    icon = Icons.Outlined.Description,
                     title = "No notes yet",
                     subtitle = "Capture a thought, a list, or a whole draft. Everything you write here stays on your device.",
                     actionLabel = "New note",
@@ -209,7 +209,7 @@ class NotesActivity : SegmentActivity("Notes") {
                                 note = note,
                                 selectionMode = selectionMode,
                                 selected = selected,
-                                accentContainer = notesAccent.container,
+                                accentContainer = MultiTheme.colors.sunken,
                                 onAccentContainer = MaterialTheme.colorScheme.onSurface,
                                 isFileAttachment = isFileAttachment,
                                 isEventAttachment = isEventAttachment,
@@ -402,9 +402,8 @@ private fun NoteRow(
                     Pill(
                         text = "Event",
                         icon = Icons.Default.Link,
-                        accent = MultiTheme.extended.events.container,
-                        onAccent = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.clickable(onClick = onOpenEvent),
+                        tone = PillTone.Accent,
+                        onClick = onOpenEvent,
                     )
                 } else if (wordCount > 0) {
                     Pill(text = pluralWords(wordCount))

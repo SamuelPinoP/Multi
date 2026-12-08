@@ -6,7 +6,7 @@ This file is the spec.
 
 - The pictures in [`docs/design/screens/`](docs/design/screens) are drawn from it.
 - Every piece of the redesign is built from it.
-- Screens that haven't been rebuilt yet still use the old theme (indigo, Space Grotesk and Inter) in `ui/theme/` and `ui/components/`. [#768](https://github.com/SamuelPinoP/Multi/issues/768) moves the theme to the colors and type below.
+- The theme in `ui/theme/` and the shared components in `ui/components/` use the colors, type and shapes below ([#768](https://github.com/SamuelPinoP/Multi/issues/768)). Screens keep today's layouts until their own piece of the redesign rebuilds them.
 
 ## Principles
 
@@ -77,7 +77,7 @@ In Phase 1 the bar adds tasks on the phone alone. Its placeholder says so: "Add 
 
 ## Color
 
-These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/app/globals.css), unchanged. In code they become named colors in `MultiTheme` (#768).
+These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/app/globals.css), unchanged. In code they are named colors in `Color.kt`, read as `MultiTheme.colors.accent`; a name loses its dash, so `accent-soft` is `accentSoft`.
 
 | Token | Light | Dark | Used for |
 |---|---|---|---|
@@ -110,11 +110,15 @@ Material 3 components take their roles from these tokens:
 - `outline` is `muted`, and `outlineVariant` is `line`.
 - `error` is `danger`, and `errorContainer` is `danger-soft`.
 
+The roles not listed follow the same idea, and `Theme.kt` says how. Multi has one accent, so `secondary` and `tertiary` repeat `primary`.
+
 Dynamic color, which takes colors from the wallpaper, stays off, so Multi looks the same on every phone. The theme follows the phone's light or dark setting unless the person picks one in Settings or with the menu's switch.
 
 ## Type
 
-Everything is set in Geist. Geist Mono is for numbers that line up: counts, start and reminder times, and stats. Both are variable fonts under the SIL Open Font License, bundled with the app (#768), as on AI Multi. Sizes are in sp, so they grow with the phone's font size.
+Everything is set in Geist. Geist Mono is for numbers that line up: counts, start and reminder times, and stats. Both are variable fonts under the SIL Open Font License, bundled with the app as on AI Multi: the Latin files AI Multi serves, in `res/font`, with the license in `assets/licenses/`. Sizes are in sp, so they grow with the phone's font size.
+
+In code each style below is a named style, such as `MultiTheme.typography.pageTitle`, and Material 3's type roles are set from them (`Type.kt`).
 
 | Style | Size / line height | Weight | Used for |
 |---|---|---|---|
@@ -199,7 +203,7 @@ Each of today's 13 activities, and the piece of #754 that moves it.
 
 ## Accessibility
 
-**Contrast.** Every text and icon color pair meets WCAG AA in both themes: 4.5:1 for text, and 3:1 for icons and the edges of controls. Hairlines (`line`) only separate things and are never a control's only edge. The ratios below were computed from the tokens with the WCAG 2 formula, and #768 adds a test that keeps them checked.
+**Contrast.** Every text and icon color pair meets WCAG AA in both themes: 4.5:1 for text, and 3:1 for icons and the edges of controls. Hairlines (`line`) only separate things and are never a control's only edge. The ratios below were computed from the tokens with the WCAG 2 formula. `DesignTokensTest` reads this table and the Color table, and fails when the code's colors differ from them, a pair falls below what it needs, or a ratio here is out of date.
 
 | Pair | Used for | Light | Dark | Needs |
 |---|---|---|---|---|
@@ -266,6 +270,9 @@ Each of today's 13 activities, and the piece of #754 that moves it.
 | `DESIGN.md` | This spec |
 | `docs/design/screens/` | The four screen sheets, in light and dark |
 | `docs/design/mockups/` | The HTML, CSS and script that draw them, and `render.sh` |
-| `app/src/main/java/com/example/multi/ui/theme/` | The theme in code: colors, type, shapes, spacing and motion. It keeps the old look until #768. |
+| `app/src/main/java/com/example/multi/ui/theme/` | The theme in code: colors, type, shapes, spacing and motion |
+| `app/src/main/res/font/` | Geist and Geist Mono |
+| `app/src/main/assets/licenses/Geist-OFL.txt` | Their SIL Open Font License, which ships in the app |
+| `app/src/test/java/com/example/multi/ui/theme/DesignTokensTest.kt` | Checks the code's colors against this file |
 | `app/src/main/java/com/example/multi/ui/components/` | The shared components, such as `MultiCard`, `Pill`, `SectionHeader` and `EmptyState` |
 | `app/src/main/java/com/example/multi/ui/theme/LegacyTheme.kt` | The medallion's own theme, until #758 removes the medallion |

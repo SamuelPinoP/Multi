@@ -53,6 +53,7 @@ import com.airbnb.lottie.compose.rememberLottieComposition
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.toEntity
 import com.example.multi.data.toModel
+import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.GoalCelebrationPrefs
 import com.example.multi.util.MindsetPrefs
 import com.example.multi.util.capitalizeSentences
@@ -77,6 +78,7 @@ import org.burnoutcrew.reorderable.ReorderableItem
 import org.burnoutcrew.reorderable.detectReorderAfterLongPress
 import org.burnoutcrew.reorderable.rememberReorderableLazyListState
 import org.burnoutcrew.reorderable.reorderable
+import com.example.multi.ui.components.optionButtonColors
 
 const val EXTRA_GOAL_ID = "extra_goal_id"
 
@@ -985,7 +987,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "No goals yet",
-                    style = MaterialTheme.typography.bodyLarge.copy(color = Color.Gray, fontSize = 18.sp)
+                    style = MaterialTheme.typography.bodyLarge.copy(color = MultiTheme.colors.muted, fontSize = 18.sp)
                 )
             }
         }
@@ -1254,14 +1256,9 @@ private fun WeeklyGoalDialog(
                             else -> "$i Times a Week"
                         }
                         val selected = frequency == i
-                        val selectedColor = MaterialTheme.colorScheme.primary
-                        val unselectedColor = MaterialTheme.colorScheme.surfaceVariant
-
                         Button(
                             onClick = { frequency = i },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selected) selectedColor else unselectedColor
-                            ),
+                            colors = optionButtonColors(selected = selected),
                             modifier = Modifier.padding(end = 8.dp)
                         ) { Text(text) }
                     }

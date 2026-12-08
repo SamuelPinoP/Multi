@@ -1,132 +1,139 @@
 package com.example.multi.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.example.multi.R
 
-/**
- * Multi type system.
+/*
+ * Multi's type, as on AI Multi: Geist for everything, and Geist Mono for
+ * numbers that line up (counts, start and reminder times, and stats).
  *
- * Two typefaces, bundled as variable fonts:
- *
- *  - **Space Grotesk** — the display/branding voice. Geometric, slightly quirky,
- *    tight. Used for the wordmark, screen titles and big numbers.
- *  - **Inter** — the workhorse. Exceptional legibility at small sizes and in
- *    dense lists; used for everything the user reads or writes.
- *
- * Weights are pulled from the variable axis via [FontVariation] so a single
- * ~130 KB / ~875 KB file covers the whole scale.
+ * Both are variable fonts, one file each in res/font, with every weight drawn
+ * from the weight axis. They are the Latin subsets AI Multi serves, converted
+ * from WOFF2 to TTF; other scripts fall back to the phone's font. Their SIL
+ * Open Font License ships in the app as assets/licenses/Geist-OFL.txt.
  */
 
-@OptIn(ExperimentalTextApi::class)
-private fun grotesk(weight: Int) = Font(
-    R.font.space_grotesk,
-    weight = FontWeight(weight),
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
-)
+/** The weights DESIGN.md uses: 400 for body text up to 700 for the selected tab. */
+private val Weights = listOf(400, 500, 550, 600, 650, 700)
 
 @OptIn(ExperimentalTextApi::class)
-private fun inter(weight: Int) = Font(
-    R.font.inter,
-    weight = FontWeight(weight),
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+private fun variableFamily(resId: Int) = FontFamily(
+    Weights.map { weight ->
+        Font(
+            resId,
+            weight = FontWeight(weight),
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+        )
+    },
 )
 
-val SpaceGrotesk = FontFamily(
-    grotesk(400),
-    grotesk(500),
-    grotesk(600),
-    grotesk(700),
-)
+val Geist = variableFamily(R.font.geist)
+val GeistMono = variableFamily(R.font.geist_mono)
 
-val Inter = FontFamily(
-    inter(400),
-    inter(500),
-    inter(600),
-    inter(700),
-)
-
-private val TightHeadline = LineHeightStyle(
+/** Text sits in the middle of its line height, as in CSS, and keeps the space above and below. */
+private val CenteredLines = LineHeightStyle(
     alignment = LineHeightStyle.Alignment.Center,
     trim = LineHeightStyle.Trim.None,
 )
 
-/**
- * Material 3 type scale, re-voiced for Multi.
- *
- * Display + headline + title roles use Space Grotesk with negative tracking for
- * a modern, condensed feel; body + label roles use Inter with the slightly open
- * tracking that keeps it readable on device.
- */
-val Typography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold,
-        fontSize = 52.sp, lineHeight = 56.sp, letterSpacing = (-1.0).sp,
-        lineHeightStyle = TightHeadline,
-    ),
-    displayMedium = TextStyle(
-        fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold,
-        fontSize = 40.sp, lineHeight = 46.sp, letterSpacing = (-0.5).sp,
-        lineHeightStyle = TightHeadline,
-    ),
-    displaySmall = TextStyle(
-        fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold,
-        fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp,
-        lineHeightStyle = TightHeadline,
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.25).sp,
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold,
-        fontSize = 23.sp, lineHeight = 30.sp, letterSpacing = (-0.25).sp,
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = SpaceGrotesk, fontWeight = FontWeight.Medium,
-        fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = 0.sp,
-    ),
-    titleLarge = TextStyle(
-        fontFamily = SpaceGrotesk, fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = 0.sp,
-    ),
-    titleMedium = TextStyle(
-        fontFamily = Inter, fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = 0.1.sp,
-    ),
-    titleSmall = TextStyle(
-        fontFamily = Inter, fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp,
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = Inter, fontWeight = FontWeight.Normal,
-        fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = Inter, fontWeight = FontWeight.Normal,
-        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.2.sp,
-    ),
-    bodySmall = TextStyle(
-        fontFamily = Inter, fontWeight = FontWeight.Normal,
-        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp,
-    ),
-    labelLarge = TextStyle(
-        fontFamily = Inter, fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp,
-    ),
-    labelMedium = TextStyle(
-        fontFamily = Inter, fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = Inter, fontWeight = FontWeight.Medium,
-        fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp,
-    ),
+private fun style(
+    weight: Int,
+    size: Float,
+    lineHeight: Float,
+    tracking: Float = 0f,
+    family: FontFamily = Geist,
+) = TextStyle(
+    fontFamily = family,
+    fontWeight = FontWeight(weight),
+    fontSize = size.sp,
+    lineHeight = lineHeight.sp,
+    letterSpacing = tracking.em,
+    lineHeightStyle = CenteredLines,
 )
+
+/**
+ * The type scale in DESIGN.md, one named style per row: `MultiTheme.typography.pageTitle`.
+ * Sizes are in sp, so they grow with the phone's font size.
+ */
+@Immutable
+data class MultiTypography(
+    /** Home's "Good morning": 31 / 38, 650. */
+    val greeting: TextStyle = style(650, 31f, 38f, tracking = -0.025f),
+    /** Tasks, Calendar, Notes and the other pages' titles: 28 / 34, 650. */
+    val pageTitle: TextStyle = style(650, 28f, 34f, tracking = -0.02f),
+    /** A note's title: 26 / 32, 650. */
+    val noteTitle: TextStyle = style(650, 26f, 32f, tracking = -0.015f),
+    /** A task or event in its sheet: 22 / 30, 650. */
+    val itemTitle: TextStyle = style(650, 22f, 30f, tracking = -0.015f),
+    /** Card headers and event titles: 15 / 22, 600. */
+    val cardTitle: TextStyle = style(600, 15f, 22f),
+    /** Rows and paragraphs: 15 / 22. */
+    val body: TextStyle = style(400, 15f, 22f),
+    /** A task's title in a list: 15.5 / 21. */
+    val rowTitle: TextStyle = style(400, 15.5f, 21f),
+    /** Due dates, places, reminders and other details: 13 / 18. */
+    val secondary: TextStyle = style(400, 13f, 18f),
+    /** Chips and notes under a sheet: 12.5 / 17. */
+    val small: TextStyle = style(400, 12.5f, 17f),
+    /** Section labels such as OVERDUE and MINDSET, set in capitals: 11 / 16, 650. */
+    val label: TextStyle = style(650, 11f, 16f, tracking = 0.07f),
+    /** The tabs: 11.5 / 16, 500, and 700 when selected. */
+    val tabLabel: TextStyle = style(500, 11.5f, 16f),
+    /** Start and reminder times and counts, in Geist Mono: 12.5 / 18, 500. */
+    val numbers: TextStyle = style(500, 12.5f, 18f, family = GeistMono),
+    /** Stats, in Geist Mono: 26 / 32, 600. */
+    val stat: TextStyle = style(600, 26f, 32f, family = GeistMono),
+)
+
+internal val DefaultMultiTypography = MultiTypography()
+
+val LocalMultiTypography = staticCompositionLocalOf { DefaultMultiTypography }
+
+/**
+ * Material 3's type roles, set from the named styles so that Material's own
+ * components (buttons, fields, dialogs, menus) follow DESIGN.md too:
+ *
+ *  | Role                      | Style                                        |
+ *  |---------------------------|----------------------------------------------|
+ *  | display (all three)       | greeting, the largest style                  |
+ *  | headlineLarge             | pageTitle                                    |
+ *  | headlineMedium            | noteTitle                                    |
+ *  | headlineSmall, titleLarge | itemTitle (dialog and app bar titles)        |
+ *  | titleMedium, titleSmall   | cardTitle                                    |
+ *  | labelLarge                | cardTitle (buttons, menu items and chips)    |
+ *  | bodyLarge                 | body (also the text typed into fields)       |
+ *  | bodyMedium                | secondary                                    |
+ *  | bodySmall                 | small                                        |
+ *  | labelMedium               | tabLabel                                     |
+ *  | labelSmall                | label                                        |
+ */
+internal fun MultiTypography.toMaterialTypography() = Typography(
+    displayLarge = greeting,
+    displayMedium = greeting,
+    displaySmall = greeting,
+    headlineLarge = pageTitle,
+    headlineMedium = noteTitle,
+    headlineSmall = itemTitle,
+    titleLarge = itemTitle,
+    titleMedium = cardTitle,
+    titleSmall = cardTitle,
+    bodyLarge = body,
+    bodyMedium = secondary,
+    bodySmall = small,
+    labelLarge = cardTitle,
+    labelMedium = tabLabel,
+    labelSmall = label,
+)
+
+val Typography = DefaultMultiTypography.toMaterialTypography()

@@ -9,16 +9,20 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 * **House rules** for people and AI agents in `AGENTS.md` (loaded by
   `CLAUDE.md`), and bug, feature, chore and epic issue templates adapted from
   AI Multi.
-* **Design system** (`ui/theme/` + `ui/components/`), documented in `DESIGN.md`.
-  * Full Material 3 light **and** dark colour schemes generated from a single
-    indigo brand seed (`#4C3BCF`), plus extended `success` / `warning` roles and
-    four per-feature "segment" accents.
-  * Bundled variable-font pairing — **Space Grotesk** (display) + **Inter**
-    (body) — with the M3 type scale re-voiced around them.
-  * Rounded shape scale, an 8-pt spacing scale (`MultiTheme.spacing`), and
-    motion tokens (`MultiMotion`).
+* **Design system** (`ui/theme/` + `ui/components/`), documented in `DESIGN.md`,
+  in AI Multi's look (#768).
+  * AI Multi's teal colors in light and dark as named colors
+    (`MultiTheme.colors`), with Material 3's roles set from them. Colors never
+    come from the wallpaper.
+  * **Geist** and **Geist Mono**, bundled as variable fonts with their SIL Open
+    Font License, in DESIGN.md's type scale (`MultiTheme.typography`). They
+    replace Space Grotesk and Inter and take 0.46 MB less in the APK.
+  * Corners of 8, 12, 16 and 24 dp, an 8-pt spacing scale
+    (`MultiTheme.spacing`), and motion tokens (`MultiMotion`).
   * Reusable components: `MultiCard`, `Pill`, `SectionHeader`, `EmptyState`,
     `MonogramAvatar`, `StatValue`.
+  * `DesignTokensTest` checks the colors, Material's roles and every contrast
+    pair against `DESIGN.md`.
 * One-tap light/dark toggle in every screen's app bar.
 * **Room schema export and migration tests.** Each database version's schema
   is committed under `app/schemas/`, and `EventDatabaseMigrationTest` proves that
@@ -32,8 +36,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   in #755: AI Multi's phone layout, its teal colors and its Geist type. It
   covers navigation, the AI bar's states, the rules, color, type, shapes,
   motion, components, where today's 13 screens go, and accessibility, with
-  mockups of every screen in light and dark in `docs/design/screens/`. The
-  app's code keeps the old theme until #768.
+  mockups of every screen in light and dark in `docs/design/screens/`.
 * **CI is four checks instead of one**: unit tests, Android Lint, the debug
   build and the emulator tests, each reported on its own on the pull request.
   Each run's summary lists the test results and new lint findings and links the
@@ -52,8 +55,8 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   design system.
 * App bar flattened (no drop shadow / corner clip); cold-start window
   background now matches the Compose canvas so there is no colour flash.
-* `MultiTheme` defaults to the brand palette instead of dynamic colour (the
-  dynamic-colour hook is retained for a future setting).
+* `MultiTheme` never uses dynamic colour, so Multi looks the same on every
+  phone.
 * **MVVM + repository architecture for the Notes feature.**
   * `NotesRepository` interface with a Room-backed implementation
     (`RoomNotesRepository`) and an in-memory `FakeNotesRepository` for tests.
@@ -77,6 +80,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* Text that was hard to read, mostly in dark, now takes the theme's colors:
+  event addresses, "Note attached", "No events yet" and "No goals yet", the
+  days on Weekly goals and Past weeks, and the choices that aren't selected in
+  the event and goal dialogs (#768).
 * `TextMetricsTest.urlsEmojisAndPunctuation_notOverCounted` was asserting an
   impossible count and failed the whole `testDebugUnitTest` task; the metric and
   its expectations are now consistent.
