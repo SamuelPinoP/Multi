@@ -12,16 +12,6 @@
             column="18"/>
     </issue>
 
-    <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
-        errorLine1="                        &quot;Notification Time: ${String.format(&quot;%02d:%02d&quot;, hour, minute)}&quot;"
-        errorLine2="                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/example/multi/CreateEventActivity.kt"
-            line="283"
-            column="47"/>
-    </issue>
 
     <issue
         id="DefaultLocale"
@@ -276,16 +266,6 @@
             column="13"/>
     </issue>
 
-    <issue
-        id="LockedOrientationActivity"
-        message="Expecting `android:screenOrientation=&quot;unspecified&quot;` or `&quot;fullSensor&quot;` for this activity so the user can use the application in any orientation and provide a great experience on Chrome OS devices"
-        errorLine1="            android:screenOrientation=&quot;portrait&quot; />"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/AndroidManifest.xml"
-            line="82"
-            column="13"/>
-    </issue>
 
     <issue
         id="LockedOrientationActivity"
@@ -430,16 +410,6 @@
             column="13"/>
     </issue>
 
-    <issue
-        id="DiscouragedApi"
-        message="Should not restrict activity to fixed orientation. This may not be suitable for different form factors, causing the app to be letterboxed."
-        errorLine1="            android:screenOrientation=&quot;portrait&quot; />"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/AndroidManifest.xml"
-            line="82"
-            column="13"/>
-    </issue>
 
     <issue
         id="DiscouragedApi"
@@ -565,16 +535,6 @@
             column="1"/>
     </issue>
 
-    <issue
-        id="ObsoleteSdkInt"
-        message="Unnecessary; `SDK_INT` is always >= 26"
-        errorLine1="                        selectedDate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {"
-        errorLine2="                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/example/multi/CreateEventActivity.kt"
-            line="362"
-            column="44"/>
-    </issue>
 
     <issue
         id="ObsoleteSdkInt"
