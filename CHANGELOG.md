@@ -53,6 +53,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   `CreateEventViewModel` hold the screens' state and logic, with JVM tests
   against fakes and Robolectric tests for Room and the alarms. Nothing changes
   on screen. The unused `CreateEventActivity` is removed.
+* **AI agents stay quiet while they work** (#779): `AGENTS.md` now says to
+  write nothing between steps, except to report a blocker, and to answer
+  status nudges in a few words.
 * **Weekly Goals read and write through a repository and ViewModels** (#729),
   like Events. `WeeklyGoalsRepository` owns the goals, their past weeks and the
   days they were done, `WeeklyGoalsPreferences` holds what the screen keeps
