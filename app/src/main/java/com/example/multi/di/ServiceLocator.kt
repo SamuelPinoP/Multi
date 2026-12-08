@@ -8,6 +8,10 @@ import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
+import com.example.multi.data.RoomWeeklyGoalsRepository
+import com.example.multi.data.SharedWeeklyGoalsPreferences
+import com.example.multi.data.WeeklyGoalsPreferences
+import com.example.multi.data.WeeklyGoalsRepository
 
 /**
  * Minimal dependency-injection container.
@@ -15,8 +19,9 @@ import com.example.multi.data.RoomNotesRepository
  * The app is small enough that a hand-rolled service locator buys the main
  * benefit of a DI framework — a single wiring point and swappable
  * implementations in tests — without the Hilt/Dagger build cost. Overrides
- * (see [setNotesRepository], [setEventsRepository] and [setEventReminders])
- * let instrumentation tests substitute fakes.
+ * (see [setNotesRepository], [setEventsRepository], [setEventReminders],
+ * [setWeeklyGoalsRepository] and [setWeeklyGoalsPreferences]) let
+ * instrumentation tests substitute fakes.
  */
 object ServiceLocator {
 
@@ -34,6 +39,15 @@ object ServiceLocator {
 
     @Volatile
     private var eventRemindersOverride: EventReminders? = null
+
+    @Volatile
+    private var weeklyGoalsRepositoryOverride: WeeklyGoalsRepository? = null
+
+    @Volatile
+    private var weeklyGoalsRepositoryInstance: WeeklyGoalsRepository? = null
+
+    @Volatile
+    private var weeklyGoalsPreferencesOverride: WeeklyGoalsPreferences? = null
 
     fun provideNotesRepository(context: Context): NotesRepository {
         notesRepositoryOverride?.let { return it }
@@ -66,6 +80,18 @@ object ServiceLocator {
     fun provideEventReminders(context: Context): EventReminders =
         eventRemindersOverride ?: AlarmEventReminders(context.applicationContext)
 
+    fun provideWeeklyGoalsRepository(context: Context): WeeklyGoalsRepository {
+        weeklyGoalsRepositoryOverride?.let { return it }
+        return weeklyGoalsRepositoryInstance ?: synchronized(this) {
+            weeklyGoalsRepositoryInstance ?: RoomWeeklyGoalsRepository(
+                EventDatabase.getInstance(context.applicationContext)
+            ).also { weeklyGoalsRepositoryInstance = it }
+        }
+    }
+
+    fun provideWeeklyGoalsPreferences(context: Context): WeeklyGoalsPreferences =
+        weeklyGoalsPreferencesOverride ?: SharedWeeklyGoalsPreferences(context.applicationContext)
+
     /** Test hook: force a specific repository implementation. */
     fun setNotesRepository(repository: NotesRepository?) {
         notesRepositoryOverride = repository
@@ -81,6 +107,16 @@ object ServiceLocator {
         eventRemindersOverride = reminders
     }
 
+    /** Test hook: force a specific repository implementation. */
+    fun setWeeklyGoalsRepository(repository: WeeklyGoalsRepository?) {
+        weeklyGoalsRepositoryOverride = repository
+    }
+
+    /** Test hook: replace the SharedPreferences the Weekly Goals screen uses, for example with a fake. */
+    fun setWeeklyGoalsPreferences(preferences: WeeklyGoalsPreferences?) {
+        weeklyGoalsPreferencesOverride = preferences
+    }
+
     /** Test hook: drop cached singletons so each test starts clean. */
     fun reset() {
         notesRepositoryOverride = null
@@ -88,5 +124,8 @@ object ServiceLocator {
         eventsRepositoryOverride = null
         eventsRepositoryInstance = null
         eventRemindersOverride = null
+        weeklyGoalsRepositoryOverride = null
+        weeklyGoalsRepositoryInstance = null
+        weeklyGoalsPreferencesOverride = null
     }
 }

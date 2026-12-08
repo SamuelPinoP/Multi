@@ -1,8 +1,6 @@
 package com.example.multi
 
-import android.content.Context
-import android.os.Build
-import androidx.annotation.RequiresApi
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -46,21 +44,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieComposition
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toEntity
-import com.example.multi.data.toModel
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.goals.WeeklyGoalsCard
+import com.example.multi.ui.goals.WeeklyGoalsMessage
+import com.example.multi.ui.goals.WeeklyGoalsUiState
+import com.example.multi.ui.goals.WeeklyGoalsViewModel
 import com.example.multi.ui.theme.MultiTheme
-import com.example.multi.util.GoalCelebrationPrefs
-import com.example.multi.util.MindsetPrefs
 import com.example.multi.util.capitalizeSentences
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 // Konfetti (Compose) ✨
@@ -82,12 +78,24 @@ import com.example.multi.ui.components.optionButtonColors
 
 const val EXTRA_GOAL_ID = "extra_goal_id"
 
+/** The week's goals and mindset cards. [EXTRA_GOAL_ID] opens one goal's dialog once the goals load. */
 class WeeklyGoalsActivity : SegmentActivity("Weekly Goals") {
-    @RequiresApi(Build.VERSION_CODES.O)
+    private val viewModel: WeeklyGoalsViewModel by viewModels {
+        WeeklyGoalsViewModel.factory(
+            ServiceLocator.provideWeeklyGoalsRepository(this),
+            ServiceLocator.provideWeeklyGoalsPreferences(this),
+        )
+    }
+
     @Composable
     override fun SegmentContent() {
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val goalId = intent.getLongExtra(EXTRA_GOAL_ID, -1L)
-        WeeklyGoalsScreen(highlightGoalId = goalId.takeIf { it > 0 })
+        WeeklyGoalsScreen(
+            uiState = uiState,
+            viewModel = viewModel,
+            highlightGoalId = goalId.takeIf { it > 0 },
+        )
     }
 }
 
@@ -122,128 +130,67 @@ private fun DayChoiceDialog(
     )
 }
 
-/** Simple model for a mindset card (id is runtime-only, not persisted). */
-private data class MindsetItem(val id: Long, var text: String)
+/** The mindset dialog: it edits mindset [mindsetId], or adds one when [mindsetId] is null. */
+private data class MindsetDialogState(val mindsetId: Long?, val text: String)
 
-/** Per-goal description & expansion prefs (no DB schema change needed). */
-private object GoalNotesPrefs {
-    private const val NAME = "goal_notes_prefs"
-    private fun sp(ctx: Context) =
-        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+/** The description dialog for goal [goalId]. */
+private data class DescriptionDialogState(val goalId: Long, val text: String)
 
-    fun getText(ctx: Context, goalId: Long): String =
-        sp(ctx).getString("text_$goalId", "") ?: ""
+/** A day picked on a goal's card: day [dayIndex] of this week (0 is Sunday). */
+private data class SelectedDay(val goalId: Long, val dayIndex: Int)
 
-    fun setText(ctx: Context, goalId: Long, value: String) {
-        sp(ctx).edit().putString("text_$goalId", value).apply()
-    }
+/** The goal dialog's goal ID when it adds a goal. */
+private const val NEW_GOAL_ID = 0L
 
-    fun isExpanded(ctx: Context, goalId: Long): Boolean =
-        sp(ctx).getBoolean("expanded_$goalId", false)
-
-    fun setExpanded(ctx: Context, goalId: Long, expanded: Boolean) {
-        sp(ctx).edit().putBoolean("expanded_$goalId", expanded).apply()
-    }
+private fun WeeklyGoalsMessage.text(): String = when (this) {
+    WeeklyGoalsMessage.GoalCompleted -> "Goal completed!"
+    WeeklyGoalsMessage.MindsetSaved -> "Mindset saved"
+    WeeklyGoalsMessage.MindsetDeleted -> "Mindset deleted"
+    WeeklyGoalsMessage.DescriptionSaved -> "Description saved"
+    is WeeklyGoalsMessage.Error -> text
 }
 
-/** Persist the mixed order (Mindset + Goal) by stable keys like "M:<id>" or "G:<id>". */
-private object DashboardOrderPrefs {
-    private const val NAME = "dashboard_order_prefs"
-    private const val KEY = "order"
-    private fun sp(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-    fun load(ctx: Context): List<String> =
-        sp(ctx).getString(KEY, "")?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
-    fun save(ctx: Context, keys: List<String>) {
-        sp(ctx).edit().putString(KEY, keys.joinToString("|")).apply()
-    }
-}
-
-/** Mixed list item for drag & drop. */
-private sealed class DashItem {
-    data class Mindset(val item: MindsetItem) : DashItem()
-    data class Goal(val goal: WeeklyGoal) : DashItem()
-}
-
-/** Stable key used by Compose + persistence. */
-private val DashItem.stableKey: String
-    get() = when (this) {
-        is DashItem.Mindset -> "M:${item.id}"
-        is DashItem.Goal -> "G:${goal.id}"
-    }
-
-@RequiresApi(Build.VERSION_CODES.O)
+/**
+ * Renders [uiState] and hands what the person does to [viewModel]. Only which
+ * dialog is open, the confetti and a drag in progress live here.
+ */
 @Composable
-private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
+private fun WeeklyGoalsScreen(
+    uiState: WeeklyGoalsUiState,
+    viewModel: WeeklyGoalsViewModel,
+    highlightGoalId: Long?,
+) {
     val context = LocalContext.current
-    val goals = remember { mutableStateListOf<WeeklyGoal>() }
-    var editingIndex by remember { mutableStateOf<Int?>(null) } // goals editor index
+    val goals = uiState.goals
+    var editingGoalId by remember { mutableStateOf<Long?>(null) } // NEW_GOAL_ID adds a goal
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedGoalIndex by remember { mutableStateOf<Int?>(null) }
-    var selectedDayIndex by remember { mutableStateOf<Int?>(null) }
+    var selectedDay by remember { mutableStateOf<SelectedDay?>(null) }
     var showConfetti by remember { mutableStateOf(false) }
-    var showAllDialog by remember { mutableStateOf(false) }
-    var edgeCelebration by remember { mutableStateOf(false) }
+    var mindsetDialog by remember { mutableStateOf<MindsetDialogState?>(null) }
+    var descriptionDialog by remember { mutableStateOf<DescriptionDialogState?>(null) }
+    var pendingOpenGoalId by remember { mutableStateOf(highlightGoalId) }
 
-    // --- Mindset state (multi-card) ---
-    val mindsetItems = remember { mutableStateListOf<MindsetItem>() }
-    val mindsetExpanded = remember { mutableStateListOf<Boolean>() }
-    var showMindsetDialog by remember { mutableStateOf(false) }
-    var mindsetDialogText by remember { mutableStateOf("") }
-    var mindsetDialogIndex by remember { mutableStateOf<Int?>(null) } // null = none, -1 = add, >=0 = edit
-
-    // --- Per-goal descriptions & expand states ---
-    val goalDescriptions = remember { mutableStateMapOf<Long, String>() }
-    val goalExpanded = remember { mutableStateMapOf<Long, Boolean>() }
-    var showGoalDescDialog by remember { mutableStateOf(false) }
-    var editingGoalDescId by remember { mutableStateOf<Long?>(null) }
-    var editingGoalDescText by remember { mutableStateOf("") }
-
-    // --- Mixed list you can reorder ---
-    val dashItems = remember { mutableStateListOf<DashItem>() }
-
-    /** Rebuild mixed list from current mindsets + goals using persisted order when possible. */
-    fun rebuildDashItemsFromPrefs() {
-        val keyToItem = mutableMapOf<String, DashItem>()
-        mindsetItems.forEach { keyToItem["M:${it.id}"] = DashItem.Mindset(it) }
-        goals.forEach { keyToItem["G:${it.id}"] = DashItem.Goal(it) }
-
-        val saved = DashboardOrderPrefs.load(context)
-        dashItems.clear()
-        // 1) add items in saved order if they still exist
-        saved.forEach { k -> keyToItem.remove(k)?.let { dashItems.add(it) } }
-        // 2) append any new/unsaved items (mindsets first, then goals)
-        mindsetItems.forEach { mi ->
-            if (dashItems.none { it is DashItem.Mindset && it.item.id == mi.id }) {
-                dashItems.add(DashItem.Mindset(mi))
-            }
+    // Open the goal the screen was asked to show, once the goals have loaded.
+    LaunchedEffect(uiState.isLoading, pendingOpenGoalId) {
+        val id = pendingOpenGoalId
+        if (id != null && !uiState.isLoading) {
+            if (goals.any { it.id == id }) editingGoalId = id
+            pendingOpenGoalId = null
         }
-        goals.forEach { g ->
-            if (dashItems.none { it is DashItem.Goal && it.goal.id == g.id }) {
-                dashItems.add(DashItem.Goal(g))
-            }
-        }
-        // Persist the result (keeps things stable on next launch)
-        DashboardOrderPrefs.save(context, dashItems.map { it.stableKey })
     }
 
-    LaunchedEffect(Unit) {
-        edgeCelebration = GoalCelebrationPrefs.isActive(context)
-
-        // Load persisted mindsets + expanded states
-        val savedTexts = MindsetPrefs.getMindsets(context)
-        val savedExpanded = MindsetPrefs.getExpandedStates(context)
-        mindsetItems.clear()
-        mindsetExpanded.clear()
-        val base = System.currentTimeMillis()
-        savedTexts.forEachIndexed { i, txt ->
-            mindsetItems.add(MindsetItem(id = base + i, text = txt))
+    uiState.message?.let { message ->
+        LaunchedEffect(message) {
+            viewModel.consumeMessage()
+            when (message) {
+                WeeklyGoalsMessage.GoalCompleted -> showConfetti = true
+                WeeklyGoalsMessage.MindsetDeleted -> snackbarHostState.currentSnackbarData?.dismiss()
+                else -> Unit
+            }
+            // The screen's scope, not this effect's, so a newer message queues behind this one.
+            scope.launch { snackbarHostState.showSnackbar(message.text()) }
         }
-        val adjusted = MutableList(mindsetItems.size) { idx -> savedExpanded.getOrNull(idx) ?: false }
-        mindsetExpanded.addAll(adjusted)
-
-        // Build initial mixed list (mindsets only for now, goals come in below)
-        rebuildDashItemsFromPrefs()
     }
 
     // Auto stop confetti after 3s
@@ -254,75 +201,22 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
         }
     }
 
-    // Load + roll week + optionally highlight a goal
-    LaunchedEffect(highlightGoalId) {
-        val db = EventDatabase.getInstance(context)
-        val dao = db.weeklyGoalDao()
-        val recordDao = db.weeklyGoalRecordDao()
-        val stored = withContext(Dispatchers.IO) { dao.getGoals() }
-        val currentWeek = currentWeek()
-        val today = LocalDate.now()
-        val startCurrent = today.minusDays((today.dayOfWeek.value % 7).toLong())
-        val prevStart = startCurrent.minusDays(7)
-        val prevEnd = startCurrent.minusDays(1)
-        val prevStartStr = prevStart.toString()
-        val prevEndStr = prevEnd.toString()
-
-        goals.clear()
-        stored.forEach { entity ->
-            var model = entity.toModel()
-            if (model.weekNumber != currentWeek) {
-                val completed = model.dayStates.count { it == 'C' }
-                val record = WeeklyGoalRecord(
-                    header = model.header,
-                    completed = completed,
-                    frequency = model.frequency,
-                    weekStart = prevStartStr,
-                    weekEnd = prevEndStr,
-                    dayStates = model.dayStates,
-                    overageCount = overageCount(completed, model.frequency)
-                )
-                withContext(Dispatchers.IO) { recordDao.insert(record.toEntity()) }
-                model = model.copy(
-                    remaining = model.frequency,
-                    weekNumber = currentWeek,
-                    lastCheckedDate = null,
-                    dayStates = DEFAULT_DAY_STATES
-                )
-                withContext(Dispatchers.IO) { dao.update(model.toEntity()) }
-            }
-            val completed = model.dayStates.count { it == 'C' }
-            model = model.copy(remaining = (model.frequency - completed).coerceAtLeast(0))
-            goals.add(model)
-
-            // prime description & expansion for this goal
-            goalDescriptions[model.id] = GoalNotesPrefs.getText(context, model.id)
-            goalExpanded[model.id] = GoalNotesPrefs.isExpanded(context, model.id)
-        }
-
-        // Now that goals are loaded, rebuild mixed list to include them (respect saved order)
-        rebuildDashItemsFromPrefs()
-
-        highlightGoalId?.let { id ->
-            val index = goals.indexOfFirst { it.id == id }
-            if (index >= 0) editingIndex = index
-        }
-    }
-
-    // Reorder state for the single mixed LazyColumn
+    // The cards as drawn. A drag moves them here at once; the order goes to the
+    // ViewModel when the drag ends. The callbacks read the latest copy, because
+    // the reorder state keeps the ones it was first given.
+    val cards = remember(uiState.cards) { uiState.cards.toMutableStateList() }
+    val currentCards by rememberUpdatedState(cards)
     val reorderState = rememberReorderableLazyListState(
         onMove = { from, to ->
-            // Reorder the mixed list
-            dashItems.add(to.index, dashItems.removeAt(from.index))
+            currentCards.add(to.index, currentCards.removeAt(from.index))
         },
         onDragEnd = { _, _ ->
-            // Persist order
-            DashboardOrderPrefs.save(context, dashItems.map { it.stableKey })
+            viewModel.reorder(currentCards.map { it.key })
         }
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (edgeCelebration) {
+        if (uiState.weekCelebrated) {
             EdgeCelebrationOverlay(modifier = Modifier.matchParentSize())
         }
 
@@ -355,7 +249,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
 
             Spacer(Modifier.height(10.dp))
 
-            val remaining = daysRemainingInWeek()
+            val remaining = uiState.daysRemaining
             Text(
                 text = "$remaining days remaining",
                 style = MaterialTheme.typography.titleMedium,
@@ -365,7 +259,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
             )
 
             // Tiny + when there are NO mindsets yet
-            if (mindsetItems.isEmpty()) {
+            if (uiState.mindsets.isEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -373,11 +267,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                     horizontalArrangement = Arrangement.End
                 ) {
                     IconButton(
-                        onClick = {
-                            mindsetDialogIndex = -1
-                            mindsetDialogText = ""
-                            showMindsetDialog = true
-                        },
+                        onClick = { mindsetDialog = MindsetDialogState(mindsetId = null, text = "") },
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "Add mindset")
@@ -398,12 +288,12 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
                 items(
-                    items = dashItems,
-                    key = { it.stableKey }
+                    items = cards,
+                    key = { it.key }
                 ) { item ->
                     ReorderableItem(
                         state = reorderState,
-                        key = item.stableKey
+                        key = item.key
                     ) { _ ->
                         // Long-press anywhere on the row to drag
                         Box(
@@ -413,12 +303,12 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                         ) {
 
                             when (item) {
-                                is DashItem.Mindset -> {
-                                    val idx = mindsetItems.indexOfFirst { it.id == item.item.id }
-                                    val expanded = mindsetExpanded.getOrNull(idx) ?: false
+                                is WeeklyGoalsCard.MindsetCard -> {
+                                    val mindset = item.mindset
+                                    val expanded = mindset.expanded
                                     val rotation by animateFloatAsState(
                                         if (expanded) 180f else 0f,
-                                        label = "mindset-${item.item.id}"
+                                        label = "mindset-${mindset.id}"
                                     )
 
                                     ElevatedCard(
@@ -436,13 +326,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clickable {
-                                                        if (idx >= 0) {
-                                                            val newState = !mindsetExpanded[idx]
-                                                            mindsetExpanded[idx] = newState
-                                                            MindsetPrefs.setExpandedStates(context, mindsetExpanded.toList())
-                                                        }
-                                                    }
+                                                    .clickable { viewModel.toggleMindset(mindset.id) }
                                                     .padding(vertical = 2.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically
@@ -468,39 +352,15 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                                                 }
 
                                                 IconButton(
-                                                    onClick = {
-                                                        mindsetDialogIndex = -1
-                                                        mindsetDialogText = ""
-                                                        showMindsetDialog = true
-                                                    }
+                                                    onClick = { mindsetDialog = MindsetDialogState(mindsetId = null, text = "") }
                                                 ) { Icon(Icons.Default.Add, contentDescription = "Add another mindset") }
 
                                                 IconButton(
-                                                    onClick = {
-                                                        if (idx >= 0) {
-                                                            mindsetDialogIndex = idx
-                                                            mindsetDialogText = mindsetItems[idx].text
-                                                            showMindsetDialog = true
-                                                        }
-                                                    }
+                                                    onClick = { mindsetDialog = MindsetDialogState(mindset.id, mindset.text) }
                                                 ) { Icon(Icons.Default.Edit, contentDescription = "Edit mindset") }
 
                                                 IconButton(
-                                                    onClick = {
-                                                        if (idx in mindsetItems.indices) {
-                                                            val idToRemove = mindsetItems[idx].id
-                                                            mindsetItems.removeAt(idx)
-                                                            mindsetExpanded.removeAt(idx)
-                                                            // Remove from mixed list too
-                                                            dashItems.removeAll { it is DashItem.Mindset && it.item.id == idToRemove }
-                                                            // Persist related prefs
-                                                            MindsetPrefs.setMindsets(context, mindsetItems.map { it.text })
-                                                            MindsetPrefs.setExpandedStates(context, mindsetExpanded.toList())
-                                                            DashboardOrderPrefs.save(context, dashItems.map { it.stableKey })
-                                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                                            scope.launch { snackbarHostState.showSnackbar("Mindset deleted") }
-                                                        }
-                                                    }
+                                                    onClick = { viewModel.deleteMindset(mindset.id) }
                                                 ) { Icon(Icons.Default.Delete, contentDescription = "Delete mindset") }
 
                                                 Icon(
@@ -521,7 +381,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                                                         .padding(top = 8.dp),
                                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    val txt = mindsetItems.getOrNull(idx)?.text.orEmpty()
+                                                    val txt = mindset.text
                                                     if (txt.isNotBlank()) {
                                                         Text(
                                                             text = txt,
@@ -541,20 +401,19 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                                     }
                                 }
 
-                                is DashItem.Goal -> {
+                                is WeeklyGoalsCard.GoalCard -> {
                                     val goal = item.goal
-                                    val desc = goalDescriptions[goal.id] ?: ""
-                                    val isExpanded = goalExpanded[goal.id] ?: false
+                                    val desc = item.description
+                                    val isExpanded = item.descriptionExpanded
                                     val rotation by animateFloatAsState(
                                         targetValue = if (isExpanded) 180f else 0f,
                                         label = "goal-desc-chevron-${goal.id}"
                                     )
-                                    val goalIdx = goals.indexOfFirst { it.id == goal.id }
 
                                     ElevatedCard(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { if (goalIdx >= 0) editingIndex = goalIdx }
+                                            .clickable { editingGoalId = goal.id }
                                     ) {
                                         Column(
                                             modifier = Modifier
@@ -579,11 +438,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
 
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     IconButton(
-                                                        onClick = {
-                                                            editingGoalDescId = goal.id
-                                                            editingGoalDescText = desc
-                                                            showGoalDescDialog = true
-                                                        }
+                                                        onClick = { descriptionDialog = DescriptionDialogState(goal.id, desc) }
                                                     ) {
                                                         Icon(
                                                             imageVector = if (desc.isBlank()) Icons.Default.Add else Icons.Default.Edit,
@@ -591,11 +446,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                                                         )
                                                     }
                                                     IconButton(
-                                                        onClick = {
-                                                            val newState = !isExpanded
-                                                            goalExpanded[goal.id] = newState
-                                                            GoalNotesPrefs.setExpanded(context, goal.id, newState)
-                                                        }
+                                                        onClick = { viewModel.toggleDescription(goal.id) }
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Default.ExpandMore,
@@ -607,7 +458,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                                             }
 
                                             // Counts row
-                                            val completed = goal.dayStates.count { it == 'C' }
+                                            val completed = goal.completedDays
                                             val over = overageCount(completed, goal.frequency)
                                             Row(
                                                 modifier = Modifier
@@ -647,56 +498,14 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
                                                     }
                                                 }
 
-                                                val today = LocalDate.now().toString()
-                                                if (goal.lastCheckedDate != today && completed < goal.frequency + 20) {
+                                                if (item.canCheckToday) {
                                                     Icon(
                                                         Icons.Default.Check,
                                                         contentDescription = "Completed",
                                                         tint = Color(0xFF43A047),
                                                         modifier = Modifier
                                                             .padding(start = 8.dp)
-                                                            .clickable {
-                                                                if (goalIdx >= 0) {
-                                                                    val chars = goal.dayStates.toCharArray()
-                                                                    val dIndex = LocalDate.now().dayOfWeek.value % 7
-                                                                    if (chars[dIndex] != 'C') {
-                                                                        chars[dIndex] = 'C'
-                                                                        val newCompleted = chars.count { it == 'C' }
-                                                                        val updated = goal.copy(
-                                                                            dayStates = String(chars),
-                                                                            remaining = (goal.frequency - newCompleted).coerceAtLeast(0),
-                                                                            lastCheckedDate = today
-                                                                        )
-                                                                        val wasIncomplete = goal.remaining > 0
-                                                                        goals[goalIdx] = updated
-                                                                        // keep mixed list in sync
-                                                                        val di = dashItems.indexOfFirst {
-                                                                            it is DashItem.Goal && it.goal.id == goal.id
-                                                                        }
-                                                                        if (di >= 0) dashItems[di] = DashItem.Goal(updated)
-
-                                                                        if (wasIncomplete && updated.remaining == 0) {
-                                                                            showConfetti = true
-                                                                            scope.launch { snackbarHostState.showSnackbar("Goal completed!") }
-                                                                        }
-                                                                        if (goals.all { it.remaining == 0 }) {
-                                                                            GoalCelebrationPrefs.activateForCurrentWeek(context)
-                                                                            showAllDialog = true
-                                                                            edgeCelebration = true
-                                                                        }
-                                                                        scope.launch {
-                                                                            saveGoalCompletion(
-                                                                                context = context,
-                                                                                goalId = goal.id,
-                                                                                goalHeader = goal.header,
-                                                                                completionDate = LocalDate.now()
-                                                                            )
-                                                                            val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                                                                            withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
+                                                            .clickable { viewModel.checkToday(goal.id) }
                                                     )
                                                 }
                                             }
@@ -741,10 +550,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
 
                                             Spacer(Modifier.height(8.dp))
                                             DayButtonsRow(states = goal.dayStates) { dayIndex ->
-                                                if (goalIdx >= 0) {
-                                                    selectedGoalIndex = goalIdx
-                                                    selectedDayIndex = dayIndex
-                                                }
+                                                selectedDay = SelectedDay(goal.id, dayIndex)
                                             }
                                         }
                                     }
@@ -759,221 +565,55 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
         // Dialogs & overlays live outside the list
 
         // Mindset Dialog
-        if (showMindsetDialog) {
+        mindsetDialog?.let { dialog ->
             MindsetInputDialog(
-                initial = mindsetDialogText,
-                onDismiss = { showMindsetDialog = false },
+                initial = dialog.text,
+                onDismiss = { mindsetDialog = null },
                 onSave = { newText ->
-                    val text = newText.trim()
-                    if (text.isNotEmpty()) {
-                        when (val i = mindsetDialogIndex) {
-                            null -> Unit
-                            -1 -> {
-                                val item = MindsetItem(
-                                    id = System.currentTimeMillis() + mindsetItems.size,
-                                    text = text
-                                )
-                                mindsetItems.add(item)
-                                mindsetExpanded.add(true)
-                                // also add to mixed list & persist order
-                                dashItems.add(DashItem.Mindset(item))
-                                DashboardOrderPrefs.save(context, dashItems.map { it.stableKey })
-                            }
-                            else -> {
-                                if (i in mindsetItems.indices) {
-                                    val oldId = mindsetItems[i].id
-                                    mindsetItems[i] = mindsetItems[i].copy(text = text)
-                                    // keep mixed list text in sync (id is same)
-                                    val di = dashItems.indexOfFirst { it is DashItem.Mindset && it.item.id == oldId }
-                                    if (di >= 0) dashItems[di] = DashItem.Mindset(mindsetItems[i])
-                                }
-                            }
-                        }
-                        MindsetPrefs.setMindsets(context, mindsetItems.map { it.text })
-                        MindsetPrefs.setExpandedStates(context, mindsetExpanded.toList())
-                        scope.launch { snackbarHostState.showSnackbar("Mindset saved") }
-                    }
-                    showMindsetDialog = false
+                    val id = dialog.mindsetId
+                    if (id == null) viewModel.addMindset(newText) else viewModel.editMindset(id, newText)
+                    mindsetDialog = null
                 }
             )
         }
 
         // Goal Description Dialog
-        if (showGoalDescDialog) {
-            // --- Add/Edit Goal dialog ---
-            val editIdx = editingIndex
-            if (editIdx != null) {
-                // Initial model for the dialog
-                val initialForDialog = if (editIdx >= 0) {
-                    goals[editIdx]
-                } else {
-                    WeeklyGoal(
-                        id = 0L,
-                        header = "",
-                        frequency = 3,                    // default
-                        remaining = 3,                    // default: same as frequency
-                        weekNumber = currentWeek(),       // current week
-                        lastCheckedDate = null,
-                        dayStates = DEFAULT_DAY_STATES    // e.g. "......."
-                    )
+        descriptionDialog?.let { dialog ->
+            GoalDescriptionDialog(
+                initial = dialog.text,
+                onDismiss = { descriptionDialog = null },
+                onSave = { newText ->
+                    viewModel.saveDescription(dialog.goalId, newText)
+                    descriptionDialog = null
                 }
+            )
+        }
 
+        // --- Add/Edit Goal dialog ---
+        editingGoalId?.let { id ->
+            // Adding uses the defaults; editing starts from the goal as shown.
+            val initialForDialog =
+                if (id == NEW_GOAL_ID) WeeklyGoal(header = "", frequency = 3) else goals.firstOrNull { it.id == id }
+            if (initialForDialog != null) {
                 WeeklyGoalDialog(
                     initial = initialForDialog,
-                    onDismiss = { editingIndex = null },
+                    onDismiss = { editingGoalId = null },
                     onSave = { header, freq ->
-                        scope.launch {
-                            val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                            if (editIdx >= 0) {
-                                // Update existing goal
-                                val current = goals[editIdx]
-                                val completed = current.dayStates.count { it == 'C' }
-                                val updated = current.copy(
-                                    header = header,
-                                    frequency = freq,
-                                    remaining = (freq - completed).coerceAtLeast(0)
-                                )
-                                withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                                goals[editIdx] = updated
-                                // keep mixed list in sync
-                                val di = dashItems.indexOfFirst { it is DashItem.Goal && it.goal.id == updated.id }
-                                if (di >= 0) dashItems[di] = DashItem.Goal(updated)
-                            } else {
-                                // Insert new goal
-                                val newGoal = WeeklyGoal(
-                                    id = 0L,
-                                    header = header,
-                                    frequency = freq,
-                                    remaining = freq,
-                                    weekNumber = currentWeek(),
-                                    lastCheckedDate = null,
-                                    dayStates = DEFAULT_DAY_STATES
-                                )
-                                // Room @Insert typically returns the new rowId (Long)
-                                val newId = withContext(Dispatchers.IO) { dao.insert(newGoal.toEntity()) }
-                                val created = newGoal.copy(id = newId)
-                                goals.add(created)
-                                dashItems.add(DashItem.Goal(created))
-                                DashboardOrderPrefs.save(context, dashItems.map { it.stableKey })
-                            }
-                            editingIndex = null
-                        }
+                        if (id == NEW_GOAL_ID) viewModel.addGoal(header, freq) else viewModel.editGoal(id, header, freq)
+                        editingGoalId = null
                     },
-                    onDelete = if (editIdx >= 0) {
+                    onDelete = if (id != NEW_GOAL_ID) {
                         {
-                            val toRemove = goals[editIdx]
-                            scope.launch {
-                                val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                                withContext(Dispatchers.IO) { dao.delete(toRemove.toEntity()) }
-                                goals.removeAt(editIdx)
-                                dashItems.removeAll { it is DashItem.Goal && it.goal.id == toRemove.id }
-                                DashboardOrderPrefs.save(context, dashItems.map { it.stableKey })
-                                editingIndex = null
-                            }
+                            viewModel.deleteGoal(id)
+                            editingGoalId = null
                         }
                     } else null,
                     onProgress = null
                 )
             }
-            GoalDescriptionDialog(
-                initial = editingGoalDescText,
-                onDismiss = { showGoalDescDialog = false },
-                onSave = { newText ->
-                    val id = editingGoalDescId
-                    if (id != null) {
-                        val cleaned = newText.trim()
-                        goalDescriptions[id] = cleaned
-                        GoalNotesPrefs.setText(context, id, cleaned)
-                        // auto-expand on save
-                        goalExpanded[id] = true
-                        GoalNotesPrefs.setExpanded(context, id, true)
-                        scope.launch { snackbarHostState.showSnackbar("Description saved") }
-                    }
-                    showGoalDescDialog = false
-                }
-            )
-        }
-        // --- Add/Edit Goal dialog ---
-        val editIdx = editingIndex
-        if (editIdx != null) {
-            // Build the initial model for the dialog
-            val initialForDialog = if (editIdx >= 0) {
-                // editing an existing goal
-                goals[editIdx]
-            } else {
-                // adding a new goal (defaults)
-                WeeklyGoal(
-                    id = 0L,
-                    header = "",
-                    frequency = 3,
-                    remaining = 3,
-                    weekNumber = currentWeek(),
-                    lastCheckedDate = null,
-                    dayStates = "......." // 7 days blank
-                )
-            }
-
-            WeeklyGoalDialog(
-                initial = initialForDialog,
-                onDismiss = { editingIndex = null },
-                onSave = { header, freq ->
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                        if (editIdx >= 0) {
-                            // Update existing goal
-                            val current = goals[editIdx]
-                            val completed = current.dayStates.count { it == 'C' }
-                            val updated = current.copy(
-                                header = header,
-                                frequency = freq,
-                                remaining = (freq - completed).coerceAtLeast(0)
-                            )
-                            withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                            goals[editIdx] = updated
-
-                            // keep mixed list in sync if you show it from dashItems
-                            val di = dashItems.indexOfFirst { it is DashItem.Goal && it.goal.id == updated.id }
-                            if (di >= 0) dashItems[di] = DashItem.Goal(updated)
-                        } else {
-                            // Insert new goal
-                            val newGoal = WeeklyGoal(
-                                id = 0L,
-                                header = header,
-                                frequency = freq,
-                                remaining = freq,
-                                weekNumber = currentWeek(),
-                                lastCheckedDate = null,
-                                dayStates = "......."
-                            )
-                            val newId = withContext(Dispatchers.IO) { dao.insert(newGoal.toEntity()) }
-                            val created = newGoal.copy(id = newId)
-
-                            // add to in-memory lists so it appears immediately
-                            goals.add(created)
-                            dashItems.add(DashItem.Goal(created))
-                            DashboardOrderPrefs.save(context, dashItems.map { it.stableKey })
-                        }
-                        editingIndex = null
-                    }
-                },
-                onDelete = if (editIdx >= 0) {
-                    {
-                        val toRemove = goals[editIdx]
-                        scope.launch {
-                            val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                            withContext(Dispatchers.IO) { dao.delete(toRemove.toEntity()) }
-                            goals.removeAt(editIdx)
-                            dashItems.removeAll { it is DashItem.Goal && it.goal.id == toRemove.id }
-                            DashboardOrderPrefs.save(context, dashItems.map { it.stableKey })
-                            editingIndex = null
-                        }
-                    }
-                } else null,
-                onProgress = null
-            )
         }
         // Empty state animation (when there is nothing to show)
-        if (goals.isEmpty() && mindsetItems.isEmpty()) {
+        if (uiState.isEmpty) {
             val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.making))
             Column(
                 modifier = Modifier.align(Alignment.Center),
@@ -1000,7 +640,7 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ExtendedFloatingActionButton(
-                onClick = { editingIndex = -1 },
+                onClick = { editingGoalId = NEW_GOAL_ID },
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                 text = { Text("Add Goal") },
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -1020,76 +660,11 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
         }
 
         // Day status chooser
-        val gIndex = selectedGoalIndex
-        val dIndex = selectedDayIndex
-        if (gIndex != null && dIndex != null) {
+        selectedDay?.let { day ->
             DayChoiceDialog(
-                onDismiss = { selectedGoalIndex = null; selectedDayIndex = null },
-                onMiss = {
-                    val g = goals[gIndex]
-                    val chars = g.dayStates.toCharArray()
-                    val wasComplete = chars[dIndex] == 'C'
-                    chars[dIndex] = 'M'
-                    val completed = chars.count { it == 'C' }
-                    val updated = g.copy(dayStates = String(chars), remaining = (g.frequency - completed).coerceAtLeast(0))
-                    goals[gIndex] = updated
-                    // sync mixed list
-                    val di = dashItems.indexOfFirst { it is DashItem.Goal && it.goal.id == g.id }
-                    if (di >= 0) dashItems[di] = DashItem.Goal(updated)
-
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                        withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                        if (wasComplete) {
-                            val today = LocalDate.now()
-                            val startOfWeek = today.minusDays((today.dayOfWeek.value % 7).toLong())
-                            val date = startOfWeek.plusDays(dIndex.toLong())
-                            removeGoalCompletion(context, g.id, date)
-                        }
-                    }
-                },
-                onComplete = {
-                    val g = goals[gIndex]
-                    val chars = g.dayStates.toCharArray()
-                    val alreadyComplete = chars[dIndex] == 'C'
-                    chars[dIndex] = 'C'
-                    val completed = chars.count { it == 'C' }
-                    val updated = g.copy(
-                        dayStates = String(chars),
-                        remaining = (g.frequency - completed).coerceAtLeast(0),
-                        lastCheckedDate = LocalDate.now().toString()
-                    )
-                    val wasIncomplete = g.remaining > 0
-                    goals[gIndex] = updated
-                    // sync mixed list
-                    val di = dashItems.indexOfFirst { it is DashItem.Goal && it.goal.id == g.id }
-                    if (di >= 0) dashItems[di] = DashItem.Goal(updated)
-
-                    if (wasIncomplete && updated.remaining == 0) {
-                        showConfetti = true
-                        scope.launch { snackbarHostState.showSnackbar("Goal completed!") }
-                    }
-                    if (goals.all { it.remaining == 0 }) {
-                        GoalCelebrationPrefs.activateForCurrentWeek(context)
-                        showAllDialog = true
-                        edgeCelebration = true
-                    }
-                    scope.launch {
-                        val today = LocalDate.now()
-                        val startOfWeek = today.minusDays((today.dayOfWeek.value % 7).toLong())
-                        val date = startOfWeek.plusDays(dIndex.toLong())
-                        if (!alreadyComplete) {
-                            saveGoalCompletion(
-                                context = context,
-                                goalId = g.id,
-                                goalHeader = g.header,
-                                completionDate = date
-                            )
-                        }
-                        val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                        withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                    }
-                }
+                onDismiss = { selectedDay = null },
+                onMiss = { viewModel.missDay(day.goalId, day.dayIndex) },
+                onComplete = { viewModel.completeDay(day.goalId, day.dayIndex) }
             )
         }
 
@@ -1172,11 +747,11 @@ private fun WeeklyGoalsScreen(highlightGoalId: Long? = null) {
         }
 
         // "All Goals Complete" Dialog
-        if (showAllDialog) {
+        if (uiState.showWeekCompleted) {
             WeeklyWinDialog(
-                onDismiss = { showAllDialog = false },
+                onDismiss = viewModel::dismissWeekCompleted,
                 onOpenRecords = {
-                    showAllDialog = false
+                    viewModel.dismissWeekCompleted()
                     context.startActivity(android.content.Intent(context, RecordActivity::class.java))
                 }
             )

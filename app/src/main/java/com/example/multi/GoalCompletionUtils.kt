@@ -1,42 +1,18 @@
 package com.example.multi
 
-import android.content.Context
-import com.example.multi.data.EventDatabase
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
-suspend fun saveGoalCompletion(
-    context: Context,
-    goalId: Long,
-    goalHeader: String,
-    completionDate: LocalDate
-) {
-    val dayOfWeek = completionDate.dayOfWeek.value % 7
-    val weekStart = completionDate.minusDays(dayOfWeek.toLong())
-    val weekEnd = weekStart.plusDays(6)
-
-    val completion = DailyCompletion(
+/**
+ * The row that says goal [goalId] was done on [date], with the Sunday-to-Saturday
+ * week that day falls in. The goals calendar shows these rows.
+ */
+fun dailyCompletion(goalId: Long, goalHeader: String, date: LocalDate): DailyCompletion {
+    val weekStart = startOfWeek(date)
+    return DailyCompletion(
         goalId = goalId,
         goalHeader = goalHeader,
-        completionDate = completionDate.toString(),
+        completionDate = date.toString(),
         weekStart = weekStart.toString(),
-        weekEnd = weekEnd.toString()
+        weekEnd = weekStart.plusDays(6).toString(),
     )
-
-    val dao = EventDatabase.getInstance(context).dailyCompletionDao()
-    withContext(Dispatchers.IO) {
-        dao.insert(completion.toEntity())
-    }
-}
-
-suspend fun removeGoalCompletion(
-    context: Context,
-    goalId: Long,
-    completionDate: LocalDate
-) {
-    val dao = EventDatabase.getInstance(context).dailyCompletionDao()
-    withContext(Dispatchers.IO) {
-        dao.deleteCompletion(goalId, completionDate.toString())
-    }
 }

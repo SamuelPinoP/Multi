@@ -3,6 +3,7 @@ package com.example.multi
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,14 +12,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextAlign
@@ -36,25 +38,34 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.goals.RecordUiState
+import com.example.multi.ui.goals.RecordViewModel
 import com.example.multi.ui.theme.MultiTheme
-import com.example.multi.data.toEntity
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** The past weeks the goals were closed into, newest first. */
 class RecordActivity : BaseActivity() {
+    private val viewModel: RecordViewModel by viewModels {
+        RecordViewModel.factory(ServiceLocator.provideWeeklyGoalsRepository(this))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             MultiTheme(darkTheme = ThemePreferences.isDarkTheme(this)) {
-                RecordScreen()
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                RecordScreen(
+                    uiState = uiState,
+                    onDelete = viewModel::delete,
+                    onErrorShown = viewModel::consumeError,
+                )
             }
         }
     }
@@ -62,20 +73,25 @@ class RecordActivity : BaseActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecordScreen() {
-    val context = LocalContext.current
-    val records = remember { mutableStateListOf<WeeklyGoalRecord>() }
+private fun RecordScreen(
+    uiState: RecordUiState,
+    onDelete: (WeeklyGoalRecord) -> Unit,
+    onErrorShown: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) {
-        val dao = EventDatabase.getInstance(context).weeklyGoalRecordDao()
-        val stored = withContext(Dispatchers.IO) { dao.getRecords() }
-        records.clear()
-        records.addAll(stored.map { it.toModel() })
+    uiState.errorMessage?.let { message ->
+        LaunchedEffect(message) {
+            onErrorShown()
+            // The screen's scope, not this effect's, so a newer message queues behind this one.
+            scope.launch { snackbarHostState.showSnackbar(message) }
+        }
     }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier
@@ -97,7 +113,7 @@ fun RecordScreen() {
             )
         }
     ) { padding ->
-        if (records.isEmpty()) {
+        if (uiState.isEmpty) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -107,7 +123,6 @@ fun RecordScreen() {
                 Text("No records yet")
             }
         } else {
-            val grouped = records.groupBy { it.weekStart to it.weekEnd }
             val dateFormatter = DateTimeFormatter.ofPattern("M/d/yyyy")
 
             LazyColumn(
@@ -117,10 +132,10 @@ fun RecordScreen() {
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                grouped.forEach { (range, list) ->
+                uiState.weeks.forEach { week ->
                     item {
-                        val start = LocalDate.parse(range.first)
-                        val end = LocalDate.parse(range.second)
+                        val start = LocalDate.parse(week.weekStart)
+                        val end = LocalDate.parse(week.weekEnd)
                         val month = start.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
                         val weekOfMonth = (start.dayOfMonth - 1) / 7 + 1
                         Surface(
@@ -140,7 +155,7 @@ fun RecordScreen() {
                             )
                         }
                     }
-                    items(list) { rec ->
+                    items(week.records) { rec ->
                         val done = rec.completed >= rec.frequency
                         val progress = (rec.completed.toFloat() / rec.frequency).coerceIn(0f, 1f)
                         ElevatedCard(
@@ -194,13 +209,7 @@ fun RecordScreen() {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End
                                 ) {
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            val dao = EventDatabase.getInstance(context).weeklyGoalRecordDao()
-                                            withContext(Dispatchers.IO) { dao.delete(rec.toEntity()) }
-                                            records.remove(rec)
-                                        }
-                                    }) { Text("Delete") }
+                                    TextButton(onClick = { onDelete(rec) }) { Text("Delete") }
                                 }
                             }
                         }

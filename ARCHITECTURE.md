@@ -88,12 +88,36 @@ Reminders go through `EventReminders`, an interface over AlarmManager
 ViewModels are tested with `FakeEventReminders`. `BootReceiver` reschedules
 every reminder after a reboot with `EventReminders.rescheduleAll()`.
 
+### Weekly Goals
+
+Weekly Goals follow the same pattern. `WeeklyGoalsRepository`
+(`RoomWeeklyGoalsRepository` in the app, `FakeWeeklyGoalsRepository` in tests)
+owns the goals, the past weeks they were closed into (`weekly_goal_records`)
+and the days they were done on (`daily_completions`). What the screen keeps in
+SharedPreferences (the mindset cards, each goal's description, the cards'
+order and the week whose goals were all done) goes through
+`WeeklyGoalsPreferences` (`SharedWeeklyGoalsPreferences` in the app,
+`FakeWeeklyGoalsPreferences` in tests). Two ViewModels use them:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `WeeklyGoalsViewModel` | `WeeklyGoalsActivity` | the goals and the new week, marking days done or missed, the confetti and the "Week Completed!" dialog, the mindset cards, the descriptions and the cards' order |
+| `RecordViewModel` | `RecordActivity` | the past weeks, newest first, and deleting them |
+
+The new week is plain code: `rollOverWeek()` in `data/WeekRollover.kt` takes the
+goals and today's date and returns the past weeks to save and the goals to
+start over. `closeFinishedWeeks()` runs it in one transaction before the list
+shows, and `WeeklyGoalsViewModel` takes a `Clock`, so tests choose the day. The
+midnight "Daily Activities" reminder in `NotificationReceiver` reads the goals
+through the repository too.
+
 ### Wiring — `ServiceLocator`
 
 A hand-rolled DI container. The app is small enough that Hilt/Dagger would add
 more build cost than value; the service locator still gives a single wiring
-point, and `setNotesRepository()`, `setEventsRepository()` and
-`setEventReminders()` seams for instrumentation tests.
+point, and `setNotesRepository()`, `setEventsRepository()`,
+`setEventReminders()`, `setWeeklyGoalsRepository()` and
+`setWeeklyGoalsPreferences()` seams for instrumentation tests.
 
 ## Testing strategy
 
@@ -105,6 +129,11 @@ point, and `setNotesRepository()`, `setEventsRepository()` and
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, trash copy + timestamp, restore, 30-day retention purge |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
 | `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
+| `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
+| `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
+| `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date |
+| `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
+| `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities |
 | `TrashedNoteDaoTest` | Robolectric + Room | DAO queries |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
@@ -114,7 +143,9 @@ All of the above run in CI on every push and pull request (`.github/workflows/ci
 
 ## Legacy areas (not yet migrated)
 
-`WeeklyGoalsActivity`, `KizCalendarActivity` and `NoteEditorActivity` still talk
-to `EventDatabase` directly. Notes and Events show the pattern the rest of the
-app is moving to: extract a `*Repository` interface, put state + logic in a
-`*ViewModel`, leave the Activity as a renderer.
+`KizCalendarActivity`, `NoteEditorActivity`, `TrashbinActivity`,
+`WeeklyGoalsCalendarActivity`, the home screen (`MainActivity`,
+`HomeQuickActions`, `Medallion`) and `LastNoteWidget` still talk to
+`EventDatabase` directly. Notes, Events and Weekly Goals show the pattern the
+rest of the app is moving to: extract a `*Repository` interface, put state +
+logic in a `*ViewModel`, leave the Activity as a renderer.

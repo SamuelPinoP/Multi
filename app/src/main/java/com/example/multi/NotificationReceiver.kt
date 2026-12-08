@@ -9,12 +9,11 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toModel
+import com.example.multi.data.WeeklyGoalsRepository
+import com.example.multi.di.ServiceLocator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 const val EVENT_CHANNEL_ID = "event_channel"
 const val EVENT_CHANNEL_NAME = "Event Reminders"
@@ -30,37 +29,9 @@ class NotificationReceiver : BroadcastReceiver() {
         createNotificationChannel(context)
         val eventType = intent.getStringExtra("event_type") ?: "general"
         if (eventType == "daily_activity") {
+            val repository = ServiceLocator.provideWeeklyGoalsRepository(context)
             CoroutineScope(Dispatchers.Default).launch {
-                val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                val goals = withContext(Dispatchers.IO) { dao.getGoals() }
-                val hasIncomplete = goals.any { entity ->
-                    val model = entity.toModel()
-                    val completed = model.dayStates.count { it == 'C' }
-                    completed < model.frequency
-                }
-                if (hasIncomplete) {
-                    val openIntent = Intent(context, WeeklyGoalsActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                    }
-                    val pendingIntent = PendingIntent.getActivity(
-                        context,
-                        0,
-                        openIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    val notification = createGeneralNotification(
-                        context,
-                        "Daily Activities",
-                        "You have daily activities to do.",
-                        pendingIntent
-                    )
-                    val id = System.currentTimeMillis().toInt()
-                    try {
-                        NotificationManagerCompat.from(context).notify(id, notification.build())
-                    } catch (e: SecurityException) {
-                        e.printStackTrace()
-                    }
-                }
+                showDailyActivityReminder(context, repository)
             }
             return
         }
@@ -92,6 +63,32 @@ class NotificationReceiver : BroadcastReceiver() {
             NotificationManagerCompat.from(context).notify(notificationId, notification.build())
         } catch (e: SecurityException) {
             // Handle the case where notification permission is not granted
+            e.printStackTrace()
+        }
+    }
+
+    /** Shows the "Daily Activities" reminder if any goal still has days to do (see [hasIncompleteGoals]). */
+    internal suspend fun showDailyActivityReminder(context: Context, repository: WeeklyGoalsRepository) {
+        if (!hasIncompleteGoals(repository.getGoals())) return
+        val openIntent = Intent(context, WeeklyGoalsActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = createGeneralNotification(
+            context,
+            "Daily Activities",
+            "You have daily activities to do.",
+            pendingIntent
+        )
+        val id = System.currentTimeMillis().toInt()
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification.build())
+        } catch (e: SecurityException) {
             e.printStackTrace()
         }
     }

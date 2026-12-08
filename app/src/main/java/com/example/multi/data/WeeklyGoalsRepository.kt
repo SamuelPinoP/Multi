@@ -1,0 +1,129 @@
+package com.example.multi.data
+
+import androidx.room.withTransaction
+import com.example.multi.DailyCompletion
+import com.example.multi.DailyCompletionEntity
+import com.example.multi.WeeklyGoal
+import com.example.multi.WeeklyGoalRecord
+import com.example.multi.dailyCompletion
+import com.example.multi.toEntity
+import com.example.multi.toModel
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+/**
+ * Single source of truth for weekly goals, the past weeks they were closed into
+ * (`weekly_goal_records`) and the days they were done on (`daily_completions`).
+ *
+ * Like [EventsRepository], it hides Room from the rest of the app: callers work
+ * with [WeeklyGoal], [WeeklyGoalRecord] and [DailyCompletion] and never see an
+ * entity or a DAO, so the ViewModels can be tested against a fake.
+ */
+interface WeeklyGoalsRepository {
+
+    /** Emits every goal, in the order they were added, and re-emits on every change. */
+    fun observeGoals(): Flow<List<WeeklyGoal>>
+
+    /** One-shot read, for background work such as the daily reminder. */
+    suspend fun getGoals(): List<WeeklyGoal>
+
+    /** Inserts [goal] and returns its new ID. */
+    suspend fun insert(goal: WeeklyGoal): Long
+
+    /** Saves changes to an existing [goal]. */
+    suspend fun update(goal: WeeklyGoal)
+
+    /** Removes [goal]. Its past weeks and the days it was done stay. */
+    suspend fun delete(goal: WeeklyGoal)
+
+    /**
+     * Starts a new week for every goal that isn't in [today]'s week yet: saves its
+     * days as a past week and starts it over, all or nothing (see [rollOverWeek]).
+     */
+    suspend fun closeFinishedWeeks(today: LocalDate)
+
+    /** Emits the past weeks, the newest week first, and re-emits on every change. */
+    fun observeRecords(): Flow<List<WeeklyGoalRecord>>
+
+    /** Removes one goal's past week for good. */
+    suspend fun deleteRecord(record: WeeklyGoalRecord)
+
+    /** Saves that goal [goalId] was done on [date]. */
+    suspend fun addCompletion(goalId: Long, goalHeader: String, date: LocalDate)
+
+    /** Forgets that goal [goalId] was done on [date]. */
+    suspend fun removeCompletion(goalId: Long, date: LocalDate)
+
+    /** The days goals were done from [from] to [to], both included, for the goals calendar. */
+    suspend fun getCompletions(from: LocalDate, to: LocalDate): List<DailyCompletion>
+}
+
+/**
+ * Room-backed [WeeklyGoalsRepository].
+ *
+ * @param ioDispatcher injected so tests can run the work on a deterministic
+ *   dispatcher; [Dispatchers.IO] in the app.
+ */
+class RoomWeeklyGoalsRepository(
+    private val database: EventDatabase,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : WeeklyGoalsRepository {
+
+    private val goalDao = database.weeklyGoalDao()
+    private val recordDao = database.weeklyGoalRecordDao()
+    private val completionDao = database.dailyCompletionDao()
+
+    override fun observeGoals(): Flow<List<WeeklyGoal>> =
+        goalDao.observeGoals().map { entities -> entities.map(WeeklyGoalEntity::toModel) }
+
+    override suspend fun getGoals(): List<WeeklyGoal> = withContext(ioDispatcher) {
+        goalDao.getGoals().map(WeeklyGoalEntity::toModel)
+    }
+
+    override suspend fun insert(goal: WeeklyGoal): Long = withContext(ioDispatcher) {
+        goalDao.insert(goal.toEntity())
+    }
+
+    override suspend fun update(goal: WeeklyGoal): Unit = withContext(ioDispatcher) {
+        goalDao.update(goal.toEntity())
+    }
+
+    override suspend fun delete(goal: WeeklyGoal): Unit = withContext(ioDispatcher) {
+        goalDao.delete(goal.toEntity())
+    }
+
+    override suspend fun closeFinishedWeeks(today: LocalDate): Unit = withContext(ioDispatcher) {
+        // One transaction, so a week is never saved twice or half started over.
+        database.withTransaction {
+            val rollover = rollOverWeek(goalDao.getGoals().map(WeeklyGoalEntity::toModel), today)
+            rollover.records.forEach { recordDao.insert(it.toEntity()) }
+            rollover.restartedGoals.forEach { goalDao.update(it.toEntity()) }
+        }
+    }
+
+    override fun observeRecords(): Flow<List<WeeklyGoalRecord>> =
+        recordDao.observeRecords().map { entities -> entities.map(WeeklyGoalRecordEntity::toModel) }
+
+    override suspend fun deleteRecord(record: WeeklyGoalRecord): Unit = withContext(ioDispatcher) {
+        recordDao.delete(record.toEntity())
+    }
+
+    override suspend fun addCompletion(goalId: Long, goalHeader: String, date: LocalDate): Unit =
+        withContext(ioDispatcher) {
+            completionDao.insert(dailyCompletion(goalId, goalHeader, date).toEntity())
+        }
+
+    override suspend fun removeCompletion(goalId: Long, date: LocalDate): Unit = withContext(ioDispatcher) {
+        completionDao.deleteCompletion(goalId, date.toString())
+    }
+
+    override suspend fun getCompletions(from: LocalDate, to: LocalDate): List<DailyCompletion> =
+        withContext(ioDispatcher) {
+            completionDao.getCompletionsInRange(from.toString(), to.toString())
+                .map(DailyCompletionEntity::toModel)
+        }
+}

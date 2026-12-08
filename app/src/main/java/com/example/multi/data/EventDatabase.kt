@@ -131,6 +131,9 @@ interface WeeklyGoalRecordDao {
     @Query("SELECT * FROM weekly_goal_records ORDER BY weekStart DESC, id ASC")
     suspend fun getRecords(): List<WeeklyGoalRecordEntity>
 
+    @Query("SELECT * FROM weekly_goal_records ORDER BY weekStart DESC, id ASC")
+    fun observeRecords(): Flow<List<WeeklyGoalRecordEntity>>
+
     @Insert
     suspend fun insert(record: WeeklyGoalRecordEntity)
 
