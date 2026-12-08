@@ -1,230 +1,271 @@
-# Multi — Design System
+# Multi's design
 
-> A single source of truth for how Multi looks, moves and reads.
-> Everything below is implemented in `app/src/main/java/com/example/multi/ui/`.
+Multi looks and works like [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management) on a phone. It uses AI Multi's layout, its teal colors and its Geist type, so the app and the website feel like one product. The owner chose this look, "A · Twin", on 2026-12-07 in [#755](https://github.com/SamuelPinoP/Multi/issues/755), for the redesign in [#754](https://github.com/SamuelPinoP/Multi/issues/754).
 
----
+This file is the spec.
 
-## 1. Design principles
+- The pictures in [`docs/design/screens/`](docs/design/screens) are drawn from it.
+- Every piece of the redesign is built from it.
+- Screens that haven't been rebuilt yet still use the old theme (indigo, Space Grotesk and Inter) in `ui/theme/` and `ui/components/`. [#768](https://github.com/SamuelPinoP/Multi/issues/768) moves the theme to the colors and type below.
 
-| Principle | What it means in Multi |
-|-----------|------------------------|
-| **One brand, every device** | Multi ships a fixed indigo identity instead of leaning on Android's dynamic (wallpaper) color. The hook for "use device colors" is left in the theme, but the default is the brand so the app is recognisable in a portfolio, a screenshot, or a friend's hand. |
-| **Tone over shadow** | Elevation is expressed with Material 3 surface *tones* (`surfaceContainerLow → Highest`), not drop shadows. Cards sit on the page, they don't float above it. |
-| **Type does the hierarchy** | Two typefaces, a tight display voice and a highly legible body voice, carry most of the visual hierarchy — before color or weight of borders. |
-| **Motion is quick, never decorative-only** | 120 ms for feedback, 240 ms for content, 400 ms for hero moves. Every animation maps to a state change the user caused. |
-| **Colour-coded map** | Each feature area (Notes, Goals, Events, Calendar) owns an accent. The home screen is literally a colour key to the app. |
+## Principles
 
----
+- **One product on two screens.** Things have the same words, colors and places as on AI Multi, so Phase 2's sync maps one to one.
+- **One accent.** Teal marks what you can act on and what is selected. Red, amber and green carry meaning (overdue, soon, done) and are never decoration. The medallion's element colors are not kept.
+- **Nothing is lost.** The app reopens where you left it, and every box keeps what you typed (see [Rules](#rules)).
+- **Everything stays on the phone** in Phase 1. Nothing talks to AI Multi until Phase 2 ([#766](https://github.com/SamuelPinoP/Multi/issues/766)).
+- **Within reach of a thumb.** The tabs, the + and the AI bar sit at the bottom. The top bar holds only the menu and search.
 
-## 2. Colour
+## Screens
 
-### Seed
+Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark below. The data is made up but consistent: today is Monday, December 7, 2026.
 
-The entire Material 3 scheme is generated from one hue:
+![The tabs: Home, Tasks, Calendar and Notes, in light and dark](docs/design/screens/1-tabs.png)
 
-```
-BrandIndigo = #4C3BCF
-```
+![The task editor, Calendar's Month and Goals views, the event editor and the note editor while typing, in light and dark](docs/design/screens/2-editors.png)
 
-### Roles (implemented in `ui/theme/Color.kt` + `Theme.kt`)
+![The menu over Home, Weekly Goals, Trash and Settings, in light and dark](docs/design/screens/3-menu.png)
 
-Full light **and** dark tonal schemes are defined for every M3 role
-(`primary`, `secondary`, `tertiary`, `error`, `background`, `surface`,
-`surfaceVariant`, `surfaceContainer*`, `outline`, `inverse*`, …).
+![The AI bar while typing, after Send, with its text kept, minimized to the ✦ button, and the Phase 2 AI page, in light and dark](docs/design/screens/4-ai-bar.png)
 
-| Role | Light | Dark | Used for |
-|------|-------|------|----------|
-| `primary` | `#4A3BC4` | `#C7BFFF` | FABs, primary buttons, selected states, cursors |
-| `primaryContainer` | `#E4DFFF` | `#3A29B4` | Prominent but non-critical actions |
-| `background` / `surface` | `#FCF8FF` | `#131318` | App canvas |
-| `surfaceContainerLow` | `#F6F2FA` | `#1B1B21` | Default card |
-| `surfaceContainerHigh` | `#EAE7EF` | `#2A292F` | Raised / tonal card |
-| `error` / `errorContainer` | `#BA1A1A` / `#FFDAD6` | `#FFB4AB` / `#93000A` | Destructive actions |
+## Navigation
 
-### Extended semantic colours (not in the M3 spec)
+| Part | What it is |
+|---|---|
+| **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is Multi's mark, an "M" on a 26 dp teal square, followed by "Multi". Search sits on the right ([#765](https://github.com/SamuelPinoP/Multi/issues/765)). A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
+| **Tabs** | Home, Tasks, +, Calendar and Notes, at the bottom of every screen. Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
+| **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
+| **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects joins after [#735](https://github.com/SamuelPinoP/Multi/issues/735), and the AI page in Phase 2. The light and dark switch in every app bar today moves to the menu's header, next to ×. On a page from the menu, no tab is lit. |
+| **The AI bar** | One line above the tabs on every screen except the AI page ([#759](https://github.com/SamuelPinoP/Multi/issues/759)). Its states are below. |
+| **Sheets and pages** | Tasks, events and goals open in a sheet over the page they came from. A note opens as its own page, because notes are long. |
+| **The AI page** | Phase 2 ([#766](https://github.com/SamuelPinoP/Multi/issues/766)): the chat with AI Multi's assistant. It opens from the menu, and from "Open on the AI page" in the bar's ⋯ menu. The page has its own box above the tabs, so the AI bar hides there. Its header holds the chat history, the chat's title, New chat and ⋯, as on AI Multi. |
 
-Defined as an `ExtendedColors` record, provided through
-`LocalExtendedColors` and read via `MultiTheme.extended`:
+### The AI bar's states
 
-| Token | Purpose |
-|-------|---------|
-| `success` / `successContainer` | "Done" — goal completion, saved confirmations. Greener than `tertiary`. |
-| `warning` / `warningContainer` | Time-sensitive info — "3 days left" on a trashed note. |
+In Phase 1 the bar adds tasks on the phone alone. Its placeholder says so: "Add a task…". In Phase 2 it becomes AI Multi's "Create a task, ask, or create an event".
 
-### Segment accents
+| State | What it looks like | How you get there |
+|---|---|---|
+| **Resting** | A 56 dp pill, 8 dp above the tabs. It shows the spark, then "Add a task…" or the text kept from before, then the send button. The send button turns teal when there's text. | The default on every screen. |
+| **Open, typing** | The bar opens as a sheet over the page, up to the status bar, with the keyboard below it. The header shows "Add a task", ⋯ (Minimize to a button, Hide from pages) and ⌄ (close). Before anything is typed, it says what the bar does. | Tap the bar or the ✦ button. |
+| **Sent** | Send shows the task it will make, with Edit and Save task. The text is the task's title, and its date and priority can be set before saving. Nothing is saved until Save. With the on-phone parser ([#738](https://github.com/SamuelPinoP/Multi/issues/738)), it shows an event, a task or a note with its date. | Send, with text in the box. Empty text can't be sent. |
+| **Minimized** | A 56 dp ✦ button at the bottom right, above the tabs. | ⋯ › Minimize to a button, or Settings › AI bar › Button. |
+| **Hidden** | Gone from every page, with "AI bar hidden · Undo" in a snackbar. The + still adds tasks. | ⋯ › Hide from pages, or Settings › AI bar › Hidden. Settings brings it back. |
 
-| Segment | Light accent | Feel |
-|---------|--------------|------|
-| Notes | `#1B6EF3` | ice blue |
-| Events | `#B3261E` | lava red |
-| Calendar | `#4C5B72` | slate |
-| Weekly Goals | `#2E6B4F` | moss green |
+## Rules
 
-Each has a matching `container` tone for chips and list-item avatars. These
-line up with the existing textured medallion tiles, so the home wheel and the
-rest of the app now speak the same colour language.
+1. **The app reopens where you left it** ([#756](https://github.com/SamuelPinoP/Multi/issues/756)): the same tab, screen and scroll position, with any sheet or the AI bar still open.
+2. **Every box keeps its text until it's saved or discarded** ([#757](https://github.com/SamuelPinoP/Multi/issues/757)), even if the app closes or the phone restarts.
+   - Closing a sheet with ×, Back or a swipe down keeps its draft, and opening it again brings the draft back.
+   - Only Discard throws a draft away, and a snackbar offers Undo.
+   - The AI bar's text clears only once its task is saved.
+3. **The AI bar never covers a field being typed in, or a list's last row.**
+   - Every list and page ends with 72 dp of space, so its last row scrolls above the bar.
+   - While the keyboard is up for any other field, the tabs and the AI bar step aside.
+   - Sheets and the menu cover the bar, and it comes back when they close.
+4. **Events have a day, and can have a start time.**
+   - An event has a date or a weekly repeat ("Every Monday", "Every other Thursday"), an address, a linked note and a reminder (`Event.kt`).
+   - The owner decided on 2026-12-07 that events also get an optional start time, with no end time. [#769](https://github.com/SamuelPinoP/Multi/issues/769) adds it.
+   - The agenda lists a day's events with no start time first, marked "All day". The rest follow in order of start time, which shows on the left in the phone's 12- or 24-hour format.
+   - The reminder keeps its own time and shows with a bell.
+   - Home shows the next event today, with the time until it starts, and the one after it. Without an end time, nothing is shown as happening now.
+5. **Color is never the only cue.**
+   - An overdue task is red and also says when it was due.
+   - On the calendar, a task's dot is a ring and an event's dot is filled.
+   - The selected tab is teal and bold, and TalkBack says "selected".
+6. **One primary button per screen or sheet.** In a sheet it sits at the bottom right.
 
-### Rule
+## Color
 
-> No screen hard-codes a hex value. Everything is `MaterialTheme.colorScheme.*`
-> or `MultiTheme.extended.*`. The pre-redesign code had ~40 `Color(0xFF…)`
-> literals (`Color.Red`, `Color.White`, `Color(0xFF4CAF50)`, `Color.Gray` …),
-> many of which broke in dark mode — most notably the home shortcut bar, which
-> was painted with a literal white background and near-black text.
+These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/app/globals.css), unchanged. In code they become named colors in `MultiTheme` (#768).
 
----
+| Token | Light | Dark | Used for |
+|---|---|---|---|
+| `canvas` | `#f6f8f7` | `#0a0f0e` | The page behind everything |
+| `surface` | `#ffffff` | `#182221` | Cards, lists and the tab bar |
+| `raised` | `#ffffff` | `#202b2a` | Sheets, the menu, the AI bar and the ✦ button |
+| `sunken` | `#edf1f0` | `#111918` | Segmented tracks, empty day chips and your chat bubbles |
+| `hover` | `#e4ebe9` | `#243130` | Pressed rows and buttons |
+| `ink` | `#101a19` | `#e3ebe9` | Text and icons |
+| `muted` | `#5d6b67` | `#8fa09b` | Secondary text and icons, placeholders, unselected tabs and check rings |
+| `line` | `#dee5e2` | `#2a3634` | Hairlines and card borders, never the only edge of a control |
+| `accent` | `#0a6f68` | `#3fc2b4` | Links, the selected tab and view, primary buttons, the + and toggles |
+| `accent-ink` | `#ffffff` | `#06201d` | Text and icons on `accent` |
+| `accent-soft` | `#dcefeb` | `#143532` | The selected menu item and the linked-event chip |
+| `ai-from` → `ai-to` | `#26a198` → `#027e76` | `#5fd3c6` → `#3fc2b4` | The send button's gradient, once there's text |
+| `ai-spark` | `#3fc2b4` | `#5fd3c6` | The spark's small star (the big one is `accent`) |
+| `danger`, `danger-soft` | `#b3361f`, `#f7e0d9` | `#f08b75`, `#3b1f19` | Overdue, High, a missed day, Empty trash |
+| `warning`, `warning-soft` | `#9c5300`, `#f8e7cf` | `#f0ab5b`, `#3a2a15` | Due soon, Medium, items about to leave the trash |
+| `success`, `success-soft` | `#26733f`, `#d9eddf` | `#74cf90`, `#163020` | Due today, Saved, a day or goal done |
+| `success-ink` | `#ffffff` | `#0b2414` | Text on `success` |
+| Scrim | `#101a19` at 42% | `#000000` at 60% | Behind sheets and the menu |
 
-## 3. Typography
+Material 3 components take their roles from these tokens:
 
-Two variable fonts, bundled (`res/font/`), weights pulled from the `wght`
-axis via `FontVariation`:
+- `primary` is `accent`, and `onPrimary` is `accent-ink`.
+- `primaryContainer` is `accent-soft`, and `onPrimaryContainer` is `accent`.
+- `background` is `canvas`.
+- `surface` and `surfaceContainer` are `surface`, and `surfaceContainerHigh` is `raised`.
+- `onSurface` is `ink`, and `onSurfaceVariant` is `muted`.
+- `outline` is `muted`, and `outlineVariant` is `line`.
+- `error` is `danger`, and `errorContainer` is `danger-soft`.
 
-| Face | File | Role |
-|------|------|------|
-| **Space Grotesk** | `space_grotesk.ttf` (~130 KB) | `display*`, `headline*`, `titleLarge` — the branding + big-number voice. Slightly quirky, geometric, tight negative tracking. |
-| **Inter** | `inter.ttf` (~875 KB) | `titleMedium`–`labelSmall`, all `body*` — everything the user reads or types. Exceptional at small sizes and in dense lists. |
+Dynamic color, which takes colors from the wallpaper, stays off, so Multi looks the same on every phone. The theme follows the phone's light or dark setting unless the person picks one in Settings or with the menu's switch.
 
-The full M3 type scale is re-voiced in `ui/theme/Type.kt`. Display sizes use
-`-1sp` to `-0.5sp` letter-spacing for a modern condensed feel; body/label keep
-the open `0.15sp–0.5sp` tracking that keeps Inter readable on a phone.
+## Type
 
-If Google Play Services / the font provider is unavailable the platform
-default is used automatically — no crash, no blank text.
+Everything is set in Geist. Geist Mono is for numbers that line up: counts, start and reminder times, and stats. Both are variable fonts under the SIL Open Font License, bundled with the app (#768), as on AI Multi. Sizes are in sp, so they grow with the phone's font size.
 
----
+| Style | Size / line height | Weight | Used for |
+|---|---|---|---|
+| Greeting | 31 / 38 | 650, −0.025 em | Home's "Good morning" |
+| Page title | 28 / 34 | 650, −0.02 em | Tasks, Calendar, Notes and the rest (AI Multi's `title`) |
+| Item title | 22 / 30 | 650, −0.015 em | A task or event in its sheet. A note's title is 26 / 32. |
+| Card title | 15 / 22 | 600 | Card headers and event titles (AI Multi's `card`) |
+| Body | 15 / 22 | 400 | Rows and paragraphs. A task's title in a list is 15.5 / 21, and the note editor keeps its own text size setting. |
+| Secondary | 13 / 18 | 400 | Due dates, places, reminders and other details |
+| Small | 12.5 / 17 | 400 to 550 | Chips and notes under a sheet (AI Multi's `xs`) |
+| Label | 11 / 16 | 650, +0.07 em, capitals | Section labels such as OVERDUE and MINDSET (AI Multi's `2xs`) |
+| Tab label | 11.5 / 16 | 500, and 700 when selected | The tabs |
+| Numbers | 12.5 / 18 to 26 / 32 | 500 to 600 | Geist Mono, for start and reminder times, counts and stats |
 
-## 4. Shape
+## Shape, spacing and size
 
-`ui/theme/Shape.kt` maps the M3 shape slots to a generously rounded scale:
+- **Corners:**
+  - 8 dp for chips, priority badges and the mark.
+  - 12 dp for buttons, the +, fields, property chips, segmented controls and menu items.
+  - 16 dp for cards and the AI box.
+  - 24 dp for the top corners of sheets and the right side of the menu.
+  - Full (round) for the AI bar, the ✦ and send buttons, toggles and day circles.
+- **Spacing** uses the steps in `Spacing.kt`: 4, 8, 12, 16, 24, 32 and 48 dp. Pages have 16 dp margins, cards are 12 to 14 dp apart, and the content inside a card is inset 14 to 16 dp.
+- **Heights:**
+  - Top bar: 56 dp.
+  - Tab bar: 80 dp, including the gesture area.
+  - AI bar: 56 dp, 12 dp from the sides and 8 dp above the tabs.
+  - List rows: at least 56 dp.
+  - Buttons: 40 dp; small ones are 36 dp, inside a 48 dp touch target.
+- **Elevation:** borders, not shadows, set cards apart: a `line` hairline and at most a 1 dp shadow. Things that float (the AI bar, the ✦ button, sheets and the menu) are `raised` with a soft shadow. In dark, where shadows hardly show, `raised` is lighter than the page.
 
-| Slot | Radius | Used for |
-|------|--------|----------|
-| `extraSmall` | 8 dp | chips (`Pill`), snackbars |
-| `small` | 12 dp | text fields, menus |
-| `medium` | 16 dp | list cards (`MultiCard`), dialogs |
-| `large` | 22 dp | home shortcut tiles, sheets |
-| `extraLarge` | 28 dp | full-bleed feature surfaces |
+## Motion
 
-Because these are wired into `MaterialTheme.shapes`, every stock component
-(Card, Menu, TextField, Chip, Dialog, FAB) picks them up for free.
+Motion uses the tokens in `Motion.kt`.
 
----
+- **120 ms** (`DurationFast`): presses, checking a task off, toggles, and the cross-fade between tabs (no slide).
+- **240 ms** (`DurationMedium`): sheets, the menu, and the AI bar opening into its sheet. These use `EasingEmphasized` on the way in and leave a little faster.
+- **Checking a task off:** the ring fills, then the row folds into Done, with Undo in a snackbar.
+- **Remove animations:** with Android's "Remove animations" on, everything changes at once.
 
-## 5. Spacing
+## Components
 
-An 8-point scale (`ui/theme/Spacing.kt`), provided via `LocalSpacing`,
-read as `MultiTheme.spacing.*`:
+| Component | Spec |
+|---|---|
+| **Top bar** | 56 dp on `canvas`, with no shadow. Its icon buttons are 48 dp, with 21 to 22 dp icons in `ink`. |
+| **Tab bar** | `surface`, with a `line` hairline on top. Five equal slots, each a 22 dp icon over an 11.5 sp label. The selected tab is `accent` with a bold label and a heavier icon stroke; the others are `muted`. |
+| **The +** | A 48 dp `accent` square with 12 dp corners and a 24 dp `accent-ink` plus. |
+| **AI bar** | A `raised` pill with a `line` border and full corners. It holds a 22 dp spark, 15 sp text and a 44 dp send button inside a 48 dp target. The send button is `sunken` and `muted` while the box is empty, and the AI gradient with an `accent-ink` arrow once there's text. The whole bar is one button that opens the sheet. |
+| **✦ button** | A 56 dp `raised` circle with a 26 dp spark. |
+| **Sheet** | `raised`, with 24 dp top corners, a 40 × 4 dp handle, a 52 dp header (the title, then actions) and a scrim behind. An editor sheet holds the item's title and description, property chips and detail rows, then a footer with "Closing keeps your draft.", Discard and the primary button. The AI sheet reaches up to the status bar. |
+| **Card** (`MultiCard`) | `surface` with a `line` border and 16 dp corners. An optional header row has a title and a link on the right. |
+| **List row** | At least 56 dp. It has a 22 dp check ring (`muted`, or `danger` when overdue), the title and a second line in which the due date takes its meaning's color, with an optional priority badge on the right. Dividers start where the text does. |
+| **Event row** | A 62 dp column on the left shows the start time, "All day", or "Due" for tasks. Beside it is a card with a 4 dp `accent` bar on its left edge, showing the title, then the reminder (with a bell), the repeat and the place. Tasks shown on the calendar get a `line` bar and a check ring instead. |
+| **Chip** (`Pill`) | 24 dp tall with 8 dp corners and 12 sp text. Neutral chips have a `line` border; a linked event is `accent-soft`; warnings are `warning-soft`. A tappable chip has a 48 dp target. |
+| **Property chip** | 38 dp with 12 dp corners: an icon and a value, such as the due date, priority or status. A set value shows its icon in `accent`, and a tap opens its picker. |
+| **Segmented control** | A `sunken` track. The selected segment is `surface` with bold `ink` text; the others are `muted`. |
+| **Calendar day** | A circle, 38 dp in the week strip and 34 dp in the month. The selected day is filled with `accent`; today has an `accent` ring. Dots under the day: a filled `accent` dot for an event, a `muted` ring for a task, and a filled `success` dot for a goal done. |
+| **Day chip** | A 40 dp circle for each day of a goal's week: `success` when done, `danger-soft` when missed, an `accent` ring for today, and `sunken` for days still to come. |
+| **Toggle** | Material 3's switch, in these colors. |
+| **Empty state** (`EmptyState`) | Centered: a 44 dp icon or the spark in `accent`, a 17.5 sp title, one line in `muted`, and at most one button. The AI sheet before anything is typed is one. |
+| **Snackbar** | Offers Undo after a task is checked off, an item goes to the trash, a draft is discarded or the AI bar is hidden. |
 
-```
-xxs 2 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · xxxl 48
-gutter 16   (screen edge)
-fabClearance 96   (bottom padding so a FAB never covers the last list row)
-```
+## Where today's screens go
 
-Named steps instead of raw `dp` literals keep vertical rhythm consistent and
-make intent obvious at the call site.
+Each of today's 13 activities, and the piece of #754 that moves it.
 
----
+| Today | In the new design | Piece |
+|---|---|---|
+| `MainActivity`: the medallion home and its quick actions | The Home tab. The quick actions become the + and the AI bar. | #758, #760 |
+| `NotesActivity` | The Notes tab. The widget's list button opens it. | #762 |
+| `NoteEditorActivity` | The note editor, a page over the Notes tab. The widget's note opens it. | #762 |
+| `TrashbinActivity` (deleted notes) | Trash, in the menu | #764 |
+| `EventTrashActivity` (deleted events) | Trash, in the menu | #764 |
+| `EventsActivity` | The Calendar tab's Agenda view. An event's reminder opens it on that day. | #761 |
+| `CreateEventActivity` and `CreateEventDialog` | The event sheet, from Calendar's "+ Event" or from an event | #761 |
+| `CalendarMenuActivity` (choosing a calendar) | Calendar's three views: Agenda, Month and Goals. The tab remembers the last view, as the medallion remembered the last calendar. | #761 |
+| `KizCalendarActivity` (the events month) | Calendar's Month view | #761 |
+| `WeeklyGoalsCalendarActivity` | Calendar's Goals view | #761 |
+| `CalendarActivity` | Removed. Nothing opens it today. | #761 |
+| `WeeklyGoalsActivity` | Weekly Goals, in the menu, with this week's goals also on Home. Its reminders open it. | #763 |
+| `RecordActivity` (past weeks) | Weekly Goals › Past weeks, a page | #763 |
 
-## 6. Motion
+## Accessibility
 
-`ui/theme/Motion.kt`:
+**Contrast.** Every text and icon color pair meets WCAG AA in both themes: 4.5:1 for text, and 3:1 for icons and the edges of controls. Hairlines (`line`) only separate things and are never a control's only edge. The ratios below were computed from the tokens with the WCAG 2 formula, and #768 adds a test that keeps them checked.
 
-| Token | Value | Used for |
-|-------|-------|----------|
-| `DurationFast` | 120 ms | press states, checkbox ticks, chip toggles |
-| `DurationMedium` | 240 ms | content fades, expand/collapse |
-| `DurationSlow` | 400 ms | screen-level & dialog entrances |
-| `EasingEmphasized` | `cubic(0.2, 0, 0, 1)` | hero motion — slow start, confident finish |
+| Pair | Used for | Light | Dark | Needs |
+|---|---|---|---|---|
+| `ink` on `canvas` | Text on the page | 16.63:1 | 15.93:1 | 4.5:1 |
+| `ink` on `surface` | Text on cards and bars | 17.74:1 | 13.44:1 | 4.5:1 |
+| `ink` on `raised` | Text on sheets, the menu and the AI bar | 17.74:1 | 12.03:1 | 4.5:1 |
+| `ink` on `sunken` | Text in segmented controls and chat bubbles | 15.58:1 | 14.73:1 | 4.5:1 |
+| `muted` on `canvas` | Secondary text on the page | 5.23:1 | 7.05:1 | 4.5:1 |
+| `muted` on `surface` | Secondary text, unselected tabs, check rings | 5.58:1 | 5.95:1 | 4.5:1 |
+| `muted` on `raised` | Placeholders in the AI bar and sheets | 5.58:1 | 5.32:1 | 4.5:1 |
+| `muted` on `sunken` | Unselected segments, empty day chips | 4.90:1 | 6.52:1 | 4.5:1 |
+| `accent` on `canvas` | Links and the selected view on the page | 5.65:1 | 8.82:1 | 4.5:1 |
+| `accent` on `surface` | The selected tab, links on cards | 6.02:1 | 7.43:1 | 4.5:1 |
+| `accent` on `raised` | Links in sheets, such as "Open in Maps" | 6.02:1 | 6.66:1 | 4.5:1 |
+| `accent` on `accent-soft` | The selected menu item, the linked-event chip | 5.04:1 | 6.05:1 | 4.5:1 |
+| `accent-ink` on `accent` | Primary buttons, the +, the selected day | 6.02:1 | 7.78:1 | 4.5:1 |
+| `accent-ink` on `ai-from` | The send arrow, at the light end of its gradient | 3.17:1 | 9.43:1 | 3:1 |
+| `accent-ink` on `ai-to` | The send arrow, at the dark end of its gradient | 4.94:1 | 7.78:1 | 3:1 |
+| `danger` on `canvas` | Overdue in Home's summary, Empty trash | 5.68:1 | 7.96:1 | 4.5:1 |
+| `danger` on `surface` | Overdue dates, High | 6.06:1 | 6.71:1 | 4.5:1 |
+| `danger` on `danger-soft` | A missed day | 4.80:1 | 6.20:1 | 4.5:1 |
+| `warning` on `surface` | Due soon, Medium, days left in the trash | 5.75:1 | 8.28:1 | 4.5:1 |
+| `warning` on `warning-soft` | The warning chip | 4.74:1 | 7.02:1 | 4.5:1 |
+| `success` on `surface` | Due today | 5.82:1 | 8.58:1 | 4.5:1 |
+| `success` on `canvas` | "Saved", in the note editor | 5.46:1 | 10.18:1 | 4.5:1 |
+| `success-ink` on `success` | A day done, a goal done | 5.82:1 | 8.67:1 | 4.5:1 |
 
-Press feedback uses a `Spring.DampingRatioMediumBouncy` scale (0.95×) — the
-"tactile" half of the brief.
+**Touch targets** are at least 48 × 48 dp, even where the visible part is smaller. The 22 dp check rings, the tappable chips, the 36 dp small buttons, the 44 dp send button and the icon buttons all sit in 48 dp targets. The +, the tabs, the ✦ button and the rows are 48 dp or more on their own.
 
----
+**TalkBack:**
 
-## 7. Components (`ui/components/`)
+| Element | What TalkBack says |
+|---|---|
+| A tab | Its name, "Tab, 2 of 4", and "Selected" when it is. The + isn't counted as a tab. |
+| The + | "New task, button" |
+| The AI bar | "Add a task, button". With text kept, the text follows: "Add a task: Buy flowers for Lisa's birthd". |
+| Send | "Send". It's disabled until there's text. |
+| The ✦ button | "Add a task" |
+| The bar's ⋯ and ⌄ | "More options", "Close" |
+| ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
+| A task row | Its title, due date, priority and whether it's done, as [#734](https://github.com/SamuelPinoP/Multi/issues/734) asks. The check ring says "Mark done". |
+| A calendar day | For example, "Monday, December 7, 2 events, 1 task, selected" |
+| An event in the agenda | For example, "Team standup, 10:30 AM, reminder at 10:15 AM, every Monday" |
+| A day chip | For example, "Sunday, done" or "Monday, today, not done yet" |
 
-| Component | Replaces | Notes |
-|-----------|----------|-------|
-| `MultiCard` | ad-hoc `ElevatedCard` / `Surface` blocks | One tonal card. `selected` and `tonal` variants. No shadow. |
-| `Pill` | inline `Surface` + `Text` chips, `WordCountChip` | Compact metadata chip; optional icon; optional accent tint. |
-| `SectionHeader` | hand-rolled label rows | Small-caps `labelMedium`, optional trailing action. |
-| `EmptyState` | 4 divergent "No X yet" blocks | Lottie + `headlineSmall` + supporting line + optional CTA button. |
-| `MonogramAvatar` | inline `Surface(CircleShape)` + initial | Circular monogram in a segment accent. |
-| `StatValue` | inline big-number columns | Space Grotesk value + caption. |
+**Font size:** layouts reflow up to 200%. Titles wrap and rows grow; the tab labels may be shortened, but they never overlap.
 
----
+**Motion:** "Remove animations" turns off all motion.
 
-## 8. Screens redesigned in this pass
+## The mockups
 
-### Home (`Medallion.kt` + `HomeQuickActions.kt`) — reverted
-The home screen was redesigned and then **rolled back to its original design on
-request**. It keeps its pre-redesign layout, the original "sophisticated"
-shortcut buttons, dynamic (wallpaper) colours and the platform default font, via
-`LegacyMultiTheme` (`ui/theme/LegacyTheme.kt`). It is the one screen that does
-**not** use the design system described here.
+- The images in `docs/design/screens/` are drawn by the HTML in `docs/design/mockups/`: `screens.js` holds the screens and `mockups.css` the look.
+- **To change them:**
+  1. Edit `screens.js` or `mockups.css`.
+  2. Put the fonts in `docs/design/mockups/fonts/`. They aren't in the repository, and `render.sh` says where to get them.
+  3. Run `sh docs/design/mockups/render.sh` in Git Bash. It uses headless Microsoft Edge, then shrinks the images with Pillow if it's installed.
+- **To look without rendering:** open `docs/design/mockups/index.html` in a browser, which shows all four sheets. Add `?sheet=tabs`, `editors`, `menu` or `ai` to show one.
+- The icons are Lucide's (ISC license), as on AI Multi. `icons.js` holds the ones the mockups use.
 
-### Notes list (`NotesActivity.kt`)
-- `MultiCard` rows: segment-accent monogram avatar, `titleMedium` title,
-  two-line `bodyMedium` snippet, and a row of `Pill`s (date, word count, or an
-  "Event"/"File" chip).
-- Empty state → shared `EmptyState` with a "New note" CTA.
-- Selection mode: animated contextual action bar; the delete button shows the
-  selected count; share menu labels spell out the format (`Word (.docx)` …).
-- FAB and action bar animate in/out (`scaleIn`/`fadeIn`).
+## Files
 
-### Note editor (`NoteEditorActivity.kt`)
-- Metadata moved into `Pill`s at the top (created date; "N days left" as a
-  `warning` pill for trashed notes).
-- Title field: Space Grotesk, `textSize + 6`, semi-bold, with a real primary
-  cursor colour.
-- Body field: Inter with a 1.55× line height for comfortable long-form reading.
-- Hairline `HorizontalDivider` (`outlineVariant`) instead of the default grey
-  rule; generous bottom scroll padding so the last line clears the keyboard.
-
-### Shared chrome (`SegmentBase.kt`)
-- Flat `CenterAlignedTopAppBar` on `background` (no more heavy drop shadow and
-  rounded-corner clip).
-- **One-tap theme toggle** in the app bar (sun / moon), separate from the ⋮
-  overflow — which now only appears on screens that actually have menu items.
-- Content background is a barely-there `background → surfaceContainerLow`
-  vertical wash.
-
-### Every other screen
-Inherits the new palette, type, shape and spacing automatically through
-`MultiTheme`. Events, the three calendar screens, Weekly Goals, Record and the
-trash screens were **not** hand-polished in this pass.
-
----
-
-## 9. Accessibility
-
-- Every colour pair in the scheme meets WCAG AA for its text size
-  (`onX` on `X`, `onXContainer` on `XContainer`).
-- Status/nav bar icon contrast is set from `background` luminance in `MultiTheme`
-  (the home screen keeps the platform's automatic edge-to-edge scrims).
-- Touch targets stay ≥ 48 dp (icon buttons, tiles, list rows).
-- Icons that carry meaning have `contentDescription`; purely decorative icons
-  pass `null`.
-- Text uses `sp` throughout and respects the user's font-scale setting; the
-  note editor additionally has an in-app size control (16–32 sp).
-
----
-
-## 10. File map
-
-```
-ui/theme/
-  Color.kt      brand seed, all M3 role tokens (light+dark), extended + segment colours
-  Type.kt       Space Grotesk + Inter, full re-voiced M3 type scale
-  Shape.kt      rounded shape scale → MaterialTheme.shapes
-  Spacing.kt    8-pt scale + LocalSpacing
-  Motion.kt     duration + easing tokens
-  Theme.kt      MultiTheme(): wires schemes, extended colours, spacing, system bars
-ui/components/
-  MultiComponents.kt   MultiCard, Pill, SectionHeader, MonogramAvatar, StatValue
-  EmptyState.kt        shared empty-state treatment
-res/font/
-  space_grotesk.ttf, inter.ttf   bundled variable fonts (OFL)
-```
+| Path | What it holds |
+|---|---|
+| `DESIGN.md` | This spec |
+| `docs/design/screens/` | The four screen sheets, in light and dark |
+| `docs/design/mockups/` | The HTML, CSS and script that draw them, and `render.sh` |
+| `app/src/main/java/com/example/multi/ui/theme/` | The theme in code: colors, type, shapes, spacing and motion. It keeps the old look until #768. |
+| `app/src/main/java/com/example/multi/ui/components/` | The shared components, such as `MultiCard`, `Pill`, `SectionHeader` and `EmptyState` |
+| `app/src/main/java/com/example/multi/ui/theme/LegacyTheme.kt` | The medallion's own theme, until #758 removes the medallion |
