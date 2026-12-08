@@ -63,6 +63,14 @@ android {
     }
 }
 
+// DesignTokensTest checks the theme's colors against DESIGN.md, so a change to
+// DESIGN.md reruns the unit tests instead of leaving them up to date.
+tasks.withType<Test>().configureEach {
+    inputs.file(rootProject.file("DESIGN.md"))
+        .withPropertyName("designDoc")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 kapt {
     arguments {
         // Room writes each database version's schema to app/schemas/. The files

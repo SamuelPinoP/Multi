@@ -40,7 +40,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +50,7 @@ import com.example.multi.util.showModernToast
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.toEntity
 import com.example.multi.data.toModel
+import com.example.multi.ui.theme.MultiTheme
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
@@ -334,7 +334,7 @@ private fun EventsScreen(
                         event.address?.takeIf { it.isNotBlank() }?.let { addr ->
                             Text(
                                 text = addr,
-                                color = Color.Blue,
+                                color = MultiTheme.colors.accent,
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier
                                     .padding(top = 4.dp)
@@ -344,7 +344,7 @@ private fun EventsScreen(
                         notes[event.id]?.let { note ->
                             Text(
                                 text = "Note attached",
-                                color = Color(0xFF388E3C),
+                                color = MultiTheme.colors.success,
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier
                                     .padding(top = 4.dp)
@@ -430,7 +430,7 @@ private fun EventsScreen(
                 Text(
                     text = "No events yet",
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        color = Color.Gray,
+                        color = MultiTheme.colors.muted,
                         fontSize = 18.sp
                     )
                 )

@@ -63,8 +63,7 @@ import com.example.multi.data.toEntity
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.ui.graphics.Color
-import com.example.multi.ui.theme.CalendarTodayBg
-import com.example.multi.ui.theme.CalendarTodayBorder
+import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.occursOn
 import com.example.multi.util.openAddressInMaps
 import com.example.multi.util.showModernToast
@@ -211,7 +210,7 @@ private fun KizCalendarScreen() {
                 }
                 val isToday = day.date == java.time.LocalDate.now()
                 val bgColor = when {
-                    isToday -> CalendarTodayBg
+                    isToday -> MultiTheme.colors.accentSoft
                     dayEvents.isNotEmpty() -> MaterialTheme.colorScheme.primaryContainer
                     else -> Color.Transparent
                 }
@@ -223,7 +222,7 @@ private fun KizCalendarScreen() {
                             when {
                                 isToday -> Modifier.border(
                                     width = 2.dp,
-                                    color = CalendarTodayBorder,
+                                    color = MultiTheme.colors.accent,
                                     shape = RoundedCornerShape(8.dp)
                                 )
                                 isCurrentMonth -> Modifier.border(
@@ -506,7 +505,7 @@ private fun KizCalendarScreen() {
                                 event.address?.takeIf { it.isNotBlank() }?.let { addr ->
                                     Text(
                                         addr,
-                                        color = Color.Blue,
+                                        color = MultiTheme.colors.accent,
                                         style = MaterialTheme.typography.labelSmall,
                                         modifier = Modifier
                                             .padding(top = 4.dp)

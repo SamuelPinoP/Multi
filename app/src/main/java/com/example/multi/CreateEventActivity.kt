@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
@@ -67,6 +66,7 @@ import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.multi.ui.components.optionButtonColors
 
 /**
  * Activity that allows the user to create a new calendar event with notification scheduling.
@@ -223,19 +223,13 @@ private fun CreateEventScreen(activity: ComponentActivity) {
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val selectedColor = MaterialTheme.colorScheme.primary
-                val unselectedColor = MaterialTheme.colorScheme.surfaceVariant
                 Button(
                     onClick = { repeatOption = "Every" },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (repeatOption == "Every") selectedColor else unselectedColor
-                    )
+                    colors = optionButtonColors(selected = repeatOption == "Every")
                 ) { Text("Every") }
                 Button(
                     onClick = { repeatOption = "Every other" },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (repeatOption == "Every other") selectedColor else unselectedColor
-                    )
+                    colors = optionButtonColors(selected = repeatOption == "Every other")
                 ) { Text("Every Other") }
             }
             Spacer(modifier = Modifier.height(8.dp))

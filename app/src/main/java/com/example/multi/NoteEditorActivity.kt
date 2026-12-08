@@ -36,9 +36,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import com.example.multi.ui.components.Pill
-import com.example.multi.ui.theme.Inter
+import com.example.multi.ui.components.PillTone
+import com.example.multi.ui.theme.Geist
 import com.example.multi.ui.theme.MultiTheme
-import com.example.multi.ui.theme.SpaceGrotesk
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -250,8 +250,7 @@ class NoteEditorActivity : SegmentActivity("Note") {
                             Pill(
                                 text = "$daysLeft days left",
                                 icon = Icons.Default.Schedule,
-                                accent = MultiTheme.extended.warningContainer,
-                                onAccent = MultiTheme.extended.onWarningContainer,
+                                tone = PillTone.Warning,
                             )
                         }
                     }
@@ -261,7 +260,7 @@ class NoteEditorActivity : SegmentActivity("Note") {
                             Text(
                                 text = "Title",
                                 style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFamily = SpaceGrotesk,
+                                    fontFamily = Geist,
                                     fontSize = (textSize + 6).sp,
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -291,7 +290,7 @@ class NoteEditorActivity : SegmentActivity("Note") {
                                 },
                             textStyle = TextStyle(
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontFamily = SpaceGrotesk,
+                                fontFamily = Geist,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = (textSize + 6).sp,
                                 lineHeight = (textSize + 12).sp,
@@ -340,7 +339,7 @@ class NoteEditorActivity : SegmentActivity("Note") {
                                 },
                             textStyle = TextStyle(
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontFamily = Inter,
+                                fontFamily = Geist,
                                 fontSize = textSize.sp,
                                 lineHeight = (textSize * 1.55f).sp,
                             ),

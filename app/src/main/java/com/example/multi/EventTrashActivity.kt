@@ -16,6 +16,7 @@ import com.example.multi.data.toEntity
 import com.example.multi.data.toModel
 import com.example.multi.ui.components.GradientDangerButton
 import com.example.multi.ui.components.PrettyConfirmDialog
+import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.openAddressInMaps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -110,7 +111,7 @@ class EventTrashActivity : SegmentActivity("Trash") {
                     event.address?.takeIf { it.isNotBlank() }?.let { addr ->
                         Text(
                             addr,
-                            color = Color.Blue,
+                            color = MultiTheme.colors.accent,
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier
                                 .padding(top = 4.dp)

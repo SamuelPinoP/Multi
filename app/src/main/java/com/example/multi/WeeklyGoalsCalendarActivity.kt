@@ -29,8 +29,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.toEntity
 import com.example.multi.data.toModel
-import com.example.multi.ui.theme.CalendarTodayBg
-import com.example.multi.ui.theme.CalendarTodayBorder
+import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.capitalizeSentences
 import com.example.multi.util.LastCalendarPreferences
 import com.kizitonwose.calendar.compose.HorizontalCalendar
@@ -45,6 +44,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
+import com.example.multi.ui.components.optionButtonColors
 
 /** Activity showing weekly goals in a calendar view. */
 class WeeklyGoalsCalendarActivity : SegmentActivity("Goals Calendar") {
@@ -238,7 +238,7 @@ private fun WeeklyGoalsCalendarScreen() {
                     }
                     val isToday = day.date == LocalDate.now()
                     val bgColor = when {
-                        isToday -> CalendarTodayBg
+                        isToday -> MultiTheme.colors.accentSoft
                         else -> Color.Transparent
                     }
 
@@ -248,7 +248,7 @@ private fun WeeklyGoalsCalendarScreen() {
                             .padding(2.dp)
                             .then(
                                 when {
-                                    isToday -> Modifier.border(2.dp, CalendarTodayBorder, RoundedCornerShape(8.dp))
+                                    isToday -> Modifier.border(2.dp, MultiTheme.colors.accent, RoundedCornerShape(8.dp))
                                     isCurrentMonth -> Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                                     else -> Modifier
                                 }
@@ -460,14 +460,9 @@ private fun WeeklyGoalDialog(
                             else -> "$i Times a Week"
                         }
                         val selected = frequency == i
-                        val selectedColor = MaterialTheme.colorScheme.primary
-                        val unselectedColor = MaterialTheme.colorScheme.surfaceVariant
-
                         Button(
                             onClick = { frequency = i },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selected) selectedColor else unselectedColor
-                            ),
+                            colors = optionButtonColors(selected = selected),
                             modifier = Modifier.padding(end = 8.dp)
                         ) {
                             Text(text)
