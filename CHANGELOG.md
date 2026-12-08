@@ -63,6 +63,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   the screens' state and logic. The start of a new week is plain code, tested
   mid-week, on Sunday, after skipped weeks and across the new year, and it is
   saved in one transaction. Nothing changes on screen.
+* **The calendars read and write through the repositories and ViewModels**
+  (#730), like Events and Weekly Goals. The events calendar shares
+  `EventsViewModel` with the Events list, and the goals calendar gets
+  `GoalsCalendarViewModel`. Which events fall on a day and the days goals were
+  done are worked out by plain functions, tested across month and year
+  boundaries. Nothing changes on screen, except that both calendars now follow
+  the database: a change made on another screen shows when you come back.
 * **Notes list and Note editor redesigned** to a portfolio finish; every other
   screen (except the home screen) inherits the new theme automatically.
 * The **home screen keeps its original design** — layout, "sophisticated"

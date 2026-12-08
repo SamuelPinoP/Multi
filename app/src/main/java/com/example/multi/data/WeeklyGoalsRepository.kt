@@ -58,8 +58,11 @@ interface WeeklyGoalsRepository {
     /** Forgets that goal [goalId] was done on [date]. */
     suspend fun removeCompletion(goalId: Long, date: LocalDate)
 
-    /** The days goals were done from [from] to [to], both included, for the goals calendar. */
-    suspend fun getCompletions(from: LocalDate, to: LocalDate): List<DailyCompletion>
+    /**
+     * Emits the days goals were done from [from] to [to], both included, and
+     * re-emits on every change, for the goals calendar.
+     */
+    fun observeCompletions(from: LocalDate, to: LocalDate): Flow<List<DailyCompletion>>
 }
 
 /**
@@ -121,9 +124,7 @@ class RoomWeeklyGoalsRepository(
         completionDao.deleteCompletion(goalId, date.toString())
     }
 
-    override suspend fun getCompletions(from: LocalDate, to: LocalDate): List<DailyCompletion> =
-        withContext(ioDispatcher) {
-            completionDao.getCompletionsInRange(from.toString(), to.toString())
-                .map(DailyCompletionEntity::toModel)
-        }
+    override fun observeCompletions(from: LocalDate, to: LocalDate): Flow<List<DailyCompletion>> =
+        completionDao.observeCompletionsInRange(from.toString(), to.toString())
+            .map { entities -> entities.map(DailyCompletionEntity::toModel) }
 }

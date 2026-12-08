@@ -38,7 +38,7 @@ class FakeWeeklyGoalsRepository(
     var closeCallCount = 0
         private set
 
-    /** When true, [observeGoals] and [observeRecords] fail, to exercise the error messages. */
+    /** When true, [observeGoals], [observeRecords] and [observeCompletions] fail, to exercise the error messages. */
     var failObserve = false
 
     /** When true, every write fails, to exercise the error messages. */
@@ -100,8 +100,10 @@ class FakeWeeklyGoalsRepository(
         }
     }
 
-    override suspend fun getCompletions(from: LocalDate, to: LocalDate): List<DailyCompletion> =
-        completions.value.filter { it.completionDate in from.toString()..to.toString() }
+    override fun observeCompletions(from: LocalDate, to: LocalDate): Flow<List<DailyCompletion>> {
+        if (failObserve) return flow { throw IllegalStateException("boom") }
+        return completions.map { list -> list.filter { it.completionDate in from.toString()..to.toString() } }
+    }
 
     /**
      * Takes (virtual) time like a real database write, so code that doesn't wait

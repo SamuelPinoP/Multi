@@ -47,3 +47,10 @@ fun Event.occursOn(date: LocalDate): Boolean {
         info == date.toString()
     }
 }
+
+/**
+ * The events that fall on [date], in the order given: those dated that day and
+ * the recurring ones whose days include it (see [occursOn]). The events calendar
+ * shows them under each day.
+ */
+fun eventsOn(events: List<Event>, date: LocalDate): List<Event> = events.filter { it.occursOn(date) }

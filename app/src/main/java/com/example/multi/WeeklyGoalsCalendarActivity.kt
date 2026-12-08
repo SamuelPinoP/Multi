@@ -1,6 +1,7 @@
 package com.example.multi
 
 import android.os.Build
+import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,19 +27,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toEntity
-import com.example.multi.data.toModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.goals.GoalsCalendarUiState
+import com.example.multi.ui.goals.GoalsCalendarViewModel
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.capitalizeSentences
 import com.example.multi.util.LastCalendarPreferences
+import com.example.multi.util.showModernToast
 import com.kizitonwose.calendar.compose.HorizontalCalendar
 import com.kizitonwose.calendar.compose.rememberCalendarState
 import com.kizitonwose.calendar.core.DayPosition
 import com.kizitonwose.calendar.core.firstDayOfWeekFromLocale
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -48,10 +49,28 @@ import com.example.multi.ui.components.optionButtonColors
 
 /** Activity showing weekly goals in a calendar view. */
 class WeeklyGoalsCalendarActivity : SegmentActivity("Goals Calendar") {
+    private val viewModel: GoalsCalendarViewModel by viewModels {
+        GoalsCalendarViewModel.factory(ServiceLocator.provideWeeklyGoalsRepository(this))
+    }
+
     @RequiresApi(Build.VERSION_CODES.O)
     @Composable
     override fun SegmentContent() {
-        WeeklyGoalsCalendarScreen()
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        uiState.errorMessage?.let { message ->
+            LaunchedEffect(message) {
+                context.showModernToast(message)
+                viewModel.consumeError()
+            }
+        }
+        if (uiState.openWeeklyGoals) {
+            LaunchedEffect(Unit) {
+                context.startActivity(android.content.Intent(context, WeeklyGoalsActivity::class.java))
+                viewModel.consumeOpenWeeklyGoals()
+            }
+        }
+        WeeklyGoalsCalendarScreen(uiState = uiState, onAddGoal = viewModel::addGoal)
     }
 
     override fun onResume() {
@@ -63,75 +82,11 @@ class WeeklyGoalsCalendarActivity : SegmentActivity("Goals Calendar") {
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WeeklyGoalsCalendarScreen() {
+private fun WeeklyGoalsCalendarScreen(
+    uiState: GoalsCalendarUiState,
+    onAddGoal: (header: String, frequency: Int) -> Unit,
+) {
     val context = LocalContext.current
-    val goals = remember { mutableStateListOf<WeeklyGoal>() }
-    val completions = remember { mutableStateListOf<DailyCompletion>() }
-
-    LaunchedEffect(Unit) {
-        val db = EventDatabase.getInstance(context)
-        val dao = db.weeklyGoalDao()
-        val recordDao = db.weeklyGoalRecordDao()
-        val completionDao = db.dailyCompletionDao()
-
-        // Load goals (existing logic)
-        val stored = withContext(Dispatchers.IO) { dao.getGoals() }
-        val currentWeek = currentWeek()
-        val today = LocalDate.now()
-        val startCurrent = today.minusDays((today.dayOfWeek.value % 7).toLong())
-        val prevStart = startCurrent.minusDays(7)
-        val prevEnd = startCurrent.minusDays(1)
-        val prevStartStr = prevStart.toString()
-        val prevEndStr = prevEnd.toString()
-
-        goals.clear()
-        stored.forEach { entity ->
-            var model = entity.toModel()
-            if (model.weekNumber != currentWeek) {
-                val completed = model.dayStates.count { it == 'C' }
-                val record = WeeklyGoalRecord(
-                    header = model.header,
-                    completed = completed,
-                    frequency = model.frequency,
-                    weekStart = prevStartStr,
-                    weekEnd = prevEndStr,
-                    dayStates = model.dayStates,
-                    overageCount = overageCount(completed, model.frequency)
-                )
-                withContext(Dispatchers.IO) { recordDao.insert(record.toEntity()) }
-                model = model.copy(
-                    remaining = model.frequency,
-                    weekNumber = currentWeek,
-                    lastCheckedDate = null,
-                    dayStates = DEFAULT_DAY_STATES
-                )
-                withContext(Dispatchers.IO) { dao.update(model.toEntity()) }
-            }
-            val dayIndex = today.dayOfWeek.value % 7
-            val chars = model.dayStates.toCharArray()
-            var changed = false
-            for (i in 0 until dayIndex) {
-                if (chars[i] == '-') {
-                    chars[i] = 'M'
-                    changed = true
-                }
-            }
-            if (changed) {
-                model = model.copy(dayStates = String(chars))
-                withContext(Dispatchers.IO) { dao.update(model.toEntity()) }
-            }
-            goals.add(model)
-        }
-
-        // Load completions for calendar display (12 months range)
-        val startDate = today.minusMonths(12)
-        val endDate = today.plusMonths(12)
-        val loadedCompletions = withContext(Dispatchers.IO) {
-            completionDao.getCompletionsInRange(startDate.toString(), endDate.toString())
-        }
-        completions.clear()
-        completions.addAll(loadedCompletions.map { it.toModel() })
-    }
 
     val currentMonth = remember { YearMonth.now() }
     val startMonth = remember { currentMonth.minusMonths(12) }
@@ -153,7 +108,6 @@ private fun WeeklyGoalsCalendarScreen() {
     var selectedCompletions by remember { mutableStateOf<List<DailyCompletion>>(emptyList()) }
     var showDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
-    var editingGoal by remember { mutableStateOf<WeeklyGoal?>(null) }
     val scope = rememberCoroutineScope()
     var creatingGoal by remember { mutableStateOf(false) }
 
@@ -226,9 +180,7 @@ private fun WeeklyGoalsCalendarScreen() {
                     .height(420.dp),
                 state = state,
                 dayContent = { day ->
-                    val completionsForDay = completions.filter {
-                        it.completionDate == day.date.toString()
-                    }
+                    val completionsForDay = uiState.completionsOn(day.date)
 
                     val isCurrentMonth = day.position == DayPosition.MonthDate
                     val textColor = when {
@@ -359,47 +311,8 @@ private fun WeeklyGoalsCalendarScreen() {
                 onDismiss = { creatingGoal = false },
                 onSave = { header, freq ->
                     creatingGoal = false
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                        val id = withContext(Dispatchers.IO) {
-                            dao.insert(WeeklyGoal(header = header, frequency = freq).toEntity())
-                        }
-                        goals.add(WeeklyGoal(id, header, freq))
-                        context.startActivity(android.content.Intent(context, WeeklyGoalsActivity::class.java))
-                    }
-                },
-                isNew = true
-            )
-        }
-
-        editingGoal?.let { goal ->
-            WeeklyGoalDialog(
-                initial = goal,
-                onDismiss = { editingGoal = null },
-                onSave = { header, freq ->
-                    editingGoal = null
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                        val updated = goal.copy(header = header, frequency = freq)
-                        withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                        val idx = goals.indexOfFirst { it.id == goal.id }
-                        if (idx >= 0) {
-                            goals[idx] = updated
-                        }
-                    }
-                },
-                onDelete = {
-                    editingGoal = null
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).weeklyGoalDao()
-                        withContext(Dispatchers.IO) { dao.delete(goal.toEntity()) }
-                        val idx = goals.indexOfFirst { it.id == goal.id }
-                        if (idx >= 0) {
-                            goals.removeAt(idx)
-                        }
-                    }
-                },
-                isNew = false
+                    onAddGoal(header, freq)
+                }
             )
         }
     }
@@ -409,9 +322,7 @@ private fun WeeklyGoalsCalendarScreen() {
 private fun WeeklyGoalDialog(
     initial: WeeklyGoal,
     onDismiss: () -> Unit,
-    onSave: (String, Int) -> Unit,
-    onDelete: (() -> Unit)? = null,
-    isNew: Boolean = false
+    onSave: (String, Int) -> Unit
 ) {
     var header by remember { mutableStateOf(initial.header) }
     var frequency by remember { mutableStateOf<Int?>(initial.frequency) }
@@ -426,9 +337,6 @@ private fun WeeklyGoalDialog(
         },
         dismissButton = {
             Row {
-                onDelete?.let { del ->
-                    TextButton(onClick = del) { Text("Delete") }
-                }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },

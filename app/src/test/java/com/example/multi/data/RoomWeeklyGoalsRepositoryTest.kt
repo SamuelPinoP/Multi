@@ -85,7 +85,7 @@ class RoomWeeklyGoalsRepositoryTest {
 
         assertTrue(repository.getGoals().isEmpty())
         assertEquals(listOf("Run"), records().map { it.header })
-        assertEquals(listOf(id), repository.getCompletions(wednesday, wednesday).map { it.goalId })
+        assertEquals(listOf(id), repository.observeCompletions(wednesday, wednesday).first().map { it.goalId })
     }
 
     @Test
@@ -148,13 +148,13 @@ class RoomWeeklyGoalsRepositoryTest {
     }
 
     @Test
-    fun addCompletion_savesTheDayAndItsWeek_andGetCompletionsReadsADateRange() = runBlocking {
+    fun addCompletion_savesTheDayAndItsWeek_andObserveCompletionsReadsADateRange() = runBlocking {
         repository.addCompletion(1, "Run", LocalDate.of(2026, 12, 5))
         repository.addCompletion(1, "Run", monday)
         repository.addCompletion(2, "Read", LocalDate.of(2026, 12, 12))
         repository.addCompletion(2, "Read", LocalDate.of(2026, 12, 13))
 
-        val thisWeek = repository.getCompletions(LocalDate.of(2026, 12, 6), LocalDate.of(2026, 12, 12))
+        val thisWeek = repository.observeCompletions(LocalDate.of(2026, 12, 6), LocalDate.of(2026, 12, 12)).first()
 
         val expected = listOf(
             DailyCompletion(1, "Run", "2026-12-07", "2026-12-06", "2026-12-12"),
@@ -173,7 +173,8 @@ class RoomWeeklyGoalsRepositoryTest {
 
         assertEquals(
             listOf(1L to "2026-12-09", 2L to "2026-12-07"),
-            repository.getCompletions(monday, wednesday).map { it.goalId to it.completionDate }.sortedBy { it.first },
+            repository.observeCompletions(monday, wednesday).first()
+                .map { it.goalId to it.completionDate }.sortedBy { it.first },
         )
     }
 }

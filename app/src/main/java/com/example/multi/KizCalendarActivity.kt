@@ -1,17 +1,12 @@
 package com.example.multi
 
-import android.app.AlarmManager
 import android.app.TimePickerDialog
-import android.content.Context
-import android.content.Intent
 import androidx.activity.viewModels
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.events.CreateEventViewModel
-import android.os.Build
-import android.provider.Settings
+import com.example.multi.ui.events.EventsViewModel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,24 +51,29 @@ import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Calendar
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toModel
-import com.example.multi.data.toEntity
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.ui.theme.MultiTheme
-import com.example.multi.util.occursOn
+import com.example.multi.util.eventsOn
 import com.example.multi.util.openAddressInMaps
-import com.example.multi.util.showModernToast
 import com.example.multi.util.LastCalendarPreferences
 
-/** Activity showing the Kizitonwose calendar. */
+/**
+ * Activity showing the Kizitonwose calendar. It shows the same events, and
+ * offers the same changes, as the Events list, so it uses the same [EventsViewModel].
+ */
 class KizCalendarActivity : SegmentActivity("Events Calendar") {
+    private val viewModel: EventsViewModel by viewModels {
+        EventsViewModel.factory(
+            ServiceLocator.provideEventsRepository(this),
+            ServiceLocator.provideNotesRepository(this),
+            ServiceLocator.provideEventReminders(this),
+        )
+    }
     private val createEventViewModel: CreateEventViewModel by viewModels {
         CreateEventViewModel.factory(
             ServiceLocator.provideEventsRepository(this),
@@ -83,7 +83,22 @@ class KizCalendarActivity : SegmentActivity("Events Calendar") {
 
     @Composable
     override fun SegmentContent() {
-        KizCalendarScreen(createEventViewModel)
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        uiState.message?.let { message ->
+            LaunchedEffect(message) {
+                context.showEventsMessage(message)
+                viewModel.consumeMessage()
+            }
+        }
+        KizCalendarScreen(
+            events = uiState.events,
+            createEventViewModel = createEventViewModel,
+            onEdit = viewModel::edit,
+            onMoveToTrash = viewModel::moveToTrash,
+            onRemoveNotification = viewModel::removeNotification,
+            onSetNotificationTime = viewModel::setNotificationTime,
+        )
     }
 
     override fun onResume() {
@@ -92,24 +107,17 @@ class KizCalendarActivity : SegmentActivity("Events Calendar") {
     }
 }
 
-private data class CalendarNotificationRequest(
-    val eventIndex: Int,
-    val event: Event,
-    val isEditing: Boolean
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
+private fun KizCalendarScreen(
+    events: List<Event>,
+    createEventViewModel: CreateEventViewModel,
+    onEdit: (Event, String, String, String?, String?) -> Unit,
+    onMoveToTrash: (Event) -> Unit,
+    onRemoveNotification: (Event) -> Unit,
+    onSetNotificationTime: (Event, Int, Int) -> Unit,
+) {
     val context = LocalContext.current
-    val events = remember { mutableStateListOf<Event>() }
-
-    LaunchedEffect(Unit) {
-        val dao = EventDatabase.getInstance(context).eventDao()
-        val stored = withContext(Dispatchers.IO) { dao.getEvents() }
-        events.clear()
-        events.addAll(stored.map { it.toModel() }.filter { it.date != null })
-    }
 
     val currentMonth = remember { YearMonth.now() }
     val startMonth = remember { currentMonth.minusMonths(12) }
@@ -130,13 +138,15 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
         daysOfWeek.drop(startIndex) + daysOfWeek.take(startIndex)
     }
 
-    var selectedEvents by remember { mutableStateOf<List<Event>>(emptyList()) }
+    // The sheet lists the day's events as they are now, so a reminder changed there shows at once.
+    var selectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
+    val selectedEvents = selectedDate?.let { eventsOn(events, it) }.orEmpty()
     var showDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
     var editingEvent by remember { mutableStateOf<Event?>(null) }
     val scope = rememberCoroutineScope()
     var showCreateDialog by remember { mutableStateOf(false) }
-    var pendingNotificationRequest by remember { mutableStateOf<CalendarNotificationRequest?>(null) }
+    var pendingNotificationEvent by remember { mutableStateOf<Event?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -211,7 +221,7 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
                 .height(420.dp),
             state = state,
             dayContent = { day ->
-                val dayEvents = events.filter { it.occursOn(day.date) }
+                val dayEvents = eventsOn(events, day.date)
                 val isCurrentMonth = day.position == DayPosition.MonthDate
                 val textColor = when {
                     dayEvents.isNotEmpty() -> MaterialTheme.colorScheme.primary
@@ -246,7 +256,7 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
                         .background(bgColor, RoundedCornerShape(8.dp))
                         .then(if (!isCurrentMonth) Modifier.alpha(0.5f) else Modifier)
                         .clickable(enabled = dayEvents.isNotEmpty()) {
-                            selectedEvents = dayEvents
+                            selectedDate = day.date
                             showDialog = true
                         },
                     contentAlignment = Alignment.Center
@@ -293,57 +303,21 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
             )
         }
 
-        pendingNotificationRequest?.let { request ->
-            LaunchedEffect(request) {
+        pendingNotificationEvent?.let { event ->
+            LaunchedEffect(event) {
                 val calendar = Calendar.getInstance()
-                val initialHour = request.event.notificationHour ?: calendar.get(Calendar.HOUR_OF_DAY)
-                val initialMinute = request.event.notificationMinute ?: calendar.get(Calendar.MINUTE)
+                val initialHour = event.notificationHour ?: calendar.get(Calendar.HOUR_OF_DAY)
+                val initialMinute = event.notificationMinute ?: calendar.get(Calendar.MINUTE)
                 val dialog = TimePickerDialog(
                     context,
                     { _, selectedHour, selectedMinute ->
-                        scope.launch {
-                            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                                context.startActivity(intent)
-                                context.showModernToast("Please grant 'Alarms & reminders' permission to schedule exact notifications.")
-                            } else {
-                                val updated = request.event.copy(
-                                    notificationHour = selectedHour,
-                                    notificationMinute = selectedMinute,
-                                    notificationEnabled = true
-                                )
-                                val success = scheduleEventNotification(context, updated)
-                                if (success) {
-                                    val dao = EventDatabase.getInstance(context).eventDao()
-                                    withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                                    if (request.eventIndex >= 0) {
-                                        events[request.eventIndex] = updated
-                                    }
-                                    selectedEvents = selectedEvents.map { current ->
-                                        if (current.id == updated.id) updated else current
-                                    }
-                                    if (editingEvent?.id == updated.id) {
-                                        editingEvent = updated
-                                    }
-                                    context.showModernToast(
-                                        if (request.isEditing) {
-                                            "Notification time updated"
-                                        } else {
-                                            "Notification scheduled"
-                                        }
-                                    )
-                                } else {
-                                    context.showModernToast("Failed to schedule notification")
-                                }
-                            }
-                        }
+                        onSetNotificationTime(event, selectedHour, selectedMinute)
                     },
                     initialHour,
                     initialMinute,
                     true
                 )
-                dialog.setOnDismissListener { pendingNotificationRequest = null }
+                dialog.setOnDismissListener { pendingNotificationEvent = null }
                 dialog.show()
             }
         }
@@ -362,7 +336,6 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
                     selectedEvents.forEach { event ->
                         val hasNotification = event.notificationEnabled && event.getFormattedNotificationTime() != null
                         val accentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                        val eventIndex = events.indexOfFirst { it.id == event.id }
                         ElevatedCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -442,11 +415,7 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
                                                     onClick = {
                                                         notificationMenuExpanded = false
                                                         if (!hasNotification) {
-                                                            pendingNotificationRequest = CalendarNotificationRequest(
-                                                                eventIndex = eventIndex,
-                                                                event = event,
-                                                                isEditing = false
-                                                            )
+                                                            pendingNotificationEvent = event
                                                         }
                                                     }
                                                 )
@@ -456,11 +425,7 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
                                                     onClick = {
                                                         notificationMenuExpanded = false
                                                         if (hasNotification) {
-                                                            pendingNotificationRequest = CalendarNotificationRequest(
-                                                                eventIndex = eventIndex,
-                                                                event = event,
-                                                                isEditing = true
-                                                            )
+                                                            pendingNotificationEvent = event
                                                         }
                                                     }
                                                 )
@@ -470,28 +435,7 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
                                                     onClick = {
                                                         notificationMenuExpanded = false
                                                         if (hasNotification) {
-                                                            cancelEventNotification(context, event)
-                                                            scope.launch {
-                                                                val dao = EventDatabase.getInstance(context).eventDao()
-                                                                val updated = event.copy(
-                                                                    notificationHour = null,
-                                                                    notificationMinute = null,
-                                                                    notificationEnabled = false
-                                                                )
-                                                                withContext(Dispatchers.IO) {
-                                                                    dao.update(updated.toEntity())
-                                                                }
-                                                                if (eventIndex >= 0) {
-                                                                    events[eventIndex] = updated
-                                                                }
-                                                                selectedEvents = selectedEvents.map { current ->
-                                                                    if (current.id == updated.id) updated else current
-                                                                }
-                                                                if (editingEvent?.id == updated.id) {
-                                                                    editingEvent = updated
-                                                                }
-                                                                context.showModernToast("Notification removed")
-                                                            }
+                                                            onRemoveNotification(event)
                                                         }
                                                     }
                                                 )
@@ -538,12 +482,7 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
             CreateEventDialog(
                 viewModel = createEventViewModel,
                 onDismiss = { showCreateDialog = false },
-                onCreated = { event ->
-                    if (event.date != null) {
-                        events.add(event)
-                    }
-                    showCreateDialog = false
-                }
+                onCreated = { showCreateDialog = false }
             )
         }
 
@@ -553,42 +492,11 @@ private fun KizCalendarScreen(createEventViewModel: CreateEventViewModel) {
                 onDismiss = { editingEvent = null },
                 onSave = { title, desc, date, addr ->
                     editingEvent = null
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).eventDao()
-                        val updated = event.copy(
-                            title = title,
-                            description = desc,
-                            date = date,
-                            address = addr
-                        )
-                        withContext(Dispatchers.IO) { dao.update(updated.toEntity()) }
-                        val idx = events.indexOfFirst { it.id == event.id }
-                        if (idx >= 0) {
-                            events[idx] = updated
-                        }
-                    }
+                    onEdit(event, title, desc, date, addr)
                 },
                 onDelete = {
                     editingEvent = null
-                    scope.launch {
-                        cancelEventNotification(context, event)
-                        val db = EventDatabase.getInstance(context)
-                        withContext(Dispatchers.IO) {
-                            db.trashedEventDao().insert(
-                                TrashedEvent(
-                                    title = event.title,
-                                    description = event.description,
-                                    date = event.date,
-                                    address = event.address
-                                ).toEntity()
-                            )
-                            db.eventDao().delete(event.toEntity())
-                        }
-                        val idx = events.indexOfFirst { it.id == event.id }
-                        if (idx >= 0) {
-                            events.removeAt(idx)
-                        }
-                    }
+                    onMoveToTrash(event)
                 }
             )
         }
