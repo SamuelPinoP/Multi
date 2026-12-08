@@ -53,6 +53,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   `CreateEventViewModel` hold the screens' state and logic, with JVM tests
   against fakes and Robolectric tests for Room and the alarms. Nothing changes
   on screen. The unused `CreateEventActivity` is removed.
+* **Weekly Goals read and write through a repository and ViewModels** (#729),
+  like Events. `WeeklyGoalsRepository` owns the goals, their past weeks and the
+  days they were done, `WeeklyGoalsPreferences` holds what the screen keeps
+  outside the database, and `WeeklyGoalsViewModel` and `RecordViewModel` hold
+  the screens' state and logic. The start of a new week is plain code, tested
+  mid-week, on Sunday, after skipped weeks and across the new year, and it is
+  saved in one transaction. Nothing changes on screen.
 * **Notes list and Note editor redesigned** to a portfolio finish; every other
   screen (except the home screen) inherits the new theme automatically.
 * The **home screen keeps its original design** — layout, "sophisticated"
