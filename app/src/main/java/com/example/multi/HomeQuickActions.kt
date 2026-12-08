@@ -26,17 +26,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
- * A single-row bar of 4 sophisticated quick-action buttons with subtle animations
+ * A single-row bar of 4 sophisticated quick-action buttons with subtle animations.
+ * Notes opens [lastOpenedNote], or the notes list when there is none.
  */
 @Composable
 fun HomeQuickActions(
+    lastOpenedNote: suspend () -> Note?,
     modifier: Modifier = Modifier,
     calendarLabel: String = "Calendar",
     // ↓ MAIN SIZE CONTROLS (edit these to tune the bottom button size)
@@ -46,8 +44,6 @@ fun HomeQuickActions(
     borderWidth: Dp = 1.5.dp
 ) {
     val context = LocalContext.current
-    val appContext = remember(context) { context.applicationContext }
-    val database = remember(appContext) { EventDatabase.getInstance(appContext) }
     val scope = rememberCoroutineScope()
     val shape = RoundedCornerShape(cornerRadius)
 
@@ -67,9 +63,7 @@ fun HomeQuickActions(
             height = height
         ) {
             scope.launch {
-                val lastNote = withContext(Dispatchers.IO) {
-                    database.noteDao().getNotes().firstOrNull()?.toModel()
-                }
+                val lastNote = lastOpenedNote()
                 if (lastNote != null) {
                     val intent = Intent(context, NoteEditorActivity::class.java).apply {
                         putExtra(EXTRA_NOTE_ID, lastNote.id)

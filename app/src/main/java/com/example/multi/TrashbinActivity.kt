@@ -1,6 +1,7 @@
 package com.example.multi
 
 import android.content.Intent
+import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -13,33 +14,36 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.components.GradientDangerButton
 import com.example.multi.ui.components.PrettyConfirmDialog
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toEntity
-import com.example.multi.data.toModel
+import com.example.multi.ui.notes.NoteTrashMessage
+import com.example.multi.ui.notes.NoteTrashViewModel
 import com.example.multi.util.toDateString
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Activity showing deleted notes. */
 class TrashbinActivity : SegmentActivity("Trash") {
+    private val viewModel: NoteTrashViewModel by viewModels {
+        NoteTrashViewModel.factory(ServiceLocator.provideNotesRepository(this))
+    }
 
     @Composable
     override fun SegmentContent() {
         val context = LocalContext.current
-        val notes = remember { mutableStateListOf<TrashedNote>() }
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val notes = uiState.notes
         val scope = rememberCoroutineScope()
         val snackbarHostState = remember { SnackbarHostState() }
         var showConfirm by remember { mutableStateOf(false) }
 
-        LaunchedEffect(Unit) {
-            val dao = EventDatabase.getInstance(context).trashedNoteDao()
-            val threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
-            withContext(Dispatchers.IO) { dao.deleteExpired(threshold) }
-            val stored = withContext(Dispatchers.IO) { dao.getNotes() }
-            notes.clear(); notes.addAll(stored.map { it.toModel() })
+        uiState.message?.let { message ->
+            LaunchedEffect(message) {
+                viewModel.consumeMessage()
+                // The screen's scope, not this effect's, so a newer message queues behind this one.
+                scope.launch { snackbarHostState.showSnackbar(message.text()) }
+            }
         }
 
         // Read theme color OUTSIDE remember; use it as a key.
@@ -89,33 +93,8 @@ class TrashbinActivity : SegmentActivity("Trash") {
                                 context.startActivity(intent)
                             }
                     },
-                    onRestore = { note ->
-                        scope.launch {
-                            val db = EventDatabase.getInstance(context)
-                            withContext(Dispatchers.IO) {
-                                db.noteDao().insert(
-                                    Note(
-                                        header = note.header,
-                                        content = note.content,
-                                        created = note.created,
-                                        lastOpened = System.currentTimeMillis(),
-                                        attachmentUri = note.attachmentUri
-                                    ).toEntity()
-                                )
-                                db.trashedNoteDao().delete(note.toEntity())
-                            }
-                            notes.remove(note)
-                            snackbarHostState.showSnackbar("Note restored.")
-                        }
-                    },
-                    onDelete = { note ->
-                        scope.launch {
-                            val dao = EventDatabase.getInstance(context).trashedNoteDao()
-                            withContext(Dispatchers.IO) { dao.delete(note.toEntity()) }
-                            notes.remove(note)
-                            snackbarHostState.showSnackbar("Deleted forever.")
-                        }
-                    }
+                    onRestore = viewModel::restore,
+                    onDelete = viewModel::deleteForever,
                 ) { note ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
@@ -175,15 +154,17 @@ class TrashbinActivity : SegmentActivity("Trash") {
                 onCancel = { showConfirm = false },
                 onConfirm = {
                     showConfirm = false
-                    scope.launch {
-                        val dao = EventDatabase.getInstance(context).trashedNoteDao()
-                        withContext(Dispatchers.IO) { dao.deleteAll() }
-                        notes.clear()
-                        snackbarHostState.showSnackbar("Trash cleared.")
-                    }
+                    viewModel.emptyTrash()
                 }
             )
         }
     }
+}
+
+private fun NoteTrashMessage.text(): String = when (this) {
+    NoteTrashMessage.Restored -> "Note restored."
+    NoteTrashMessage.DeletedForever -> "Deleted forever."
+    NoteTrashMessage.Emptied -> "Trash cleared."
+    is NoteTrashMessage.Error -> text
 }
 

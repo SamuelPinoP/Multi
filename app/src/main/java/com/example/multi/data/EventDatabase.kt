@@ -170,6 +170,9 @@ interface TrashedNoteDao {
     @Query("SELECT * FROM trashed_notes ORDER BY deleted DESC")
     suspend fun getNotes(): List<TrashedNoteEntity>
 
+    @Query("SELECT * FROM trashed_notes ORDER BY deleted DESC")
+    fun observeNotes(): Flow<List<TrashedNoteEntity>>
+
     @Query("DELETE FROM trashed_notes WHERE deleted < :threshold")
     suspend fun deleteExpired(threshold: Long)
 

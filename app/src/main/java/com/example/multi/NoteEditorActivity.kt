@@ -56,16 +56,17 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.toEntity
-import androidx.lifecycle.lifecycleScope
+import androidx.activity.viewModels
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.notes.NoteEditorArgs
+import com.example.multi.ui.notes.NoteEditorViewModel
 import com.example.multi.util.capitalizeSentences
 import com.example.multi.util.toDateString
 import com.example.multi.util.shareAsTxt
-
-import kotlinx.coroutines.Dispatchers
+import com.example.multi.util.showModernToast
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 const val EXTRA_NOTE_ID = "extra_note_id"
 const val EXTRA_NOTE_CONTENT = "extra_note_content"
@@ -81,43 +82,15 @@ const val EXTRA_NOTE_BACK_TARGET = "extra_note_back_target"
 class NoteEditorActivity : SegmentActivity("Note") {
     override val hasOverflowMenu: Boolean get() = true
 
-    private var noteId: Long = 0L
-    private var noteCreated: Long = System.currentTimeMillis()
-    private var noteLastOpened: Long = System.currentTimeMillis()
-    private var noteDeleted: Long = 0L
-    private var noteScroll: Int = 0
-    private var noteCursor: Int = 0
-    private var readOnly: Boolean = false
-    private var currentHeader: String = ""
-    private var currentText: String = ""
-    private var saved = false
-    private var noteAttachmentUri: String? = null
+    private val viewModel: NoteEditorViewModel by viewModels {
+        NoteEditorViewModel.factory(ServiceLocator.provideNotesRepository(this), intent.toNoteEditorArgs())
+    }
 
     private val textSizeState = mutableIntStateOf(20)
     private val showSizeDialogState = mutableStateOf(false)
 
     private var textSize by textSizeState
     private var showSizeDialog by showSizeDialogState
-
-    override fun onCreate(savedInstanceState: android.os.Bundle?) {
-        noteId = intent.getLongExtra(EXTRA_NOTE_ID, 0L)
-        noteCreated = intent.getLongExtra(EXTRA_NOTE_CREATED, noteCreated)
-        noteDeleted = intent.getLongExtra(EXTRA_NOTE_DELETED, 0L)
-        readOnly = intent.getBooleanExtra(EXTRA_NOTE_READ_ONLY, false)
-        currentHeader = intent.getStringExtra(EXTRA_NOTE_HEADER) ?: ""
-        currentText = intent.getStringExtra(EXTRA_NOTE_CONTENT) ?: ""
-        noteScroll = intent.getIntExtra(EXTRA_NOTE_SCROLL, 0)
-        noteCursor = intent.getIntExtra(EXTRA_NOTE_CURSOR, 0)
-        noteAttachmentUri = intent.getStringExtra(EXTRA_NOTE_ATTACHMENT_URI)
-        noteLastOpened = System.currentTimeMillis()
-        if (noteId != 0L && !readOnly) {
-            lifecycleScope.launch {
-                val dao = EventDatabase.getInstance(this@NoteEditorActivity).noteDao()
-                withContext(Dispatchers.IO) { dao.touch(noteId, noteLastOpened) }
-            }
-        }
-        super.onCreate(savedInstanceState)
-    }
 
     override fun navigateBackOrFinish() {
         val backTargetName = intent.getStringExtra(EXTRA_NOTE_BACK_TARGET)
@@ -141,89 +114,38 @@ class NoteEditorActivity : SegmentActivity("Note") {
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     override fun SegmentContent() {
+        val context = LocalContext.current
+        val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
+        errorMessage?.let { message ->
+            LaunchedEffect(message) {
+                context.showModernToast(message)
+                viewModel.consumeError()
+            }
+        }
+        LaunchedEffect(viewModel) {
+            // Delete moved the note to the trash: close the editor.
+            viewModel.closed.first { it }
+            finish()
+        }
+
         Surface(modifier = Modifier.fillMaxSize()) {
-            val context = LocalContext.current
             val scope = rememberCoroutineScope()
-            val scrollState = rememberScrollState(initial = noteScroll)
+            val readOnly = viewModel.readOnly
+            val scrollState = rememberScrollState(initial = viewModel.scroll)
             val headerBringIntoView = remember { BringIntoViewRequester() }
             val textBringIntoView = remember { BringIntoViewRequester() }
-            val headerState = remember { mutableStateOf(currentHeader) }
-            val textState = remember { mutableStateOf(TextFieldValue(currentText, TextRange(noteCursor))) }
+            val headerState = remember { mutableStateOf(viewModel.header) }
+            val textState = remember { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
             val textFocusRequester = remember { FocusRequester() }
             var textSize by textSizeState
             var showSizeDialog by showSizeDialogState
             
             val density = LocalDensity.current
 
-            LaunchedEffect(scrollState.value) { noteScroll = scrollState.value }
-            LaunchedEffect(textState.value.selection) { noteCursor = textState.value.selection.start }
+            LaunchedEffect(scrollState.value) { viewModel.onScroll(scrollState.value) }
             LaunchedEffect(Unit) {
                 if (!readOnly) {
                     textFocusRequester.requestFocus()
-                }
-            }
-
-            LaunchedEffect(headerState.value, textState.value) {
-                if (!readOnly) {
-                    val headerBlank = headerState.value.isBlank()
-                    val textBlank = textState.value.text.isBlank()
-                    val dao = EventDatabase.getInstance(context).noteDao()
-                    if (headerBlank && textBlank) {
-                        if (noteId != 0L) {
-                            withContext(Dispatchers.IO) {
-                                dao.delete(
-                                    Note(
-                                        id = noteId,
-                                        header = currentHeader,
-                                        content = currentText,
-                                        created = noteCreated,
-                                        lastOpened = noteLastOpened,
-                                        scroll = noteScroll,
-                                        cursor = noteCursor,
-                                        attachmentUri = noteAttachmentUri
-                                    ).toEntity()
-                                )
-                            }
-                            noteId = 0L
-                        }
-                        saved = true
-                    } else if (!saved) {
-                        withContext(Dispatchers.IO) {
-                            val formattedHeader = headerState.value.trim().capitalizeSentences()
-                            val formattedContent = textState.value.text.trim().capitalizeSentences()
-                            if (noteId == 0L) {
-                                noteId = dao.insert(
-                                    Note(
-                                        header = formattedHeader,
-                                        content = formattedContent,
-                                        created = noteCreated,
-                                        lastOpened = noteLastOpened,
-                                        scroll = scrollState.value,
-                                        cursor = textState.value.selection.start,
-                                        attachmentUri = noteAttachmentUri
-                                    ).toEntity()
-                                )
-                            } else {
-                                dao.update(
-                                    Note(
-                                        id = noteId,
-                                        header = formattedHeader,
-                                        content = formattedContent,
-                                        created = noteCreated,
-                                        lastOpened = noteLastOpened,
-                                        scroll = scrollState.value,
-                                        cursor = textState.value.selection.start,
-                                        attachmentUri = noteAttachmentUri
-                                    ).toEntity()
-                                )
-                            }
-                        }
-                        saved = true
-                        currentHeader = headerState.value
-                        currentText = textState.value.text
-                        noteScroll = scrollState.value
-                        noteCursor = textState.value.selection.start
-                    }
                 }
             }
 
@@ -242,11 +164,11 @@ class NoteEditorActivity : SegmentActivity("Note") {
                     Spacer(Modifier.height(spacing.sm))
                     Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
                         Pill(
-                            text = noteCreated.toDateString(),
+                            text = viewModel.created.toDateString(),
                             icon = Icons.Default.CalendarToday,
                         )
-                        if (readOnly && noteDeleted != 0L) {
-                            val daysLeft = ((noteDeleted + 30L * 24 * 60 * 60 * 1000 - System.currentTimeMillis()) / (24 * 60 * 60 * 1000)).toInt().coerceAtLeast(0)
+                        if (readOnly && viewModel.deleted != 0L) {
+                            val daysLeft = ((viewModel.deleted + 30L * 24 * 60 * 60 * 1000 - System.currentTimeMillis()) / (24 * 60 * 60 * 1000)).toInt().coerceAtLeast(0)
                             Pill(
                                 text = "$daysLeft days left",
                                 icon = Icons.Default.Schedule,
@@ -272,8 +194,7 @@ class NoteEditorActivity : SegmentActivity("Note") {
                                 if (it.lines().size <= 3) {
                                     val formatted = it.capitalizeSentences()
                                     headerState.value = formatted
-                                    currentHeader = formatted
-                                    saved = false
+                                    viewModel.onHeaderChange(formatted)
                                 }
                             },
                             enabled = !readOnly,
@@ -320,9 +241,7 @@ class NoteEditorActivity : SegmentActivity("Note") {
                             onValueChange = {
                                 val formatted = it.text.capitalizeSentences()
                                 textState.value = it.copy(text = formatted)
-                                currentText = formatted
-                                noteCursor = it.selection.start
-                                saved = false
+                                viewModel.onContentChange(formatted, it.selection.start)
                             },
                             enabled = !readOnly,
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -394,21 +313,12 @@ class NoteEditorActivity : SegmentActivity("Note") {
     @Composable
     override fun OverflowMenuItems(onDismiss: () -> Unit) {
         val context = LocalContext.current
-        val scope = rememberCoroutineScope()
 
         DropdownMenuItem(
             text = { Text("Share") },
             onClick = {
                 onDismiss()
-                val note = Note(
-                    id = noteId,
-                    header = currentHeader,
-                    content = currentText,
-                    created = noteCreated,
-                    lastOpened = noteLastOpened,
-                    attachmentUri = noteAttachmentUri
-                )
-                note.shareAsTxt(context)
+                viewModel.currentNote().shareAsTxt(context)
             }
         )
         DropdownMenuItem(
@@ -422,71 +332,25 @@ class NoteEditorActivity : SegmentActivity("Note") {
             text = { Text("Delete") },
             onClick = {
                 onDismiss()
-                if (noteId != 0L) {
-                    saved = true
-                    scope.launch(Dispatchers.IO) {
-                        val db = EventDatabase.getInstance(context)
-                        val note = Note(
-                            id = noteId,
-                            header = currentHeader,
-                            content = currentText,
-                            created = noteCreated,
-                            lastOpened = noteLastOpened,
-                            attachmentUri = noteAttachmentUri
-                        )
-                        db.trashedNoteDao().insert(
-                            TrashedNote(
-                                header = note.header,
-                                content = note.content,
-                                created = note.created,
-                                attachmentUri = noteAttachmentUri
-                            ).toEntity()
-                        )
-                        db.noteDao().delete(note.toEntity())
-                    }
-                    (context as? android.app.Activity)?.finish()
-                }
+                viewModel.moveToTrash()
             }
         )
     }
 
     override fun onStop() {
         super.onStop()
-        val text = currentText.trim()
-        val header = currentHeader.trim()
-        if (!readOnly && !saved && (text.isNotEmpty() || header.isNotEmpty())) {
-            saved = true
-            lifecycleScope.launch(Dispatchers.IO) {
-                val dao = EventDatabase.getInstance(applicationContext).noteDao()
-                val formattedHeader = header.capitalizeSentences()
-                val formattedText = text.capitalizeSentences()
-                if (noteId == 0L) {
-                    dao.insert(
-                        Note(
-                            header = formattedHeader,
-                            content = formattedText,
-                            created = noteCreated,
-                            lastOpened = noteLastOpened,
-                            scroll = noteScroll,
-                            cursor = noteCursor,
-                            attachmentUri = noteAttachmentUri
-                        ).toEntity()
-                    )
-                } else {
-                    dao.update(
-                        Note(
-                            id = noteId,
-                            header = formattedHeader,
-                            content = formattedText,
-                            created = noteCreated,
-                            lastOpened = noteLastOpened,
-                            scroll = noteScroll,
-                            cursor = noteCursor,
-                            attachmentUri = noteAttachmentUri
-                        ).toEntity()
-                    )
-                }
-            }
-        }
+        viewModel.saveOnLeave()
     }
 }
+
+private fun Intent.toNoteEditorArgs() = NoteEditorArgs(
+    noteId = getLongExtra(EXTRA_NOTE_ID, 0L),
+    header = getStringExtra(EXTRA_NOTE_HEADER) ?: "",
+    content = getStringExtra(EXTRA_NOTE_CONTENT) ?: "",
+    created = getLongExtra(EXTRA_NOTE_CREATED, System.currentTimeMillis()),
+    deleted = getLongExtra(EXTRA_NOTE_DELETED, 0L),
+    scroll = getIntExtra(EXTRA_NOTE_SCROLL, 0),
+    cursor = getIntExtra(EXTRA_NOTE_CURSOR, 0),
+    attachmentUri = getStringExtra(EXTRA_NOTE_ATTACHMENT_URI),
+    readOnly = getBooleanExtra(EXTRA_NOTE_READ_ONLY, false),
+)
