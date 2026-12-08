@@ -47,6 +47,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 * The database no longer deletes everything when a migration is missing or an
   older build is installed over it: the app stops at start instead. Only
   databases older than version 15 still start over, as before.
+* **Events read and write through a repository and ViewModels** (#728), like
+  Notes. `EventsRepository` owns events and their trash, `EventReminders`
+  wraps AlarmManager, and `EventsViewModel`, `EventTrashViewModel` and
+  `CreateEventViewModel` hold the screens' state and logic, with JVM tests
+  against fakes and Robolectric tests for Room and the alarms. Nothing changes
+  on screen. The unused `CreateEventActivity` is removed.
 * **Notes list and Note editor redesigned** to a portfolio finish; every other
   screen (except the home screen) inherits the new theme automatically.
 * The **home screen keeps its original design** — layout, "sophisticated"
