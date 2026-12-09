@@ -183,11 +183,12 @@ Motion uses the tokens in `Motion.kt`.
 
 ## Where today's screens go
 
-Each of today's 13 activities, and the piece of #754 that moves it.
+Each of today's 14 activities, and the piece of #754 that moves it.
 
 | Today | In the new design | Piece |
 |---|---|---|
 | `MainActivity`: the medallion home and its quick actions | The Home tab. The quick actions become the + and the AI bar. | #758, #760 |
+| `TasksActivity`, opened by the home screen's Tasks button | The Tasks tab. The + and the AI bar open New task. | #758 |
 | `NotesActivity` | The Notes tab. The widget's list button opens it. | #762 |
 | `NoteEditorActivity` | The note editor, a page over the Notes tab. The widget's note opens it. | #762 |
 | `TrashbinActivity` (deleted notes) | Trash, in the menu | #764 |

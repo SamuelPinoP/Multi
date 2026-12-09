@@ -154,6 +154,32 @@ this week's earlier days that were never marked as missed
 the database through Room `Flow`s, so a change made on another screen shows
 when you come back.
 
+### Tasks
+
+Tasks are shaped like AI Multi's: a title, a description, a status (`TODO`,
+`IN_PROGRESS`, `DONE`), a priority (`NONE` to `URGENT`), an optional due date
+with no time, and when each was created and completed. `TasksRepository`
+(`RoomTasksRepository` in the app, `FakeTasksRepository` in tests) owns them
+and their trash, and one ViewModel uses it:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `TasksViewModel` | `TasksActivity`, which the home screen's Tasks button opens until the tabs (#758) | the list in its groups, the sheet that creates and edits a task, checking a task off or opening it again, moving it to the trash, and Undo |
+
+How the list groups and describes tasks is plain code in
+`ui/tasks/TaskSections.kt`: `taskSections()` puts the open tasks in Overdue,
+Today, Upcoming and No due date, each by due date, then priority, Urgent first,
+then oldest first, and the done ones last, most recently done first;
+`dueLabel()` gives "3 days late", "Yesterday", "Today", "Tomorrow" or the date
+and what it means, and `rowDueLabel()` only the day once a task is done; and
+`taskDescription()` is what TalkBack reads for a row. The
+repository decides `completedAt` as AI Multi does: now when a task becomes done,
+unchanged while it stays done, and cleared when it is open again. The sheet
+keeps what was typed in it when it is closed without saving, the new task's and
+each task's apart, while the screen is open; only Discard throws it away. A
+deleted task stays in the trash for 30 days, and the snackbar's Undo brings it
+back; the trash screen that lists tasks comes with #764.
+
 ### Home screen
 
 `MainActivity` gets `HomeViewModel`, which reads the Notes, Events and Weekly
@@ -161,8 +187,8 @@ Goals repositories for the medallion: the number of notes, the events today and
 this week, Monday to Sunday (`summarizeEvents()`), and this week's goal days
 done (`summarizeGoals()`). The home screen's Notes button opens the last opened
 note (`lastOpenedNote()`), and when the app starts, `HomeViewModel` drops what
-has been in the notes and events trash for over 30 days. `LastNoteWidget` opens
-the last opened note through `NotesRepository` as well.
+has been in the notes, events and tasks trash for over 30 days.
+`LastNoteWidget` opens the last opened note through `NotesRepository` as well.
 
 ### IDs that sync: `uuid` and `updatedAt`
 
@@ -186,14 +212,15 @@ deleted, and otherwise the time of the migration.
 
 ### Deletes that sync: `deletedAt` and `purged`
 
-Notes, events, weekly goals and past weeks are never removed from the database,
-so that a delete made on the phone can sync too: a removed row can't tell the
+Notes, events, tasks, weekly goals and past weeks are never removed from the
+database, so that a delete made on the phone can sync too: a removed row can't tell the
 server it is gone, and the next sync would bring it back. Two columns say what
 was deleted:
 
 * `deletedAt` is null while the row is in use, and when it was deleted once it
-  is. The trash is the notes and events with a `deletedAt`, kept for 30 days,
-  so an item keeps its `id` and `uuid` in the trash and when it comes back. A
+  is. The trash is the notes, events and tasks with a `deletedAt`, kept for 30
+  days, so an item keeps its `id` and `uuid` in the trash and when it comes
+  back. A
   trashed event keeps its reminder time too, and `EventTrashViewModel` sets
   the reminder again when the event is restored.
 * `purged` becomes true when a row is deleted for good: "Delete forever",
@@ -208,16 +235,18 @@ screens read the trash, and nothing shows a tombstone. Each write checks where
 the row is in the same statement or transaction, so a note moved to the trash
 while its editor saves stays in the trash. Migration 17 → 18 moved
 `trashed_notes` and `trashed_events` into `notes` and `events`, with their
-uuids and the time each was deleted, and dropped them. Tombstones stay until
-sync (#741) has sent them to AI Multi.
+uuids and the time each was deleted, and dropped them. Migration 18 → 19 added
+the `tasks` table, which has these columns from the start. Tombstones stay
+until sync (#741) has sent them to AI Multi.
 
 ### Wiring — `ServiceLocator`
 
 A hand-rolled DI container. The app is small enough that Hilt/Dagger would add
 more build cost than value; the service locator still gives a single wiring
 point, and `setNotesRepository()`, `setEventsRepository()`,
-`setEventReminders()`, `setWeeklyGoalsRepository()` and
-`setWeeklyGoalsPreferences()` seams for instrumentation tests. It is the only
+`setEventReminders()`, `setWeeklyGoalsRepository()`,
+`setWeeklyGoalsPreferences()` and `setTasksRepository()` seams for
+instrumentation tests. It is the only
 code that opens the database (`EventDatabase.getInstance()`): screens,
 receivers and the widget all go through a repository.
 
@@ -237,11 +266,14 @@ receivers and the widget all go through a repository.
 | `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, a year either side of today; adding a goal; error messages |
+| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps and Discard throws away, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages |
+| `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, and what TalkBack reads for a row |
+| `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the 30-day purge into tombstones that nothing shows or brings back |
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

@@ -72,8 +72,8 @@ otherwise pull requests wait for a check that never reports.
 
 ## Room schema changes
 
-`EventDatabase` (`events.db`) holds everyone's notes, events and goals, so a
-schema change must never lose a row:
+`EventDatabase` (`events.db`) holds everyone's notes, events, tasks and goals,
+so a schema change must never lose a row:
 
 1. Bump `EventDatabase.LATEST_VERSION`.
 2. Write a `Migration(old, new)` in `EventDatabase` and add it to
