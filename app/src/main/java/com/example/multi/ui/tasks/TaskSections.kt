@@ -1,5 +1,8 @@
 package com.example.multi.ui.tasks
 
+import com.example.multi.Label
+import com.example.multi.Project
+import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
@@ -71,6 +74,67 @@ fun List<TaskSection>.filteredBy(filter: TaskFilter): List<TaskSection> = when (
     TaskFilter.DONE -> filter { it.kind == TaskSectionKind.DONE }
 }
 
+/**
+ * The Project and Labels filters above the list, as AI Multi's: the tasks in
+ * any of the chosen [projects], where null stands for "No project", and with
+ * any of the chosen [labels], by uuid. Choosing none of either shows them all.
+ */
+data class TaskListFilter(
+    val projects: Set<String?> = emptySet(),
+    val labels: Set<String> = emptySet(),
+) {
+    val isActive: Boolean get() = projects.isNotEmpty() || labels.isNotEmpty()
+
+    fun matches(task: Task): Boolean =
+        (projects.isEmpty() || task.projectUuid in projects) && (labels.isEmpty() || task.labelUuids.any { it in labels })
+
+    /** This filter without the projects and labels that are gone, which no task can match. */
+    fun keepOnly(projectUuids: Set<String>, labelUuids: Set<String>) = TaskListFilter(
+        projects = projects.filterTo(LinkedHashSet()) { it == null || it in projectUuids },
+        labels = labels.filterTo(LinkedHashSet()) { it in labelUuids },
+    )
+}
+
+/** The Project filter's button: "Project", the one project or "No project" it shows, or "Projects: 2". */
+fun projectFilterText(projects: Set<String?>, projectsByUuid: Map<String, Project>): String = when (projects.size) {
+    0 -> "Project"
+    1 -> projects.single()?.let { projectsByUuid[it]?.name } ?: "No project"
+    else -> "Projects: ${projects.size}"
+}
+
+/** The Labels filter's button, as AI Multi words it: "Labels", or "Labels: 2". */
+fun labelFilterText(labels: Set<String>): String = if (labels.isEmpty()) "Labels" else "Labels: ${labels.size}"
+
+/** A group of labels in the label filter: the personal ones, or one project's. */
+data class LabelGroup(val title: String, val labels: List<Label>)
+
+/**
+ * [labels] grouped by scope, as AI Multi's label filter groups them: the
+ * personal ones first, then each project's, by the project's name. Each group
+ * keeps the labels' order.
+ */
+fun labelGroups(labels: List<Label>, projects: List<Project>): List<LabelGroup> {
+    val byScope = labels.groupBy { it.projectUuid }
+    return buildList {
+        byScope[null]?.let { add(LabelGroup("Personal", it)) }
+        projects.forEach { project -> byScope[project.uuid]?.let { add(LabelGroup(project.name, it)) } }
+    }
+}
+
+/**
+ * The projects in the order the pickers and the Projects page list them, as
+ * AI Multi's sidebar does: active, then completed, then archived, each by name.
+ */
+fun List<Project>.byStatus(): List<Project> = sortedBy { it.status.ordinal }
+
+/** The status as the project sheet and the pickers name it, as AI Multi does. */
+val ProjectStatus.label: String
+    get() = when (this) {
+        ProjectStatus.ACTIVE -> "Active"
+        ProjectStatus.COMPLETED -> "Completed"
+        ProjectStatus.ARCHIVED -> "Archived"
+    }
+
 /** What a due date means, which its color says too: late, today, within a week, or later. */
 enum class DueTone { OVERDUE, TODAY, SOON, LATER }
 
@@ -113,10 +177,17 @@ fun rowDueLabel(task: Task, today: LocalDate, locale: Locale = Locale.getDefault
 
 /**
  * What TalkBack says for a task in the list: its title, due date, priority and
- * status, such as "Pay the electricity bill, overdue, due yesterday, high
- * priority, to do".
+ * status, then its [project] and [labels] when it has them, such as "Pay the
+ * electricity bill, overdue, due yesterday, high priority, to do, in Home,
+ * labels Bills and Urgent".
  */
-fun taskDescription(task: Task, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+fun taskDescription(
+    task: Task,
+    today: LocalDate,
+    locale: Locale = Locale.getDefault(),
+    project: String? = null,
+    labels: List<String> = emptyList(),
+): String {
     val due = task.dueDate
     val days = due?.let { ChronoUnit.DAYS.between(today, it) }
     val dueWords = when {
@@ -134,7 +205,16 @@ fun taskDescription(task: Task, today: LocalDate, locale: Locale = Locale.getDef
         dueWords,
         task.priority.spokenLabel,
         task.status.label.lowercase(Locale.ENGLISH),
+        project?.let { "in $it" },
+        spokenList(labels)?.let { (if (labels.size == 1) "label " else "labels ") + it },
     ).joinToString(", ")
+}
+
+/** "A", "A and B", or "A, B and C"; null when there are none. */
+internal fun spokenList(items: List<String>): String? = when (items.size) {
+    0 -> null
+    1 -> items.single()
+    else -> items.dropLast(1).joinToString(", ") + " and " + items.last()
 }
 
 private fun formatDate(date: LocalDate, today: LocalDate, pattern: String, locale: Locale): String =

@@ -1,9 +1,16 @@
 package com.example.multi.ui.tasks
 
+import com.example.multi.Label
+import com.example.multi.LabelColor
+import com.example.multi.Project
+import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.util.Locale
@@ -186,5 +193,89 @@ class TaskSectionsTest {
             "Pay the bill, due yesterday, no priority, done",
             describe(task(1, due = today.minusDays(1), status = TaskStatus.DONE)),
         )
+    }
+
+    private val home = Project("home", "Home", LabelColor.BLUE.value)
+    private val trip = Project("trip", "Trip", LabelColor.AMBER.value, ProjectStatus.ARCHIVED)
+    private val bills = Label("bills", "Bills", LabelColor.RED.value)
+    private val tools = Label("tools", "Tools", LabelColor.SLATE.value, projectUuid = "home")
+    private val bags = Label("bags", "Bags", LabelColor.TEAL.value, projectUuid = "trip")
+
+    @Test
+    fun taskListFilter_showsTheTasksInAnyChosenProject_withAnyChosenLabel() {
+        val inHome = task(1).copy(projectUuid = "home", labelUuids = setOf("tools"))
+        val personal = task(2).copy(labelUuids = setOf("bills"))
+        val bare = task(3)
+        fun shown(filter: TaskListFilter) = listOf(inHome, personal, bare).filter(filter::matches).map { it.id }
+
+        assertEquals(listOf(1L, 2L, 3L), shown(TaskListFilter()))
+        assertEquals(listOf(1L), shown(TaskListFilter(projects = setOf("home"))))
+        assertEquals("null stands for No project", listOf(2L, 3L), shown(TaskListFilter(projects = setOf(null))))
+        assertEquals(listOf(1L, 2L), shown(TaskListFilter(labels = setOf("tools", "bills"))))
+        assertEquals(listOf(2L), shown(TaskListFilter(projects = setOf(null), labels = setOf("tools", "bills"))))
+        assertFalse(TaskListFilter().isActive)
+        assertTrue(TaskListFilter(projects = setOf(null)).isActive)
+        assertTrue(TaskListFilter(labels = setOf("bills")).isActive)
+    }
+
+    @Test
+    fun taskListFilter_keepOnly_dropsTheProjectsAndLabelsThatAreGone_butNotNoProject() {
+        val filter = TaskListFilter(projects = setOf("home", "gone", null), labels = setOf("bills", "old"))
+
+        assertEquals(
+            TaskListFilter(projects = setOf("home", null), labels = setOf("bills")),
+            filter.keepOnly(projectUuids = setOf("home"), labelUuids = setOf("bills", "tools")),
+        )
+    }
+
+    @Test
+    fun filterTexts_sayWhatTheFiltersShow() {
+        val byUuid = mapOf("home" to home)
+
+        assertEquals("Project", projectFilterText(emptySet(), byUuid))
+        assertEquals("Home", projectFilterText(setOf("home"), byUuid))
+        assertEquals("No project", projectFilterText(setOf(null), byUuid))
+        assertEquals("Projects: 2", projectFilterText(setOf("home", null), byUuid))
+        assertEquals("Labels", labelFilterText(emptySet()))
+        assertEquals("Labels: 2", labelFilterText(setOf("bills", "tools")))
+    }
+
+    @Test
+    fun labelGroups_putThePersonalLabelsFirst_thenEachProjectsInTheProjectsOrder() {
+        assertEquals(
+            listOf(LabelGroup("Personal", listOf(bills)), LabelGroup("Home", listOf(tools)), LabelGroup("Trip", listOf(bags))),
+            labelGroups(listOf(bags, bills, tools), listOf(home, trip)),
+        )
+        assertEquals(listOf(LabelGroup("Home", listOf(tools))), labelGroups(listOf(tools), listOf(home, trip)))
+    }
+
+    @Test
+    fun byStatus_listsTheActiveProjects_thenTheCompleted_thenTheArchived() {
+        val alpha = Project("alpha", "Alpha", null)
+        val done = Project("done", "Done", null, ProjectStatus.COMPLETED)
+
+        assertEquals(listOf(alpha, home, done, trip), listOf(trip, alpha, done, home).byStatus())
+    }
+
+    @Test
+    fun taskDescription_endsWithTheProjectAndTheLabels() {
+        val tap = task(1).copy(title = "Fix the tap")
+
+        assertEquals(
+            "Fix the tap, no due date, no priority, to do, in Home, label Tools",
+            taskDescription(tap, today, Locale.US, project = "Home", labels = listOf("Tools")),
+        )
+        assertEquals(
+            "Fix the tap, no due date, no priority, to do, labels Bills, Tools and Urgent",
+            taskDescription(tap, today, Locale.US, labels = listOf("Bills", "Tools", "Urgent")),
+        )
+    }
+
+    @Test
+    fun spokenList_joinsTheLastWithAnd() {
+        assertNull(spokenList(emptyList()))
+        assertEquals("Bills", spokenList(listOf("Bills")))
+        assertEquals("Bills and Tools", spokenList(listOf("Bills", "Tools")))
+        assertEquals("Bills, Tools and Urgent", spokenList(listOf("Bills", "Tools", "Urgent")))
     }
 }
