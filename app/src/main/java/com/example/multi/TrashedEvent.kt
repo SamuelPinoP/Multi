@@ -1,6 +1,6 @@
 package com.example.multi
 
-/** Model representing an event moved to the trash bin. */
+/** An event in the trash bin, and when it was [deleted]. Its [id] is the event's own, which it keeps when restored. */
 data class TrashedEvent(
     var id: Long = 0L,
     var title: String,

@@ -1,7 +1,9 @@
 package com.example.multi.ui.events
 
+import com.example.multi.Event
 import com.example.multi.TrashedEvent
 import com.example.multi.data.EventsRepository
+import com.example.multi.testutil.FakeEventReminders
 import com.example.multi.testutil.FakeEventsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,8 +51,10 @@ class EventTrashViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private val reminders = FakeEventReminders()
+
     private fun TestScope.subscribedViewModel(repository: EventsRepository): EventTrashViewModel {
-        val viewModel = EventTrashViewModel(repository)
+        val viewModel = EventTrashViewModel(repository, reminders)
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
         return viewModel
@@ -62,7 +66,7 @@ class EventTrashViewModelTest {
             initialTrash = listOf(trashed(1, deletedDaysAgo = 1), trashed(2, deletedDaysAgo = 31)),
             now = { now },
         )
-        val viewModel = EventTrashViewModel(repository)
+        val viewModel = EventTrashViewModel(repository, reminders)
         val states = mutableListOf<EventTrashUiState>()
 
         // Collects every state the screen could draw, not just the latest one.
@@ -90,6 +94,46 @@ class EventTrashViewModelTest {
         assertEquals("2026-12-11", restored.date)
         assertEquals("Street 1", restored.address)
         assertFalse(restored.notificationEnabled)
+        assertTrue(reminders.scheduled.isEmpty())
+        assertEquals(EventTrashMessage.Restored, viewModel.uiState.value.message)
+    }
+
+    @Test
+    fun restore_setsTheEventsReminderAgain() = runTest(dispatcher) {
+        val dentist = Event(
+            id = 4, title = "Dentist", description = "", date = "2026-12-20",
+            notificationHour = 9, notificationMinute = 30, notificationEnabled = true,
+        )
+        val repository = FakeEventsRepository(listOf(dentist), now = { now })
+        repository.moveToTrash(dentist)
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.restore(viewModel.uiState.value.events.single())
+        advanceUntilIdle()
+
+        assertEquals(listOf(dentist), repository.currentEvents)
+        assertEquals(mapOf(4L to dentist), reminders.scheduled)
+        assertEquals(EventTrashMessage.Restored, viewModel.uiState.value.message)
+    }
+
+    @Test
+    fun restore_whenTheReminderCannotBeSet_putsTheEventBackWithoutIt() = runTest(dispatcher) {
+        val dentist = Event(
+            id = 4, title = "Dentist", description = "", date = "2026-12-20",
+            notificationHour = 9, notificationMinute = 30, notificationEnabled = true,
+        )
+        val repository = FakeEventsRepository(listOf(dentist), now = { now })
+        repository.moveToTrash(dentist)
+        reminders.scheduleSucceeds = false
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.restore(viewModel.uiState.value.events.single())
+        advanceUntilIdle()
+
+        val restored = repository.currentEvents.single()
+        assertEquals("Dentist", restored.title)
+        assertNull(restored.getFormattedNotificationTime())
+        assertTrue(reminders.scheduled.isEmpty())
         assertEquals(EventTrashMessage.Restored, viewModel.uiState.value.message)
     }
 

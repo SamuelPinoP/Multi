@@ -31,12 +31,12 @@ interface EventsRepository {
     /** Saves changes to an existing [event]. */
     suspend fun update(event: Event)
 
-    /** Removes [event] for good, without going through the trash. */
+    /** Deletes [event] for good, without going through the trash. */
     suspend fun delete(event: Event)
 
     /**
-     * Copies [event] into the trash with the time it was deleted and its `uuid`,
-     * then removes it from the events, all or nothing.
+     * Moves [event] to the trash, as it is given, with the time it was
+     * deleted. It keeps its ID, its `uuid` and its reminder time.
      */
     suspend fun moveToTrash(event: Event)
 
@@ -44,19 +44,19 @@ interface EventsRepository {
     fun observeTrash(): Flow<List<TrashedEvent>>
 
     /**
-     * Puts [event] back among the events, with the `uuid` it had, and takes it
-     * out of the trash, all or nothing. The trash doesn't keep reminder times,
-     * so the restored event has no reminder. Returns the restored event's new ID.
+     * Puts [event] back among the events, with its ID, its `uuid` and its
+     * reminder time, and returns it as it is back, so its reminder can be set
+     * again. Returns null, and changes nothing, if it is no longer in the trash.
      */
-    suspend fun restore(event: TrashedEvent): Long
+    suspend fun restore(event: TrashedEvent): Event?
 
-    /** Removes [event] from the trash for good. */
+    /** Deletes [event], which is in the trash, for good. */
     suspend fun deleteForever(event: TrashedEvent)
 
-    /** Removes everything in the trash for good. */
+    /** Deletes everything in the trash for good. */
     suspend fun emptyTrash()
 
-    /** Removes for good the events that have been in the trash longer than [retentionMillis]. */
+    /** Deletes for good the events that have been in the trash longer than [retentionMillis]. */
     suspend fun purgeExpiredTrash(retentionMillis: Long = DEFAULT_TRASH_RETENTION_MILLIS)
 
     companion object {
@@ -68,9 +68,10 @@ interface EventsRepository {
 /**
  * Room-backed [EventsRepository].
  *
- * It is the only code that writes an event's `uuid` and `updatedAt` (see
- * [newUuid]): a new event gets a new uuid, every write sets `updatedAt` from
- * [now], and an event keeps its uuid in the trash and when it comes back.
+ * It is the only code that writes an event's `uuid`, `updatedAt`, `deletedAt`
+ * and `purged` (see the top of `EventDatabase.kt`): a new event gets a new
+ * uuid, every write sets `updatedAt` from [now], and a deleted event stays in
+ * `events`, in the trash and then as a tombstone, so it keeps its ID and uuid.
  *
  * @param ioDispatcher injected so tests can run the work on a deterministic
  *   dispatcher; [Dispatchers.IO] in the app.
@@ -84,7 +85,6 @@ class RoomEventsRepository(
 ) : EventsRepository {
 
     private val eventDao = database.eventDao()
-    private val trashedEventDao = database.trashedEventDao()
 
     override fun observeEvents(): Flow<List<Event>> =
         eventDao.observeEvents().map { entities -> entities.map(EventEntity::toModel) }
@@ -98,61 +98,45 @@ class RoomEventsRepository(
     }
 
     override suspend fun update(event: Event): Unit = withContext(ioDispatcher) {
-        // An event that is gone stays gone; one that is saved keeps its uuid.
-        val saved = eventDao.getEvent(event.id) ?: return@withContext
-        eventDao.update(event.toEntity(uuid = saved.uuid, updatedAt = now()))
+        // Read and written in one transaction, so an event that is deleted meanwhile stays deleted.
+        database.withTransaction {
+            val saved = eventDao.getEvent(event.id) ?: return@withTransaction
+            eventDao.update(event.toEntity(uuid = saved.uuid, updatedAt = now()))
+        }
     }
 
     override suspend fun delete(event: Event): Unit = withContext(ioDispatcher) {
-        eventDao.delete(event.id)
+        eventDao.delete(event.id, time = now())
     }
 
     override suspend fun moveToTrash(event: Event): Unit = withContext(ioDispatcher) {
-        // All or nothing, so an event is never left among the events and in the trash with the same uuid.
         database.withTransaction {
+            // An event that is gone, or already deleted, stays as it is.
+            val saved = eventDao.getEvent(event.id) ?: return@withTransaction
             val deletedAt = now()
-            val uuid = eventDao.getEvent(event.id)?.uuid ?: newUuid()
-            trashedEventDao.insert(
-                TrashedEvent(
-                    title = event.title,
-                    description = event.description,
-                    date = event.date,
-                    address = event.address,
-                    deleted = deletedAt,
-                ).toEntity(uuid = uuid, updatedAt = deletedAt)
-            )
-            eventDao.delete(event.id)
+            eventDao.update(event.toEntity(uuid = saved.uuid, updatedAt = deletedAt, deletedAt = deletedAt))
         }
     }
 
     override fun observeTrash(): Flow<List<TrashedEvent>> =
-        trashedEventDao.observeEvents().map { entities -> entities.map(TrashedEventEntity::toModel) }
+        eventDao.observeTrash().map { entities -> entities.map(EventEntity::toTrashedEvent) }
 
-    override suspend fun restore(event: TrashedEvent): Long = withContext(ioDispatcher) {
+    override suspend fun restore(event: TrashedEvent): Event? = withContext(ioDispatcher) {
         database.withTransaction {
-            val uuid = trashedEventDao.getEvent(event.id)?.uuid ?: newUuid()
-            val id = eventDao.insert(
-                Event(
-                    title = event.title,
-                    description = event.description,
-                    date = event.date,
-                    address = event.address,
-                ).toEntity(uuid = uuid, updatedAt = now())
-            )
-            trashedEventDao.delete(event.id)
-            id
+            if (eventDao.restore(event.id, time = now()) == 0) null else eventDao.getEvent(event.id)?.toModel()
         }
     }
 
     override suspend fun deleteForever(event: TrashedEvent): Unit = withContext(ioDispatcher) {
-        trashedEventDao.delete(event.id)
+        eventDao.purge(event.id, time = now())
     }
 
     override suspend fun emptyTrash(): Unit = withContext(ioDispatcher) {
-        trashedEventDao.deleteAll()
+        eventDao.purgeTrash(deletedBefore = Long.MAX_VALUE, time = now())
     }
 
     override suspend fun purgeExpiredTrash(retentionMillis: Long): Unit = withContext(ioDispatcher) {
-        trashedEventDao.deleteExpired(now() - retentionMillis)
+        val time = now()
+        eventDao.purgeTrash(deletedBefore = time - retentionMillis, time = time)
     }
 }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.multi.TrashedEvent
+import com.example.multi.data.EventReminders
 import com.example.multi.data.EventsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,9 +32,13 @@ data class EventTrashUiState(
     val message: EventTrashMessage? = null,
 )
 
-/** Owns the events trash: the list, restoring, deleting forever, emptying and the 30-day purge. */
+/**
+ * Owns the events trash: the list, restoring an event with its reminder,
+ * deleting forever, emptying and the 30-day purge.
+ */
 class EventTrashViewModel(
     private val repository: EventsRepository,
+    private val reminders: EventReminders,
 ) : ViewModel() {
 
     private val message = MutableStateFlow<EventTrashMessage?>(null)
@@ -56,8 +61,16 @@ class EventTrashViewModel(
             initialValue = EventTrashUiState(),
         )
 
+    /**
+     * Puts [event] back and sets its reminder again. If the reminder can't be
+     * set, the event comes back without one, since a saved reminder time
+     * always means a reminder is set.
+     */
     fun restore(event: TrashedEvent) = launchCatching {
-        repository.restore(event)
+        val restored = repository.restore(event)
+        if (restored != null && restored.hasValidNotificationTime() && !reminders.schedule(restored)) {
+            repository.update(restored.copy(notificationHour = null, notificationMinute = null, notificationEnabled = false))
+        }
         message.value = EventTrashMessage.Restored
     }
 
@@ -85,15 +98,15 @@ class EventTrashViewModel(
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        /** Factory so the Activity can hand in the repository from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(repository: EventsRepository): ViewModelProvider.Factory =
+        /** Factory so the Activity can hand in the dependencies from the [com.example.multi.di.ServiceLocator]. */
+        fun factory(repository: EventsRepository, reminders: EventReminders): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(EventTrashViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return EventTrashViewModel(repository) as T
+                    return EventTrashViewModel(repository, reminders) as T
                 }
             }
     }

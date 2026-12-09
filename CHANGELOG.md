@@ -85,6 +85,17 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   goal's uuid. Database version 17 adds them to existing rows without changing
   anything else, and moving notes or events to the trash and back is now all or
   nothing. Nothing changes on screen.
+* **Deleting marks items as deleted instead of removing them** (#733), so that
+  a delete made on the phone can sync with AI Multi later. Notes, events,
+  goals and past weeks get a `deletedAt` time and a `purged` flag: the trash is
+  now the deleted notes and events themselves, and "Delete forever", "Empty
+  trash", the 30-day purge and deleting without the trash keep a small
+  tombstone with the item's uuid and its text cleared, which nothing shows.
+  Database version 18 moves `trashed_notes` and `trashed_events` into the notes
+  and events, with the time each was deleted, and drops them. The trash screens
+  and their 30 days work as before. Because an item now keeps its ID, a
+  restored event comes back with its reminder, its attached note and its place
+  in the list, and a restored note opens where it was left.
 * **Notes list and Note editor redesigned** to a portfolio finish; every other
   screen (except the home screen) inherits the new theme automatically.
 * The **home screen keeps its original design** — layout, "sophisticated"

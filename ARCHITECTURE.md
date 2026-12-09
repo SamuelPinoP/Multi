@@ -18,7 +18,7 @@ flowchart TD
     subgraph DATA["Data layer"]
         C["NotesRepository\n(interface)"]
         D["RoomNotesRepository"]
-        E["Room: NoteDao / TrashedNoteDao"]
+        E["Room: NoteDao"]
         F[("events.db\n(SQLite)")]
     end
     subgraph DI["Wiring"]
@@ -103,7 +103,7 @@ trash. Three ViewModels use it:
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
 | `EventsViewModel` | `EventsActivity` and the events calendar | the list, editing, moving to the trash, reminder times, attached notes |
-| `EventTrashViewModel` | `EventTrashActivity` | the trash: restore, delete forever, empty, and the 30-day purge before the list shows |
+| `EventTrashViewModel` | `EventTrashActivity` | the trash: restore with the event's reminder, delete forever, empty, and the 30-day purge before the list shows |
 | `CreateEventViewModel` | `CreateEventDialog`, which the Events list and the calendar screens share | saving a new event and its reminder; the event is kept only if its reminder can be scheduled |
 
 Reminders go through `EventReminders`, an interface over AlarmManager
@@ -180,11 +180,36 @@ changed:
 Only the Room repositories write them, with their injected clock: a new row
 gets a new uuid, every write sets `updatedAt`, and a row's uuid is read back
 from the database, never taken from a model, since the models have none.
-Moving to the trash and back runs in one transaction, so an item is never left
-in both places with the same uuid. Migration 16 → 17 gave every existing row a
-uuid, and an `updatedAt` from the best time it had: when a note was last
-opened, when a trashed note or event was deleted, and otherwise the time of the
-migration.
+Migration 16 → 17 gave every existing row a uuid, and an `updatedAt` from the
+best time it had: when a note was last opened, when a trashed note or event was
+deleted, and otherwise the time of the migration.
+
+### Deletes that sync: `deletedAt` and `purged`
+
+Notes, events, weekly goals and past weeks are never removed from the database,
+so that a delete made on the phone can sync too: a removed row can't tell the
+server it is gone, and the next sync would bring it back. Two columns say what
+was deleted:
+
+* `deletedAt` is null while the row is in use, and when it was deleted once it
+  is. The trash is the notes and events with a `deletedAt`, kept for 30 days,
+  so an item keeps its `id` and `uuid` in the trash and when it comes back. A
+  trashed event keeps its reminder time too, and `EventTrashViewModel` sets
+  the reminder again when the event is restored.
+* `purged` becomes true when a row is deleted for good: "Delete forever",
+  "Empty trash", the 30-day purge, and deleting without the trash (a note whose
+  title and text were emptied, a new event whose reminder couldn't be set, a
+  goal or a past week, which have no trash). The row is then a tombstone: it
+  keeps its `uuid` and `deletedAt`, its `updatedAt` is when it became one, and
+  its text and attachment link are cleared.
+
+Every list, count, calendar and reminder reads only the rows in use, the trash
+screens read the trash, and nothing shows a tombstone. Each write checks where
+the row is in the same statement or transaction, so a note moved to the trash
+while its editor saves stays in the trash. Migration 17 → 18 moved
+`trashed_notes` and `trashed_events` into `notes` and `events`, with their
+uuids and the time each was deleted, and dropped them. Tombstones stay until
+sync (#741) has sent them to AI Multi.
 
 ### Wiring — `ServiceLocator`
 
@@ -203,21 +228,20 @@ receivers and the widget all go through a repository.
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge |
 | `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends |
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
-| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, trash copy + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore, delete forever, empty, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing |
+| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note, the purge at start |
-| `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, saving new events, error messages |
-| `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, trash copy + timestamp, restore, 30-day retention purge, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write |
+| `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, a restored event's reminder, saving new events, error messages |
+| `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
 | `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
 | `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, a year either side of today; adding a goal; error messages |
-| `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, and each day done keeping its goal's uuid |
+| `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
-| `TrashedNoteDaoTest` | Robolectric + Room | DAO queries |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

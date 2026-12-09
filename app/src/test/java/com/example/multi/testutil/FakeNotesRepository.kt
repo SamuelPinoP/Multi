@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.map
  * In-memory [NotesRepository] for fast, deterministic unit tests. No Room, no
  * Android, no Robolectric — just two [MutableStateFlow]s that behave like
  * Room's change notifications. Notes keep the order they are given and added
- * in; give them most recently opened first to match Room.
+ * in; give them most recently opened first to match Room. Like Room, a note
+ * keeps its ID in the trash and when it comes back, so give the notes and the
+ * trash different IDs.
  */
 class FakeNotesRepository(
     initial: List<Note> = emptyList(),
@@ -22,13 +24,22 @@ class FakeNotesRepository(
     private val now: () -> Long = { 0L },
 ) : NotesRepository {
 
+    /** A note in the trash: all of it, as Room keeps it, and when it was deleted. */
+    private data class Trashed(val note: Note, val deleted: Long) {
+        fun toTrashedNote() = TrashedNote(note.id, note.header, note.content, note.created, deleted, note.attachmentUri)
+    }
+
     private val notes = MutableStateFlow(initial)
-    private val trash = MutableStateFlow(initialTrash)
-    private var nextId = (initial.maxOfOrNull { it.id } ?: 0L) + 1
-    private var nextTrashId = (initialTrash.maxOfOrNull { it.id } ?: 0L) + 1
+    private val trash = MutableStateFlow(
+        initialTrash.map {
+            val note = Note(id = it.id, header = it.header, content = it.content, created = it.created, attachmentUri = it.attachmentUri)
+            Trashed(note, it.deleted)
+        }
+    )
+    private var nextId = ((initial.map { it.id } + initialTrash.map { it.id }).maxOrNull() ?: 0L) + 1
 
     val currentNotes: List<Note> get() = notes.value
-    val currentTrash: List<TrashedNote> get() = trash.value
+    val currentTrash: List<TrashedNote> get() = trash.value.map(Trashed::toTrashedNote)
 
     /** Notes that were moved to trash, most recent last. */
     val trashed = mutableListOf<Note>()
@@ -92,45 +103,31 @@ class FakeNotesRepository(
 
     override suspend fun moveToTrash(notes: List<Note>) {
         write()
-        trashed.addAll(notes)
-        val copies = notes.map { note ->
-            TrashedNote(
-                id = nextTrashId++,
-                header = note.header,
-                content = note.content,
-                created = note.created,
-                deleted = now(),
-                attachmentUri = note.attachmentUri,
-            )
-        }
-        trash.value = copies + trash.value
-        val ids = notes.map { it.id }.toSet()
+        // Like Room: a note that is gone, or already in the trash, stays as it is.
+        val moving = notes.filter { note -> this.notes.value.any { it.id == note.id } }
+        trashed.addAll(moving)
+        val deleted = now()
+        trash.value = moving.map { Trashed(it, deleted) } + trash.value
+        val ids = moving.map { it.id }.toSet()
         this.notes.value = this.notes.value.filterNot { it.id in ids }
     }
 
     override fun observeTrash(): Flow<List<TrashedNote>> {
         if (failObserve) return flow { throw IllegalStateException("boom") }
-        return trash.asStateFlow()
+        return trash.map { it.map(Trashed::toTrashedNote) }
     }
 
-    override suspend fun restore(note: TrashedNote): Long {
+    override suspend fun restore(note: TrashedNote) {
         write()
-        val id = nextId++
-        notes.value = notes.value + Note(
-            id = id,
-            header = note.header,
-            content = note.content,
-            created = note.created,
-            lastOpened = now(),
-            attachmentUri = note.attachmentUri,
-        )
-        trash.value = trash.value.filterNot { it.id == note.id }
-        return id
+        val trashed = trash.value.firstOrNull { it.note.id == note.id } ?: return
+        trash.value = trash.value - trashed
+        // The most recently opened note, so first, as Room lists it.
+        notes.value = listOf(trashed.note.copy(lastOpened = now())) + notes.value
     }
 
     override suspend fun deleteForever(note: TrashedNote) {
         write()
-        trash.value = trash.value.filterNot { it.id == note.id }
+        trash.value = trash.value.filterNot { it.note.id == note.id }
     }
 
     override suspend fun emptyTrash() {

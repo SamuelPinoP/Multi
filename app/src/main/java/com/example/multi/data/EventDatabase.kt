@@ -1,6 +1,7 @@
 package com.example.multi.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -36,10 +37,42 @@ import java.util.UUID
  * Only the repositories write them: a new row gets [newUuid] and the
  * repository's clock, every write sets `updatedAt` again, and a row's uuid is
  * always read back from the database, never taken from a model.
+ *
+ * Notes, events, goals and past weeks are never removed, so that a delete can
+ * sync too. Two more columns say what was deleted:
+ *
+ * - `deletedAt`: null while the row is in use, and when it was deleted once it
+ *   is. A deleted note or event is in the trash, from which it can come back.
+ * - `purged`: true once the row is deleted for good, by "Delete forever",
+ *   "Empty trash", the 30-day purge, or deleting it without the trash. The row
+ *   is then a tombstone: it keeps its `uuid` and `deletedAt`, its `updatedAt`
+ *   is when it became one, its text and attachment link are cleared, and
+ *   nothing shows it.
+ *
+ * So every list, count and reminder reads only rows that aren't deleted
+ * ([NOT_DELETED]), the trash reads [IN_TRASH], and every write checks where
+ * the row is in the same statement or transaction, so a row deleted meanwhile
+ * is never brought back.
  */
 
 /** A new random UUID v4, in lowercase, for a new row's `uuid`. */
 internal fun newUuid(): String = UUID.randomUUID().toString()
+
+/** The rows in use: neither in the trash nor deleted for good. */
+private const val NOT_DELETED = "deletedAt IS NULL"
+
+/** The rows in the trash: deleted, but not for good yet. */
+private const val IN_TRASH = "deletedAt IS NOT NULL AND purged = 0"
+
+/** Makes a note a tombstone: clears its text, its attachment link and where it was scrolled to. */
+private const val NOTE_TOMBSTONE = "header = '', content = '', attachmentUri = NULL, scroll = 0, cursor = 0, purged = 1"
+
+/** Makes an event a tombstone: clears its text, its date, its place and its reminder. */
+private const val EVENT_TOMBSTONE = "title = '', description = '', date = NULL, address = NULL, " +
+    "notificationHour = NULL, notificationMinute = NULL, notificationEnabled = 0, purged = 1"
+
+/** Makes a goal or a past week a tombstone: clears its name. */
+private const val GOAL_TOMBSTONE = "header = '', purged = 1"
 
 @Entity(tableName = "events", indices = [Index(value = ["uuid"], unique = true)])
 data class EventEntity(
@@ -53,6 +86,8 @@ data class EventEntity(
     val notificationEnabled: Boolean = false, // Whether notification is enabled for this event
     val uuid: String,
     val updatedAt: Long,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
 )
 
 @Entity(tableName = "weekly_goals", indices = [Index(value = ["uuid"], unique = true)])
@@ -66,6 +101,8 @@ data class WeeklyGoalEntity(
     val dayStates: String,
     val uuid: String,
     val updatedAt: Long,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
 )
 
 @Entity(tableName = "weekly_goal_records", indices = [Index(value = ["uuid"], unique = true)])
@@ -80,6 +117,8 @@ data class WeeklyGoalRecordEntity(
     val overageCount: Int = 0,
     val uuid: String,
     val updatedAt: Long,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
 )
 
 @Entity(tableName = "notes", indices = [Index(value = ["uuid"], unique = true)])
@@ -94,41 +133,20 @@ data class NoteEntity(
     val attachmentUri: String? = null,
     val uuid: String,
     val updatedAt: Long,
-)
-
-@Entity(tableName = "trashed_notes", indices = [Index(value = ["uuid"], unique = true)])
-data class TrashedNoteEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val header: String,
-    val content: String,
-    val created: Long,
-    val deleted: Long,
-    val attachmentUri: String? = null,
-    val uuid: String,
-    val updatedAt: Long,
-)
-
-@Entity(tableName = "trashed_events", indices = [Index(value = ["uuid"], unique = true)])
-data class TrashedEventEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val title: String,
-    val description: String,
-    val date: String?,
-    val address: String?,
-    val deleted: Long,
-    val uuid: String,
-    val updatedAt: Long,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
 )
 
 @Dao
 interface EventDao {
-    @Query("SELECT * FROM events")
+    @Query("SELECT * FROM events WHERE $NOT_DELETED")
     suspend fun getEvents(): List<EventEntity>
 
-    @Query("SELECT * FROM events")
+    @Query("SELECT * FROM events WHERE $NOT_DELETED")
     fun observeEvents(): Flow<List<EventEntity>>
 
-    @Query("SELECT * FROM events WHERE id = :id")
+    /** The event with this [id], or null if there is none or it is deleted. */
+    @Query("SELECT * FROM events WHERE id = :id AND $NOT_DELETED")
     suspend fun getEvent(id: Long): EventEntity?
 
     @Insert
@@ -137,19 +155,37 @@ interface EventDao {
     @Update
     suspend fun update(event: EventEntity)
 
-    @Query("DELETE FROM events WHERE id = :id")
-    suspend fun delete(id: Long)
+    /** Deletes the event [id] for good at [time], without the trash: it becomes a tombstone. */
+    @Query("UPDATE events SET $EVENT_TOMBSTONE, deletedAt = :time, updatedAt = :time WHERE id = :id AND $NOT_DELETED")
+    suspend fun delete(id: Long, time: Long)
+
+    /** The trash, most recently deleted first. */
+    @Query("SELECT * FROM events WHERE $IN_TRASH ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<EventEntity>>
+
+    /** Takes the event [id] out of the trash. Returns 0 if it wasn't in the trash. */
+    @Query("UPDATE events SET deletedAt = NULL, updatedAt = :time WHERE id = :id AND $IN_TRASH")
+    suspend fun restore(id: Long, time: Long): Int
+
+    /** Deletes the event [id] in the trash for good: it becomes a tombstone. */
+    @Query("UPDATE events SET $EVENT_TOMBSTONE, updatedAt = :time WHERE id = :id AND $IN_TRASH")
+    suspend fun purge(id: Long, time: Long)
+
+    /** Deletes for good every event in the trash that was deleted before [deletedBefore]. */
+    @Query("UPDATE events SET $EVENT_TOMBSTONE, updatedAt = :time WHERE $IN_TRASH AND deletedAt < :deletedBefore")
+    suspend fun purgeTrash(deletedBefore: Long, time: Long)
 }
 
 @Dao
 interface WeeklyGoalDao {
-    @Query("SELECT * FROM weekly_goals")
+    @Query("SELECT * FROM weekly_goals WHERE $NOT_DELETED")
     suspend fun getGoals(): List<WeeklyGoalEntity>
 
-    @Query("SELECT * FROM weekly_goals")
+    @Query("SELECT * FROM weekly_goals WHERE $NOT_DELETED")
     fun observeGoals(): Flow<List<WeeklyGoalEntity>>
 
-    @Query("SELECT * FROM weekly_goals WHERE id = :id")
+    /** The goal with this [id], or null if there is none or it is deleted. */
+    @Query("SELECT * FROM weekly_goals WHERE id = :id AND $NOT_DELETED")
     suspend fun getGoal(id: Long): WeeklyGoalEntity?
 
     @Insert
@@ -158,40 +194,46 @@ interface WeeklyGoalDao {
     @Update
     suspend fun update(goal: WeeklyGoalEntity)
 
-    @Query("DELETE FROM weekly_goals WHERE id = :id")
-    suspend fun delete(id: Long)
+    /** Deletes the goal [id] for good at [time]: it becomes a tombstone. */
+    @Query("UPDATE weekly_goals SET $GOAL_TOMBSTONE, deletedAt = :time, updatedAt = :time WHERE id = :id AND $NOT_DELETED")
+    suspend fun delete(id: Long, time: Long)
 }
 
 @Dao
 interface WeeklyGoalRecordDao {
-    @Query("SELECT * FROM weekly_goal_records ORDER BY weekStart DESC, id ASC")
+    @Query("SELECT * FROM weekly_goal_records WHERE $NOT_DELETED ORDER BY weekStart DESC, id ASC")
     suspend fun getRecords(): List<WeeklyGoalRecordEntity>
 
-    @Query("SELECT * FROM weekly_goal_records ORDER BY weekStart DESC, id ASC")
+    @Query("SELECT * FROM weekly_goal_records WHERE $NOT_DELETED ORDER BY weekStart DESC, id ASC")
     fun observeRecords(): Flow<List<WeeklyGoalRecordEntity>>
 
     @Insert
     suspend fun insert(record: WeeklyGoalRecordEntity)
 
-    @Query("DELETE FROM weekly_goal_records WHERE id = :id")
-    suspend fun delete(id: Long)
+    /** Deletes the past week [id] for good at [time]: it becomes a tombstone. */
+    @Query(
+        "UPDATE weekly_goal_records SET $GOAL_TOMBSTONE, deletedAt = :time, updatedAt = :time " +
+            "WHERE id = :id AND $NOT_DELETED"
+    )
+    suspend fun delete(id: Long, time: Long)
 }
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes ORDER BY lastOpened DESC")
+    @Query("SELECT * FROM notes WHERE $NOT_DELETED ORDER BY lastOpened DESC")
     suspend fun getNotes(): List<NoteEntity>
 
-    @Query("SELECT * FROM notes ORDER BY lastOpened DESC")
+    @Query("SELECT * FROM notes WHERE $NOT_DELETED ORDER BY lastOpened DESC")
     fun observeNotes(): Flow<List<NoteEntity>>
 
-    @Query("SELECT COUNT(*) FROM notes")
+    @Query("SELECT COUNT(*) FROM notes WHERE $NOT_DELETED")
     fun observeCount(): Flow<Int>
 
-    @Query("SELECT * FROM notes WHERE id = :id")
+    /** The note with this [id], or null if there is none or it is deleted. */
+    @Query("SELECT * FROM notes WHERE id = :id AND $NOT_DELETED")
     suspend fun getNote(id: Long): NoteEntity?
 
-    @Query("UPDATE notes SET lastOpened = :time, updatedAt = :updatedAt WHERE id = :id")
+    @Query("UPDATE notes SET lastOpened = :time, updatedAt = :updatedAt WHERE id = :id AND $NOT_DELETED")
     suspend fun touch(id: Long, time: Long, updatedAt: Long)
 
     @Insert
@@ -200,56 +242,25 @@ interface NoteDao {
     @Update
     suspend fun update(note: NoteEntity)
 
-    @Query("DELETE FROM notes WHERE id = :id")
-    suspend fun delete(id: Long)
-}
+    /** Deletes the note [id] for good at [time], without the trash: it becomes a tombstone. */
+    @Query("UPDATE notes SET $NOTE_TOMBSTONE, deletedAt = :time, updatedAt = :time WHERE id = :id AND $NOT_DELETED")
+    suspend fun delete(id: Long, time: Long)
 
-@Dao
-interface TrashedNoteDao {
-    @Query("SELECT * FROM trashed_notes ORDER BY deleted DESC")
-    suspend fun getNotes(): List<TrashedNoteEntity>
+    /** The trash, most recently deleted first. */
+    @Query("SELECT * FROM notes WHERE $IN_TRASH ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<NoteEntity>>
 
-    @Query("SELECT * FROM trashed_notes ORDER BY deleted DESC")
-    fun observeNotes(): Flow<List<TrashedNoteEntity>>
+    /** Takes the note [id] out of the trash as opened at [time]. */
+    @Query("UPDATE notes SET deletedAt = NULL, lastOpened = :time, updatedAt = :time WHERE id = :id AND $IN_TRASH")
+    suspend fun restore(id: Long, time: Long)
 
-    @Query("SELECT * FROM trashed_notes WHERE id = :id")
-    suspend fun getNote(id: Long): TrashedNoteEntity?
+    /** Deletes the note [id] in the trash for good: it becomes a tombstone. */
+    @Query("UPDATE notes SET $NOTE_TOMBSTONE, updatedAt = :time WHERE id = :id AND $IN_TRASH")
+    suspend fun purge(id: Long, time: Long)
 
-    @Query("DELETE FROM trashed_notes WHERE deleted < :threshold")
-    suspend fun deleteExpired(threshold: Long)
-
-    @Query("DELETE FROM trashed_notes")
-    suspend fun deleteAll()
-
-    @Insert
-    suspend fun insert(note: TrashedNoteEntity): Long
-
-    @Query("DELETE FROM trashed_notes WHERE id = :id")
-    suspend fun delete(id: Long)
-}
-
-@Dao
-interface TrashedEventDao {
-    @Query("SELECT * FROM trashed_events ORDER BY deleted DESC")
-    suspend fun getEvents(): List<TrashedEventEntity>
-
-    @Query("SELECT * FROM trashed_events ORDER BY deleted DESC")
-    fun observeEvents(): Flow<List<TrashedEventEntity>>
-
-    @Query("SELECT * FROM trashed_events WHERE id = :id")
-    suspend fun getEvent(id: Long): TrashedEventEntity?
-
-    @Query("DELETE FROM trashed_events WHERE deleted < :threshold")
-    suspend fun deleteExpired(threshold: Long)
-
-    @Query("DELETE FROM trashed_events")
-    suspend fun deleteAll()
-
-    @Insert
-    suspend fun insert(event: TrashedEventEntity): Long
-
-    @Query("DELETE FROM trashed_events WHERE id = :id")
-    suspend fun delete(id: Long)
+    /** Deletes for good every note in the trash that was deleted before [deletedBefore]. */
+    @Query("UPDATE notes SET $NOTE_TOMBSTONE, updatedAt = :time WHERE $IN_TRASH AND deletedAt < :deletedBefore")
+    suspend fun purgeTrash(deletedBefore: Long, time: Long)
 }
 
 @Database(
@@ -258,8 +269,6 @@ interface TrashedEventDao {
         WeeklyGoalEntity::class,
         WeeklyGoalRecordEntity::class,
         NoteEntity::class,
-        TrashedNoteEntity::class,
-        TrashedEventEntity::class,
         DailyCompletionEntity::class
     ],
     version = EventDatabase.LATEST_VERSION
@@ -269,8 +278,6 @@ abstract class EventDatabase : RoomDatabase() {
     abstract fun weeklyGoalDao(): WeeklyGoalDao
     abstract fun weeklyGoalRecordDao(): WeeklyGoalRecordDao
     abstract fun noteDao(): NoteDao
-    abstract fun trashedNoteDao(): TrashedNoteDao
-    abstract fun trashedEventDao(): TrashedEventDao
     abstract fun dailyCompletionDao(): DailyCompletionDao
 
     companion object {
@@ -279,7 +286,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 17
+        const val LATEST_VERSION = 18
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -297,8 +304,10 @@ abstract class EventDatabase : RoomDatabase() {
 
         internal val MIGRATION_16_17: Migration = Migration16To17(now = System::currentTimeMillis)
 
+        internal val MIGRATION_17_18: Migration = Migration17To18()
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
-        internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_15_16, MIGRATION_16_17)
+        internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
 
         fun getInstance(context: Context): EventDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -375,6 +384,41 @@ internal class Migration16To17(private val now: () -> Long) : Migration(16, 17) 
     }
 }
 
+/**
+ * Version 18 marks deleted rows instead of removing them (see the top of this
+ * file). Notes, events, goals and past weeks get `deletedAt`, null for every
+ * row so far, and `purged`, 0. Then every note and event in the trash moves
+ * into `notes` and `events` with its text, its `uuid`, its `updatedAt`, and
+ * the time it was deleted as `deletedAt`, and `trashed_notes` and
+ * `trashed_events` are dropped. A moved note was last opened when it was
+ * deleted, as far as anyone knows; a moved event has no reminder, as the trash
+ * never kept one. Room runs it in one transaction, so nothing is dropped
+ * unless every row was copied.
+ */
+internal class Migration17To18 : Migration(17, 18) {
+
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf("notes", "events", "weekly_goals", "weekly_goal_records").forEach { table ->
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `deletedAt` INTEGER")
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `purged` INTEGER NOT NULL DEFAULT 0")
+        }
+        db.execSQL(
+            "INSERT INTO `notes` (`header`, `content`, `created`, `lastOpened`, `scroll`, `cursor`, " +
+                "`attachmentUri`, `uuid`, `updatedAt`, `deletedAt`, `purged`) " +
+                "SELECT `header`, `content`, `created`, `deleted`, 0, 0, " +
+                "`attachmentUri`, `uuid`, `updatedAt`, `deleted`, 0 FROM `trashed_notes` ORDER BY `id`"
+        )
+        db.execSQL(
+            "INSERT INTO `events` (`title`, `description`, `date`, `address`, `notificationHour`, " +
+                "`notificationMinute`, `notificationEnabled`, `uuid`, `updatedAt`, `deletedAt`, `purged`) " +
+                "SELECT `title`, `description`, `date`, `address`, NULL, " +
+                "NULL, 0, `uuid`, `updatedAt`, `deleted`, 0 FROM `trashed_events` ORDER BY `id`"
+        )
+        db.execSQL("DROP TABLE `trashed_notes`")
+        db.execSQL("DROP TABLE `trashed_events`")
+    }
+}
+
 // Updated extension functions to handle notification fields
 fun EventEntity.toModel() = Event(
     id = id,
@@ -387,8 +431,11 @@ fun EventEntity.toModel() = Event(
     notificationEnabled = notificationEnabled
 )
 
-/** The row for this event, with the [uuid] and [updatedAt] its repository gives it. */
-fun Event.toEntity(uuid: String, updatedAt: Long) = EventEntity(
+/**
+ * The row for this event, with the [uuid] and [updatedAt] its repository gives
+ * it, and [deletedAt] if it is going to the trash.
+ */
+fun Event.toEntity(uuid: String, updatedAt: Long, deletedAt: Long? = null) = EventEntity(
     id = id,
     title = title,
     description = description,
@@ -399,7 +446,12 @@ fun Event.toEntity(uuid: String, updatedAt: Long) = EventEntity(
     notificationEnabled = notificationEnabled,
     uuid = uuid,
     updatedAt = updatedAt,
+    deletedAt = deletedAt,
 )
+
+/** This event in the trash. Only for rows in the trash, which always have a `deletedAt`. */
+fun EventEntity.toTrashedEvent() =
+    TrashedEvent(id, title, description, date, address, deleted = checkNotNull(deletedAt) { "Event $id isn't deleted" })
 
 fun WeeklyGoalEntity.toModel() =
     WeeklyGoal(id, header, frequency, remaining, lastCheckedDate, weekNumber, dayStates)
@@ -419,19 +471,14 @@ fun WeeklyGoalRecord.toEntity(uuid: String, updatedAt: Long) = WeeklyGoalRecordE
 fun NoteEntity.toModel() =
     Note(id, header, content, created, lastOpened, scroll, cursor, attachmentUri)
 
-/** The row for this note, with the [uuid] and [updatedAt] its repository gives it. */
-fun Note.toEntity(uuid: String, updatedAt: Long) =
-    NoteEntity(id, header, content, created, lastOpened, scroll, cursor, attachmentUri, uuid, updatedAt)
+/**
+ * The row for this note, with the [uuid] and [updatedAt] its repository gives
+ * it, and [deletedAt] if it is going to the trash.
+ */
+fun Note.toEntity(uuid: String, updatedAt: Long, deletedAt: Long? = null) =
+    NoteEntity(id, header, content, created, lastOpened, scroll, cursor, attachmentUri, uuid, updatedAt, deletedAt)
 
-fun TrashedNoteEntity.toModel() =
-    TrashedNote(id, header, content, created, deleted, attachmentUri)
-
-/** The row for this trashed note, with the [uuid] and [updatedAt] its repository gives it. */
-fun TrashedNote.toEntity(uuid: String, updatedAt: Long) =
-    TrashedNoteEntity(id, header, content, created, deleted, attachmentUri, uuid, updatedAt)
-
-fun TrashedEventEntity.toModel() = TrashedEvent(id, title, description, date, address, deleted)
-
-/** The row for this trashed event, with the [uuid] and [updatedAt] its repository gives it. */
-fun TrashedEvent.toEntity(uuid: String, updatedAt: Long) =
-    TrashedEventEntity(id, title, description, date, address, deleted, uuid, updatedAt)
+/** This note in the trash. Only for rows in the trash, which always have a `deletedAt`. */
+fun NoteEntity.toTrashedNote() = TrashedNote(
+    id, header, content, created, deleted = checkNotNull(deletedAt) { "Note $id isn't deleted" }, attachmentUri,
+)
