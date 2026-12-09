@@ -6,11 +6,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.multi.DailyCompletion
 import com.example.multi.WeeklyGoal
 import com.example.multi.WeeklyGoalRecord
+import com.example.multi.testutil.UUID_V4
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -23,6 +26,7 @@ class RoomWeeklyGoalsRepositoryTest {
 
     private lateinit var db: EventDatabase
     private lateinit var repository: RoomWeeklyGoalsRepository
+    private var clock = 1_000_000L
 
     /** In week 50, which runs from Sunday, December 6 to Saturday, December 12, 2026. */
     private val wednesday = LocalDate.of(2026, 12, 9)
@@ -34,7 +38,7 @@ class RoomWeeklyGoalsRepositoryTest {
         db = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        repository = RoomWeeklyGoalsRepository(db, ioDispatcher = Dispatchers.Unconfined)
+        repository = RoomWeeklyGoalsRepository(db, ioDispatcher = Dispatchers.Unconfined, now = { clock })
     }
 
     @After
@@ -50,6 +54,9 @@ class RoomWeeklyGoalsRepositoryTest {
     )
 
     private suspend fun records() = repository.observeRecords().first()
+
+    /** The goal's row, with the uuid and updatedAt the models don't have. */
+    private suspend fun saved(id: Long) = db.weeklyGoalDao().getGoal(id)!!
 
     @Test
     fun insert_keepsEveryField_andListsGoalsInTheOrderAdded() = runBlocking {
@@ -176,5 +183,51 @@ class RoomWeeklyGoalsRepositoryTest {
             repository.observeCompletions(monday, wednesday).first()
                 .map { it.goalId to it.completionDate }.sortedBy { it.first },
         )
+    }
+
+    @Test
+    fun insert_andUpdate_giveEachGoalItsOwnUuid_andSetUpdatedAt() = runBlocking {
+        val runId = repository.insert(goal("Run"))
+        val readId = repository.insert(goal("Read"))
+        val runUuid = saved(runId).uuid
+        assertTrue(runUuid, UUID_V4.matches(runUuid))
+        assertNotEquals(runUuid, saved(readId).uuid)
+        assertEquals(1_000_000L, saved(runId).updatedAt)
+
+        clock = 2_000_000L
+        repository.update(goal("Run more", days = "C------").copy(id = runId))
+
+        assertEquals(runUuid to 2_000_000L, saved(runId).let { it.uuid to it.updatedAt })
+    }
+
+    @Test
+    fun closeFinishedWeeks_keepsTheGoalsUuid_andGivesThePastWeekItsOwn() = runBlocking {
+        val id = repository.insert(goal("Run", week = 49, days = "CC-C---"))
+        val goalUuid = saved(id).uuid
+        clock = 2_000_000L
+
+        repository.closeFinishedWeeks(wednesday)
+
+        assertEquals(goalUuid to 2_000_000L, saved(id).let { it.uuid to it.updatedAt })
+        val lastWeek = db.weeklyGoalRecordDao().getRecords().single()
+        assertTrue(lastWeek.uuid, UUID_V4.matches(lastWeek.uuid))
+        assertNotEquals(goalUuid, lastWeek.uuid)
+        assertEquals(2_000_000L, lastWeek.updatedAt)
+    }
+
+    @Test
+    fun addCompletion_keepsItsGoalsUuid_andSetsItsOwn() = runBlocking {
+        val id = repository.insert(goal("Run"))
+        clock = 2_000_000L
+
+        repository.addCompletion(id, "Run", monday)
+        repository.addCompletion(99, "Gone", wednesday) // No goal has this ID.
+
+        val done = db.dailyCompletionDao().getCompletionsForDate("2026-12-07").single()
+        assertEquals(saved(id).uuid, done.goalUuid)
+        assertTrue(done.uuid, UUID_V4.matches(done.uuid))
+        assertNotEquals(done.goalUuid, done.uuid)
+        assertEquals(2_000_000L, done.updatedAt)
+        assertNull(db.dailyCompletionDao().getCompletionsForDate("2026-12-09").single().goalUuid)
     }
 }

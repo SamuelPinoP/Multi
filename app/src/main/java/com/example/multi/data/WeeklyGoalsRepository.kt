@@ -52,7 +52,7 @@ interface WeeklyGoalsRepository {
     /** Removes one goal's past week for good. */
     suspend fun deleteRecord(record: WeeklyGoalRecord)
 
-    /** Saves that goal [goalId] was done on [date]. */
+    /** Saves that goal [goalId] was done on [date], with the goal's `uuid`. */
     suspend fun addCompletion(goalId: Long, goalHeader: String, date: LocalDate)
 
     /** Forgets that goal [goalId] was done on [date]. */
@@ -68,12 +68,18 @@ interface WeeklyGoalsRepository {
 /**
  * Room-backed [WeeklyGoalsRepository].
  *
+ * It is the only code that writes the `uuid` and `updatedAt` of goals, past
+ * weeks and days done (see [newUuid]): a new row gets a new uuid, every write
+ * sets `updatedAt` from [now], and each day done keeps its goal's uuid.
+ *
  * @param ioDispatcher injected so tests can run the work on a deterministic
  *   dispatcher; [Dispatchers.IO] in the app.
+ * @param now injected clock, so `updatedAt` is testable.
  */
 class RoomWeeklyGoalsRepository(
     private val database: EventDatabase,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val now: () -> Long = System::currentTimeMillis,
 ) : WeeklyGoalsRepository {
 
     private val goalDao = database.weeklyGoalDao()
@@ -88,23 +94,30 @@ class RoomWeeklyGoalsRepository(
     }
 
     override suspend fun insert(goal: WeeklyGoal): Long = withContext(ioDispatcher) {
-        goalDao.insert(goal.toEntity())
+        goalDao.insert(goal.toEntity(uuid = newUuid(), updatedAt = now()))
     }
 
     override suspend fun update(goal: WeeklyGoal): Unit = withContext(ioDispatcher) {
-        goalDao.update(goal.toEntity())
+        // A goal that is gone stays gone; one that is saved keeps its uuid.
+        val saved = goalDao.getGoal(goal.id) ?: return@withContext
+        goalDao.update(goal.toEntity(uuid = saved.uuid, updatedAt = now()))
     }
 
     override suspend fun delete(goal: WeeklyGoal): Unit = withContext(ioDispatcher) {
-        goalDao.delete(goal.toEntity())
+        goalDao.delete(goal.id)
     }
 
     override suspend fun closeFinishedWeeks(today: LocalDate): Unit = withContext(ioDispatcher) {
         // One transaction, so a week is never saved twice or half started over.
         database.withTransaction {
-            val rollover = rollOverWeek(goalDao.getGoals().map(WeeklyGoalEntity::toModel), today)
-            rollover.records.forEach { recordDao.insert(it.toEntity()) }
-            rollover.restartedGoals.forEach { goalDao.update(it.toEntity()) }
+            val saved = goalDao.getGoals()
+            val rollover = rollOverWeek(saved.map(WeeklyGoalEntity::toModel), today)
+            val uuids = saved.associate { it.id to it.uuid }
+            val updatedAt = now()
+            rollover.records.forEach { recordDao.insert(it.toEntity(uuid = newUuid(), updatedAt = updatedAt)) }
+            rollover.restartedGoals.forEach {
+                goalDao.update(it.toEntity(uuid = uuids.getValue(it.id), updatedAt = updatedAt))
+            }
         }
     }
 
@@ -112,12 +125,17 @@ class RoomWeeklyGoalsRepository(
         recordDao.observeRecords().map { entities -> entities.map(WeeklyGoalRecordEntity::toModel) }
 
     override suspend fun deleteRecord(record: WeeklyGoalRecord): Unit = withContext(ioDispatcher) {
-        recordDao.delete(record.toEntity())
+        recordDao.delete(record.id)
     }
 
     override suspend fun addCompletion(goalId: Long, goalHeader: String, date: LocalDate): Unit =
         withContext(ioDispatcher) {
-            completionDao.insert(dailyCompletion(goalId, goalHeader, date).toEntity())
+            // The day keeps its goal's uuid, so it can follow the goal to another device.
+            val goalUuid = goalDao.getGoal(goalId)?.uuid
+            completionDao.insert(
+                dailyCompletion(goalId, goalHeader, date)
+                    .toEntity(uuid = newUuid(), updatedAt = now(), goalUuid = goalUuid)
+            )
         }
 
     override suspend fun removeCompletion(goalId: Long, date: LocalDate): Unit = withContext(ioDispatcher) {
