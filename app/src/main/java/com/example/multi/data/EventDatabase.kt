@@ -5,19 +5,26 @@ import androidx.room.ColumnInfo
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Dao
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Insert
+import androidx.room.Relation
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.multi.DailyCompletionDao
 import com.example.multi.DailyCompletionEntity
 import com.example.multi.Event
+import com.example.multi.Label
 import com.example.multi.Note
+import com.example.multi.Project
+import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
@@ -42,8 +49,9 @@ import java.util.UUID
  * repository's clock, every write sets `updatedAt` again, and a row's uuid is
  * always read back from the database, never taken from a model.
  *
- * Notes, events, tasks, goals and past weeks are never removed, so that a
- * delete can sync too. Two more columns say what was deleted:
+ * Notes, events, tasks, goals, past weeks, labels and projects are never
+ * removed, so that a delete can sync too. Two more columns say what was
+ * deleted:
  *
  * - `deletedAt`: null while the row is in use, and when it was deleted once it
  *   is. A deleted note, event or task is in the trash, from which it can come
@@ -58,6 +66,12 @@ import java.util.UUID
  * ([NOT_DELETED]), the trash reads [IN_TRASH], and every write checks where
  * the row is in the same statement or transaction, so a row deleted meanwhile
  * is never brought back.
+ *
+ * `task_labels` is part of its task: which labels a task has syncs with the
+ * task, whose `updatedAt` changes whenever they do, as AI Multi sets a task's
+ * labels with the task. So its rows have no uuid of their own (AI Multi's
+ * `TaskLabel` has none either) and are removed when a task loses a label.
+ * Tasks refer to their project and labels by uuid, the IDs that sync.
  */
 
 /** A new random UUID v4, in lowercase, for a new row's `uuid`. */
@@ -79,9 +93,12 @@ private const val EVENT_TOMBSTONE = "title = '', description = '', date = NULL, 
 /** Makes a goal or a past week a tombstone: clears its name. */
 private const val GOAL_TOMBSTONE = "header = '', purged = 1"
 
-/** Makes a task a tombstone: clears its text and due date, and sets its status and priority back. */
+/** Makes a task a tombstone: clears its text, due date and project, and sets its status and priority back. */
 private const val TASK_TOMBSTONE = "title = '', description = '', status = 'TODO', priority = 'NONE', " +
-    "dueDate = NULL, completedAt = NULL, purged = 1"
+    "dueDate = NULL, completedAt = NULL, projectUuid = NULL, purged = 1"
+
+/** Makes a label a tombstone: clears its name. */
+private const val LABEL_TOMBSTONE = "name = '', purged = 1"
 
 @Entity(tableName = "events", indices = [Index(value = ["uuid"], unique = true)])
 data class EventEntity(
@@ -149,7 +166,8 @@ data class NoteEntity(
 /**
  * A task. [status] and [priority] are stored with AI Multi's names (`TODO`,
  * `IN_PROGRESS`, `DONE`; `NONE` to `URGENT`), [dueDate] as `yyyy-MM-dd`, and
- * [completedAt] and [createdAt] in UTC epoch milliseconds.
+ * [completedAt] and [createdAt] in UTC epoch milliseconds. [projectUuid] is
+ * the uuid of the project it is in, or null.
  */
 @Entity(tableName = "tasks", indices = [Index(value = ["uuid"], unique = true)])
 data class TaskEntity(
@@ -160,6 +178,59 @@ data class TaskEntity(
     val priority: TaskPriority,
     val dueDate: String?,
     val completedAt: Long?,
+    val createdAt: Long,
+    val uuid: String,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
+    val projectUuid: String? = null,
+)
+
+/** A task with the uuids of its labels, as the task list reads them in one go. */
+data class TaskWithLabels(
+    @Embedded val task: TaskEntity,
+    @Relation(parentColumn = "uuid", entityColumn = "taskUuid", entity = TaskLabelEntity::class, projection = ["labelUuid"])
+    val labelUuids: List<String>,
+)
+
+/**
+ * A label, as AI Multi's: a [name], a [color] from its palette, stored as the
+ * value AI Multi stores, and the [projectUuid] of the project whose label it
+ * is, or null for a personal label. [createdAt] is in UTC epoch milliseconds.
+ */
+@Entity(tableName = "labels", indices = [Index(value = ["uuid"], unique = true)])
+data class LabelEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val color: String,
+    val projectUuid: String?,
+    val createdAt: Long,
+    val uuid: String,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
+)
+
+/** The task [taskUuid] has the label [labelUuid]. Part of its task: see the top of this file. */
+@Entity(tableName = "task_labels", primaryKeys = ["taskUuid", "labelUuid"], indices = [Index(value = ["labelUuid"])])
+data class TaskLabelEntity(
+    val taskUuid: String,
+    val labelUuid: String,
+)
+
+/**
+ * A project, as AI Multi's. [status] and [priority] are stored with AI Multi's
+ * names, and [color] as the value it stores, or null for none. The phone
+ * doesn't edit [description] and [priority] yet; they are kept for sync.
+ */
+@Entity(tableName = "projects", indices = [Index(value = ["uuid"], unique = true)])
+data class ProjectEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val description: String,
+    val color: String?,
+    val status: ProjectStatus,
+    val priority: TaskPriority,
     val createdAt: Long,
     val uuid: String,
     val updatedAt: Long,
@@ -295,13 +366,37 @@ interface NoteDao {
 
 @Dao
 interface TaskDao {
-    /** The tasks in use, in no particular order: the list sorts them. */
+    /** The tasks in use with their labels, in no particular order: the list sorts them. */
+    @Transaction
     @Query("SELECT * FROM tasks WHERE $NOT_DELETED")
-    fun observeTasks(): Flow<List<TaskEntity>>
+    fun observeTasks(): Flow<List<TaskWithLabels>>
 
     /** The task with this [id], or null if there is none or it is deleted. */
     @Query("SELECT * FROM tasks WHERE id = :id AND $NOT_DELETED")
     suspend fun getTask(id: Long): TaskEntity?
+
+    /** The uuids of the labels the task [taskUuid] has. */
+    @Query("SELECT labelUuid FROM task_labels WHERE taskUuid = :taskUuid")
+    suspend fun getLabelUuids(taskUuid: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLabels(rows: List<TaskLabelEntity>)
+
+    /** Takes every label off the task [taskUuid]. */
+    @Query("DELETE FROM task_labels WHERE taskUuid = :taskUuid")
+    suspend fun clearLabels(taskUuid: String)
+
+    /** Marks every task that has the label [labelUuid], in use or in the trash, as changed at [time]. */
+    @Query("UPDATE tasks SET updatedAt = :time WHERE purged = 0 AND uuid IN (SELECT taskUuid FROM task_labels WHERE labelUuid = :labelUuid)")
+    suspend fun touchTasksWithLabel(labelUuid: String, time: Long)
+
+    /** Takes the label [labelUuid] off every task. */
+    @Query("DELETE FROM task_labels WHERE labelUuid = :labelUuid")
+    suspend fun removeLabelFromTasks(labelUuid: String)
+
+    /** Takes their labels off the tasks that [purgeTrash] is about to delete for good. */
+    @Query("DELETE FROM task_labels WHERE taskUuid IN (SELECT uuid FROM tasks WHERE $IN_TRASH AND deletedAt < :deletedBefore)")
+    suspend fun clearLabelsOfExpiredTrash(deletedBefore: Long)
 
     @Insert
     suspend fun insert(task: TaskEntity): Long
@@ -322,6 +417,56 @@ interface TaskDao {
     suspend fun purgeTrash(deletedBefore: Long, time: Long)
 }
 
+@Dao
+interface LabelDao {
+    /** The labels in use, by name ignoring case. */
+    @Query("SELECT * FROM labels WHERE $NOT_DELETED ORDER BY name COLLATE NOCASE, id")
+    fun observeLabels(): Flow<List<LabelEntity>>
+
+    /** The label with this [uuid], or null if there is none or it is deleted. */
+    @Query("SELECT * FROM labels WHERE uuid = :uuid AND $NOT_DELETED")
+    suspend fun getLabel(uuid: String): LabelEntity?
+
+    /** The labels in use in one scope: the project [projectUuid]'s, or the personal ones when it is null. */
+    @Query("SELECT * FROM labels WHERE projectUuid IS :projectUuid AND $NOT_DELETED")
+    suspend fun getLabelsInScope(projectUuid: String?): List<LabelEntity>
+
+    @Insert
+    suspend fun insert(label: LabelEntity): Long
+
+    @Query("UPDATE labels SET name = :name, updatedAt = :time WHERE uuid = :uuid AND $NOT_DELETED")
+    suspend fun rename(uuid: String, name: String, time: Long)
+
+    @Query("UPDATE labels SET color = :color, updatedAt = :time WHERE uuid = :uuid AND $NOT_DELETED")
+    suspend fun recolor(uuid: String, color: String, time: Long)
+
+    /** Deletes the label [uuid] for good at [time]: it becomes a tombstone. */
+    @Query("UPDATE labels SET $LABEL_TOMBSTONE, deletedAt = :time, updatedAt = :time WHERE uuid = :uuid AND $NOT_DELETED")
+    suspend fun delete(uuid: String, time: Long)
+}
+
+@Dao
+interface ProjectDao {
+    /** The projects in use, by name ignoring case. */
+    @Query("SELECT * FROM projects WHERE $NOT_DELETED ORDER BY name COLLATE NOCASE, id")
+    fun observeProjects(): Flow<List<ProjectEntity>>
+
+    /** The project with this [uuid], or null if there is none or it is deleted. */
+    @Query("SELECT * FROM projects WHERE uuid = :uuid AND $NOT_DELETED")
+    suspend fun getProject(uuid: String): ProjectEntity?
+
+    /** The colors of the projects in use, for the next project's. */
+    @Query("SELECT color FROM projects WHERE $NOT_DELETED ORDER BY id")
+    suspend fun getColors(): List<String?>
+
+    @Insert
+    suspend fun insert(project: ProjectEntity): Long
+
+    /** Saves the project [uuid]'s name, color and status at [time]. A deleted project stays as it is. */
+    @Query("UPDATE projects SET name = :name, color = :color, status = :status, updatedAt = :time WHERE uuid = :uuid AND $NOT_DELETED")
+    suspend fun update(uuid: String, name: String, color: String?, status: String, time: Long)
+}
+
 @Database(
     entities = [
         EventEntity::class,
@@ -330,6 +475,9 @@ interface TaskDao {
         NoteEntity::class,
         DailyCompletionEntity::class,
         TaskEntity::class,
+        LabelEntity::class,
+        TaskLabelEntity::class,
+        ProjectEntity::class,
     ],
     version = EventDatabase.LATEST_VERSION
 )
@@ -340,6 +488,8 @@ abstract class EventDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun dailyCompletionDao(): DailyCompletionDao
     abstract fun taskDao(): TaskDao
+    abstract fun labelDao(): LabelDao
+    abstract fun projectDao(): ProjectDao
 
     companion object {
         /**
@@ -347,7 +497,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 19
+        const val LATEST_VERSION = 20
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -381,9 +531,38 @@ abstract class EventDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 20 adds labels, the labels each task has and projects, all
+         * empty, and each task's project, none, and changes nothing else.
+         */
+        internal val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `labels` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, `color` TEXT NOT NULL, `projectUuid` TEXT, `createdAt` INTEGER NOT NULL, " +
+                        "`uuid` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `deletedAt` INTEGER, " +
+                        "`purged` INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_labels_uuid` ON `labels` (`uuid`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `task_labels` (`taskUuid` TEXT NOT NULL, `labelUuid` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`taskUuid`, `labelUuid`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_task_labels_labelUuid` ON `task_labels` (`labelUuid`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `projects` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, `description` TEXT NOT NULL, `color` TEXT, `status` TEXT NOT NULL, " +
+                        "`priority` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `uuid` TEXT NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, `deletedAt` INTEGER, `purged` INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_projects_uuid` ON `projects` (`uuid`)")
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `projectUuid` TEXT")
+            }
+        }
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
         internal val ALL_MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
+            arrayOf(MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
 
         fun getInstance(context: Context): EventDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -559,7 +738,8 @@ fun NoteEntity.toTrashedNote() = TrashedNote(
     id, header, content, created, deleted = checkNotNull(deletedAt) { "Note $id isn't deleted" }, attachmentUri,
 )
 
-fun TaskEntity.toModel() = Task(
+/** This task, with the uuids of its [labelUuids]. */
+fun TaskEntity.toModel(labelUuids: Collection<String> = emptyList()) = Task(
     id = id,
     title = title,
     description = description,
@@ -568,13 +748,17 @@ fun TaskEntity.toModel() = Task(
     dueDate = dueDate?.let(LocalDate::parse),
     completedAt = completedAt,
     createdAt = createdAt,
+    projectUuid = projectUuid,
+    labelUuids = labelUuids.toSet(),
 )
 
+fun TaskWithLabels.toModel() = task.toModel(labelUuids)
+
 /**
- * The row for this task, with the [uuid], [createdAt], [completedAt] and
- * [updatedAt] its repository gives it.
+ * The row for this task, with the [uuid], [createdAt], [completedAt],
+ * [updatedAt] and [projectUuid] its repository gives it.
  */
-fun Task.toEntity(uuid: String, createdAt: Long, completedAt: Long?, updatedAt: Long) = TaskEntity(
+fun Task.toEntity(uuid: String, createdAt: Long, completedAt: Long?, updatedAt: Long, projectUuid: String?) = TaskEntity(
     id = id,
     title = title,
     description = description,
@@ -585,4 +769,9 @@ fun Task.toEntity(uuid: String, createdAt: Long, completedAt: Long?, updatedAt: 
     createdAt = createdAt,
     uuid = uuid,
     updatedAt = updatedAt,
+    projectUuid = projectUuid,
 )
+
+fun LabelEntity.toModel() = Label(uuid = uuid, name = name, color = color, projectUuid = projectUuid)
+
+fun ProjectEntity.toModel() = Project(uuid = uuid, name = name, color = color, status = status)

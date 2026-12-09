@@ -11,6 +11,10 @@ import java.time.LocalDate
  * from what is saved.
  *
  * @property dueDate the day the task is due, with no time, or null when it has none.
+ * @property projectUuid the uuid of the [Project] the task is in, or null when it is in none.
+ * @property labelUuids the uuids of the task's [Label]s. They are all in its
+ *   scope, as on AI Multi: its project's labels, or the personal ones when it
+ *   is in no project. The repository saves only those.
  */
 data class Task(
     val id: Long = 0L,
@@ -21,6 +25,8 @@ data class Task(
     val dueDate: LocalDate? = null,
     val completedAt: Long? = null,
     val createdAt: Long = 0L,
+    val projectUuid: String? = null,
+    val labelUuids: Set<String> = emptySet(),
 ) {
     val isDone: Boolean get() = status == TaskStatus.DONE
 }
