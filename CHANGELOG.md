@@ -30,6 +30,18 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 * **Emulator tests in CI.** Every pull request installs the app on a fresh
   Android 15 emulator and runs the instrumented tests, starting with
   `AppLaunchTest`: a fresh install opens on the home screen.
+* **Tasks** (#734), shaped like AI Multi's and kept on the phone, ready for
+  sync: a title, a description, a due date, a priority (Urgent, High, Medium,
+  Low or none) and a status (To do, In progress or Done). The home screen's new
+  Tasks button opens the list in the new look: open tasks in Overdue, Today,
+  Upcoming and No due date, each by due date and then priority, overdue ones
+  marked in red, and the done ones folded at the bottom, with All, Active and
+  Done above. A sheet creates and edits a task, with Undo after Discard; the
+  ring checks it off, with Undo, and a task moved to the trash can come back
+  with Undo and stays there for 30 days. TalkBack reads each task's title, due
+  date, priority and status.
+  Database version 19 adds the `tasks` table, with a `uuid`, `updatedAt`,
+  `deletedAt` and `purged` from the start, and changes nothing else.
 
 ### Changed
 * **`DESIGN.md` describes the redesign** (#754) in the look the owner chose

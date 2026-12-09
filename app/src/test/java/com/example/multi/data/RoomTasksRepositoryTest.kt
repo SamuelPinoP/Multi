@@ -1,0 +1,253 @@
+package com.example.multi.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.multi.Task
+import com.example.multi.TaskPriority
+import com.example.multi.TaskStatus
+import com.example.multi.testutil.UUID_V4
+import com.example.multi.testutil.row
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
+
+@RunWith(RobolectricTestRunner::class)
+class RoomTasksRepositoryTest {
+
+    private lateinit var db: EventDatabase
+    private lateinit var repository: RoomTasksRepository
+    private var clock = 1_000_000L
+    private val day = 24L * 60 * 60 * 1000
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repository = RoomTasksRepository(database = db, ioDispatcher = Dispatchers.Unconfined, now = { clock })
+    }
+
+    @After
+    fun tearDown() = db.close()
+
+    private val bills = Task(
+        title = "Pay the electricity bill",
+        description = "Before the 10th",
+        status = TaskStatus.IN_PROGRESS,
+        priority = TaskPriority.URGENT,
+        dueDate = LocalDate.of(2026, 12, 10),
+    )
+
+    /** The task's row as SQLite has it, whether it is in use, in the trash or a tombstone. */
+    private fun saved(id: Long) = db.row(
+        "tasks", id, "title", "description", "status", "priority", "dueDate", "completedAt", "createdAt",
+        "uuid", "updatedAt", "deletedAt", "purged",
+    )
+
+    private suspend fun tasks() = repository.observeTasks().first()
+
+    @Test
+    fun insert_savesEveryField_withAiMultisNamesForStatusAndPriority() = runBlocking {
+        val id = repository.insert(bills)
+
+        assertEquals(bills.copy(id = id, createdAt = 1_000_000L), repository.getTask(id))
+        assertEquals(listOf(bills.copy(id = id, createdAt = 1_000_000L)), tasks())
+        val row = saved(id)
+        assertEquals(
+            mapOf(
+                "title" to "Pay the electricity bill", "description" to "Before the 10th", "status" to "IN_PROGRESS",
+                "priority" to "URGENT", "dueDate" to "2026-12-10", "completedAt" to null, "createdAt" to 1_000_000L,
+                "updatedAt" to 1_000_000L, "deletedAt" to null, "purged" to 0L,
+            ),
+            row - "uuid",
+        )
+        assertTrue(row["uuid"].toString(), UUID_V4.matches(row["uuid"] as String))
+    }
+
+    @Test
+    fun insert_givesEachTaskItsOwnUuid_andTakesNoIdOrTimesFromTheModel() = runBlocking {
+        val first = repository.insert(Task(id = 40, title = "One", completedAt = 5, createdAt = 6))
+        val second = repository.insert(Task(title = "Two"))
+
+        assertNotEquals(40L, first)
+        assertNotEquals(saved(first)["uuid"], saved(second)["uuid"])
+        assertEquals(mapOf("completedAt" to null, "createdAt" to 1_000_000L), saved(first).filterKeys { it in setOf("completedAt", "createdAt") })
+    }
+
+    @Test
+    fun insert_aTaskThatIsAlreadyDone_completesItNow() = runBlocking {
+        val id = repository.insert(Task(title = "Done before it was written down", status = TaskStatus.DONE))
+
+        assertEquals(1_000_000L, repository.getTask(id)!!.completedAt)
+    }
+
+    @Test
+    fun update_savesTheEdits_andKeepsTheUuidAndWhenItWasCreated() = runBlocking {
+        val id = repository.insert(bills)
+        val uuid = saved(id)["uuid"]
+        clock = 2_000_000L
+
+        repository.update(
+            Task(
+                id = id, title = "Pay the gas bill", description = "", status = TaskStatus.TODO,
+                priority = TaskPriority.LOW, dueDate = null, createdAt = 7,
+            )
+        )
+
+        assertEquals(
+            Task(id = id, title = "Pay the gas bill", priority = TaskPriority.LOW, createdAt = 1_000_000L),
+            repository.getTask(id),
+        )
+        assertEquals(uuid, saved(id)["uuid"])
+        assertEquals(2_000_000L, saved(id)["updatedAt"])
+    }
+
+    @Test
+    fun setStatus_done_completesTheTaskNow_andKeepsThatTimeWhileItStaysDone() = runBlocking {
+        val id = repository.insert(bills)
+        clock = 2_000_000L
+
+        repository.setStatus(id, TaskStatus.DONE)
+
+        assertEquals(TaskStatus.DONE to 2_000_000L, repository.getTask(id)!!.let { it.status to it.completedAt })
+        assertEquals(2_000_000L, saved(id)["updatedAt"])
+
+        // Done again, or edited while done: it was still completed when it was first done.
+        clock = 3_000_000L
+        repository.setStatus(id, TaskStatus.DONE)
+        repository.update(repository.getTask(id)!!.copy(title = "Paid the electricity bill"))
+
+        assertEquals(2_000_000L, repository.getTask(id)!!.completedAt)
+        assertEquals(3_000_000L, saved(id)["updatedAt"])
+    }
+
+    @Test
+    fun reopeningATask_clearsWhenItWasCompleted_whetherFromTheListOrTheEditor() = runBlocking {
+        val fromList = repository.insert(Task(title = "Return the library books", status = TaskStatus.DONE))
+        val fromEditor = repository.insert(Task(title = "Buy groceries", status = TaskStatus.DONE))
+        clock = 2_000_000L
+
+        repository.setStatus(fromList, TaskStatus.TODO)
+        repository.update(repository.getTask(fromEditor)!!.copy(status = TaskStatus.IN_PROGRESS))
+
+        assertEquals(TaskStatus.TODO to null, repository.getTask(fromList)!!.let { it.status to it.completedAt })
+        assertEquals(TaskStatus.IN_PROGRESS to null, repository.getTask(fromEditor)!!.let { it.status to it.completedAt })
+    }
+
+    @Test
+    fun update_toDone_completesTheTaskNow() = runBlocking {
+        val id = repository.insert(bills)
+        clock = 2_000_000L
+
+        repository.update(bills.copy(id = id, status = TaskStatus.DONE))
+
+        assertEquals(2_000_000L, repository.getTask(id)!!.completedAt)
+    }
+
+    @Test
+    fun moveToTrash_marksTheTaskDeleted_soTheListNoLongerShowsIt() = runBlocking {
+        val id = repository.insert(bills)
+        val kept = repository.insert(Task(title = "Buy groceries"))
+        val uuid = saved(id)["uuid"]
+        clock = 2_000_000L
+
+        repository.moveToTrash(id)
+
+        assertNull(repository.getTask(id))
+        assertEquals(listOf(kept), tasks().map { it.id })
+        val row = saved(id)
+        assertEquals(
+            mapOf("title" to "Pay the electricity bill", "uuid" to uuid, "updatedAt" to 2_000_000L, "deletedAt" to 2_000_000L, "purged" to 0L),
+            row.filterKeys { it in setOf("title", "uuid", "updatedAt", "deletedAt", "purged") },
+        )
+    }
+
+    @Test
+    fun aTaskInTheTrash_staysThere_whenItIsEditedOrCompletedOrDeletedAgain() = runBlocking {
+        val id = repository.insert(bills)
+        clock = 2_000_000L
+        repository.moveToTrash(id)
+        val inTrash = saved(id)
+        clock = 3_000_000L
+
+        // As an editor or a row tap that was still open when the task went to the trash.
+        repository.update(bills.copy(id = id, title = "Edited"))
+        repository.setStatus(id, TaskStatus.DONE)
+        repository.moveToTrash(id)
+
+        assertEquals(inTrash, saved(id))
+        assertTrue(tasks().isEmpty())
+    }
+
+    @Test
+    fun restore_bringsTheTaskBackAsItWas_withItsIdAndUuid() = runBlocking {
+        val id = repository.insert(bills)
+        val uuid = saved(id)["uuid"]
+        repository.moveToTrash(id)
+        clock = 2_000_000L
+
+        repository.restore(id)
+
+        assertEquals(bills.copy(id = id, createdAt = 1_000_000L), repository.getTask(id))
+        assertEquals(
+            mapOf("uuid" to uuid, "updatedAt" to 2_000_000L, "deletedAt" to null, "purged" to 0L),
+            saved(id).filterKeys { it in setOf("uuid", "updatedAt", "deletedAt", "purged") },
+        )
+    }
+
+    @Test
+    fun purgeExpiredTrash_deletesForGoodTheTasksInTheTrashForOver30Days_asTombstones() = runBlocking {
+        val old = repository.insert(bills.copy(status = TaskStatus.DONE))
+        val recent = repository.insert(Task(title = "Buy groceries"))
+        val inUse = repository.insert(Task(title = "Renew the car insurance"))
+        val uuid = saved(old)["uuid"]
+        repository.moveToTrash(old)
+        clock += 2 * day
+        repository.moveToTrash(recent)
+        clock = 1_000_000L + 31 * day
+
+        repository.purgeExpiredTrash()
+
+        // Its uuid and when it was deleted stay, so sync can tell AI Multi; nothing else does.
+        assertEquals(
+            mapOf(
+                "title" to "", "description" to "", "status" to "TODO", "priority" to "NONE", "dueDate" to null,
+                "completedAt" to null, "createdAt" to 1_000_000L, "uuid" to uuid, "updatedAt" to clock,
+                "deletedAt" to 1_000_000L, "purged" to 1L,
+            ),
+            saved(old),
+        )
+        assertEquals(0L, saved(recent)["purged"])
+        assertEquals(listOf(inUse), tasks().map { it.id })
+    }
+
+    @Test
+    fun aTombstone_neverComesBack() = runBlocking {
+        val id = repository.insert(bills)
+        repository.moveToTrash(id)
+        clock += 31 * day
+        repository.purgeExpiredTrash()
+        val tombstone = saved(id)
+        clock += day
+
+        repository.restore(id)
+        repository.update(bills.copy(id = id))
+        repository.setStatus(id, TaskStatus.DONE)
+        repository.purgeExpiredTrash()
+
+        assertEquals(tombstone, saved(id))
+        assertTrue(tasks().isEmpty())
+    }
+}

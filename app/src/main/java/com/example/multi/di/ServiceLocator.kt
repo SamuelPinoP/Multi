@@ -8,8 +8,10 @@ import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
+import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.data.SharedWeeklyGoalsPreferences
+import com.example.multi.data.TasksRepository
 import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
 
@@ -20,8 +22,8 @@ import com.example.multi.data.WeeklyGoalsRepository
  * benefit of a DI framework — a single wiring point and swappable
  * implementations in tests — without the Hilt/Dagger build cost. Overrides
  * (see [setNotesRepository], [setEventsRepository], [setEventReminders],
- * [setWeeklyGoalsRepository] and [setWeeklyGoalsPreferences]) let
- * instrumentation tests substitute fakes.
+ * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences] and
+ * [setTasksRepository]) let instrumentation tests substitute fakes.
  */
 object ServiceLocator {
 
@@ -48,6 +50,12 @@ object ServiceLocator {
 
     @Volatile
     private var weeklyGoalsPreferencesOverride: WeeklyGoalsPreferences? = null
+
+    @Volatile
+    private var tasksRepositoryOverride: TasksRepository? = null
+
+    @Volatile
+    private var tasksRepositoryInstance: TasksRepository? = null
 
     fun provideNotesRepository(context: Context): NotesRepository {
         notesRepositoryOverride?.let { return it }
@@ -90,6 +98,15 @@ object ServiceLocator {
     fun provideWeeklyGoalsPreferences(context: Context): WeeklyGoalsPreferences =
         weeklyGoalsPreferencesOverride ?: SharedWeeklyGoalsPreferences(context.applicationContext)
 
+    fun provideTasksRepository(context: Context): TasksRepository {
+        tasksRepositoryOverride?.let { return it }
+        return tasksRepositoryInstance ?: synchronized(this) {
+            tasksRepositoryInstance ?: RoomTasksRepository(
+                EventDatabase.getInstance(context.applicationContext)
+            ).also { tasksRepositoryInstance = it }
+        }
+    }
+
     /** Test hook: force a specific repository implementation. */
     fun setNotesRepository(repository: NotesRepository?) {
         notesRepositoryOverride = repository
@@ -115,6 +132,11 @@ object ServiceLocator {
         weeklyGoalsPreferencesOverride = preferences
     }
 
+    /** Test hook: force a specific repository implementation. */
+    fun setTasksRepository(repository: TasksRepository?) {
+        tasksRepositoryOverride = repository
+    }
+
     /** Test hook: drop cached singletons so each test starts clean. */
     fun reset() {
         notesRepositoryOverride = null
@@ -125,5 +147,7 @@ object ServiceLocator {
         weeklyGoalsRepositoryOverride = null
         weeklyGoalsRepositoryInstance = null
         weeklyGoalsPreferencesOverride = null
+        tasksRepositoryOverride = null
+        tasksRepositoryInstance = null
     }
 }

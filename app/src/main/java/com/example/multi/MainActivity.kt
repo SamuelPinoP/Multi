@@ -26,12 +26,13 @@ import com.example.multi.ui.theme.LegacyMultiTheme
  */
 
 class MainActivity : ComponentActivity() {
-    // Also drops what has been in the notes and events trash for over 30 days.
+    // Also drops what has been in the notes, events and tasks trash for over 30 days.
     private val viewModel: HomeViewModel by viewModels {
         HomeViewModel.factory(
             notesRepository = ServiceLocator.provideNotesRepository(this),
             eventsRepository = ServiceLocator.provideEventsRepository(this),
             weeklyGoalsRepository = ServiceLocator.provideWeeklyGoalsRepository(this),
+            tasksRepository = ServiceLocator.provideTasksRepository(this),
         )
     }
 
