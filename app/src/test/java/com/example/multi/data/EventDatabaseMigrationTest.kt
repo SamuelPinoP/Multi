@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.testutil.UUID_V4
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -91,6 +92,70 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate17To18_movesTheTrashIntoNotesAndEvents_deletedWhenTheyWere() {
+        helper.createDatabase(TEST_DB, 17).use { db -> insertRows(db, version17Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 18, true, EventDatabase.MIGRATION_17_18).use { db ->
+            assertEquals(
+                "the trash tables are gone",
+                emptyList<List<Any?>>(),
+                db.query("SELECT name FROM sqlite_master WHERE name IN ('trashed_notes', 'trashed_events')").toRows(),
+            )
+
+            // Every note, in use or in the trash, with its text, its uuid and its updatedAt. The notes in use
+            // come first, as they were and not deleted, then the trash, in the order it was trashed in.
+            val notes = version17Rows.filter { it.table == "notes" }
+            val trashedNotes = version17Rows.filter { it.table == "trashed_notes" }
+            assertEquals(
+                notes.map { it.withoutId() + listOf(null, 0L) } + trashedNotes.map {
+                    // Last opened when it was deleted, at the top of the note, and deleted when it was.
+                    listOf(
+                        it["header"], it["content"], it["created"], it["deleted"], 0L, 0L,
+                        it["attachmentUri"], it["uuid"], it["updatedAt"], it["deleted"], 0L,
+                    )
+                },
+                db.query(
+                    "SELECT header, content, created, lastOpened, scroll, cursor, attachmentUri, uuid, updatedAt, " +
+                        "deletedAt, purged FROM notes ORDER BY id"
+                ).toRows(),
+            )
+            val events = version17Rows.filter { it.table == "events" }
+            val trashedEvents = version17Rows.filter { it.table == "trashed_events" }
+            assertEquals(
+                events.map { it.withoutId() + listOf(null, 0L) } + trashedEvents.map {
+                    // The trash kept no reminder, so it has none.
+                    listOf(
+                        it["title"], it["description"], it["date"], it["address"], null, null, 0L,
+                        it["uuid"], it["updatedAt"], it["deleted"], 0L,
+                    )
+                },
+                db.query(
+                    "SELECT title, description, date, address, notificationHour, notificationMinute, " +
+                        "notificationEnabled, uuid, updatedAt, deletedAt, purged FROM events ORDER BY id"
+                ).toRows(),
+            )
+            assertEquals(
+                "notes and events in use keep their IDs",
+                listOf(listOf<Any?>(1L), listOf<Any?>(8L), listOf<Any?>(2L)),
+                db.query(
+                    "SELECT id FROM notes WHERE deletedAt IS NULL UNION ALL SELECT id FROM events WHERE deletedAt IS NULL"
+                ).toRows(),
+            )
+
+            // Goals, past weeks and days done: every row as it was, and no goal or past week deleted.
+            assertRowsUnchanged(
+                db, version17Rows.filter { it.table in setOf("weekly_goals", "weekly_goal_records", "daily_completions") }
+            )
+            assertEquals(
+                listOf(listOf<Any?>(null, 0L), listOf<Any?>(null, 0L)),
+                db.query(
+                    "SELECT deletedAt, purged FROM weekly_goals UNION ALL SELECT deletedAt, purged FROM weekly_goal_records"
+                ).toRows(),
+            )
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -118,8 +183,8 @@ class EventDatabaseMigrationTest {
                 assertEquals("C-C----", goal.dayStates)
                 val record = database.weeklyGoalRecordDao().getRecords().single()
                 assertEquals("CC-C---" to 0, record.dayStates to record.overageCount)
-                assertEquals("Old draft", database.trashedNoteDao().getNotes().single().header)
-                assertEquals("Cancelled trip", database.trashedEventDao().getEvents().single().title)
+                assertEquals("Old draft", database.noteDao().observeTrash().first().single().header)
+                assertEquals("Cancelled trip", database.eventDao().observeTrash().first().single().title)
                 val completion = database.dailyCompletionDao().getCompletionsForDate("2026-11-30").single()
                 assertEquals(3L to goal.uuid, completion.goalId to completion.goalUuid)
             }
@@ -228,6 +293,69 @@ class EventDatabaseMigrationTest {
         ),
     )
 
+    /**
+     * Version 17's rows: two notes and an event in use, two of each in the
+     * trash, and a goal, a past week and a day done, every column set. One
+     * trashed note's `updatedAt` differs from when it was deleted, to show
+     * that each is kept from its own column.
+     */
+    private val version17Rows = listOf(
+        Row(
+            "notes", "id" to 1L, "header" to "Groceries", "content" to "Milk, eggs",
+            "created" to 1_700_000_000_000L, "lastOpened" to 1_700_000_100_000L, "scroll" to 12L, "cursor" to 3L,
+            "attachmentUri" to "content://com.example.multi.fileprovider/files/list.txt",
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d01", "updatedAt" to 1_700_000_100_000L,
+        ),
+        Row(
+            "notes", "id" to 8L, "header" to "Ideas", "content" to "", "created" to 1_700_000_050_000L,
+            "lastOpened" to 1_700_000_150_000L, "scroll" to 0L, "cursor" to 0L, "attachmentUri" to null,
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d02", "updatedAt" to 1_700_000_160_000L,
+        ),
+        Row(
+            "trashed_notes", "id" to 5L, "header" to "Old draft", "content" to "Not needed",
+            "created" to 1_690_000_000_000L, "deleted" to 1_700_000_200_000L, "attachmentUri" to null,
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d03", "updatedAt" to 1_700_000_200_000L,
+        ),
+        Row(
+            "trashed_notes", "id" to 6L, "header" to "Recipe", "content" to "Flour, butter",
+            "created" to 1_695_000_000_000L, "deleted" to 1_700_000_250_000L,
+            "attachmentUri" to "content://com.example.multi.fileprovider/files/recipe.pdf",
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d04", "updatedAt" to 1_700_000_260_000L,
+        ),
+        Row(
+            "events", "id" to 2L, "title" to "Dentist", "description" to "Check-up",
+            "date" to "2026-12-12", "address" to "1 Main Street", "notificationHour" to 9L,
+            "notificationMinute" to 30L, "notificationEnabled" to 1L,
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d05", "updatedAt" to MIGRATED_AT,
+        ),
+        Row(
+            "trashed_events", "id" to 3L, "title" to "Cancelled trip", "description" to "",
+            "date" to null, "address" to null, "deleted" to 1_700_000_300_000L,
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d06", "updatedAt" to 1_700_000_300_000L,
+        ),
+        Row(
+            "trashed_events", "id" to 4L, "title" to "Book club", "description" to "Chapter 3",
+            "date" to "2026-11-20", "address" to "Library", "deleted" to 1_700_000_350_000L,
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d07", "updatedAt" to 1_700_000_350_000L,
+        ),
+        Row(
+            "weekly_goals", "id" to 3L, "header" to "Run", "frequency" to 3L, "remaining" to 1L,
+            "lastCheckedDate" to "2026-11-30", "weekNumber" to 49L, "dayStates" to "C-C----",
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d08", "updatedAt" to MIGRATED_AT,
+        ),
+        Row(
+            "weekly_goal_records", "id" to 4L, "header" to "Run", "completed" to 3L, "frequency" to 3L,
+            "weekStart" to "2026-11-22", "weekEnd" to "2026-11-28", "dayStates" to "CC-C---", "overageCount" to 0L,
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d09", "updatedAt" to MIGRATED_AT,
+        ),
+        Row(
+            "daily_completions", "id" to 7L, "goalId" to 3L, "goalHeader" to "Run",
+            "completionDate" to "2026-11-30", "weekStart" to "2026-11-29", "weekEnd" to "2026-12-05",
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d10", "updatedAt" to MIGRATED_AT,
+            "goalUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d08",
+        ),
+    )
+
     private fun insertRows(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.forEach { row ->
             val values = ContentValues()
@@ -284,14 +412,19 @@ class EventDatabaseMigrationTest {
     private class Row(val table: String, vararg columns: Pair<String, Any?>) {
         val values: Map<String, Any?> = linkedMapOf(*columns)
 
+        operator fun get(column: String): Any? = values.getValue(column)
+
         /** This row with one more column. */
         fun with(column: Pair<String, Any?>) = Row(table, *values.toList().toTypedArray(), column)
+
+        /** Every value but the ID, in order. */
+        fun withoutId(): List<Any?> = values.minus("id").values.toList()
     }
 
     private companion object {
         const val TEST_DB = "migration-test.db"
 
-        /** When the migration to version 17 runs, in the tests that choose it. */
+        /** When the migration to version 17 runs, in the tests that choose it, and the time some rows have since. */
         const val MIGRATED_AT = 1_765_000_000_000L
     }
 }

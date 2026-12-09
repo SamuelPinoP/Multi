@@ -4,13 +4,16 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.Event
+import com.example.multi.TrashedEvent
 import com.example.multi.testutil.UUID_V4
+import com.example.multi.testutil.row
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,6 +59,20 @@ class RoomEventsRepositoryTest {
     /** The event's row, with the uuid and updatedAt the models don't have. */
     private suspend fun saved(id: Long) = db.eventDao().getEvent(id)!!
 
+    /** What a deleted event keeps in its row. */
+    private fun deletion(id: Long) = db.row("events", id, "uuid", "updatedAt", "deletedAt", "purged")
+
+    /** What a tombstone clears. */
+    private fun content(id: Long) = db.row(
+        "events", id, "title", "description", "date", "address",
+        "notificationHour", "notificationMinute", "notificationEnabled",
+    )
+
+    private val cleared = mapOf(
+        "title" to "", "description" to "", "date" to null, "address" to null,
+        "notificationHour" to null, "notificationMinute" to null, "notificationEnabled" to 0L,
+    )
+
     @Test
     fun insert_keepsEveryField_andListsEventsInTheOrderAdded() = runBlocking {
         val dentistId = repository.insert(event("Dentist", reminderHour = 9))
@@ -81,28 +98,54 @@ class RoomEventsRepositoryTest {
     }
 
     @Test
-    fun delete_removesTheEvent_withoutPuttingItInTheTrash() = runBlocking {
+    fun update_leavesAnEventInTheTrashAsItIs() = runBlocking {
         val id = repository.insert(event("Dentist"))
+        repository.moveToTrash(repository.getEvents().single())
+        val inTrash = trash()
+        clock += day
+
+        repository.update(event("Doctor", reminderHour = 9).copy(id = id))
+
+        assertEquals(inTrash, trash())
+        assertTrue(repository.getEvents().isEmpty())
+        assertEquals(100 * day, deletion(id)["updatedAt"])
+    }
+
+    @Test
+    fun delete_deletesTheEventForGood_withoutPuttingItInTheTrash() = runBlocking {
+        val id = repository.insert(event("Dentist", reminderHour = 9))
+        val uuid = saved(id).uuid
+        clock += day
 
         repository.delete(event("Dentist").copy(id = id))
 
         assertTrue(repository.getEvents().isEmpty())
         assertTrue(trash().isEmpty())
+        assertEquals(cleared, content(id))
+        assertEquals(mapOf("uuid" to uuid, "updatedAt" to clock, "deletedAt" to clock, "purged" to 1L), deletion(id))
     }
 
     @Test
-    fun moveToTrash_copiesTheEventWithTheTimeItWasDeleted_andRemovesIt() = runBlocking {
-        repository.insert(event("Dentist", reminderHour = 9))
+    fun moveToTrash_marksTheEventDeleted_soOnlyTheTrashShowsIt() = runBlocking {
+        val id = repository.insert(event("Dentist", reminderHour = 9))
+        val uuid = saved(id).uuid
+        clock += day
 
         repository.moveToTrash(repository.getEvents().single())
 
+        // Not listed, so a reboot doesn't set its reminder again either.
         assertTrue(repository.getEvents().isEmpty())
-        val trashed = trash().single()
-        assertEquals("Dentist", trashed.title)
-        assertEquals("About Dentist", trashed.description)
-        assertEquals("2026-12-20", trashed.date)
-        assertEquals("Main St", trashed.address)
-        assertEquals(clock, trashed.deleted)
+        assertTrue(repository.observeEvents().first().isEmpty())
+        assertEquals(
+            listOf(
+                TrashedEvent(
+                    id = id, title = "Dentist", description = "About Dentist", date = "2026-12-20",
+                    address = "Main St", deleted = clock,
+                )
+            ),
+            trash(),
+        )
+        assertEquals(mapOf("uuid" to uuid, "updatedAt" to clock, "deletedAt" to clock, "purged" to 0L), deletion(id))
     }
 
     @Test
@@ -119,42 +162,64 @@ class RoomEventsRepositoryTest {
     }
 
     @Test
-    fun restore_putsTheEventBackWithoutItsReminder_andTakesItOutOfTheTrash() = runBlocking {
-        repository.insert(event("Dentist", reminderHour = 9))
+    fun restore_putsTheEventBackWithItsIdAndReminder_andReturnsIt() = runBlocking {
+        val id = repository.insert(event("Dentist", reminderHour = 9))
         repository.moveToTrash(repository.getEvents().single())
 
-        val id = repository.restore(trash().single())
+        val restored = repository.restore(trash().single())
 
-        assertEquals(listOf(event("Dentist").copy(id = id)), repository.getEvents())
+        val expected = event("Dentist", reminderHour = 9).copy(id = id)
+        assertEquals(expected, restored)
+        assertEquals(listOf(expected), repository.getEvents())
         assertTrue(trash().isEmpty())
     }
 
     @Test
-    fun deleteForever_removesOnlyThatEvent() = runBlocking {
+    fun restore_ofAnEventDeletedForGood_returnsNull_andLeavesItAsItIs() = runBlocking {
+        val id = repository.insert(event("Dentist"))
+        repository.moveToTrash(repository.getEvents().single())
+        val trashed = trash().single()
+        repository.deleteForever(trashed)
+
+        assertNull(repository.restore(trashed))
+        assertTrue(repository.getEvents().isEmpty())
+        assertEquals(1L, deletion(id)["purged"])
+    }
+
+    @Test
+    fun deleteForever_deletesOnlyThatEvent_leavingATombstoneThatNothingShows() = runBlocking {
         repository.insert(event("Keep"))
-        repository.insert(event("Drop"))
+        val drop = repository.insert(event("Drop", reminderHour = 9))
+        val uuid = saved(drop).uuid
         repository.getEvents().forEach { repository.moveToTrash(it) }
+        val deletedAt = clock
+        clock += day
 
         repository.deleteForever(trash().single { it.title == "Drop" })
 
         assertEquals(listOf("Keep"), trash().map { it.title })
         assertTrue(repository.getEvents().isEmpty())
+        assertEquals(cleared, content(drop))
+        assertEquals(mapOf("uuid" to uuid, "updatedAt" to clock, "deletedAt" to deletedAt, "purged" to 1L), deletion(drop))
     }
 
     @Test
-    fun emptyTrash_removesEverythingInTheTrash_butNoEvents() = runBlocking {
-        repository.insert(event("Trashed"))
+    fun emptyTrash_deletesEverythingInTheTrashForGood_butNoEvents() = runBlocking {
+        val trashed = repository.insert(event("Trashed"))
         repository.moveToTrash(repository.getEvents().single())
         repository.insert(event("Kept"))
+        clock += day
 
         repository.emptyTrash()
 
         assertTrue(trash().isEmpty())
         assertEquals(listOf("Kept"), repository.getEvents().map { it.title })
+        assertEquals(cleared, content(trashed))
+        assertEquals(1L, deletion(trashed)["purged"])
     }
 
     @Test
-    fun purgeExpiredTrash_removesOnlyEventsDeletedMoreThan30DaysAgo() = runBlocking {
+    fun purgeExpiredTrash_deletesForGoodOnlyEventsDeletedMoreThan30DaysAgo() = runBlocking {
         repository.insert(event("Old"))
         repository.insert(event("Recent"))
         val (old, recent) = repository.getEvents()
@@ -166,6 +231,8 @@ class RoomEventsRepositoryTest {
         repository.purgeExpiredTrash()
 
         assertEquals(listOf("Recent"), trash().map { it.title })
+        assertEquals(cleared, content(old.id))
+        assertEquals(listOf(clock, 100 * day, 1L), deletion(old.id).let { listOf(it["updatedAt"], it["deletedAt"], it["purged"]) })
     }
 
     @Test
@@ -199,11 +266,10 @@ class RoomEventsRepositoryTest {
 
         clock += day
         repository.moveToTrash(repository.getEvents().single())
-        val trashed = db.trashedEventDao().getEvents().single()
-        assertEquals(uuid to clock, trashed.uuid to trashed.updatedAt)
+        assertEquals(listOf(uuid, clock), deletion(id).let { listOf(it["uuid"], it["updatedAt"]) })
 
         clock += day
-        val restoredId = repository.restore(trash().single())
-        assertEquals(uuid to clock, saved(restoredId).let { it.uuid to it.updatedAt })
+        repository.restore(trash().single())
+        assertEquals(mapOf("uuid" to uuid, "updatedAt" to clock, "deletedAt" to null, "purged" to 0L), deletion(id))
     }
 }

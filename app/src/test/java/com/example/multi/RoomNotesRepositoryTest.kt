@@ -5,8 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.RoomNotesRepository
-import com.example.multi.data.TrashedNoteEntity
 import com.example.multi.testutil.UUID_V4
+import com.example.multi.testutil.row
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -46,6 +46,16 @@ class RoomNotesRepositoryTest {
     /** The note's row, with the uuid and updatedAt the models don't have. */
     private suspend fun saved(id: Long) = db.noteDao().getNote(id)!!
 
+    /** What a deleted note keeps in its row. */
+    private fun deletion(id: Long) = db.row("notes", id, "uuid", "updatedAt", "deletedAt", "purged")
+
+    /** What a tombstone clears. */
+    private fun content(id: Long) = db.row("notes", id, "header", "content", "attachmentUri", "scroll", "cursor")
+
+    private val cleared = mapOf("header" to "", "content" to "", "attachmentUri" to null, "scroll" to 0L, "cursor" to 0L)
+
+    private suspend fun trash() = repository.observeTrash().first()
+
     @Test
     fun insert_thenRead_returnsNotesNewestFirst() = runBlocking {
         repository.insert(Note(header = "old", content = "a", created = 1, lastOpened = 1))
@@ -55,16 +65,18 @@ class RoomNotesRepositoryTest {
     }
 
     @Test
-    fun getNote_returnsTheNoteWithThatId_orNullOnceItIsGone() = runBlocking {
+    fun getNote_returnsTheNoteWithThatId_orNullOnceItIsInTheTrashOrGone() = runBlocking {
         val note = Note(header = "Book list", content = "Dune.", created = 1, lastOpened = 2, scroll = 40, cursor = 3)
         val id = repository.insert(note)
-        repository.insert(Note(header = "other", content = "b", created = 3, lastOpened = 4))
+        val other = repository.insert(Note(header = "other", content = "b", created = 3, lastOpened = 4))
 
         assertEquals(note.copy(id = id), repository.getNote(id))
 
         repository.delete(note.copy(id = id))
+        repository.moveToTrash(listOf(repository.getNote(other)!!))
 
         assertNull(repository.getNote(id))
+        assertNull(repository.getNote(other))
     }
 
     @Test
@@ -77,23 +89,56 @@ class RoomNotesRepositoryTest {
     }
 
     @Test
-    fun moveToTrash_removesFromNotes_andCopiesIntoTrashWithTimestamp() = runBlocking {
+    fun moveToTrash_marksTheNoteDeleted_soOnlyTheTrashShowsIt() = runBlocking {
         val id = repository.insert(Note(header = "doomed", content = "x", created = 1, lastOpened = 1))
-        val stored = repository.getNotes().first { it.id == id }
+        val uuid = saved(id).uuid
+        clock = 2_000_000L
 
-        repository.moveToTrash(listOf(stored))
+        repository.moveToTrash(listOf(repository.getNotes().single()))
 
         assertTrue(repository.getNotes().isEmpty())
-        val trashed = db.trashedNoteDao().getNotes()
-        assertEquals(1, trashed.size)
-        assertEquals("doomed", trashed.first().header)
-        assertEquals(clock, trashed.first().deleted)
+        assertTrue(repository.observeNotes().first().isEmpty())
+        assertEquals(0, repository.observeCount().first())
+        assertEquals(
+            listOf(TrashedNote(id = id, header = "doomed", content = "x", created = 1, deleted = 2_000_000L)),
+            trash(),
+        )
+        assertEquals(
+            mapOf("uuid" to uuid, "updatedAt" to 2_000_000L, "deletedAt" to 2_000_000L, "purged" to 0L),
+            deletion(id),
+        )
     }
 
     @Test
-    fun purgeExpiredTrash_onlyDeletesEntriesOlderThanRetention() = runBlocking {
+    fun moveToTrash_keepsTheTitleAndTextAsGiven() = runBlocking {
+        val id = repository.insert(Note(header = "Groceries", content = "Milk", created = 1, lastOpened = 1))
+
+        // As the editor moves a note, with what was typed since it last saved.
+        repository.moveToTrash(listOf(Note(id = id, header = "Groceries", content = "Milk. Eggs ", created = 1, lastOpened = 1)))
+
+        assertEquals("Milk. Eggs ", trash().single().content)
+    }
+
+    @Test
+    fun moveToTrash_leavesANoteAlreadyDeletedAsItIs() = runBlocking {
+        val id = repository.insert(Note(header = "twice", content = "x", created = 1, lastOpened = 1))
+        val note = repository.getNotes().single()
+        repository.moveToTrash(listOf(note))
+        clock = 2_000_000L
+
+        repository.moveToTrash(listOf(note.copy(content = "changed")))
+
+        assertEquals(listOf("x" to 1_000_000L), trash().map { it.content to it.deleted })
+        assertEquals(1_000_000L, deletion(id)["updatedAt"])
+    }
+
+    @Test
+    fun purgeExpiredTrash_deletesForGoodOnlyNotesInTheTrashOver30Days() = runBlocking {
         val fresh = repository.insert(Note(header = "fresh", content = "1", created = 1, lastOpened = 1))
-        val stale = repository.insert(Note(header = "stale", content = "2", created = 1, lastOpened = 1))
+        val stale = repository.insert(
+            Note(header = "stale", content = "2", created = 1, lastOpened = 1, attachmentUri = "content://docs/1")
+        )
+        val staleUuid = saved(stale).uuid
 
         // Trash "stale" 40 days ago, "fresh" just now.
         clock = 0L
@@ -103,8 +148,9 @@ class RoomNotesRepositoryTest {
 
         repository.purgeExpiredTrash()
 
-        val remaining = db.trashedNoteDao().getNotes()
-        assertEquals(listOf("fresh"), remaining.map { it.header })
+        assertEquals(listOf("fresh"), trash().map { it.header })
+        assertEquals(cleared, content(stale))
+        assertEquals(mapOf("uuid" to staleUuid, "updatedAt" to clock, "deletedAt" to 0L, "purged" to 1L), deletion(stale))
     }
 
     @Test
@@ -145,13 +191,35 @@ class RoomNotesRepositoryTest {
     }
 
     @Test
-    fun delete_removesTheNote_withoutPuttingItInTheTrash() = runBlocking {
-        val id = repository.insert(Note(header = "empty", content = "x", created = 1, lastOpened = 1))
+    fun update_andMarkOpened_leaveANoteInTheTrashAsItIs() = runBlocking {
+        val id = repository.insert(Note(header = "trashed", content = "x", created = 1, lastOpened = 1))
+        repository.moveToTrash(listOf(repository.getNotes().single()))
+        val inTrash = trash()
+        clock = 2_000_000L
 
-        repository.delete(repository.getNotes().first { it.id == id })
+        // As an editor that is still open on the note saves it.
+        repository.update(Note(id = id, header = "trashed", content = "edited", created = 1, lastOpened = 1))
+        repository.markOpened(id, time = 5)
+
+        assertEquals(inTrash, trash())
+        assertTrue(repository.getNotes().isEmpty())
+        assertEquals(1_000_000L, deletion(id)["updatedAt"])
+    }
+
+    @Test
+    fun delete_deletesTheNoteForGood_withoutPuttingItInTheTrash() = runBlocking {
+        val id = repository.insert(
+            Note(header = "empty", content = "x", created = 1, lastOpened = 1, scroll = 3, cursor = 1, attachmentUri = "content://docs/1")
+        )
+        val uuid = saved(id).uuid
+        clock = 2_000_000L
+
+        repository.delete(repository.getNotes().single())
 
         assertTrue(repository.getNotes().isEmpty())
-        assertTrue(repository.observeTrash().first().isEmpty())
+        assertTrue(trash().isEmpty())
+        assertEquals(cleared, content(id))
+        assertEquals(mapOf("uuid" to uuid, "updatedAt" to 2_000_000L, "deletedAt" to 2_000_000L, "purged" to 1L), deletion(id))
     }
 
     @Test
@@ -165,12 +233,12 @@ class RoomNotesRepositoryTest {
         clock = 20
         repository.moveToTrash(listOf(repository.getNotes().first { it.id == newer }))
 
-        val trash = repository.observeTrash().first()
+        val trash = trash()
 
         assertEquals(listOf("newer", "older"), trash.map { it.header })
         assertEquals(
             TrashedNote(
-                id = trash[1].id, header = "older", content = "1", created = 1, deleted = 10,
+                id = older, header = "older", content = "1", created = 1, deleted = 10,
                 attachmentUri = "content://docs/1",
             ),
             trash[1],
@@ -178,47 +246,93 @@ class RoomNotesRepositoryTest {
     }
 
     @Test
-    fun restore_putsTheNoteBackAsTheMostRecentlyOpened_andTakesItOutOfTheTrash() = runBlocking {
+    fun restore_putsTheNoteBackAsTheMostRecentlyOpened_withItsIdAndEverythingElse() = runBlocking {
         repository.insert(Note(header = "other", content = "o", created = 1, lastOpened = 1_500_000L))
         val id = repository.insert(
-            Note(header = "back", content = "again", created = 5, lastOpened = 5, attachmentUri = "content://docs/2")
+            Note(
+                header = "back", content = "again", created = 5, lastOpened = 5, scroll = 30, cursor = 2,
+                attachmentUri = "content://docs/2",
+            )
         )
         repository.moveToTrash(listOf(repository.getNotes().first { it.id == id }))
         clock = 2_000_000L
 
-        val restoredId = repository.restore(repository.observeTrash().first().single())
+        repository.restore(trash().single())
 
-        assertTrue(repository.observeTrash().first().isEmpty())
+        assertTrue(trash().isEmpty())
         assertEquals(
             Note(
-                id = restoredId, header = "back", content = "again", created = 5, lastOpened = 2_000_000L,
-                attachmentUri = "content://docs/2",
+                id = id, header = "back", content = "again", created = 5, lastOpened = 2_000_000L, scroll = 30,
+                cursor = 2, attachmentUri = "content://docs/2",
             ),
             repository.getNotes().first(),
         )
     }
 
     @Test
-    fun deleteForever_removesOnlyThatNote() = runBlocking {
-        val keep = repository.insert(Note(header = "keep", content = "1", created = 1, lastOpened = 1))
-        val drop = repository.insert(Note(header = "drop", content = "2", created = 1, lastOpened = 1))
-        repository.moveToTrash(repository.getNotes().filter { it.id == keep || it.id == drop })
+    fun restore_leavesANoteDeletedForGoodAsItIs() = runBlocking {
+        val id = repository.insert(Note(header = "gone", content = "x", created = 1, lastOpened = 1))
+        repository.moveToTrash(listOf(repository.getNotes().single()))
+        val trashed = trash().single()
+        repository.deleteForever(trashed)
 
-        repository.deleteForever(repository.observeTrash().first().first { it.header == "drop" })
+        repository.restore(trashed)
 
-        assertEquals(listOf("keep"), repository.observeTrash().first().map { it.header })
+        assertTrue(repository.getNotes().isEmpty())
+        assertEquals(1L, deletion(id)["purged"])
     }
 
     @Test
-    fun emptyTrash_removesEverythingInTheTrash_andKeepsTheNotes() = runBlocking {
+    fun deleteForever_deletesOnlyThatNote_leavingATombstoneThatNothingShows() = runBlocking {
+        val keep = repository.insert(Note(header = "keep", content = "1", created = 1, lastOpened = 1))
+        val drop = repository.insert(
+            Note(header = "drop", content = "2", created = 1, lastOpened = 1, attachmentUri = "content://docs/3")
+        )
+        val dropUuid = saved(drop).uuid
+        repository.moveToTrash(repository.getNotes().filter { it.id == keep || it.id == drop })
+        clock = 2_000_000L
+
+        repository.deleteForever(trash().first { it.header == "drop" })
+
+        assertEquals(listOf("keep"), trash().map { it.header })
+        assertTrue(repository.getNotes().isEmpty())
+        assertEquals(cleared, content(drop))
+        assertEquals(
+            mapOf("uuid" to dropUuid, "updatedAt" to 2_000_000L, "deletedAt" to 1_000_000L, "purged" to 1L),
+            deletion(drop),
+        )
+    }
+
+    @Test
+    fun deleteForever_leavesANoteRestoredMeanwhileAsItIs() = runBlocking {
+        val id = repository.insert(Note(header = "back", content = "x", created = 1, lastOpened = 1))
+        repository.moveToTrash(listOf(repository.getNotes().single()))
+        val trashed = trash().single()
+        repository.restore(trashed)
+
+        repository.deleteForever(trashed)
+
+        assertEquals(listOf(id), repository.getNotes().map { it.id })
+    }
+
+    @Test
+    fun emptyTrash_deletesEverythingInTheTrashForGood_andKeepsTheNotes() = runBlocking {
         repository.insert(Note(header = "stays", content = "1", created = 1, lastOpened = 1))
         val trashed = repository.insert(Note(header = "goes", content = "2", created = 1, lastOpened = 1))
+        val uuid = saved(trashed).uuid
         repository.moveToTrash(listOf(repository.getNotes().first { it.id == trashed }))
+        clock = 2_000_000L
 
         repository.emptyTrash()
 
-        assertTrue(repository.observeTrash().first().isEmpty())
+        assertTrue(trash().isEmpty())
         assertEquals(listOf("stays"), repository.getNotes().map { it.header })
+        assertEquals(1, repository.observeCount().first())
+        assertEquals(cleared, content(trashed))
+        assertEquals(
+            mapOf("uuid" to uuid, "updatedAt" to 2_000_000L, "deletedAt" to 1_000_000L, "purged" to 1L),
+            deletion(trashed),
+        )
     }
 
     @Test
@@ -257,29 +371,30 @@ class RoomNotesRepositoryTest {
         clock = 2_000_000L
         // As the editor moves a note: a new Note with only the saved one's ID.
         repository.moveToTrash(listOf(Note(id = id, header = "back", content = "again", created = 1, lastOpened = 1)))
-        val trashed = db.trashedNoteDao().getNotes().single()
-        assertEquals(uuid to 2_000_000L, trashed.uuid to trashed.updatedAt)
+        assertEquals(listOf(uuid, 2_000_000L), deletion(id).let { listOf(it["uuid"], it["updatedAt"]) })
 
         clock = 3_000_000L
-        val restoredId = repository.restore(repository.observeTrash().first().single())
-        assertEquals(uuid to 3_000_000L, saved(restoredId).let { it.uuid to it.updatedAt })
+        repository.restore(trash().single())
+        assertEquals(
+            mapOf("uuid" to uuid, "updatedAt" to 3_000_000L, "deletedAt" to null, "purged" to 0L),
+            deletion(id),
+        )
     }
 
     @Test
     fun moveToTrash_movesEveryNoteOrNone() = runBlocking {
         repository.insert(Note(header = "first", content = "1", created = 1, lastOpened = 2))
-        val second = repository.insert(Note(header = "second", content = "2", created = 1, lastOpened = 1))
-        // A trashed note with the second note's uuid makes moving that one fail.
-        db.trashedNoteDao().insert(
-            TrashedNoteEntity(
-                header = "clash", content = "", created = 0, deleted = 0, uuid = saved(second).uuid, updatedAt = 0,
-            )
+        repository.insert(Note(header = "second", content = "2", created = 1, lastOpened = 1))
+        // Moving the second note fails, after the first one moved.
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail BEFORE UPDATE ON notes WHEN NEW.header = 'second' " +
+                "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
         )
 
         val moved = runCatching { repository.moveToTrash(repository.getNotes()) }
 
         assertTrue(moved.isFailure)
         assertEquals(listOf("first", "second"), repository.getNotes().map { it.header })
-        assertEquals(listOf("clash"), db.trashedNoteDao().getNotes().map { it.header })
+        assertTrue(trash().isEmpty())
     }
 }

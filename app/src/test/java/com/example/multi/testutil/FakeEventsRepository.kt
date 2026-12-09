@@ -3,15 +3,18 @@ package com.example.multi.testutil
 import com.example.multi.Event
 import com.example.multi.TrashedEvent
 import com.example.multi.data.EventsRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 /**
  * In-memory [EventsRepository] for fast, deterministic unit tests: two
- * [MutableStateFlow]s that behave like Room's change notifications.
+ * [MutableStateFlow]s that behave like Room's change notifications. Like Room,
+ * an event keeps its ID and its reminder time in the trash and when it comes
+ * back, so give the events and the trash different IDs.
  */
 class FakeEventsRepository(
     initialEvents: List<Event> = emptyList(),
@@ -19,13 +22,21 @@ class FakeEventsRepository(
     private val now: () -> Long = { 0L },
 ) : EventsRepository {
 
+    /** An event in the trash: all of it, as Room keeps it, and when it was deleted. */
+    private data class Trashed(val event: Event, val deleted: Long) {
+        fun toTrashedEvent() = TrashedEvent(event.id, event.title, event.description, event.date, event.address, deleted)
+    }
+
     private val events = MutableStateFlow(initialEvents)
-    private val trash = MutableStateFlow(initialTrash)
-    private var nextEventId = (initialEvents.maxOfOrNull { it.id } ?: 0L) + 1
-    private var nextTrashId = (initialTrash.maxOfOrNull { it.id } ?: 0L) + 1
+    private val trash = MutableStateFlow(
+        initialTrash.map {
+            Trashed(Event(id = it.id, title = it.title, description = it.description, date = it.date, address = it.address), it.deleted)
+        }
+    )
+    private var nextEventId = ((initialEvents.map { it.id } + initialTrash.map { it.id }).maxOrNull() ?: 0L) + 1
 
     val currentEvents: List<Event> get() = events.value
-    val currentTrash: List<TrashedEvent> get() = trash.value
+    val currentTrash: List<TrashedEvent> get() = trash.value.map(Trashed::toTrashedEvent)
 
     var purgeCallCount = 0
         private set
@@ -62,32 +73,25 @@ class FakeEventsRepository(
 
     override suspend fun moveToTrash(event: Event) {
         checkWrite()
-        val trashed = TrashedEvent(
-            id = nextTrashId++,
-            title = event.title,
-            description = event.description,
-            date = event.date,
-            address = event.address,
-            deleted = now(),
-        )
-        trash.value = listOf(trashed) + trash.value
+        // Like Room: an event that is gone, or already in the trash, stays as it is.
+        if (events.value.none { it.id == event.id }) return
         events.value = events.value.filterNot { it.id == event.id }
+        trash.value = listOf(Trashed(event, deleted = now())) + trash.value
     }
 
-    override fun observeTrash(): Flow<List<TrashedEvent>> = trash.asStateFlow()
+    override fun observeTrash(): Flow<List<TrashedEvent>> = trash.map { it.map(Trashed::toTrashedEvent) }
 
-    override suspend fun restore(event: TrashedEvent): Long {
+    override suspend fun restore(event: TrashedEvent): Event? {
         checkWrite()
-        val id = insert(
-            Event(title = event.title, description = event.description, date = event.date, address = event.address)
-        )
-        trash.value = trash.value.filterNot { it.id == event.id }
-        return id
+        val trashed = trash.value.firstOrNull { it.event.id == event.id } ?: return null
+        trash.value = trash.value - trashed
+        events.value = events.value + trashed.event
+        return trashed.event
     }
 
     override suspend fun deleteForever(event: TrashedEvent) {
         checkWrite()
-        trash.value = trash.value.filterNot { it.id == event.id }
+        trash.value = trash.value.filterNot { it.event.id == event.id }
     }
 
     override suspend fun emptyTrash() {

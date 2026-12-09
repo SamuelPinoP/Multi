@@ -25,7 +25,10 @@ import kotlinx.coroutines.launch
 /** Activity showing deleted events. */
 class EventTrashActivity : SegmentActivity("Trash") {
     private val viewModel: EventTrashViewModel by viewModels {
-        EventTrashViewModel.factory(ServiceLocator.provideEventsRepository(this))
+        EventTrashViewModel.factory(
+            ServiceLocator.provideEventsRepository(this),
+            ServiceLocator.provideEventReminders(this),
+        )
     }
 
     @Composable

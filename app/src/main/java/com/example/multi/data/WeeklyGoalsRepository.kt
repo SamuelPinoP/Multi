@@ -37,7 +37,7 @@ interface WeeklyGoalsRepository {
     /** Saves changes to an existing [goal]. */
     suspend fun update(goal: WeeklyGoal)
 
-    /** Removes [goal]. Its past weeks and the days it was done stay. */
+    /** Deletes [goal] for good. Its past weeks and the days it was done stay. */
     suspend fun delete(goal: WeeklyGoal)
 
     /**
@@ -49,7 +49,7 @@ interface WeeklyGoalsRepository {
     /** Emits the past weeks, the newest week first, and re-emits on every change. */
     fun observeRecords(): Flow<List<WeeklyGoalRecord>>
 
-    /** Removes one goal's past week for good. */
+    /** Deletes one goal's past week for good. */
     suspend fun deleteRecord(record: WeeklyGoalRecord)
 
     /** Saves that goal [goalId] was done on [date], with the goal's `uuid`. */
@@ -70,7 +70,9 @@ interface WeeklyGoalsRepository {
  *
  * It is the only code that writes the `uuid` and `updatedAt` of goals, past
  * weeks and days done (see [newUuid]): a new row gets a new uuid, every write
- * sets `updatedAt` from [now], and each day done keeps its goal's uuid.
+ * sets `updatedAt` from [now], and each day done keeps its goal's uuid. A
+ * deleted goal or past week has no trash: it becomes a tombstone right away
+ * (see the top of `EventDatabase.kt`), and nothing shows it.
  *
  * @param ioDispatcher injected so tests can run the work on a deterministic
  *   dispatcher; [Dispatchers.IO] in the app.
@@ -98,13 +100,15 @@ class RoomWeeklyGoalsRepository(
     }
 
     override suspend fun update(goal: WeeklyGoal): Unit = withContext(ioDispatcher) {
-        // A goal that is gone stays gone; one that is saved keeps its uuid.
-        val saved = goalDao.getGoal(goal.id) ?: return@withContext
-        goalDao.update(goal.toEntity(uuid = saved.uuid, updatedAt = now()))
+        // Read and written in one transaction, so a goal that is deleted meanwhile stays deleted.
+        database.withTransaction {
+            val saved = goalDao.getGoal(goal.id) ?: return@withTransaction
+            goalDao.update(goal.toEntity(uuid = saved.uuid, updatedAt = now()))
+        }
     }
 
     override suspend fun delete(goal: WeeklyGoal): Unit = withContext(ioDispatcher) {
-        goalDao.delete(goal.id)
+        goalDao.delete(goal.id, time = now())
     }
 
     override suspend fun closeFinishedWeeks(today: LocalDate): Unit = withContext(ioDispatcher) {
@@ -125,7 +129,7 @@ class RoomWeeklyGoalsRepository(
         recordDao.observeRecords().map { entities -> entities.map(WeeklyGoalRecordEntity::toModel) }
 
     override suspend fun deleteRecord(record: WeeklyGoalRecord): Unit = withContext(ioDispatcher) {
-        recordDao.delete(record.id)
+        recordDao.delete(record.id, time = now())
     }
 
     override suspend fun addCompletion(goalId: Long, goalHeader: String, date: LocalDate): Unit =

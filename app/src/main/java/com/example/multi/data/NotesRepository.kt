@@ -41,13 +41,12 @@ interface NotesRepository {
     /** Saves that note [id] was opened at [time], which puts it first in the list. */
     suspend fun markOpened(id: Long, time: Long)
 
-    /** Removes [note] for good, without going through the trash. */
+    /** Deletes [note] for good, without going through the trash. */
     suspend fun delete(note: Note)
 
     /**
-     * Moves [notes] to the trash bin: each note is copied into `trashed_notes`
-     * with a deletion timestamp and its `uuid`, and then removed from the
-     * active table, all or nothing.
+     * Moves [notes] to the trash bin, as they are given, with the time they
+     * were deleted, all or nothing. Each keeps its ID and `uuid`.
      */
     suspend fun moveToTrash(notes: List<Note>)
 
@@ -56,18 +55,17 @@ interface NotesRepository {
 
     /**
      * Puts [note] back among the notes, as the most recently opened one, with
-     * the `uuid` it had, and takes it out of the trash, all or nothing. Returns
-     * the restored note's new ID.
+     * its ID and `uuid`. A note no longer in the trash stays as it is.
      */
-    suspend fun restore(note: TrashedNote): Long
+    suspend fun restore(note: TrashedNote)
 
-    /** Removes [note] from the trash for good. */
+    /** Deletes [note], which is in the trash, for good. */
     suspend fun deleteForever(note: TrashedNote)
 
-    /** Removes everything in the trash for good. */
+    /** Deletes everything in the trash for good. */
     suspend fun emptyTrash()
 
-    /** Permanently removes trashed notes older than [retentionMillis]. */
+    /** Deletes for good the notes that have been in the trash longer than [retentionMillis]. */
     suspend fun purgeExpiredTrash(retentionMillis: Long = DEFAULT_TRASH_RETENTION_MILLIS)
 
     companion object {
@@ -79,9 +77,10 @@ interface NotesRepository {
 /**
  * Room-backed [NotesRepository].
  *
- * It is the only code that writes a note's `uuid` and `updatedAt` (see
- * [newUuid]): a new note gets a new uuid, every write sets `updatedAt` from
- * [now], and a note keeps its uuid in the trash and when it comes back.
+ * It is the only code that writes a note's `uuid`, `updatedAt`, `deletedAt`
+ * and `purged` (see the top of `EventDatabase.kt`): a new note gets a new
+ * uuid, every write sets `updatedAt` from [now], and a deleted note stays in
+ * `notes`, in the trash and then as a tombstone, so it keeps its ID and uuid.
  *
  * @param ioDispatcher injected so tests can pump work on a deterministic
  *   scheduler; defaults to [Dispatchers.IO] in production.
@@ -94,7 +93,6 @@ class RoomNotesRepository(
 ) : NotesRepository {
 
     private val noteDao = database.noteDao()
-    private val trashedNoteDao = database.trashedNoteDao()
 
     override fun observeNotes(): Flow<List<Note>> =
         noteDao.observeNotes().map { entities -> entities.map(NoteEntity::toModel) }
@@ -114,9 +112,11 @@ class RoomNotesRepository(
     }
 
     override suspend fun update(note: Note): Unit = withContext(ioDispatcher) {
-        // A note that is gone stays gone; one that is saved keeps its uuid.
-        val saved = noteDao.getNote(note.id) ?: return@withContext
-        noteDao.update(note.toEntity(uuid = saved.uuid, updatedAt = now()))
+        // Read and written in one transaction, so a note that is deleted meanwhile stays deleted.
+        database.withTransaction {
+            val saved = noteDao.getNote(note.id) ?: return@withTransaction
+            noteDao.update(note.toEntity(uuid = saved.uuid, updatedAt = now()))
+        }
     }
 
     override suspend fun markOpened(id: Long, time: Long): Unit = withContext(ioDispatcher) {
@@ -124,59 +124,37 @@ class RoomNotesRepository(
     }
 
     override suspend fun delete(note: Note): Unit = withContext(ioDispatcher) {
-        noteDao.delete(note.id)
+        noteDao.delete(note.id, time = now())
     }
 
     override suspend fun moveToTrash(notes: List<Note>): Unit = withContext(ioDispatcher) {
-        // All or nothing, so a note is never left among the notes and in the trash with the same uuid.
         database.withTransaction {
             val deletedAt = now()
             notes.forEach { note ->
-                val uuid = noteDao.getNote(note.id)?.uuid ?: newUuid()
-                trashedNoteDao.insert(
-                    TrashedNote(
-                        header = note.header,
-                        content = note.content,
-                        created = note.created,
-                        deleted = deletedAt,
-                        attachmentUri = note.attachmentUri,
-                    ).toEntity(uuid = uuid, updatedAt = deletedAt)
-                )
-                noteDao.delete(note.id)
+                // A note that is gone, or already deleted, stays as it is.
+                val saved = noteDao.getNote(note.id) ?: return@forEach
+                noteDao.update(note.toEntity(uuid = saved.uuid, updatedAt = deletedAt, deletedAt = deletedAt))
             }
         }
     }
 
     override fun observeTrash(): Flow<List<TrashedNote>> =
-        trashedNoteDao.observeNotes().map { entities -> entities.map(TrashedNoteEntity::toModel) }
+        noteDao.observeTrash().map { entities -> entities.map(NoteEntity::toTrashedNote) }
 
-    override suspend fun restore(note: TrashedNote): Long = withContext(ioDispatcher) {
-        database.withTransaction {
-            val restoredAt = now()
-            val uuid = trashedNoteDao.getNote(note.id)?.uuid ?: newUuid()
-            val id = noteDao.insert(
-                Note(
-                    header = note.header,
-                    content = note.content,
-                    created = note.created,
-                    lastOpened = restoredAt,
-                    attachmentUri = note.attachmentUri,
-                ).toEntity(uuid = uuid, updatedAt = restoredAt)
-            )
-            trashedNoteDao.delete(note.id)
-            id
-        }
+    override suspend fun restore(note: TrashedNote): Unit = withContext(ioDispatcher) {
+        noteDao.restore(note.id, time = now())
     }
 
     override suspend fun deleteForever(note: TrashedNote): Unit = withContext(ioDispatcher) {
-        trashedNoteDao.delete(note.id)
+        noteDao.purge(note.id, time = now())
     }
 
     override suspend fun emptyTrash(): Unit = withContext(ioDispatcher) {
-        trashedNoteDao.deleteAll()
+        noteDao.purgeTrash(deletedBefore = Long.MAX_VALUE, time = now())
     }
 
     override suspend fun purgeExpiredTrash(retentionMillis: Long): Unit = withContext(ioDispatcher) {
-        trashedNoteDao.deleteExpired(now() - retentionMillis)
+        val time = now()
+        noteDao.purgeTrash(deletedBefore = time - retentionMillis, time = time)
     }
 }

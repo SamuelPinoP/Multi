@@ -213,7 +213,7 @@ class NoteEditorViewModelTest {
         assertEquals(
             listOf(
                 TrashedNote(
-                    id = 1, header = "Groceries", content = "Milk. Eggs. Bread ", created = 100,
+                    id = 7, header = "Groceries", content = "Milk. Eggs. Bread ", created = 100,
                     deleted = deletedAt, attachmentUri = "content://docs/7",
                 )
             ),

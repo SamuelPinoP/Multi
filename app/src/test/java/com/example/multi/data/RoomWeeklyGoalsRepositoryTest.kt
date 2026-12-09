@@ -7,6 +7,7 @@ import com.example.multi.DailyCompletion
 import com.example.multi.WeeklyGoal
 import com.example.multi.WeeklyGoalRecord
 import com.example.multi.testutil.UUID_V4
+import com.example.multi.testutil.row
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -83,16 +84,37 @@ class RoomWeeklyGoalsRepositoryTest {
     }
 
     @Test
-    fun delete_removesTheGoal_butKeepsItsPastWeeksAndDays() = runBlocking {
+    fun delete_deletesTheGoalForGood_butKeepsItsPastWeeksAndDays() = runBlocking {
         val id = repository.insert(goal("Run", week = 49, days = "C------"))
+        val uuid = saved(id).uuid
         repository.closeFinishedWeeks(wednesday)
         repository.addCompletion(id, "Run", wednesday)
+        clock = 2_000_000L
 
         repository.delete(repository.getGoals().single())
 
         assertTrue(repository.getGoals().isEmpty())
+        assertTrue(repository.observeGoals().first().isEmpty())
         assertEquals(listOf("Run"), records().map { it.header })
         assertEquals(listOf(id), repository.observeCompletions(wednesday, wednesday).first().map { it.goalId })
+        // A tombstone: its name cleared, and deleted when it was.
+        assertEquals(
+            mapOf("header" to "", "uuid" to uuid, "updatedAt" to 2_000_000L, "deletedAt" to 2_000_000L, "purged" to 1L),
+            db.row("weekly_goals", id, "header", "uuid", "updatedAt", "deletedAt", "purged"),
+        )
+    }
+
+    @Test
+    fun aDeletedGoal_isNeitherChangedNorClosedIntoAPastWeek() = runBlocking {
+        val id = repository.insert(goal("Run", week = 49, days = "C------"))
+        repository.delete(repository.getGoals().single())
+
+        repository.update(goal("Run again", week = 49).copy(id = id))
+        repository.closeFinishedWeeks(wednesday)
+
+        assertTrue(repository.getGoals().isEmpty())
+        assertTrue(records().isEmpty())
+        assertEquals("", db.row("weekly_goals", id, "header")["header"])
     }
 
     @Test
@@ -144,14 +166,22 @@ class RoomWeeklyGoalsRepositoryTest {
     }
 
     @Test
-    fun deleteRecord_removesOnlyThatOne() = runBlocking {
+    fun deleteRecord_deletesOnlyThatOneForGood() = runBlocking {
         repository.insert(goal("Run", week = 49))
         repository.insert(goal("Read", week = 49))
         repository.closeFinishedWeeks(wednesday)
+        val run = records().first { it.header == "Run" }
+        val uuid = db.row("weekly_goal_records", run.id, "uuid")["uuid"]
+        clock = 2_000_000L
 
-        repository.deleteRecord(records().first { it.header == "Run" })
+        repository.deleteRecord(run)
 
         assertEquals(listOf("Read"), records().map { it.header })
+        // A tombstone: its name cleared, and deleted when it was.
+        assertEquals(
+            mapOf("header" to "", "uuid" to uuid, "updatedAt" to 2_000_000L, "deletedAt" to 2_000_000L, "purged" to 1L),
+            db.row("weekly_goal_records", run.id, "header", "uuid", "updatedAt", "deletedAt", "purged"),
+        )
     }
 
     @Test

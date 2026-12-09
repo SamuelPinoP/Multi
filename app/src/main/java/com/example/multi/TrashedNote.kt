@@ -1,6 +1,6 @@
 package com.example.multi
 
-/** Model representing a note moved to the trash bin. */
+/** A note in the trash bin, and when it was [deleted]. Its [id] is the note's own, which it keeps when restored. */
 data class TrashedNote(
     var id: Long = 0L,
     var header: String = "",
