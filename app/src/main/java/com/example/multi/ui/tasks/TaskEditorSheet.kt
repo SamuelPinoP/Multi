@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -22,7 +23,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.RadioButtonChecked
+import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -48,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,9 +69,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.multi.Label
+import com.example.multi.Project
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.ui.components.PropertyChip
+import com.example.multi.ui.components.labelColor
 import com.example.multi.ui.theme.MultiTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -79,8 +86,9 @@ import java.util.Locale
 
 /**
  * DESIGN.md's editor sheet for a task: its title and description, the due
- * date, priority and status chips, then Discard and the primary button,
- * "Create task" or "Save".
+ * date, priority, status, project and labels chips, then Discard and the
+ * primary button, "Create task" or "Save". The project and labels chips open
+ * their pickers, which create projects and labels through [organizer].
  *
  * The sheet holds what is typed and hands every change to [onChange], so the
  * ViewModel always has the draft to save or keep. Closing it with ×, Back, a
@@ -92,6 +100,9 @@ import java.util.Locale
 fun TaskEditorSheet(
     draft: TaskDraft,
     today: LocalDate,
+    labels: List<Label>,
+    projects: List<Project>,
+    organizer: TaskOrganizer,
     onChange: (TaskDraft) -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
@@ -99,11 +110,6 @@ fun TaskEditorSheet(
     onMoveToTrash: () -> Unit,
 ) {
     val colors = MultiTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    fun hideThen(action: () -> Unit) {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
-    }
 
     // What the sheet shows: the draft it opened with, then every change typed or picked in it.
     var current by remember(draft.taskId) { mutableStateOf(draft) }
@@ -121,6 +127,85 @@ fun TaskEditorSheet(
             delay(OPEN_DELAY_MS)
             runCatching { titleFocus.requestFocus() }
         }
+    }
+
+    EditorSheet(
+        title = if (current.isNew) "New task" else "Edit task",
+        saveText = if (current.isNew) "Create task" else "Save",
+        canSave = current.canSave,
+        onSave = onSave,
+        onDiscard = onDiscard,
+        onClose = onClose,
+        onMoveToTrash = if (current.isNew) null else onMoveToTrash,
+    ) {
+        PlainTextField(
+            value = title,
+            onValueChange = { typed ->
+                // A title is one line, even when it wraps or is pasted with line breaks.
+                title = typed.copy(text = typed.text.replace(LINE_BREAK, ' '))
+                change(current.copy(title = title.text))
+            },
+            placeholder = "Task title",
+            label = "Title",
+            textStyle = MultiTheme.typography.itemTitle,
+            imeAction = ImeAction.Next,
+            modifier = Modifier.focusRequester(titleFocus),
+        )
+        PlainTextField(
+            value = description,
+            onValueChange = {
+                description = it
+                change(current.copy(description = it.text))
+            },
+            placeholder = "Add a description",
+            label = "Description",
+            textStyle = MultiTheme.typography.body,
+            textColor = colors.muted,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp),
+        ) {
+            DueDateChip(current.dueDate, today) { change(current.copy(dueDate = it)) }
+            PriorityChip(current.priority) { change(current.copy(priority = it)) }
+            StatusChip(current.status) { change(current.copy(status = it)) }
+            ProjectAndLabelChips(
+                draft = current,
+                labels = labels,
+                projects = projects,
+                organizer = organizer,
+                onChange = { change(it) },
+            )
+        }
+    }
+}
+
+/**
+ * DESIGN.md's editor sheet, a task's or a project's: a `raised` sheet with
+ * rounded top corners and a drag handle, its [title], Move to the trash when
+ * there is [onMoveToTrash], and ×; then the scrolling [content]; then Discard
+ * and the primary button, [saveText], enabled when it [canSave].
+ *
+ * Closing it with ×, Back, a swipe down or a tap outside calls [onClose];
+ * [onSave], [onDiscard] and [onMoveToTrash] run once the sheet has slid away.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EditorSheet(
+    title: String,
+    saveText: String,
+    canSave: Boolean,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+    onClose: () -> Unit,
+    onMoveToTrash: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MultiTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun hideThen(action: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
     }
 
     ModalBottomSheet(
@@ -149,13 +234,13 @@ fun TaskEditorSheet(
                     .padding(start = 16.dp, end = 4.dp),
             ) {
                 Text(
-                    text = if (current.isNew) "New task" else "Edit task",
+                    text = title,
                     style = MultiTheme.typography.cardTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(650)),
                     modifier = Modifier
                         .weight(1f)
                         .semantics { heading() },
                 )
-                if (!current.isNew) {
+                if (onMoveToTrash != null) {
                     IconButton(onClick = { hideThen(onMoveToTrash) }) {
                         Icon(Icons.Outlined.Delete, contentDescription = "Move to the trash", tint = colors.muted)
                     }
@@ -168,41 +253,9 @@ fun TaskEditorSheet(
             Column(
                 Modifier
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                PlainTextField(
-                    value = title,
-                    onValueChange = { typed ->
-                        // A title is one line, even when it wraps or is pasted with line breaks.
-                        title = typed.copy(text = typed.text.replace(LINE_BREAK, ' '))
-                        change(current.copy(title = title.text))
-                    },
-                    placeholder = "Task title",
-                    label = "Title",
-                    textStyle = MultiTheme.typography.itemTitle,
-                    imeAction = ImeAction.Next,
-                    modifier = Modifier.focusRequester(titleFocus),
-                )
-                PlainTextField(
-                    value = description,
-                    onValueChange = {
-                        description = it
-                        change(current.copy(description = it.text))
-                    },
-                    placeholder = "Add a description",
-                    label = "Description",
-                    textStyle = MultiTheme.typography.body,
-                    textColor = colors.muted,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp),
-                ) {
-                    DueDateChip(current.dueDate, today) { change(current.copy(dueDate = it)) }
-                    PriorityChip(current.priority) { change(current.copy(priority = it)) }
-                    StatusChip(current.status) { change(current.copy(status = it)) }
-                }
-            }
+                    .verticalScroll(rememberScrollState()),
+                content = content,
+            )
 
             HorizontalDivider(color = colors.line)
             Row(
@@ -219,17 +272,17 @@ fun TaskEditorSheet(
                 ) { Text("Discard") }
                 Button(
                     onClick = { hideThen(onSave) },
-                    enabled = current.canSave,
+                    enabled = canSave,
                     shape = MaterialTheme.shapes.small,
-                ) { Text(if (current.isNew) "Create task" else "Save") }
+                ) { Text(saveText) }
             }
         }
     }
 }
 
-/** A text field without a box, as the sheet shows a task's title and description. */
+/** A text field without a box, as a sheet shows a task's title and description, or a project's name. */
 @Composable
-private fun PlainTextField(
+internal fun PlainTextField(
     value: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
     placeholder: String,
@@ -357,6 +410,77 @@ private fun StatusChip(status: TaskStatus, onPick: (TaskStatus) -> Unit) {
     }
 }
 
+/** Which of the project and label pickers is open. */
+private enum class Picker { PROJECT, LABELS, EDIT_LABELS }
+
+/**
+ * The project and labels chips and their pickers. Moving the task to another
+ * project keeps only that project's labels, as on AI Multi (see
+ * [TaskDraft.inProject]), and the labels it offers are its scope's.
+ */
+@Composable
+private fun ProjectAndLabelChips(
+    draft: TaskDraft,
+    labels: List<Label>,
+    projects: List<Project>,
+    organizer: TaskOrganizer,
+    onChange: (TaskDraft) -> Unit,
+) {
+    var picker by rememberSaveable { mutableStateOf<Picker?>(null) }
+    val project = draft.projectUuid?.let { uuid -> projects.find { it.uuid == uuid } }
+    val scopeLabels = labels.filter { it.projectUuid == draft.projectUuid }
+    val chosen = labels.filter { it.uuid in draft.labelUuids }
+
+    PropertyChip(
+        icon = Icons.Outlined.Folder,
+        text = project?.name ?: "Project",
+        contentDescription = "Project: " + (project?.name ?: "none"),
+        set = project != null,
+        iconTint = project?.let { labelColor(it.color) },
+        onClick = { picker = Picker.PROJECT },
+    )
+    PropertyChip(
+        icon = Icons.Outlined.Sell,
+        text = when (chosen.size) {
+            0 -> "Labels"
+            1 -> chosen.single().name
+            else -> "${chosen.first().name} +${chosen.size - 1}"
+        },
+        contentDescription = "Labels: " + (spokenList(chosen.map { it.name }) ?: "none"),
+        set = chosen.isNotEmpty(),
+        onClick = { picker = Picker.LABELS },
+    )
+
+    when (picker) {
+        Picker.PROJECT -> ProjectPickerDialog(
+            projects = projects,
+            selected = draft.projectUuid,
+            onPick = {
+                picker = null
+                onChange(draft.inProject(it, labels))
+            },
+            onCreate = organizer::createProject,
+            onDismiss = { picker = null },
+        )
+        Picker.LABELS -> LabelPickerDialog(
+            scopeProject = project,
+            labels = scopeLabels,
+            selected = draft.labelUuids,
+            onChange = { onChange(draft.copy(labelUuids = it)) },
+            onCreate = { name -> organizer.createLabel(name, draft.projectUuid) },
+            onEditLabels = { picker = Picker.EDIT_LABELS },
+            onDismiss = { picker = null },
+        )
+        Picker.EDIT_LABELS -> LabelManagerDialog(
+            scopeProject = project,
+            labels = scopeLabels,
+            organizer = organizer,
+            onDismiss = { picker = Picker.LABELS },
+        )
+        null -> Unit
+    }
+}
+
 @Composable
 private fun <T> ChoiceMenu(
     expanded: Boolean,
@@ -382,6 +506,6 @@ private fun <T> ChoiceMenu(
 }
 
 /** How long the sheet takes to come up before the title asks for the keyboard. */
-private const val OPEN_DELAY_MS = 300L
+internal const val OPEN_DELAY_MS = 300L
 
-private const val LINE_BREAK = '\n'
+internal const val LINE_BREAK = '\n'

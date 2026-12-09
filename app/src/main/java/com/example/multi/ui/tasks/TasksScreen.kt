@@ -11,6 +11,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +28,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.FilterAltOff
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -36,6 +41,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -57,13 +64,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.multi.Label
+import com.example.multi.LabelColor
+import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.ui.components.ColorDot
 import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.LabelChip
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
@@ -76,17 +89,25 @@ import java.time.LocalDate
 /** Where a task row's text starts: past the check ring's 48 dp target. Dividers start here too. */
 private val TextStart = 50.dp
 
+/** Which of the list's filter dialogs is open. */
+private enum class FilterDialog { PROJECTS, LABELS }
+
 /**
- * The task list: a summary, All, Active and Done, the open tasks in their
- * groups, and the done ones folded at the bottom; the New task button; the
- * sheet of the task being written; and the snackbar that offers Undo.
+ * The task list: a summary, All, Active and Done, the Project and Labels
+ * filters, the open tasks in their groups, and the done ones folded at the
+ * bottom; the New task button; the sheet of the task being written; and the
+ * snackbar that offers Undo.
  */
 @Composable
 fun TasksScreen(
     state: TasksUiState,
+    organizer: TaskOrganizer,
     onNewTask: () -> Unit,
     onOpenTask: (Task) -> Unit,
     onToggleDone: (Task) -> Unit,
+    onProjectFilter: (Set<String?>) -> Unit,
+    onLabelFilter: (Set<String>) -> Unit,
+    onClearFilters: () -> Unit,
     onDraftChange: (TaskDraft) -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
@@ -97,6 +118,7 @@ fun TasksScreen(
     modifier: Modifier = Modifier,
 ) {
     var filter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
+    var filterDialog by rememberSaveable { mutableStateOf<FilterDialog?>(null) }
     var doneExpanded by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -136,6 +158,8 @@ fun TasksScreen(
                 state = state,
                 filter = filter,
                 onFilter = { filter = it },
+                onOpenFilter = { filterDialog = it },
+                onClearFilters = onClearFilters,
                 doneExpanded = doneExpanded || filter == TaskFilter.DONE,
                 onToggleDoneSection = { doneExpanded = !doneExpanded },
                 onOpenTask = onOpenTask,
@@ -165,10 +189,30 @@ fun TasksScreen(
         }
     }
 
+    when (filterDialog) {
+        FilterDialog.PROJECTS -> ProjectFilterDialog(
+            projects = state.projects,
+            selected = state.filter.projects,
+            onChange = onProjectFilter,
+            onDismiss = { filterDialog = null },
+        )
+        FilterDialog.LABELS -> LabelFilterDialog(
+            labels = state.labels,
+            projects = state.projects,
+            selected = state.filter.labels,
+            onChange = onLabelFilter,
+            onDismiss = { filterDialog = null },
+        )
+        null -> Unit
+    }
+
     state.editor?.let { draft ->
         TaskEditorSheet(
             draft = draft,
             today = state.today,
+            labels = state.labels,
+            projects = state.projects,
+            organizer = organizer,
             onChange = onDraftChange,
             onSave = onSave,
             onDiscard = onDiscard,
@@ -184,6 +228,8 @@ private fun TaskList(
     state: TasksUiState,
     filter: TaskFilter,
     onFilter: (TaskFilter) -> Unit,
+    onOpenFilter: (FilterDialog) -> Unit,
+    onClearFilters: () -> Unit,
     doneExpanded: Boolean,
     onToggleDoneSection: () -> Unit,
     onOpenTask: (Task) -> Unit,
@@ -213,9 +259,44 @@ private fun TaskList(
                 modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
             )
         }
+        val byProject = state.projects.isNotEmpty() || state.filter.projects.isNotEmpty()
+        val byLabel = state.labels.isNotEmpty() || state.filter.labels.isNotEmpty()
+        if (byProject || byLabel) {
+            item(key = "filters") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (byProject) {
+                        FilterButton(
+                            icon = Icons.Outlined.Folder,
+                            text = projectFilterText(state.filter.projects, state.projectsByUuid),
+                            description = "Filter by project",
+                            active = state.filter.projects.isNotEmpty(),
+                            onClick = { onOpenFilter(FilterDialog.PROJECTS) },
+                        )
+                    }
+                    if (byLabel) {
+                        FilterButton(
+                            icon = Icons.Outlined.Sell,
+                            text = labelFilterText(state.filter.labels),
+                            description = "Filter by label",
+                            active = state.filter.labels.isNotEmpty(),
+                            onClick = { onOpenFilter(FilterDialog.LABELS) },
+                        )
+                    }
+                }
+            }
+        }
         if (sections.isEmpty()) {
             item(key = "empty") {
-                if (filter == TaskFilter.DONE) {
+                if (state.sections.isEmpty() && state.filter.isActive) {
+                    EmptyState(
+                        icon = Icons.Outlined.FilterAltOff,
+                        title = "No tasks match",
+                        subtitle = "No task is in the projects or has the labels you chose.",
+                        actionLabel = "Clear filters",
+                        actionIcon = Icons.Outlined.FilterAltOff,
+                        onAction = onClearFilters,
+                    )
+                } else if (filter == TaskFilter.DONE) {
                     EmptyState(
                         icon = Icons.Outlined.TaskAlt,
                         title = "Nothing done yet",
@@ -255,6 +336,8 @@ private fun TaskList(
                                 TaskRow(
                                     task = task,
                                     today = state.today,
+                                    project = task.projectUuid?.let(state.projectsByUuid::get),
+                                    labels = state.labelsOf(task),
                                     onOpen = { onOpenTask(task) },
                                     onToggleDone = { onToggleDone(task) },
                                 )
@@ -264,6 +347,41 @@ private fun TaskList(
                 }
             }
         }
+    }
+}
+
+/**
+ * One of the list's filters, as AI Multi's Filter buttons look: `line` and
+ * `surface` while it shows every task, and `accent` on `accent-soft` once it
+ * filters, with what it shows: "Labels: 2".
+ */
+@Composable
+private fun FilterButton(icon: ImageVector, text: String, description: String, active: Boolean, onClick: () -> Unit) {
+    val colors = MultiTheme.colors
+    val shape = MaterialTheme.shapes.small
+    val content = if (active) colors.accent else colors.ink
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(shape)
+            .border(1.dp, if (active) colors.accent else colors.line, shape)
+            .background(if (active) colors.accentSoft else colors.surface)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "$description: $text" }
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(17.dp))
+        Text(
+            text = text,
+            style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight(550)),
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(Icons.Default.ExpandMore, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -328,14 +446,18 @@ private fun TaskSectionHeader(
 
 /**
  * DESIGN.md's list row: the check ring, the title, then the due date in the
- * color of what it means and whether the task is in progress, and the
- * priority on the right. TalkBack reads the title, due date, priority and
- * status; the ring says "Mark done", and a tap anywhere else opens the task.
+ * color of what it means, whether the task is in progress and its [project],
+ * then up to two of its [labels] and how many more, and the priority on the
+ * right. TalkBack reads the title, due date, priority, status, project and
+ * labels; the ring says "Mark done", and a tap anywhere else opens the task.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TaskRow(
     task: Task,
     today: LocalDate,
+    project: Project?,
+    labels: List<Label>,
     onOpen: () -> Unit,
     onToggleDone: () -> Unit,
     modifier: Modifier = Modifier,
@@ -343,7 +465,7 @@ fun TaskRow(
     val colors = MultiTheme.colors
     val due = rowDueLabel(task, today)
     val overdue = due?.tone == DueTone.OVERDUE
-    val description = taskDescription(task, today)
+    val description = taskDescription(task, today, project = project?.name, labels = labels.map { it.name })
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -366,8 +488,8 @@ fun TaskRow(
                 color = if (task.isDone) colors.muted else colors.ink,
                 textDecoration = if (task.isDone) TextDecoration.LineThrough else null,
             )
-            if (due != null || task.status == TaskStatus.IN_PROGRESS) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (due != null || task.status == TaskStatus.IN_PROGRESS || project != null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (due != null) {
                         Text(
                             text = due.text,
@@ -384,6 +506,36 @@ fun TaskRow(
                             color = colors.accent,
                         )
                     }
+                    if (project != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            ColorDot(project.color)
+                            Text(
+                                text = project.name,
+                                style = MultiTheme.typography.secondary,
+                                color = colors.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            if (labels.isNotEmpty()) {
+                // Two at most, then how many more, as AI Multi's rows show them.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 3.dp),
+                ) {
+                    labels.take(ROW_LABELS_MAX).forEach { LabelChip(it) }
+                    if (labels.size > ROW_LABELS_MAX) {
+                        Text(
+                            text = "+${labels.size - ROW_LABELS_MAX}",
+                            style = MultiTheme.typography.small.copy(fontWeight = FontWeight(550)),
+                            color = colors.muted,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    }
                 }
             }
         }
@@ -394,6 +546,9 @@ fun TaskRow(
         }
     }
 }
+
+/** How many labels a row shows before "+1". */
+private const val ROW_LABELS_MAX = 2
 
 /** The color a due date takes for what it means: late, today, soon, or later. */
 @Composable
@@ -458,19 +613,35 @@ private fun CheckRing(done: Boolean, overdue: Boolean, onToggle: () -> Unit) {
 @Composable
 private fun TasksScreenPreview() {
     val today = LocalDate.of(2026, 12, 7)
+    val home = Project("home", "Home", LabelColor.BLUE.value)
+    val labels = listOf(Label("bills", "Bills", LabelColor.RED.value), Label("errands", "Errands", LabelColor.GREEN.value))
     val tasks = listOf(
-        Task(1, "Pay the electricity bill", priority = TaskPriority.HIGH, dueDate = today.minusDays(1)),
+        Task(1, "Pay the electricity bill", priority = TaskPriority.HIGH, dueDate = today.minusDays(1), labelUuids = setOf("bills")),
         Task(2, "Call the bank about the card", priority = TaskPriority.MEDIUM, dueDate = today, status = TaskStatus.IN_PROGRESS),
-        Task(3, "Return the library books", dueDate = today),
-        Task(4, "Renew the car insurance", priority = TaskPriority.MEDIUM, dueDate = today.plusDays(4)),
+        Task(3, "Return the library books", dueDate = today, labelUuids = setOf("errands")),
+        Task(4, "Fix the kitchen tap", priority = TaskPriority.MEDIUM, dueDate = today.plusDays(4), projectUuid = "home"),
         Task(5, "Plan Lisa's birthday dinner", dueDate = today.plusDays(12)),
-        Task(6, "Buy groceries", status = TaskStatus.DONE, completedAt = 1),
+        Task(6, "Buy groceries", status = TaskStatus.DONE, completedAt = 1, labelUuids = setOf("errands")),
     )
     MultiTheme {
         TasksScreen(
-            state = TasksUiState(sections = taskSections(tasks, today), today = today, isLoading = false),
-            onNewTask = {}, onOpenTask = {}, onToggleDone = {}, onDraftChange = {}, onSave = {}, onDiscard = {},
-            onCloseEditor = {}, onMoveToTrash = {}, onUndo = {}, onMessageShown = {},
+            state = TasksUiState(
+                sections = taskSections(tasks, today), today = today, isLoading = false, tasks = tasks,
+                labels = labels, projects = listOf(home),
+            ),
+            organizer = PreviewOrganizer,
+            onNewTask = {}, onOpenTask = {}, onToggleDone = {}, onProjectFilter = {}, onLabelFilter = {},
+            onClearFilters = {}, onDraftChange = {}, onSave = {}, onDiscard = {}, onCloseEditor = {},
+            onMoveToTrash = {}, onUndo = {}, onMessageShown = {},
         )
     }
+}
+
+/** Does nothing, for previews. */
+private object PreviewOrganizer : TaskOrganizer {
+    override suspend fun createLabel(name: String, projectUuid: String?) = Result.success(Label("new", name, LabelColor.TEAL.value, projectUuid))
+    override suspend fun renameLabel(uuid: String, name: String) = Result.success(Unit)
+    override fun recolorLabel(uuid: String, color: LabelColor) = Unit
+    override fun deleteLabel(uuid: String) = Unit
+    override suspend fun createProject(name: String) = Result.success(Project("new", name, LabelColor.TEAL.value))
 }

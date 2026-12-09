@@ -1,5 +1,8 @@
 package com.example.multi.ui.tasks
 
+import com.example.multi.Label
+import com.example.multi.LabelColor
+import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
@@ -373,5 +376,213 @@ class TasksViewModelTest {
         advanceUntilIdle()
         assertEquals(TasksMessage.Error("Couldn't bring the task back"), viewModel.state.message)
         assertEquals(listOf(task(1)), repository.currentTasks)
+    }
+
+    private val home = Project("home", "Home", LabelColor.BLUE.value)
+    private val trip = Project("trip", "Trip", LabelColor.AMBER.value)
+    private val bills = Label("bills", "Bills", LabelColor.RED.value)
+    private val errands = Label("errands", "Errands", LabelColor.GREEN.value)
+    private val tools = Label("tools", "Tools", LabelColor.SLATE.value, projectUuid = "home")
+
+    /** Task 1 has Bills; 2 is in Home with Tools; 3 is in Trip; 4 has Bills and Errands. */
+    private fun organizedRepository() = FakeTasksRepository(
+        listOf(
+            task(1).copy(labelUuids = setOf("bills")),
+            task(2).copy(projectUuid = "home", labelUuids = setOf("tools")),
+            task(3).copy(projectUuid = "trip"),
+            task(4).copy(labelUuids = setOf("bills", "errands")),
+        ),
+        labels = listOf(tools, errands, bills),
+        projects = listOf(trip, home),
+    )
+
+    private val TasksViewModel.shownIds get() = state.sections.flatMap { section -> section.tasks.map { it.id } }.sorted()
+
+    @Test
+    fun uiState_hasTheLabelsAndProjectsByName_andEachTasksLabels() = runTest(dispatcher) {
+        val viewModel = subscribedViewModel(organizedRepository())
+
+        assertEquals(listOf(bills, errands, tools), viewModel.state.labels)
+        assertEquals(listOf(home, trip), viewModel.state.projects)
+        assertEquals(listOf(bills, errands), viewModel.state.labelsOf(viewModel.state.tasks.single { it.id == 4L }))
+        assertEquals(home, viewModel.state.projectsByUuid["home"])
+    }
+
+    @Test
+    fun projectFilter_showsTheTasksInTheChosenProjects_orInNone() = runTest(dispatcher) {
+        val viewModel = subscribedViewModel(organizedRepository())
+
+        viewModel.setProjectFilter(setOf("home"))
+        advanceUntilIdle()
+        assertEquals(listOf(2L), viewModel.shownIds)
+        assertEquals(1, viewModel.state.openCount)
+
+        viewModel.setProjectFilter(setOf("trip", null))
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 3L, 4L), viewModel.shownIds)
+        assertEquals(TaskListFilter(projects = setOf("trip", null)), viewModel.state.filter)
+    }
+
+    @Test
+    fun labelFilter_showsTheTasksWithAnyChosenLabel_withinTheProjectFilter_untilCleared() = runTest(dispatcher) {
+        val viewModel = subscribedViewModel(organizedRepository())
+
+        viewModel.setLabelFilter(setOf("bills", "tools"))
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 4L), viewModel.shownIds)
+
+        viewModel.setProjectFilter(setOf(null))
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 4L), viewModel.shownIds)
+
+        viewModel.clearFilters()
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 3L, 4L), viewModel.shownIds)
+        assertEquals(TaskListFilter(), viewModel.state.filter)
+    }
+
+    @Test
+    fun filtersThatMatchNoTask_leaveTheListEmpty_butNotWithoutTasks() = runTest(dispatcher) {
+        val viewModel = subscribedViewModel(organizedRepository())
+
+        viewModel.setProjectFilter(setOf("trip"))
+        viewModel.setLabelFilter(setOf("errands"))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.sections.isEmpty())
+        assertTrue(viewModel.state.filter.isActive)
+        assertFalse("the empty state is for no tasks at all", viewModel.state.isEmpty)
+    }
+
+    @Test
+    fun deletingALabel_takesItOffTheTasks_theFilter_andSheetsClosedWithIt() = runTest(dispatcher) {
+        val repository = organizedRepository()
+        val viewModel = subscribedViewModel(repository)
+        viewModel.setLabelFilter(setOf("errands"))
+        viewModel.openTask(repository.currentTasks.single { it.id == 4L })
+        advanceUntilIdle()
+        viewModel.updateDraft(viewModel.state.editor!!.copy(title = "Errands and bills"))
+        viewModel.closeEditor()
+
+        viewModel.deleteLabel("errands")
+        advanceUntilIdle()
+
+        assertEquals(listOf(bills, tools), repository.currentLabels.sortedBy { it.name })
+        assertEquals(setOf("bills"), repository.currentTasks.single { it.id == 4L }.labelUuids)
+        assertEquals("a filter by a label that is gone shows every task", TaskListFilter(), viewModel.state.filter)
+        assertEquals(listOf(1L, 2L, 3L, 4L), viewModel.shownIds)
+        viewModel.openTask(repository.currentTasks.single { it.id == 4L })
+        advanceUntilIdle()
+        assertEquals(TaskDraft(4, "Errands and bills", "About 4", labelUuids = setOf("bills")), viewModel.state.editor)
+    }
+
+    @Test
+    fun newTask_inAListFilteredToOneProjectOrLabel_startsThere() = runTest(dispatcher) {
+        val viewModel = subscribedViewModel(organizedRepository())
+
+        viewModel.setProjectFilter(setOf("home"))
+        viewModel.setLabelFilter(setOf("tools"))
+        advanceUntilIdle()
+        viewModel.newTask()
+        advanceUntilIdle()
+        assertEquals(TaskDraft(projectUuid = "home", labelUuids = setOf("tools")), viewModel.state.editor)
+        viewModel.discardEditor()
+        advanceUntilIdle()
+        assertNull("nothing was typed", viewModel.state.message)
+
+        viewModel.setLabelFilter(setOf("bills"))
+        advanceUntilIdle()
+        viewModel.newTask()
+        advanceUntilIdle()
+        assertEquals("Bills isn't one of Home's labels", TaskDraft(projectUuid = "home"), viewModel.state.editor)
+        viewModel.discardEditor()
+
+        viewModel.setProjectFilter(setOf("home", "trip"))
+        advanceUntilIdle()
+        viewModel.newTask()
+        advanceUntilIdle()
+        assertEquals(TaskDraft(), viewModel.state.editor)
+    }
+
+    @Test
+    fun inProject_keepsOnlyTheLabelsOfTheTasksNewScope() {
+        val labels = listOf(bills, errands, tools)
+        val personal = TaskDraft(title = "Fix the tap", labelUuids = setOf("bills", "errands"))
+
+        assertEquals(TaskDraft(title = "Fix the tap", projectUuid = "home"), personal.inProject("home", labels))
+        assertEquals(personal, personal.inProject(null, labels))
+        val inHome = TaskDraft(projectUuid = "home", labelUuids = setOf("tools"))
+        assertEquals(TaskDraft(), inHome.inProject(null, labels))
+    }
+
+    @Test
+    fun save_keepsTheTasksProjectAndLabels() = runTest(dispatcher) {
+        val repository = organizedRepository()
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.newTask()
+        viewModel.updateDraft(TaskDraft(title = "Fix the tap", projectUuid = "home", labelUuids = setOf("tools")))
+        viewModel.saveEditor()
+        advanceUntilIdle()
+
+        val saved = repository.currentTasks.single { it.title == "Fix the tap" }
+        assertEquals("home" to setOf("tools"), saved.projectUuid to saved.labelUuids)
+    }
+
+    @Test
+    fun createAndRenameLabel_giveTheLabel_orWhatToTellThePerson() = runTest(dispatcher) {
+        val repository = organizedRepository()
+        val viewModel = subscribedViewModel(repository)
+
+        assertEquals(
+            "the first color Home's labels don't use",
+            Label("label-1", "Garden", LabelColor.TEAL.value, projectUuid = "home"),
+            viewModel.createLabel(" Garden ", "home").getOrThrow(),
+        )
+        assertEquals("“Bills” already exists.", viewModel.createLabel("bills", null).exceptionOrNull()?.message)
+        assertEquals("“Bills” already exists.", viewModel.renameLabel("errands", " BILLS ").exceptionOrNull()?.message)
+        assertEquals("Give the label a name of up to 40 characters.", viewModel.createLabel("  ", null).exceptionOrNull()?.message)
+        assertTrue(viewModel.renameLabel("errands", "Shopping").isSuccess)
+        assertEquals("Shopping", repository.currentLabels.single { it.uuid == "errands" }.name)
+
+        repository.failWrites = true
+        assertEquals("Couldn't create the label", viewModel.createLabel("Car", null).exceptionOrNull()?.message)
+        assertEquals("Couldn't rename the label", viewModel.renameLabel("errands", "Car").exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun recolorAndDeleteLabel_changeTheLabel_orSaySo() = runTest(dispatcher) {
+        val repository = organizedRepository()
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.recolorLabel("bills", LabelColor.PINK)
+        advanceUntilIdle()
+        assertEquals(LabelColor.PINK.value, repository.currentLabels.single { it.uuid == "bills" }.color)
+
+        repository.failWrites = true
+        viewModel.recolorLabel("bills", LabelColor.RED)
+        advanceUntilIdle()
+        assertEquals(TasksMessage.Error("Couldn't change the label's color"), viewModel.state.message)
+        viewModel.deleteLabel("bills")
+        advanceUntilIdle()
+        assertEquals(TasksMessage.Error("Couldn't delete the label"), viewModel.state.message)
+        assertEquals(3, repository.currentLabels.size)
+    }
+
+    @Test
+    fun createProject_takesTheFirstColorNoProjectUses_orSaysWhyNot() = runTest(dispatcher) {
+        val repository = organizedRepository()
+        val viewModel = subscribedViewModel(repository)
+
+        assertEquals(Project("project-1", "Garden", LabelColor.TEAL.value), viewModel.createProject("Garden").getOrThrow())
+        advanceUntilIdle()
+        assertEquals(LabelColor.VIOLET.value, viewModel.createProject("Car").getOrThrow().color)
+        assertEquals(
+            "Give the project a name of up to 120 characters.",
+            viewModel.createProject(" ").exceptionOrNull()?.message,
+        )
+
+        repository.failWrites = true
+        assertEquals("Couldn't create the project", viewModel.createProject("Boat").exceptionOrNull()?.message)
     }
 }

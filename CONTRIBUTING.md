@@ -72,7 +72,7 @@ otherwise pull requests wait for a check that never reports.
 
 ## Room schema changes
 
-`EventDatabase` (`events.db`) holds everyone's notes, events, tasks and goals,
+`EventDatabase` (`events.db`) holds everyone's notes, events, tasks, labels, projects and goals,
 so a schema change must never lose a row:
 
 1. Bump `EventDatabase.LATEST_VERSION`.
@@ -90,6 +90,8 @@ column, which only its repository writes: see
 can delete its rows, it also gets `deletedAt` and `purged`, and its repository
 marks rows deleted instead of removing them: see
 [Deletes that sync](ARCHITECTURE.md#deletes-that-sync-deletedat-and-purged).
+A table that is part of another's rows, such as `task_labels`, gets none of
+these: writing it sets its owner's `updatedAt` instead.
 
 There is no destructive fallback: a missing migration stops the app at start
 instead of deleting data. Only databases older than version 15, from before

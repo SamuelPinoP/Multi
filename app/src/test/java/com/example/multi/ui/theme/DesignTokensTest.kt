@@ -3,6 +3,7 @@ package com.example.multi.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.example.multi.LabelColor
 import com.example.multi.dayChipColors
 import com.example.multi.ui.components.optionColors
 import org.junit.Assert.assertEquals
@@ -76,6 +77,33 @@ class DesignTokensTest {
                     // The table states the ratios to two decimals; keep them true.
                     abs(actual - ratio(documented)) > 0.0051 ->
                         "$fg on $bg, $theme: %.2f:1, DESIGN.md says $documented".format(actual)
+                    else -> null
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
+    @Test
+    fun labelColorsAreDesignDocColors_andStandOutOnSurfaceAndRaised() {
+        val rows = table("| Color | Stored as | Light | Dark | Light ratio | Dark ratio |")
+        assertEquals(LabelColor.entries.map { it.displayName }, rows.map { it[0] })
+        val failures = rows.flatMap { row ->
+            val color = LabelColor.entries.single { it.displayName == row[0] }
+            val stored = codeSpans(row[1]).single()
+            val wrongValue = "${row[0]}: stored as ${color.value}, DESIGN.md says $stored".takeIf { color.value != stored }
+            listOfNotNull(wrongValue) + listOf("light" to 2, "dark" to 3).mapNotNull { (theme, column) ->
+                val colors = themes.getValue(theme).first
+                val tone = colors.labelTones.getValue(color)
+                val documented = parseHex(codeSpans(row[column]).single())
+                // Labels show on cards and rows (surface) and in sheets and pickers (raised).
+                val actual = minOf(contrast(tone, colors.surface), contrast(tone, colors.raised))
+                val documentedRatio = row[column + 2]
+                when {
+                    tone != documented -> "${row[0]}, $theme: ${tone.toHexString()}, DESIGN.md says ${documented.toHexString()}"
+                    actual < 3.0 -> "${row[0]}, $theme: %.2f:1, needs 3:1".format(actual)
+                    abs(actual - ratio(documentedRatio)) > 0.0051 ->
+                        "${row[0]}, $theme: %.2f:1, DESIGN.md says $documentedRatio".format(actual)
                     else -> null
                 }
             }

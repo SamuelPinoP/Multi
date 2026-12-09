@@ -3,10 +3,16 @@ package com.example.multi.ui.tasks
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.multi.Label
+import com.example.multi.LabelColor
+import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,11 +32,25 @@ data class TaskDraft(
     val status: TaskStatus = TaskStatus.TODO,
     val priority: TaskPriority = TaskPriority.NONE,
     val dueDate: LocalDate? = null,
+    /** The project the task is in, or null for none. */
+    val projectUuid: String? = null,
+    /** The task's labels, all in its scope: see [Task.labelUuids]. */
+    val labelUuids: Set<String> = emptySet(),
 ) {
     val isNew: Boolean get() = taskId == null
 
     /** A task needs a title. */
     val canSave: Boolean get() = title.isNotBlank()
+
+    /**
+     * This draft moved into the project [projectUuid], or out of any when it is
+     * null. As on AI Multi, it keeps only the labels of its new scope: that
+     * project's, or the personal ones.
+     */
+    fun inProject(projectUuid: String?, labels: List<Label>): TaskDraft {
+        val inScope = labels.filter { it.projectUuid == projectUuid }.mapTo(HashSet()) { it.uuid }
+        return copy(projectUuid = projectUuid, labelUuids = labelUuids.filterTo(LinkedHashSet()) { it in inScope })
+    }
 
     fun toTask() = Task(
         id = taskId ?: 0L,
@@ -39,10 +59,27 @@ data class TaskDraft(
         status = status,
         priority = priority,
         dueDate = dueDate,
+        projectUuid = projectUuid,
+        labelUuids = labelUuids,
     )
 
     companion object {
-        fun of(task: Task) = TaskDraft(task.id, task.title, task.description, task.status, task.priority, task.dueDate)
+        fun of(task: Task) = TaskDraft(
+            task.id, task.title, task.description, task.status, task.priority, task.dueDate, task.projectUuid, task.labelUuids,
+        )
+
+        /**
+         * A new task's sheet before anything is typed. When the list is
+         * filtered to one project, or no project, the task starts there, and
+         * with the label it is filtered to if that is one of its scope's, so
+         * that once saved it shows in the list.
+         */
+        fun newIn(filter: TaskListFilter, labels: List<Label>): TaskDraft {
+            if (filter.projects.size > 1) return TaskDraft()
+            val projectUuid = filter.projects.singleOrNull()
+            val label = filter.labels.singleOrNull()?.takeIf { uuid -> labels.any { it.uuid == uuid && it.projectUuid == projectUuid } }
+            return TaskDraft(projectUuid = projectUuid, labelUuids = setOfNotNull(label))
+        }
     }
 }
 
@@ -62,6 +99,7 @@ sealed interface TasksMessage {
 
 /** Immutable snapshot the task list and its sheet render from. */
 data class TasksUiState(
+    /** The tasks the filters show, in their groups. */
     val sections: List<TaskSection> = emptyList(),
     /** The day the sections and due dates are counted from. */
     val today: LocalDate,
@@ -69,16 +107,34 @@ data class TasksUiState(
     /** The task open in the sheet, or null when the sheet is closed. */
     val editor: TaskDraft? = null,
     val message: TasksMessage? = null,
+    /** Every task in use, whatever the filters show. */
+    val tasks: List<Task> = emptyList(),
+    /** The labels in use, by name. */
+    val labels: List<Label> = emptyList(),
+    /** The projects in use, by name. */
+    val projects: List<Project> = emptyList(),
+    /** What the Project and Labels filters show, without the projects and labels that are gone. */
+    val filter: TaskListFilter = TaskListFilter(),
 ) {
+    val labelsByUuid: Map<String, Label> = labels.associateBy { it.uuid }
+    val projectsByUuid: Map<String, Project> = projects.associateBy { it.uuid }
+
     val openCount: Int get() = sections.filter { it.kind != TaskSectionKind.DONE }.sumOf { it.tasks.size }
     val overdueCount: Int get() = sections.firstOrNull { it.kind == TaskSectionKind.OVERDUE }?.tasks?.size ?: 0
-    val isEmpty: Boolean get() = !isLoading && sections.isEmpty()
+
+    /** No task at all yet. When the filters only hide them, the list says so instead. */
+    val isEmpty: Boolean get() = !isLoading && tasks.isEmpty()
+
+    /** [task]'s labels, by name, leaving out any that is gone. */
+    fun labelsOf(task: Task): List<Label> = labels.filter { it.uuid in task.labelUuids }
 }
 
 /**
- * Owns the task list and its sheet: the tasks in their groups, creating and
- * editing a task, checking it off or opening it again, moving it to the trash,
- * and Undo.
+ * Owns the task list and its sheet: the tasks in their groups, the Project and
+ * Labels filters, creating and editing a task with its project and labels,
+ * checking it off or opening it again, moving it to the trash, and Undo; and
+ * creating, renaming, recoloring and deleting labels, and creating projects,
+ * from the sheet's pickers.
  *
  * A sheet closed without saving keeps what was typed in it, the new task's and
  * each task's apart, so it comes back when that sheet opens again while the
@@ -89,28 +145,46 @@ data class TasksUiState(
 class TasksViewModel(
     private val repository: TasksRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
-) : ViewModel() {
+) : ViewModel(), TaskOrganizer {
 
     private val editor = MutableStateFlow<TaskDraft?>(null)
     private val message = MutableStateFlow<TasksMessage?>(null)
+    private val filter = MutableStateFlow(TaskListFilter())
 
     /** What was typed in sheets closed without saving: the new task's under null, each task's under its ID. */
     private val keptDrafts = mutableMapOf<Long?, TaskDraft>()
 
-    private val tasks = repository.observeTasks().catch {
-        message.value = TasksMessage.Error("Couldn't load the tasks")
+    private fun <T> Flow<List<T>>.orNone(error: String) = catch {
+        message.value = TasksMessage.Error(error)
         emit(emptyList())
     }
 
+    private class Library(val tasks: List<Task>, val labels: List<Label>, val projects: List<Project>)
+
+    private val library = combine(
+        repository.observeTasks().orNone("Couldn't load the tasks"),
+        repository.observeLabels().orNone("Couldn't load the labels"),
+        repository.observeProjects().orNone("Couldn't load the projects"),
+        ::Library,
+    )
+
     val uiState: StateFlow<TasksUiState> =
-        combine(tasks, editor, message) { tasks, editor, message ->
+        combine(library, editor, message, filter) { library, editor, message, filter ->
             val today = LocalDate.now(clock)
+            val shown = filter.keepOnly(
+                projectUuids = library.projects.mapTo(HashSet()) { it.uuid },
+                labelUuids = library.labels.mapTo(HashSet()) { it.uuid },
+            )
             TasksUiState(
-                sections = taskSections(tasks, today),
+                sections = taskSections(library.tasks.filter(shown::matches), today),
                 today = today,
                 isLoading = false,
                 editor = editor,
                 message = message,
+                tasks = library.tasks,
+                labels = library.labels,
+                projects = library.projects,
+                filter = shown,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -118,10 +192,30 @@ class TasksViewModel(
             initialValue = TasksUiState(today = LocalDate.now(clock)),
         )
 
-    /** Opens the sheet for a new task, with what was typed in it before if it was closed without saving. */
-    fun newTask() {
-        editor.value = keptDrafts[null] ?: TaskDraft()
+    /** Shows only the tasks in any of [projects], where null is "No project"; none shows them all. */
+    fun setProjectFilter(projects: Set<String?>) {
+        filter.value = filter.value.copy(projects = projects)
     }
+
+    /** Shows only the tasks with any of the labels [labels]; none shows them all. */
+    fun setLabelFilter(labels: Set<String>) {
+        filter.value = filter.value.copy(labels = labels)
+    }
+
+    fun clearFilters() {
+        filter.value = TaskListFilter()
+    }
+
+    /**
+     * Opens the sheet for a new task, with what was typed in it before if it
+     * was closed without saving, or else in the project and label the list is
+     * filtered to (see [TaskDraft.newIn]).
+     */
+    fun newTask() {
+        editor.value = keptDrafts[null] ?: emptyNewTask()
+    }
+
+    private fun emptyNewTask(): TaskDraft = uiState.value.let { TaskDraft.newIn(it.filter, it.labels) }
 
     /** Opens the sheet for [task], with the edits typed before if it was closed without saving. */
     fun openTask(task: Task) {
@@ -151,10 +245,9 @@ class TasksViewModel(
     /** How [taskId]'s sheet opens with nothing typed in it: empty for a new task, or the task as saved. */
     private fun savedDraft(taskId: Long?): TaskDraft? =
         if (taskId == null) {
-            TaskDraft()
+            emptyNewTask()
         } else {
-            uiState.value.sections.firstNotNullOfOrNull { section -> section.tasks.find { it.id == taskId } }
-                ?.let(TaskDraft::of)
+            uiState.value.tasks.find { it.id == taskId }?.let(TaskDraft::of)
         }
 
     /** Saves the open sheet, as a new task or as the task's edits, and closes it. */
@@ -213,6 +306,52 @@ class TasksViewModel(
     fun consumeMessage() {
         message.value = null
     }
+
+    /**
+     * Creates a label named [name] in a task's scope, the project
+     * [projectUuid]'s or the personal labels, for the sheet's label picker to
+     * add to the task. Fails with what to tell the person, such as that the
+     * name is taken.
+     */
+    override suspend fun createLabel(name: String, projectUuid: String?): Result<Label> =
+        saying("Couldn't create the label") { repository.createLabel(name, projectUuid) }
+
+    /** Renames the label [uuid]. Fails with what to tell the person, such as that the name is taken. */
+    override suspend fun renameLabel(uuid: String, name: String): Result<Unit> =
+        saying("Couldn't rename the label") { repository.renameLabel(uuid, name) }
+
+    override fun recolorLabel(uuid: String, color: LabelColor) {
+        launchCatching("Couldn't change the label's color") { repository.recolorLabel(uuid, color) }
+    }
+
+    /** Deletes the label [uuid] for good: every task loses it, as on AI Multi. */
+    override fun deleteLabel(uuid: String) {
+        // Sheets closed with it show the labels they have left when they open again.
+        keptDrafts.replaceAll { _, draft -> draft.copy(labelUuids = draft.labelUuids - uuid) }
+        launchCatching("Couldn't delete the label") { repository.deleteLabel(uuid) }
+    }
+
+    /**
+     * Creates a project named [name], with the first palette color no project
+     * uses yet, for the sheet's project picker to put the task in. Fails with
+     * what to tell the person.
+     */
+    override suspend fun createProject(name: String): Result<Project> = saying("Couldn't create the project") {
+        val color = LabelColor.next(uiState.value.projects.map { it.color })
+        repository.insertProject(Project(uuid = "", name = name, color = color.value))
+    }
+
+    /** Runs [block], and fails with the reason a name was rejected, or else with [error]. */
+    private suspend fun <T> saying(error: String, block: suspend () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (cause: NameRejectedException) {
+            Result.failure(cause)
+        } catch (cause: Exception) {
+            Result.failure(IllegalStateException(error, cause))
+        }
 
     private fun setStatus(taskId: Long, status: TaskStatus, then: () -> Unit = {}) {
         // A sheet closed with edits to this task shows its new status when it opens again.

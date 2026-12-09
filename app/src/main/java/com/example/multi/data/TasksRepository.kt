@@ -1,24 +1,37 @@
 package com.example.multi.data
 
 import androidx.room.withTransaction
+import com.example.multi.LABELS_PER_SCOPE_MAX
+import com.example.multi.LABELS_PER_TASK_MAX
+import com.example.multi.LABEL_NAME_MAX
+import com.example.multi.Label
+import com.example.multi.LabelColor
+import com.example.multi.PROJECT_NAME_MAX
+import com.example.multi.Project
 import com.example.multi.Task
+import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.cleanLabelName
+import com.example.multi.cleanProjectName
+import com.example.multi.labelNameKey
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
- * Single source of truth for tasks and the tasks in the trash.
+ * Single source of truth for tasks, the tasks in the trash, and the labels and
+ * projects that organize them.
  *
- * Callers work with the plain [Task] model and never see an entity or a DAO,
- * so the task screens are unit-tested against a fake ([FakeTasksRepository] in
- * the test source set).
+ * Callers work with the plain [Task], [Label] and [Project] models and never
+ * see an entity or a DAO, so the task screens are unit-tested against a fake
+ * ([FakeTasksRepository] in the test source set).
  */
 interface TasksRepository {
 
-    /** Emits the tasks in use, in no particular order, and re-emits on every change. */
+    /** Emits the tasks in use, with their labels, in no particular order, and re-emits on every change. */
     fun observeTasks(): Flow<List<Task>>
 
     /** The task with this [id] as it is saved, or null if there is none or it is deleted. */
@@ -26,14 +39,17 @@ interface TasksRepository {
 
     /**
      * Saves [task] as a new task, created now, and returns its ID. It is
-     * completed now if its status is done.
+     * completed now if its status is done. It goes in its project if that is
+     * in use, and gets those of its labels that are in use in its scope (see
+     * [Task.labelUuids]), at most [LABELS_PER_TASK_MAX].
      */
     suspend fun insert(task: Task): Long
 
     /**
-     * Saves the edits to [task]: its title, description, status, priority and
-     * due date. A task deleted meanwhile stays deleted. See [setStatus] for
-     * what its status does to when it was completed.
+     * Saves the edits to [task]: its title, description, status, priority, due
+     * date, project and labels, which it keeps as [insert] does. A task deleted
+     * meanwhile stays deleted. See [setStatus] for what its status does to when
+     * it was completed.
      */
     suspend fun update(task: Task)
 
@@ -53,9 +69,62 @@ interface TasksRepository {
     /** Deletes for good the tasks that have been in the trash longer than [retentionMillis]. */
     suspend fun purgeExpiredTrash(retentionMillis: Long = DEFAULT_TRASH_RETENTION_MILLIS)
 
+    /** Emits the labels in use, by name ignoring case, and re-emits on every change. */
+    fun observeLabels(): Flow<List<Label>>
+
+    /**
+     * Creates a label named [name] in a scope, the project [projectUuid]'s or
+     * the personal labels when it is null, with the first palette color that
+     * scope isn't using yet, and returns it.
+     *
+     * @throws NameRejectedException when the name is empty or too long, another
+     *   label in that scope has it ignoring case, or the scope already has
+     *   [LABELS_PER_SCOPE_MAX] labels.
+     */
+    suspend fun createLabel(name: String, projectUuid: String?): Label
+
+    /** Renames the label [uuid]. @throws NameRejectedException as [createLabel] does. */
+    suspend fun renameLabel(uuid: String, name: String)
+
+    /** Gives the label [uuid] another [color] from the palette. */
+    suspend fun recolorLabel(uuid: String, color: LabelColor)
+
+    /**
+     * Deletes the label [uuid] for good, as AI Multi does: every task that has
+     * it loses it, and the tasks themselves stay. Labels have no trash.
+     */
+    suspend fun deleteLabel(uuid: String)
+
+    /** Emits the projects in use, by name ignoring case, and re-emits on every change. */
+    fun observeProjects(): Flow<List<Project>>
+
+    /**
+     * Saves [project] as a new project, created now, with its name, color and
+     * status, and returns it with its new uuid.
+     *
+     * @throws NameRejectedException when its name is empty or longer than [PROJECT_NAME_MAX].
+     */
+    suspend fun insertProject(project: Project): Project
+
+    /**
+     * Saves [project]'s name, color and status. A project deleted meanwhile
+     * stays deleted. @throws NameRejectedException as [insertProject] does.
+     */
+    suspend fun updateProject(project: Project)
+
     companion object {
         /** Tasks in the trash are kept for 30 days, as notes and events are. */
         const val DEFAULT_TRASH_RETENTION_MILLIS: Long = NotesRepository.DEFAULT_TRASH_RETENTION_MILLIS
+    }
+}
+
+/** Why a label's or project's name can't be saved, in AI Multi's words, for the person to read. */
+class NameRejectedException(message: String) : IllegalArgumentException(message) {
+    companion object {
+        fun labelName() = NameRejectedException("Give the label a name of up to $LABEL_NAME_MAX characters.")
+        fun projectName() = NameRejectedException("Give the project a name of up to $PROJECT_NAME_MAX characters.")
+        fun taken(existingName: String) = NameRejectedException("“$existingName” already exists.")
+        fun tooManyLabels() = NameRejectedException("There are already $LABELS_PER_SCOPE_MAX labels here. Delete one first.")
     }
 }
 
@@ -72,8 +141,9 @@ internal fun completedAt(saved: TaskEntity?, status: TaskStatus, now: Long): Lon
 /**
  * Room-backed [TasksRepository].
  *
- * It is the only code that writes a task's `uuid`, `createdAt`, `completedAt`,
- * `updatedAt`, `deletedAt` and `purged` (see the top of `EventDatabase.kt`).
+ * It is the only code that writes a task's, label's or project's `uuid`,
+ * `createdAt`, `updatedAt`, `deletedAt` and `purged`, and a task's
+ * `completedAt` (see the top of `EventDatabase.kt`).
  *
  * @param ioDispatcher injected so tests run the database work on their own thread.
  * @param now injected clock, so the times it writes are testable.
@@ -85,24 +155,35 @@ class RoomTasksRepository(
 ) : TasksRepository {
 
     private val taskDao = database.taskDao()
+    private val labelDao = database.labelDao()
+    private val projectDao = database.projectDao()
 
     override fun observeTasks(): Flow<List<Task>> =
-        taskDao.observeTasks().map { entities -> entities.map(TaskEntity::toModel) }
+        taskDao.observeTasks().map { rows -> rows.map(TaskWithLabels::toModel) }
 
     override suspend fun getTask(id: Long): Task? = withContext(ioDispatcher) {
-        taskDao.getTask(id)?.toModel()
+        database.withTransaction {
+            taskDao.getTask(id)?.let { it.toModel(taskDao.getLabelUuids(it.uuid)) }
+        }
     }
 
     override suspend fun insert(task: Task): Long = withContext(ioDispatcher) {
-        val time = now()
-        taskDao.insert(
-            task.copy(id = 0L).toEntity(
-                uuid = newUuid(),
-                createdAt = time,
-                completedAt = completedAt(saved = null, task.status, time),
-                updatedAt = time,
+        database.withTransaction {
+            val time = now()
+            val uuid = newUuid()
+            val projectUuid = projectInUse(task.projectUuid)
+            val id = taskDao.insert(
+                task.copy(id = 0L).toEntity(
+                    uuid = uuid,
+                    createdAt = time,
+                    completedAt = completedAt(saved = null, task.status, time),
+                    updatedAt = time,
+                    projectUuid = projectUuid,
+                )
             )
-        )
+            setLabels(uuid, projectUuid, task.labelUuids)
+            id
+        }
     }
 
     override suspend fun update(task: Task): Unit = withContext(ioDispatcher) {
@@ -110,15 +191,35 @@ class RoomTasksRepository(
         database.withTransaction {
             val saved = taskDao.getTask(task.id) ?: return@withTransaction
             val time = now()
+            val projectUuid = projectInUse(task.projectUuid)
             taskDao.update(
                 task.toEntity(
                     uuid = saved.uuid,
                     createdAt = saved.createdAt,
                     completedAt = completedAt(saved, task.status, time),
                     updatedAt = time,
+                    projectUuid = projectUuid,
                 )
             )
+            setLabels(saved.uuid, projectUuid, task.labelUuids)
         }
+    }
+
+    /** [projectUuid] while that project is in use, or null: a task never goes in a project that is gone. */
+    private suspend fun projectInUse(projectUuid: String?): String? =
+        projectUuid?.takeIf { projectDao.getProject(it) != null }
+
+    /**
+     * Gives the task [taskUuid] exactly those of [labelUuids] that are in use in
+     * its scope, the project [projectUuid]'s labels or the personal ones, at
+     * most [LABELS_PER_TASK_MAX], as AI Multi allows.
+     */
+    private suspend fun setLabels(taskUuid: String, projectUuid: String?, labelUuids: Set<String>) {
+        val inScope = labelDao.getLabelsInScope(projectUuid).mapTo(HashSet()) { it.uuid }
+        taskDao.clearLabels(taskUuid)
+        taskDao.insertLabels(
+            labelUuids.filter { it in inScope }.take(LABELS_PER_TASK_MAX).map { TaskLabelEntity(taskUuid, it) }
+        )
     }
 
     override suspend fun setStatus(id: Long, status: TaskStatus): Unit = withContext(ioDispatcher) {
@@ -138,7 +239,89 @@ class RoomTasksRepository(
     }
 
     override suspend fun purgeExpiredTrash(retentionMillis: Long): Unit = withContext(ioDispatcher) {
+        database.withTransaction {
+            val time = now()
+            taskDao.clearLabelsOfExpiredTrash(deletedBefore = time - retentionMillis)
+            taskDao.purgeTrash(deletedBefore = time - retentionMillis, time = time)
+        }
+    }
+
+    override fun observeLabels(): Flow<List<Label>> =
+        labelDao.observeLabels().map { rows -> rows.map(LabelEntity::toModel) }
+
+    override suspend fun createLabel(name: String, projectUuid: String?): Label = withContext(ioDispatcher) {
+        val clean = cleanLabelName(name) ?: throw NameRejectedException.labelName()
+        database.withTransaction {
+            check(projectUuid == null || projectDao.getProject(projectUuid) != null) { "No project $projectUuid" }
+            val scope = labelDao.getLabelsInScope(projectUuid)
+            rejectTakenName(scope, clean, renaming = null)
+            if (scope.size >= LABELS_PER_SCOPE_MAX) throw NameRejectedException.tooManyLabels()
+            val time = now()
+            val label = LabelEntity(
+                name = clean,
+                color = LabelColor.next(scope.map { it.color }).value,
+                projectUuid = projectUuid,
+                createdAt = time,
+                uuid = newUuid(),
+                updatedAt = time,
+            )
+            labelDao.insert(label)
+            label.toModel()
+        }
+    }
+
+    override suspend fun renameLabel(uuid: String, name: String): Unit = withContext(ioDispatcher) {
+        val clean = cleanLabelName(name) ?: throw NameRejectedException.labelName()
+        database.withTransaction {
+            val label = labelDao.getLabel(uuid) ?: return@withTransaction
+            rejectTakenName(labelDao.getLabelsInScope(label.projectUuid), clean, renaming = uuid)
+            labelDao.rename(uuid, clean, now())
+        }
+    }
+
+    /** Throws when a label in [scope], other than the one [renaming], is called [name] ignoring case. */
+    private fun rejectTakenName(scope: List<LabelEntity>, name: String, renaming: String?) {
+        scope.firstOrNull { it.uuid != renaming && labelNameKey(it.name) == labelNameKey(name) }
+            ?.let { throw NameRejectedException.taken(it.name) }
+    }
+
+    override suspend fun recolorLabel(uuid: String, color: LabelColor): Unit = withContext(ioDispatcher) {
+        labelDao.recolor(uuid, color.value, now())
+    }
+
+    override suspend fun deleteLabel(uuid: String): Unit = withContext(ioDispatcher) {
+        database.withTransaction {
+            labelDao.getLabel(uuid) ?: return@withTransaction
+            val time = now()
+            // The tasks that had it changed too, so sync sends them with the labels they have left.
+            taskDao.touchTasksWithLabel(uuid, time)
+            taskDao.removeLabelFromTasks(uuid)
+            labelDao.delete(uuid, time)
+        }
+    }
+
+    override fun observeProjects(): Flow<List<Project>> =
+        projectDao.observeProjects().map { rows -> rows.map(ProjectEntity::toModel) }
+
+    override suspend fun insertProject(project: Project): Project = withContext(ioDispatcher) {
+        val name = cleanProjectName(project.name) ?: throw NameRejectedException.projectName()
         val time = now()
-        taskDao.purgeTrash(deletedBefore = time - retentionMillis, time = time)
+        val entity = ProjectEntity(
+            name = name,
+            description = "",
+            color = project.color?.lowercase(Locale.ROOT),
+            status = project.status,
+            priority = TaskPriority.NONE,
+            createdAt = time,
+            uuid = newUuid(),
+            updatedAt = time,
+        )
+        projectDao.insert(entity)
+        entity.toModel()
+    }
+
+    override suspend fun updateProject(project: Project): Unit = withContext(ioDispatcher) {
+        val name = cleanProjectName(project.name) ?: throw NameRejectedException.projectName()
+        projectDao.update(project.uuid, name, project.color?.lowercase(Locale.ROOT), project.status.name, now())
     }
 }

@@ -158,21 +158,41 @@ when you come back.
 
 Tasks are shaped like AI Multi's: a title, a description, a status (`TODO`,
 `IN_PROGRESS`, `DONE`), a priority (`NONE` to `URGENT`), an optional due date
-with no time, and when each was created and completed. `TasksRepository`
-(`RoomTasksRepository` in the app, `FakeTasksRepository` in tests) owns them
-and their trash, and one ViewModel uses it:
+with no time, when each was created and completed, an optional project and
+labels. `TasksRepository` (`RoomTasksRepository` in the app,
+`FakeTasksRepository` in tests) owns them, their trash, and the labels and
+projects, and two ViewModels use it:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `TasksViewModel` | `TasksActivity`, which the home screen's Tasks button opens until the tabs (#758) | the list in its groups, the sheet that creates and edits a task, checking a task off or opening it again, moving it to the trash, and Undo |
+| `TasksViewModel` | `TasksActivity`, which the home screen's Tasks button opens until the tabs (#758) | the list in its groups, the Project and Labels filters, the sheet that creates and edits a task with its project and labels, checking a task off or opening it again, moving it to the trash, and Undo; and, through `TaskOrganizer`, creating, renaming, recoloring and deleting labels and creating projects from the sheet's pickers |
+| `ProjectsViewModel` | `ProjectsActivity`, which the task list's folder button opens until the menu (#758) | the projects by status with their open tasks, and the sheet that creates, renames, recolors, completes and archives a project |
+
+Labels and projects follow AI Multi's rules (#735). A `Label` has a name, a
+color from AI Multi's palette (`LabelColor`, stored as the hex value AI Multi
+stores) and a scope: personal, or one project's. A task carries only labels of
+its own scope, 20 at most, so moving it to another project drops the old
+project's labels; names are unique in a scope ignoring case, and a scope has at
+most 100 labels. A `Project` has a name, a color and a status, `ACTIVE`,
+`COMPLETED` or `ARCHIVED`; an archived project takes no new tasks, and projects
+have no trash. Tasks refer to their project and labels by uuid
+(`Task.projectUuid`, `Task.labelUuids`), so `Label` and `Project` carry their
+uuids, which only the repository makes. `task_labels` (`taskUuid`,
+`labelUuid`) is part of its task: it has no uuid or `updatedAt` of its own, and
+changing a task's labels, or deleting a label it has, sets the task's
+`updatedAt`. Deleting a label takes it off every task and leaves a tombstone.
+The sheet's pickers create labels and projects through the `TaskOrganizer`
+interface, so they are previewed without a ViewModel.
 
 How the list groups and describes tasks is plain code in
 `ui/tasks/TaskSections.kt`: `taskSections()` puts the open tasks in Overdue,
 Today, Upcoming and No due date, each by due date, then priority, Urgent first,
 then oldest first, and the done ones last, most recently done first;
 `dueLabel()` gives "3 days late", "Yesterday", "Today", "Tomorrow" or the date
-and what it means, and `rowDueLabel()` only the day once a task is done; and
-`taskDescription()` is what TalkBack reads for a row. The
+and what it means, and `rowDueLabel()` only the day once a task is done;
+`taskDescription()` is what TalkBack reads for a row; and `TaskListFilter`
+shows the tasks in any chosen project, where null stands for no project, with
+any chosen label, and drops the projects and labels that are gone. The
 repository decides `completedAt` as AI Multi does: now when a task becomes done,
 unchanged while it stays done, and cleared when it is open again. The sheet
 keeps what was typed in it when it is closed without saving, the new task's and
@@ -206,14 +226,15 @@ changed:
 
 Only the Room repositories write them, with their injected clock: a new row
 gets a new uuid, every write sets `updatedAt`, and a row's uuid is read back
-from the database, never taken from a model, since the models have none.
+from the database, never taken from a model. Only labels and projects carry
+their uuid in their models, because tasks refer to them by it.
 Migration 16 → 17 gave every existing row a uuid, and an `updatedAt` from the
 best time it had: when a note was last opened, when a trashed note or event was
 deleted, and otherwise the time of the migration.
 
 ### Deletes that sync: `deletedAt` and `purged`
 
-Notes, events, tasks, weekly goals and past weeks are never removed from the
+Notes, events, tasks, labels, weekly goals and past weeks are never removed from the
 database, so that a delete made on the phone can sync too: a removed row can't tell the
 server it is gone, and the next sync would bring it back. Two columns say what
 was deleted:
@@ -227,7 +248,7 @@ was deleted:
 * `purged` becomes true when a row is deleted for good: "Delete forever",
   "Empty trash", the 30-day purge, and deleting without the trash (a note whose
   title and text were emptied, a new event whose reminder couldn't be set, a
-  goal or a past week, which have no trash). The row is then a tombstone: it
+  label, a goal or a past week, which have no trash). The row is then a tombstone: it
   keeps its `uuid` and `deletedAt`, its `updatedAt` is when it became one, and
   its text and attachment link are cleared.
 
@@ -237,7 +258,8 @@ the row is in the same statement or transaction, so a note moved to the trash
 while its editor saves stays in the trash. Migration 17 → 18 moved
 `trashed_notes` and `trashed_events` into `notes` and `events`, with their
 uuids and the time each was deleted, and dropped them. Migration 18 → 19 added
-the `tasks` table, which has these columns from the start. Tombstones stay
+the `tasks` table, which has these columns from the start, and 19 → 20 the
+`labels` and `projects` tables, which have them too, and `tasks.projectUuid`. Tombstones stay
 until sync (#741) has sent them to AI Multi.
 
 ### Wiring — `ServiceLocator`
@@ -267,14 +289,17 @@ receivers and the widget all go through a repository.
 | `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, a year either side of today; adding a goal; error messages |
-| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages |
-| `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, and what TalkBack reads for a row |
+| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected |
+| `ProjectsViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the projects by status with their open tasks, creating a project in the next palette color, a name needed to save, renaming, recoloring, completing and archiving, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, error messages |
+| `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, what TalkBack reads for a row with its project and labels, what the filters match and say, the label groups and the projects by status |
+| `LabelsAndProjectsTest` | pure JVM | AI Multi's rules for label and project names, which names are the same label, and which palette color comes next |
 | `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the 30-day purge into tombstones that nothing shows or brings back |
+| `RoomTaskLabelsAndProjectsTest` | Robolectric + in-memory Room | labels in their scope with a uuid and the next palette color, names cleaned, unique in a scope ignoring case and free again once deleted, at most 100 per scope, a task given only the labels in use in its scope and at most one project in use, project and labels kept through the trash, deleting a label taking it off every task and marking them changed, projects saved, renamed, recolored, completed and archived |
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

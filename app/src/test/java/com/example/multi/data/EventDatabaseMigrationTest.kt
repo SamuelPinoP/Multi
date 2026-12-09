@@ -166,6 +166,19 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate19To20_addsEmptyLabelsAndProjects_andPutsEveryTaskInNoProject() {
+        helper.createDatabase(TEST_DB, 19).use { db -> insertRows(db, version19Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 20, true, EventDatabase.MIGRATION_19_20).use { db ->
+            assertRowsUnchanged(db, version19Rows)
+            assertEquals(listOf(listOf<Any?>(null), listOf<Any?>(null)), db.query("SELECT projectUuid FROM tasks ORDER BY id").toRows())
+            for (table in listOf("labels", "task_labels", "projects")) {
+                assertEquals(table, emptyList<List<Any?>>(), db.query("SELECT * FROM $table").toRows())
+            }
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -198,6 +211,8 @@ class EventDatabaseMigrationTest {
                 val completion = database.dailyCompletionDao().getCompletionsForDate("2026-11-30").single()
                 assertEquals(3L to goal.uuid, completion.goalId to completion.goalUuid)
                 assertTrue(database.taskDao().observeTasks().first().isEmpty())
+                assertTrue(database.labelDao().observeLabels().first().isEmpty())
+                assertTrue(database.projectDao().observeProjects().first().isEmpty())
             }
         } finally {
             database.close()
@@ -389,6 +404,25 @@ class EventDatabaseMigrationTest {
                 "deletedAt" to 1_700_000_300_000L, "purged" to 1L,
             ),
         )
+
+    /**
+     * Version 19's rows: version 18's, and two tasks with every column set, one
+     * open and one done and in the trash.
+     */
+    private val version19Rows = version18Rows + listOf(
+        Row(
+            "tasks", "id" to 1L, "title" to "Pay the electricity bill", "description" to "Before the 10th",
+            "status" to "IN_PROGRESS", "priority" to "URGENT", "dueDate" to "2026-12-10", "completedAt" to null,
+            "createdAt" to 1_700_000_500_000L, "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d13",
+            "updatedAt" to 1_700_000_600_000L, "deletedAt" to null, "purged" to 0L,
+        ),
+        Row(
+            "tasks", "id" to 2L, "title" to "Buy groceries", "description" to "", "status" to "DONE",
+            "priority" to "NONE", "dueDate" to null, "completedAt" to 1_700_000_700_000L,
+            "createdAt" to 1_700_000_550_000L, "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d14",
+            "updatedAt" to 1_700_000_800_000L, "deletedAt" to 1_700_000_800_000L, "purged" to 0L,
+        ),
+    )
 
     private fun insertRows(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.forEach { row ->

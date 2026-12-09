@@ -1,0 +1,30 @@
+package com.example.multi
+
+/**
+ * A project, shaped like AI Multi's `Project` so that sync can map one to the
+ * other: a [name], a [color] from the label palette ([LabelColor]) and a
+ * [status]. A task is in at most one project.
+ *
+ * AI Multi's projects also have a description and a priority. The database
+ * keeps both for sync, and the phone doesn't edit them yet.
+ *
+ * @property uuid the project's permanent ID, by which its tasks and labels
+ *   refer to it. The repository gives it when the project is created and never
+ *   changes it.
+ * @property color the value AI Multi stores, such as `#0f9488`, or null for none, as AI Multi allows.
+ */
+data class Project(
+    val uuid: String,
+    val name: String,
+    val color: String?,
+    val status: ProjectStatus = ProjectStatus.ACTIVE,
+)
+
+/** Where a project is, with AI Multi's names, which the database stores as they are. */
+enum class ProjectStatus { ACTIVE, COMPLETED, ARCHIVED }
+
+/** The longest name a project can have, as on AI Multi. */
+const val PROJECT_NAME_MAX = 120
+
+/** The [name] a project is saved with: trimmed, and null when that's empty or longer than [PROJECT_NAME_MAX]. */
+fun cleanProjectName(name: String): String? = name.trim().takeIf { it.isNotEmpty() && it.length <= PROJECT_NAME_MAX }

@@ -2,6 +2,7 @@ package com.example.multi.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.example.multi.LabelColor
 
 /**
  * Multi's colors: AI Multi's teal tokens from its `globals.css`, unchanged, as
@@ -59,6 +60,12 @@ data class MultiColors(
     val successInk: Color,
     /** Behind sheets and the menu. */
     val scrim: Color,
+    /**
+     * How each label and project color shows, as DESIGN.md's Label colors table
+     * lists them: AI Multi's own color in light, and a lighter shade of it in
+     * dark, so a dot meets 3:1 on [surface] and [raised] in both.
+     */
+    val labelTones: Map<LabelColor, Color>,
 )
 
 internal val LightMultiColors = MultiColors(
@@ -84,6 +91,16 @@ internal val LightMultiColors = MultiColors(
     successSoft = Color(0xFFD9EDDF),
     successInk = Color(0xFFFFFFFF),
     scrim = Color(0xFF101A19).copy(alpha = 0.42f),
+    labelTones = mapOf(
+        LabelColor.TEAL to Color(0xFF0F9488),
+        LabelColor.BLUE to Color(0xFF2563EB),
+        LabelColor.VIOLET to Color(0xFF7C3AED),
+        LabelColor.PINK to Color(0xFFDB2777),
+        LabelColor.RED to Color(0xFFE11D48),
+        LabelColor.AMBER to Color(0xFFD97706),
+        LabelColor.GREEN to Color(0xFF65A30D),
+        LabelColor.SLATE to Color(0xFF64748B),
+    ),
 )
 
 internal val DarkMultiColors = MultiColors(
@@ -109,6 +126,16 @@ internal val DarkMultiColors = MultiColors(
     successSoft = Color(0xFF163020),
     successInk = Color(0xFF0B2414),
     scrim = Color(0xFF000000).copy(alpha = 0.60f),
+    labelTones = mapOf(
+        LabelColor.TEAL to Color(0xFF2DD4BF),
+        LabelColor.BLUE to Color(0xFF60A5FA),
+        LabelColor.VIOLET to Color(0xFFA78BFA),
+        LabelColor.PINK to Color(0xFFF472B6),
+        LabelColor.RED to Color(0xFFFB7185),
+        LabelColor.AMBER to Color(0xFFFBBF24),
+        LabelColor.GREEN to Color(0xFFA3E635),
+        LabelColor.SLATE to Color(0xFF94A3B8),
+    ),
 )
 
 /* ----------------------------------------------------------------------------

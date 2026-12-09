@@ -1,23 +1,37 @@
 package com.example.multi.testutil
 
+import com.example.multi.LABELS_PER_SCOPE_MAX
+import com.example.multi.LABELS_PER_TASK_MAX
+import com.example.multi.Label
+import com.example.multi.LabelColor
+import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskStatus
+import com.example.multi.cleanLabelName
+import com.example.multi.cleanProjectName
+import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
+import com.example.multi.labelNameKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 /**
  * In-memory [TasksRepository] for fast, deterministic unit tests. Like Room, it
  * writes when a task was created and completed with its own clock, keeps a task
- * in the trash with its ID, and leaves a task that is no longer where a write
- * expects it as it is.
+ * in the trash with its ID, leaves a task that is no longer where a write
+ * expects it as it is, and keeps a task's project and labels as Room does:
+ * a project in use, and the labels in use in the task's scope. New labels and
+ * projects get the uuids `label-1`, `project-1` and so on.
  */
 class FakeTasksRepository(
     initial: List<Task> = emptyList(),
     private val now: () -> Long = { 0L },
+    labels: List<Label> = emptyList(),
+    projects: List<Project> = emptyList(),
 ) : TasksRepository {
 
     /** A task in the trash, as Room keeps it, and when it was deleted. */
@@ -25,10 +39,15 @@ class FakeTasksRepository(
 
     private val tasks = MutableStateFlow(initial)
     private val trash = MutableStateFlow<List<Trashed>>(emptyList())
+    private val labels = MutableStateFlow(labels)
+    private val projects = MutableStateFlow(projects)
     private var nextId = (initial.maxOfOrNull { it.id } ?: 0L) + 1
+    private var nextUuid = 1
 
     val currentTasks: List<Task> get() = tasks.value
     val currentTrash: List<Trashed> get() = trash.value
+    val currentLabels: List<Label> get() = labels.value
+    val currentProjects: List<Project> get() = projects.value
 
     var purgeCallCount = 0
         private set
@@ -53,7 +72,7 @@ class FakeTasksRepository(
         write()
         val id = nextId++
         val time = now()
-        tasks.value = tasks.value + task.copy(
+        tasks.value = tasks.value + organized(task).copy(
             id = id,
             createdAt = time,
             completedAt = if (task.isDone) time else null,
@@ -67,7 +86,7 @@ class FakeTasksRepository(
             if (saved.id != task.id) {
                 saved
             } else {
-                task.copy(createdAt = saved.createdAt, completedAt = completedAt(saved, task.status))
+                organized(task).copy(createdAt = saved.createdAt, completedAt = completedAt(saved, task.status))
             }
         }
     }
@@ -97,6 +116,72 @@ class FakeTasksRepository(
         purgeCallCount++
         delay(1)
         trash.value = trash.value.filter { it.deleted >= now() - retentionMillis }
+    }
+
+    override fun observeLabels(): Flow<List<Label>> =
+        labels.map { all -> all.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) }
+
+    override suspend fun createLabel(name: String, projectUuid: String?): Label {
+        write()
+        val clean = cleanLabelName(name) ?: throw NameRejectedException.labelName()
+        val scope = labels.value.filter { it.projectUuid == projectUuid }
+        rejectTakenName(scope, clean, renaming = null)
+        if (scope.size >= LABELS_PER_SCOPE_MAX) throw NameRejectedException.tooManyLabels()
+        val label = Label("label-${nextUuid++}", clean, LabelColor.next(scope.map { it.color }).value, projectUuid)
+        labels.value = labels.value + label
+        return label
+    }
+
+    override suspend fun renameLabel(uuid: String, name: String) {
+        write()
+        val clean = cleanLabelName(name) ?: throw NameRejectedException.labelName()
+        val label = labels.value.firstOrNull { it.uuid == uuid } ?: return
+        rejectTakenName(labels.value.filter { it.projectUuid == label.projectUuid }, clean, renaming = uuid)
+        labels.value = labels.value.map { if (it.uuid == uuid) it.copy(name = clean) else it }
+    }
+
+    override suspend fun recolorLabel(uuid: String, color: LabelColor) {
+        write()
+        labels.value = labels.value.map { if (it.uuid == uuid) it.copy(color = color.value) else it }
+    }
+
+    override suspend fun deleteLabel(uuid: String) {
+        write()
+        labels.value = labels.value.filterNot { it.uuid == uuid }
+        tasks.value = tasks.value.map { it.copy(labelUuids = it.labelUuids - uuid) }
+        trash.value = trash.value.map { it.copy(task = it.task.copy(labelUuids = it.task.labelUuids - uuid)) }
+    }
+
+    override fun observeProjects(): Flow<List<Project>> =
+        projects.map { all -> all.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) }
+
+    override suspend fun insertProject(project: Project): Project {
+        write()
+        val name = cleanProjectName(project.name) ?: throw NameRejectedException.projectName()
+        val saved = project.copy(uuid = "project-${nextUuid++}", name = name)
+        projects.value = projects.value + saved
+        return saved
+    }
+
+    override suspend fun updateProject(project: Project) {
+        write()
+        val name = cleanProjectName(project.name) ?: throw NameRejectedException.projectName()
+        projects.value = projects.value.map { if (it.uuid == project.uuid) project.copy(name = name) else it }
+    }
+
+    /** [task] with its project only while that is in use, and only those labels in use in its scope, as Room keeps them. */
+    private fun organized(task: Task): Task {
+        val projectUuid = task.projectUuid?.takeIf { uuid -> projects.value.any { it.uuid == uuid } }
+        val inScope = labels.value.filter { it.projectUuid == projectUuid }.map { it.uuid }.toSet()
+        return task.copy(
+            projectUuid = projectUuid,
+            labelUuids = task.labelUuids.filter { it in inScope }.take(LABELS_PER_TASK_MAX).toSet(),
+        )
+    }
+
+    private fun rejectTakenName(scope: List<Label>, name: String, renaming: String?) {
+        scope.firstOrNull { it.uuid != renaming && labelNameKey(it.name) == labelNameKey(name) }
+            ?.let { throw NameRejectedException.taken(it.name) }
     }
 
     private fun completedAt(saved: Task, status: TaskStatus): Long? = when {
