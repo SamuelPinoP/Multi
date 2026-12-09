@@ -173,8 +173,8 @@ Motion uses the tokens in `Motion.kt`.
 | **List row** | At least 56 dp. It has a 22 dp check ring (`muted`, or `danger` when overdue), the title and a second line in which the due date takes its meaning's color, with an optional priority badge on the right. Dividers start where the text does. |
 | **Event row** | A 62 dp column on the left shows the start time, "All day", or "Due" for tasks. Beside it is a card with a 4 dp `accent` bar on its left edge, showing the title, then the reminder (with a bell), the repeat and the place. Tasks shown on the calendar get a `line` bar and a check ring instead. |
 | **Chip** (`Pill`) | 24 dp tall with 8 dp corners and 12 sp text. Neutral chips have a `line` border; a linked event is `accent-soft`; warnings are `warning-soft`. A tappable chip has a 48 dp target. |
-| **Property chip** | 38 dp with 12 dp corners: an icon and a value, such as the due date, priority or status. A set value shows its icon in `accent`, and a tap opens its picker. |
-| **Segmented control** | A `sunken` track. The selected segment is `surface` with bold `ink` text; the others are `muted`. |
+| **Property chip** (`PropertyChip`) | 38 dp with 12 dp corners: an icon and a value, such as the due date, priority or status. A set value shows its icon in `accent`, and a tap opens its picker. |
+| **Segmented control** (`SegmentedControl`) | A `sunken` track. The selected segment is `surface` with bold `ink` text; the others are `muted`. |
 | **Calendar day** | A circle, 38 dp in the week strip and 34 dp in the month. The selected day is filled with `accent`; today has an `accent` ring. Dots under the day: a filled `accent` dot for an event, a `muted` ring for a task, and a filled `success` dot for a goal done. |
 | **Day chip** | A 40 dp circle for each day of a goal's week: `success` when done, `danger-soft` when missed, an `accent` ring for today, and `sunken` for days still to come. |
 | **Toggle** | Material 3's switch, in these colors. |

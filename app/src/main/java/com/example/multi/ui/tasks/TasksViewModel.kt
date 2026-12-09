@@ -54,6 +54,9 @@ sealed interface TasksMessage {
     /** [taskId] went to the trash; Undo brings it back. */
     data class MovedToTrash(val taskId: Long) : TasksMessage
 
+    /** Discard threw away [draft]; Undo opens its sheet again with it. */
+    data class DraftDiscarded(val draft: TaskDraft) : TasksMessage
+
     data class Error(val text: String) : TasksMessage
 }
 
@@ -79,7 +82,7 @@ data class TasksUiState(
  *
  * A sheet closed without saving keeps what was typed in it, the new task's and
  * each task's apart, so it comes back when that sheet opens again while the
- * screen is open. Only Discard throws it away.
+ * screen is open. Only Discard throws it away, and its Undo brings it back.
  *
  * @param clock injected, so tests choose the day.
  */
@@ -137,12 +140,22 @@ class TasksViewModel(
         editor.value = null
     }
 
-    /** Closes the sheet and throws away what was typed in it. */
+    /** Closes the sheet and throws away what was typed in it, with Undo when that was anything. */
     fun discardEditor() {
         val draft = editor.value ?: return
         keptDrafts.remove(draft.taskId)
         editor.value = null
+        if (draft != savedDraft(draft.taskId)) message.value = TasksMessage.DraftDiscarded(draft)
     }
+
+    /** How [taskId]'s sheet opens with nothing typed in it: empty for a new task, or the task as saved. */
+    private fun savedDraft(taskId: Long?): TaskDraft? =
+        if (taskId == null) {
+            TaskDraft()
+        } else {
+            uiState.value.sections.firstNotNullOfOrNull { section -> section.tasks.find { it.id == taskId } }
+                ?.let(TaskDraft::of)
+        }
 
     /** Saves the open sheet, as a new task or as the task's edits, and closes it. */
     fun saveEditor() {
@@ -187,6 +200,11 @@ class TasksViewModel(
             is TasksMessage.Completed -> setStatus(message.taskId, message.previousStatus)
             is TasksMessage.MovedToTrash -> launchCatching("Couldn't bring the task back") {
                 repository.restore(message.taskId)
+            }
+            is TasksMessage.DraftDiscarded -> {
+                // Kept for its sheet, and shown at once unless another sheet is open.
+                keptDrafts[message.draft.taskId] = message.draft
+                if (editor.value == null) editor.value = message.draft
             }
             is TasksMessage.Error -> Unit
         }

@@ -176,9 +176,10 @@ and what it means, and `rowDueLabel()` only the day once a task is done; and
 repository decides `completedAt` as AI Multi does: now when a task becomes done,
 unchanged while it stays done, and cleared when it is open again. The sheet
 keeps what was typed in it when it is closed without saving, the new task's and
-each task's apart, while the screen is open; only Discard throws it away. A
-deleted task stays in the trash for 30 days, and the snackbar's Undo brings it
-back; the trash screen that lists tasks comes with #764.
+each task's apart, while the screen is open; only Discard throws it away, and
+its Undo brings it back. A deleted task stays in the trash for 30 days, and
+the snackbar's Undo brings it back; the trash screen that lists tasks comes
+with #764.
 
 ### Home screen
 
@@ -266,7 +267,7 @@ receivers and the widget all go through a repository.
 | `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, a year either side of today; adding a goal; error messages |
-| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps and Discard throws away, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages |
+| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages |
 | `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, and what TalkBack reads for a row |
 | `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the 30-day purge into tombstones that nothing shows or brings back |
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |

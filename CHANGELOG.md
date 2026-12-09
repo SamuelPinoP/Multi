@@ -36,9 +36,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   Tasks button opens the list in the new look: open tasks in Overdue, Today,
   Upcoming and No due date, each by due date and then priority, overdue ones
   marked in red, and the done ones folded at the bottom, with All, Active and
-  Done above. A sheet creates and edits a task; the ring checks it off, with
-  Undo, and a task moved to the trash can come back with Undo and stays there
-  for 30 days. TalkBack reads each task's title, due date, priority and status.
+  Done above. A sheet creates and edits a task, with Undo after Discard; the
+  ring checks it off, with Undo, and a task moved to the trash can come back
+  with Undo and stays there for 30 days. TalkBack reads each task's title, due
+  date, priority and status.
   Database version 19 adds the `tasks` table, with a `uuid`, `updatedAt`,
   `deletedAt` and `purged` from the start, and changes nothing else.
 

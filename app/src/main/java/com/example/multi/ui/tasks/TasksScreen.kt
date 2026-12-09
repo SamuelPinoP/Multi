@@ -112,6 +112,8 @@ fun TasksScreen(
                         snackbarHostState.showSnackbar("Task done", "Undo", duration = SnackbarDuration.Short)
                     is TasksMessage.MovedToTrash ->
                         snackbarHostState.showSnackbar("Task moved to the trash", "Undo", duration = SnackbarDuration.Long)
+                    is TasksMessage.DraftDiscarded ->
+                        snackbarHostState.showSnackbar("Draft discarded", "Undo", duration = SnackbarDuration.Short)
                     is TasksMessage.Error -> snackbarHostState.showSnackbar(message.text)
                 }
                 if (result == SnackbarResult.ActionPerformed) onUndo(message)

@@ -205,6 +205,41 @@ class TasksViewModelTest {
     }
 
     @Test
+    fun discard_offersUndo_thatOpensTheSheetAgainWithWhatWasTyped() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1)))
+        val viewModel = subscribedViewModel(repository)
+        val edited = TaskDraft.of(repository.currentTasks.single()).copy(title = "Task 1, renamed")
+
+        viewModel.openTask(repository.currentTasks.single())
+        viewModel.updateDraft(edited)
+        viewModel.discardEditor()
+        advanceUntilIdle()
+
+        assertNull(viewModel.state.editor)
+        assertEquals(TasksMessage.DraftDiscarded(edited), viewModel.state.message)
+
+        viewModel.undo(viewModel.state.message!!)
+        advanceUntilIdle()
+
+        assertEquals(edited, viewModel.state.editor)
+        assertEquals("Task 1", repository.currentTasks.single().title)
+    }
+
+    @Test
+    fun discard_withNothingTypedOrChanged_saysNothing() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1)))
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.newTask()
+        viewModel.discardEditor()
+        viewModel.openTask(repository.currentTasks.single())
+        viewModel.discardEditor()
+        advanceUntilIdle()
+
+        assertNull(viewModel.state.message)
+    }
+
+    @Test
     fun saving_aNewTask_startsTheNextNewTaskEmpty() = runTest(dispatcher) {
         val viewModel = subscribedViewModel(FakeTasksRepository())
 
