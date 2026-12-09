@@ -199,6 +199,8 @@ Motion uses the tokens in `Motion.kt`.
 | **Toggle** | Material 3's switch, in these colors. |
 | **Empty state** (`EmptyState`) | Centered: a 44 dp icon or the spark in `accent`, a 17.5 sp title, one line in `muted`, and at most one button. The AI sheet before anything is typed is one. |
 | **Snackbar** | Offers Undo after a task is checked off, an item goes to the trash, a draft is discarded or the AI bar is hidden. |
+| **Microphone button** (`MicrophoneButton`) | Speech to text ([#736](https://github.com/SamuelPinoP/Multi/issues/736)), in the note editor's top bar and the task sheet's header: a 48 dp icon button with a `muted` microphone. While it listens, the microphone is `accent-ink` on a 36 dp `accent` circle, and a tap stops it. It's hidden on phones that can't turn speech into text and for notes in the trash. The first tap says why in a dialog before Android asks for the microphone: "Multi listens only while the microphone button is on, and types what you say", with a note in `muted` that Android's speech service may send the audio to Google when the phone can't recognize its language by itself. Once Android won't ask again, a tap says how to allow it in Settings. |
+| **Listening panel** (`ListeningPanel`) | A `raised` box with a `line` border and 16 dp corners, at least 56 dp tall and 12 dp from the sides: above the keyboard in the note editor, and above the footer in a sheet. A 28 dp `accent` circle with the microphone, then "Listening…" in `muted` until words come, then the words in `ink`, the latest ones when there are many. After a problem, a `sunken` circle with a crossed-out microphone and what went wrong, for 5 seconds. |
 
 ## Where today's screens go
 
@@ -271,6 +273,7 @@ Each of today's 15 activities, and the piece of #754 that moves it.
 | A calendar day | For example, "Monday, December 7, 2 events, 1 task, selected" |
 | An event in the agenda | For example, "Team standup, 10:30 AM, reminder at 10:15 AM, every Monday" |
 | A day chip | For example, "Sunday, done" or "Monday, today, not done yet" |
+| The microphone button | "Speak to type", then "Stop listening" while it listens. TalkBack says "Listening" once the microphone is on, and reads a problem in the listening panel, but not the words, so it doesn't talk over the person. |
 
 **Font size:** layouts reflow up to 200%. Titles wrap and rows grow; the tab labels may be shortened, but they never overlap.
 

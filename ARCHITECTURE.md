@@ -201,6 +201,32 @@ its Undo brings it back. A deleted task stays in the trash for 30 days, and
 the snackbar's Undo brings it back; the trash screen that lists tasks comes
 with #764.
 
+### Speech to text
+
+The note editor and the task sheet turn speech into text with the recognizer
+Android already has, with no library, no server and no key (#736).
+`SpeechToText` (`AndroidSpeechToText` in the app, `FakeSpeechToText` in tests)
+listens once and reports, as a `Flow`, the microphone turning on, the words so
+far, and then what was said or why it failed. It tries the on-device
+recognizer first, from Android 12, then the phone's regular recognizer
+offline, then online, and moves on only when one can't take the phone's
+language or reach its service before it heard a word. It destroys the
+recognizers it tried only when listening ends: destroying one while the next
+connects to the same recognition service can disconnect the next one too.
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `DictationViewModel` | `NoteEditorActivity` and `TasksActivity`, one each | whether the phone can turn speech into text, and the listening state: idle, listening with the words so far, the text waiting for the editor, or what went wrong |
+
+The editors reach it through the `Dictation` interface, so the task sheet is
+tested without a ViewModel. What is said goes in at the cursor of the field
+last typed in, and how is plain code in `ui/voice/Dictation.kt`: `dictate()`
+puts the words in place of the selection, with spaces on either side and a
+capital where a sentence starts, and `microphoneStep()` decides whether a tap
+on the microphone listens, says why Multi wants it, or points to Settings.
+When the editor goes to the background, listening stops and what was heard
+goes in when it is back; closing the task sheet drops it.
+
 ### Home screen
 
 `MainActivity` gets `HomeViewModel`, which reads the Notes, Events and Weekly
@@ -268,8 +294,8 @@ A hand-rolled DI container. The app is small enough that Hilt/Dagger would add
 more build cost than value; the service locator still gives a single wiring
 point, and `setNotesRepository()`, `setEventsRepository()`,
 `setEventReminders()`, `setWeeklyGoalsRepository()`,
-`setWeeklyGoalsPreferences()` and `setTasksRepository()` seams for
-instrumentation tests. It is the only
+`setWeeklyGoalsPreferences()`, `setTasksRepository()` and `setSpeechToText()`
+seams for instrumentation tests. It is the only
 code that opens the database (`EventDatabase.getInstance()`): screens,
 receivers and the widget all go through a repository.
 
@@ -299,7 +325,11 @@ receivers and the widget all go through a repository.
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
+| `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
+| `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
+| `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; Android's error codes |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
+| `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, and closing the task sheet stops listening |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).
