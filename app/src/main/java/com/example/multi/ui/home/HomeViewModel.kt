@@ -8,6 +8,7 @@ import com.example.multi.Note
 import com.example.multi.WeeklyGoal
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.TasksRepository
 import com.example.multi.data.WeeklyGoalsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
@@ -103,13 +104,14 @@ fun summarizeGoals(goals: List<WeeklyGoal>): GoalsSummary {
 /**
  * Owns the home screen's data: the number of notes, the events today and this
  * week, and this week's goals for the medallion, and the last opened note for
- * the Notes button. When the app starts, it drops what has been in the notes
- * and events trash for over 30 days.
+ * the Notes button. When the app starts, it drops what has been in the notes,
+ * events and tasks trash for over 30 days.
  */
 class HomeViewModel(
     private val notesRepository: NotesRepository,
     private val eventsRepository: EventsRepository,
     weeklyGoalsRepository: WeeklyGoalsRepository,
+    private val tasksRepository: TasksRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
 
@@ -134,6 +136,7 @@ class HomeViewModel(
         viewModelScope.launch {
             runCatching { notesRepository.purgeExpiredTrash() }
             runCatching { eventsRepository.purgeExpiredTrash() }
+            runCatching { tasksRepository.purgeExpiredTrash() }
         }
     }
 
@@ -155,6 +158,7 @@ class HomeViewModel(
             notesRepository: NotesRepository,
             eventsRepository: EventsRepository,
             weeklyGoalsRepository: WeeklyGoalsRepository,
+            tasksRepository: TasksRepository,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -162,7 +166,7 @@ class HomeViewModel(
                     require(modelClass.isAssignableFrom(HomeViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return HomeViewModel(notesRepository, eventsRepository, weeklyGoalsRepository) as T
+                    return HomeViewModel(notesRepository, eventsRepository, weeklyGoalsRepository, tasksRepository) as T
                 }
             }
     }

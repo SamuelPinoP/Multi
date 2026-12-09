@@ -2,11 +2,13 @@ package com.example.multi.ui.home
 
 import com.example.multi.Event
 import com.example.multi.Note
+import com.example.multi.Task
 import com.example.multi.TrashedEvent
 import com.example.multi.TrashedNote
 import com.example.multi.WeeklyGoal
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
+import com.example.multi.testutil.FakeTasksRepository
 import com.example.multi.testutil.FakeWeeklyGoalsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,7 +63,7 @@ class HomeViewModelTest {
             )
         )
         val goals = FakeWeeklyGoalsRepository(listOf(goal(1, 3, "CC-----"), goal(2, 2, "CCC----")))
-        val viewModel = HomeViewModel(notes, events, goals, clock)
+        val viewModel = HomeViewModel(notes, events, goals, FakeTasksRepository(), clock)
 
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
@@ -81,7 +83,7 @@ class HomeViewModelTest {
     fun uiState_followsChangesMadeOnOtherScreens() = runTest(dispatcher) {
         val notes = FakeNotesRepository()
         val events = FakeEventsRepository()
-        val viewModel = HomeViewModel(notes, events, FakeWeeklyGoalsRepository(), clock)
+        val viewModel = HomeViewModel(notes, events, FakeWeeklyGoalsRepository(), FakeTasksRepository(), clock)
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
 
@@ -98,7 +100,7 @@ class HomeViewModelTest {
         val notes = FakeNotesRepository(listOf(note(1))).apply { failObserve = true }
         val events = FakeEventsRepository(listOf(event(1, "2026-12-08")))
         val goals = FakeWeeklyGoalsRepository(listOf(goal(1, 2, "C------"))).apply { failObserve = true }
-        val viewModel = HomeViewModel(notes, events, goals, clock)
+        val viewModel = HomeViewModel(notes, events, goals, FakeTasksRepository(), clock)
 
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
@@ -110,7 +112,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun opening_dropsWhatHasBeenInTheNotesAndEventsTrashForOver30Days() = runTest(dispatcher) {
+    fun opening_dropsWhatHasBeenInTheNotesEventsAndTasksTrashForOver30Days() = runTest(dispatcher) {
         val notes = FakeNotesRepository(
             initialTrash = listOf(
                 TrashedNote(id = 1, header = "old", content = "", created = 0, deleted = now - 31 * day),
@@ -126,21 +128,30 @@ class HomeViewModelTest {
             now = { now },
         )
 
-        HomeViewModel(notes, events, FakeWeeklyGoalsRepository(), clock)
+        var time = now - 31 * day
+        val tasks = FakeTasksRepository(listOf(Task(id = 1, title = "old"), Task(id = 2, title = "recent")), now = { time })
+        tasks.moveToTrash(1)
+        time = now - day
+        tasks.moveToTrash(2)
+        time = now
+
+        HomeViewModel(notes, events, FakeWeeklyGoalsRepository(), tasks, clock)
         advanceUntilIdle()
 
         assertEquals(listOf(2L), notes.currentTrash.map { it.id })
         assertEquals(listOf(2L), events.currentTrash.map { it.id })
+        assertEquals(listOf(2L), tasks.currentTrash.map { it.task.id })
     }
 
     @Test
     fun lastOpenedNote_isTheFirstNote_orNoneWithoutNotes() = runTest(dispatcher) {
         // The repository lists the most recently opened note first.
         val withNotes = HomeViewModel(
-            FakeNotesRepository(listOf(note(2), note(1))), FakeEventsRepository(), FakeWeeklyGoalsRepository(), clock,
+            FakeNotesRepository(listOf(note(2), note(1))), FakeEventsRepository(), FakeWeeklyGoalsRepository(),
+            FakeTasksRepository(), clock,
         )
         val withoutNotes = HomeViewModel(
-            FakeNotesRepository(), FakeEventsRepository(), FakeWeeklyGoalsRepository(), clock,
+            FakeNotesRepository(), FakeEventsRepository(), FakeWeeklyGoalsRepository(), FakeTasksRepository(), clock,
         )
 
         assertEquals(note(2), withNotes.lastOpenedNote())

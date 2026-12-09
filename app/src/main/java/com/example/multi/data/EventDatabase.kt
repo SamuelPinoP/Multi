@@ -18,11 +18,15 @@ import com.example.multi.DailyCompletionDao
 import com.example.multi.DailyCompletionEntity
 import com.example.multi.Event
 import com.example.multi.Note
+import com.example.multi.Task
+import com.example.multi.TaskPriority
+import com.example.multi.TaskStatus
 import com.example.multi.TrashedNote
 import com.example.multi.TrashedEvent
 import com.example.multi.WeeklyGoal
 import com.example.multi.WeeklyGoalRecord
 import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
 import java.util.UUID
 
 /*
@@ -38,11 +42,12 @@ import java.util.UUID
  * repository's clock, every write sets `updatedAt` again, and a row's uuid is
  * always read back from the database, never taken from a model.
  *
- * Notes, events, goals and past weeks are never removed, so that a delete can
- * sync too. Two more columns say what was deleted:
+ * Notes, events, tasks, goals and past weeks are never removed, so that a
+ * delete can sync too. Two more columns say what was deleted:
  *
  * - `deletedAt`: null while the row is in use, and when it was deleted once it
- *   is. A deleted note or event is in the trash, from which it can come back.
+ *   is. A deleted note, event or task is in the trash, from which it can come
+ *   back.
  * - `purged`: true once the row is deleted for good, by "Delete forever",
  *   "Empty trash", the 30-day purge, or deleting it without the trash. The row
  *   is then a tombstone: it keeps its `uuid` and `deletedAt`, its `updatedAt`
@@ -73,6 +78,10 @@ private const val EVENT_TOMBSTONE = "title = '', description = '', date = NULL, 
 
 /** Makes a goal or a past week a tombstone: clears its name. */
 private const val GOAL_TOMBSTONE = "header = '', purged = 1"
+
+/** Makes a task a tombstone: clears its text and due date, and sets its status and priority back. */
+private const val TASK_TOMBSTONE = "title = '', description = '', status = 'TODO', priority = 'NONE', " +
+    "dueDate = NULL, completedAt = NULL, purged = 1"
 
 @Entity(tableName = "events", indices = [Index(value = ["uuid"], unique = true)])
 data class EventEntity(
@@ -131,6 +140,27 @@ data class NoteEntity(
     val scroll: Int = 0,
     val cursor: Int = 0,
     val attachmentUri: String? = null,
+    val uuid: String,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
+)
+
+/**
+ * A task. [status] and [priority] are stored with AI Multi's names (`TODO`,
+ * `IN_PROGRESS`, `DONE`; `NONE` to `URGENT`), [dueDate] as `yyyy-MM-dd`, and
+ * [completedAt] and [createdAt] in UTC epoch milliseconds.
+ */
+@Entity(tableName = "tasks", indices = [Index(value = ["uuid"], unique = true)])
+data class TaskEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val description: String,
+    val status: TaskStatus,
+    val priority: TaskPriority,
+    val dueDate: String?,
+    val completedAt: Long?,
+    val createdAt: Long,
     val uuid: String,
     val updatedAt: Long,
     val deletedAt: Long? = null,
@@ -263,13 +293,43 @@ interface NoteDao {
     suspend fun purgeTrash(deletedBefore: Long, time: Long)
 }
 
+@Dao
+interface TaskDao {
+    /** The tasks in use, in no particular order: the list sorts them. */
+    @Query("SELECT * FROM tasks WHERE $NOT_DELETED")
+    fun observeTasks(): Flow<List<TaskEntity>>
+
+    /** The task with this [id], or null if there is none or it is deleted. */
+    @Query("SELECT * FROM tasks WHERE id = :id AND $NOT_DELETED")
+    suspend fun getTask(id: Long): TaskEntity?
+
+    @Insert
+    suspend fun insert(task: TaskEntity): Long
+
+    @Update
+    suspend fun update(task: TaskEntity)
+
+    /** Moves the task [id] to the trash at [time]. A task already deleted stays as it is. */
+    @Query("UPDATE tasks SET deletedAt = :time, updatedAt = :time WHERE id = :id AND $NOT_DELETED")
+    suspend fun moveToTrash(id: Long, time: Long)
+
+    /** Takes the task [id] out of the trash. A task no longer in the trash stays as it is. */
+    @Query("UPDATE tasks SET deletedAt = NULL, updatedAt = :time WHERE id = :id AND $IN_TRASH")
+    suspend fun restore(id: Long, time: Long)
+
+    /** Deletes for good every task in the trash that was deleted before [deletedBefore]. */
+    @Query("UPDATE tasks SET $TASK_TOMBSTONE, updatedAt = :time WHERE $IN_TRASH AND deletedAt < :deletedBefore")
+    suspend fun purgeTrash(deletedBefore: Long, time: Long)
+}
+
 @Database(
     entities = [
         EventEntity::class,
         WeeklyGoalEntity::class,
         WeeklyGoalRecordEntity::class,
         NoteEntity::class,
-        DailyCompletionEntity::class
+        DailyCompletionEntity::class,
+        TaskEntity::class,
     ],
     version = EventDatabase.LATEST_VERSION
 )
@@ -279,6 +339,7 @@ abstract class EventDatabase : RoomDatabase() {
     abstract fun weeklyGoalRecordDao(): WeeklyGoalRecordDao
     abstract fun noteDao(): NoteDao
     abstract fun dailyCompletionDao(): DailyCompletionDao
+    abstract fun taskDao(): TaskDao
 
     companion object {
         /**
@@ -286,7 +347,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 18
+        const val LATEST_VERSION = 19
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -306,8 +367,23 @@ abstract class EventDatabase : RoomDatabase() {
 
         internal val MIGRATION_17_18: Migration = Migration17To18()
 
+        /** Version 19 adds the `tasks` table, empty, and changes nothing else. */
+        internal val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`title` TEXT NOT NULL, `description` TEXT NOT NULL, `status` TEXT NOT NULL, " +
+                        "`priority` TEXT NOT NULL, `dueDate` TEXT, `completedAt` INTEGER, `createdAt` INTEGER NOT NULL, " +
+                        "`uuid` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `deletedAt` INTEGER, " +
+                        "`purged` INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tasks_uuid` ON `tasks` (`uuid`)")
+            }
+        }
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
-        internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+        internal val ALL_MIGRATIONS: Array<Migration> =
+            arrayOf(MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
 
         fun getInstance(context: Context): EventDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -481,4 +557,32 @@ fun Note.toEntity(uuid: String, updatedAt: Long, deletedAt: Long? = null) =
 /** This note in the trash. Only for rows in the trash, which always have a `deletedAt`. */
 fun NoteEntity.toTrashedNote() = TrashedNote(
     id, header, content, created, deleted = checkNotNull(deletedAt) { "Note $id isn't deleted" }, attachmentUri,
+)
+
+fun TaskEntity.toModel() = Task(
+    id = id,
+    title = title,
+    description = description,
+    status = status,
+    priority = priority,
+    dueDate = dueDate?.let(LocalDate::parse),
+    completedAt = completedAt,
+    createdAt = createdAt,
+)
+
+/**
+ * The row for this task, with the [uuid], [createdAt], [completedAt] and
+ * [updatedAt] its repository gives it.
+ */
+fun Task.toEntity(uuid: String, createdAt: Long, completedAt: Long?, updatedAt: Long) = TaskEntity(
+    id = id,
+    title = title,
+    description = description,
+    status = status,
+    priority = priority,
+    dueDate = dueDate?.toString(),
+    completedAt = completedAt,
+    createdAt = createdAt,
+    uuid = uuid,
+    updatedAt = updatedAt,
 )

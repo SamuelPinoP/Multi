@@ -156,6 +156,16 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate18To19_addsAnEmptyTasksTable_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 18).use { db -> insertRows(db, version18Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 19, true, EventDatabase.MIGRATION_18_19).use { db ->
+            assertRowsUnchanged(db, version18Rows)
+            assertEquals(emptyList<List<Any?>>(), db.query("SELECT * FROM tasks").toRows())
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -187,6 +197,7 @@ class EventDatabaseMigrationTest {
                 assertEquals("Cancelled trip", database.eventDao().observeTrash().first().single().title)
                 val completion = database.dailyCompletionDao().getCompletionsForDate("2026-11-30").single()
                 assertEquals(3L to goal.uuid, completion.goalId to completion.goalUuid)
+                assertTrue(database.taskDao().observeTasks().first().isEmpty())
             }
         } finally {
             database.close()
@@ -355,6 +366,29 @@ class EventDatabaseMigrationTest {
             "goalUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d08",
         ),
     )
+
+    /**
+     * Version 18's rows: version 17's notes, events, goals, past weeks and day
+     * done, the ones that can be deleted not deleted, with a note in the trash
+     * and an event deleted for good, a tombstone.
+     */
+    private val version18Rows = version17Rows
+        .filter { it.table !in setOf("trashed_notes", "trashed_events") }
+        .map { row -> if (row.table == "daily_completions") row else row.with("deletedAt" to null).with("purged" to 0L) } +
+        listOf(
+            Row(
+                "notes", "id" to 9L, "header" to "Old draft", "content" to "Not needed",
+                "created" to 1_690_000_000_000L, "lastOpened" to 1_700_000_200_000L, "scroll" to 0L, "cursor" to 0L,
+                "attachmentUri" to null, "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d11",
+                "updatedAt" to 1_700_000_200_000L, "deletedAt" to 1_700_000_200_000L, "purged" to 0L,
+            ),
+            Row(
+                "events", "id" to 6L, "title" to "", "description" to "", "date" to null, "address" to null,
+                "notificationHour" to null, "notificationMinute" to null, "notificationEnabled" to 0L,
+                "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d12", "updatedAt" to 1_700_000_400_000L,
+                "deletedAt" to 1_700_000_300_000L, "purged" to 1L,
+            ),
+        )
 
     private fun insertRows(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.forEach { row ->
