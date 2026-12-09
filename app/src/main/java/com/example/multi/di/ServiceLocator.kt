@@ -2,6 +2,7 @@ package com.example.multi.di
 
 import android.content.Context
 import com.example.multi.data.AlarmEventReminders
+import com.example.multi.data.AndroidSpeechToText
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.EventReminders
 import com.example.multi.data.EventsRepository
@@ -11,6 +12,7 @@ import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.data.SharedWeeklyGoalsPreferences
+import com.example.multi.data.SpeechToText
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
@@ -22,8 +24,9 @@ import com.example.multi.data.WeeklyGoalsRepository
  * benefit of a DI framework — a single wiring point and swappable
  * implementations in tests — without the Hilt/Dagger build cost. Overrides
  * (see [setNotesRepository], [setEventsRepository], [setEventReminders],
- * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences] and
- * [setTasksRepository]) let instrumentation tests substitute fakes.
+ * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences],
+ * [setTasksRepository] and [setSpeechToText]) let instrumentation tests
+ * substitute fakes.
  */
 object ServiceLocator {
 
@@ -56,6 +59,9 @@ object ServiceLocator {
 
     @Volatile
     private var tasksRepositoryInstance: TasksRepository? = null
+
+    @Volatile
+    private var speechToTextOverride: SpeechToText? = null
 
     fun provideNotesRepository(context: Context): NotesRepository {
         notesRepositoryOverride?.let { return it }
@@ -107,6 +113,10 @@ object ServiceLocator {
         }
     }
 
+    /** Android's speech recognition, one per screen that listens, since each stops only its own. */
+    fun provideSpeechToText(context: Context): SpeechToText =
+        speechToTextOverride ?: AndroidSpeechToText(context.applicationContext)
+
     /** Test hook: force a specific repository implementation. */
     fun setNotesRepository(repository: NotesRepository?) {
         notesRepositoryOverride = repository
@@ -137,6 +147,11 @@ object ServiceLocator {
         tasksRepositoryOverride = repository
     }
 
+    /** Test hook: replace Android's speech recognition, for example with a fake. */
+    fun setSpeechToText(speechToText: SpeechToText?) {
+        speechToTextOverride = speechToText
+    }
+
     /** Test hook: drop cached singletons so each test starts clean. */
     fun reset() {
         notesRepositoryOverride = null
@@ -149,5 +164,6 @@ object ServiceLocator {
         weeklyGoalsPreferencesOverride = null
         tasksRepositoryOverride = null
         tasksRepositoryInstance = null
+        speechToTextOverride = null
     }
 }
