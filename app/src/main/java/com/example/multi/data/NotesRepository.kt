@@ -28,6 +28,9 @@ interface NotesRepository {
     /** One-shot read, primarily for widgets and background work. */
     suspend fun getNotes(): List<Note>
 
+    /** The note with this [id] as it is saved, or null if there is none. */
+    suspend fun getNote(id: Long): Note?
+
     /** Inserts [note] and returns the generated row id. */
     suspend fun insert(note: Note): Long
 
@@ -91,6 +94,10 @@ class RoomNotesRepository(
 
     override suspend fun getNotes(): List<Note> = withContext(ioDispatcher) {
         noteDao.getNotes().map(NoteEntity::toModel)
+    }
+
+    override suspend fun getNote(id: Long): Note? = withContext(ioDispatcher) {
+        noteDao.getNote(id)?.toModel()
     }
 
     override suspend fun insert(note: Note): Long = withContext(ioDispatcher) {

@@ -28,6 +28,13 @@ data class NoteEditorArgs(
     val attachmentUri: String? = null,
     /** A trashed note: shown, never saved. */
     val readOnly: Boolean = false,
+    /**
+     * Set when Android brings the editor back after ending the app's process:
+     * the ID of the note the editor had then, or 0 if it had none. The editor
+     * then reads that note from the repository, which has every edit, instead
+     * of using the copy above, which is the one it was first opened with.
+     */
+    val restoredNoteId: Long? = null,
 )
 
 /**
@@ -42,6 +49,10 @@ data class NoteEditorArgs(
  *
  * Saves run one at a time, so a new note is inserted once however fast you
  * type, and each one finishes even if the screen closes meanwhile.
+ *
+ * An editor that Android brings back after ending the app's process reads its
+ * note from the repository again, and shows, changes and saves it only once it
+ * has it.
  */
 class NoteEditorViewModel(
     private val repository: NotesRepository,
@@ -50,13 +61,17 @@ class NoteEditorViewModel(
 ) : ViewModel() {
 
     val readOnly: Boolean = args.readOnly
-    val created: Long = args.created
+
+    /** When the note was created. */
+    var created: Long = args.created
+        private set
     val deleted: Long = args.deleted
-    private val attachmentUri: String? = args.attachmentUri
+    private var attachmentUri: String? = args.attachmentUri
     private val lastOpened: Long = now()
 
     /** The note's ID once it is saved: 0 while it is new, and again after it was emptied and deleted. */
-    private var noteId: Long = args.noteId
+    var noteId: Long = args.restoredNoteId ?: args.noteId
+        private set
 
     /** The title as typed. */
     var header: String = args.header
@@ -87,22 +102,35 @@ class NoteEditorViewModel(
     /** True once the note is in the trash, so the screen closes. */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
+    private val _ready = MutableStateFlow(readOnly || args.restoredNoteId == null)
+
+    /**
+     * Whether the note can be shown and changed. Only an editor that Android
+     * brought back waits, while it reads its note, and keeps waiting if it
+     * can't: then nothing is saved over the note.
+     */
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
     init {
         if (!readOnly) {
-            val openedId = noteId
-            if (openedId != 0L) write { repository.markOpened(openedId, lastOpened) }
+            args.restoredNoteId?.let { id -> write { restore(id) } }
+            write {
+                // Read here, after the restore before it, which may have found no note.
+                val openedId = noteId
+                if (openedId != 0L && _ready.value) repository.markOpened(openedId, lastOpened)
+            }
             write { save() }
         }
     }
 
     fun onHeaderChange(header: String) {
-        if (readOnly) return
+        if (readOnly || !_ready.value) return
         this.header = header
         changed()
     }
 
     fun onContentChange(content: String, cursor: Int) {
-        if (readOnly) return
+        if (readOnly || !_ready.value) return
         this.content = content
         this.cursor = cursor
         changed()
@@ -120,10 +148,11 @@ class NoteEditorViewModel(
 
     /**
      * Moves the note to the trash with its title and text as typed, then sets
-     * [closed]. Does nothing for a note that was never saved.
+     * [closed]. Does nothing for a note that was never saved, or before the
+     * note is [ready].
      */
     fun moveToTrash() {
-        if (readOnly || movedToTrash || noteId == 0L) return
+        if (readOnly || !_ready.value || movedToTrash || noteId == 0L) return
         movedToTrash = true
         write {
             try {
@@ -158,8 +187,27 @@ class NoteEditorViewModel(
         write { save() }
     }
 
+    /**
+     * Takes the note with this [id] as the repository has it. With no such
+     * note, because the editor had none yet or the note is gone, the editor
+     * starts empty, as a new note.
+     */
+    private suspend fun restore(id: Long) {
+        val saved = if (id == 0L) null else repository.getNote(id)
+        noteId = saved?.id ?: 0L
+        header = saved?.header.orEmpty()
+        content = saved?.content.orEmpty()
+        cursor = saved?.cursor?.coerceIn(0, content.length) ?: 0
+        scroll = saved?.scroll ?: 0
+        if (saved != null) {
+            created = saved.created
+            attachmentUri = saved.attachmentUri
+        }
+        _ready.value = true
+    }
+
     private suspend fun save() {
-        if (!dirty || movedToTrash) return
+        if (!dirty || movedToTrash || !_ready.value) return
         dirty = false
         val note = currentNote()
         try {
