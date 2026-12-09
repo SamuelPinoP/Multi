@@ -8,6 +8,7 @@ import com.example.multi.data.NoteDao
 import com.example.multi.data.NoteEntity
 import com.example.multi.data.TrashedNoteDao
 import com.example.multi.data.TrashedNoteEntity
+import com.example.multi.data.newUuid
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,9 +39,13 @@ class TrashedNoteDaoTest {
 
     @Test
     fun deleteAllClearsOnlyTrashed() = runBlocking {
-        noteDao.insert(NoteEntity(header = "h", content = "c", created = 0L, lastOpened = 0L))
-        trashedDao.insert(TrashedNoteEntity(header = "t1", content = "c1", created = 0L, deleted = 0L))
-        trashedDao.insert(TrashedNoteEntity(header = "t2", content = "c2", created = 0L, deleted = 0L))
+        noteDao.insert(NoteEntity(header = "h", content = "c", created = 0L, lastOpened = 0L, uuid = newUuid(), updatedAt = 0L))
+        trashedDao.insert(
+            TrashedNoteEntity(header = "t1", content = "c1", created = 0L, deleted = 0L, uuid = newUuid(), updatedAt = 0L)
+        )
+        trashedDao.insert(
+            TrashedNoteEntity(header = "t2", content = "c2", created = 0L, deleted = 0L, uuid = newUuid(), updatedAt = 0L)
+        )
 
         assertEquals(2, trashedDao.getNotes().size)
         trashedDao.deleteAll()

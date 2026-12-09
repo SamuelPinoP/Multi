@@ -59,8 +59,7 @@ object ServiceLocator {
     }
 
     private fun createNotesRepository(context: Context): NotesRepository {
-        val db = EventDatabase.getInstance(context.applicationContext)
-        return RoomNotesRepository(db.noteDao(), db.trashedNoteDao())
+        return RoomNotesRepository(EventDatabase.getInstance(context.applicationContext))
     }
 
     fun provideEventsRepository(context: Context): EventsRepository {
@@ -73,8 +72,7 @@ object ServiceLocator {
     }
 
     private fun createEventsRepository(context: Context): EventsRepository {
-        val db = EventDatabase.getInstance(context.applicationContext)
-        return RoomEventsRepository(db.eventDao(), db.trashedEventDao())
+        return RoomEventsRepository(EventDatabase.getInstance(context.applicationContext))
     }
 
     fun provideEventReminders(context: Context): EventReminders =

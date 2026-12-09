@@ -84,6 +84,10 @@ schema change must never lose a row:
 4. Add a test to `EventDatabaseMigrationTest` that fills the old version with
    data, migrates it and checks every row.
 
+A new table also gets a `uuid` column with a unique index and an `updatedAt`
+column, which only its repository writes: see
+[IDs that sync](ARCHITECTURE.md#ids-that-sync-uuid-and-updatedat).
+
 There is no destructive fallback: a missing migration stops the app at start
 instead of deleting data. Only databases older than version 15, from before
 migrations were written, still start over. Installing an older build over a

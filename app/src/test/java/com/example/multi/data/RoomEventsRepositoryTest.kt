@@ -4,11 +4,13 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.Event
+import com.example.multi.testutil.UUID_V4
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,8 +32,7 @@ class RoomEventsRepositoryTest {
             .allowMainThreadQueries()
             .build()
         repository = RoomEventsRepository(
-            eventDao = db.eventDao(),
-            trashedEventDao = db.trashedEventDao(),
+            database = db,
             ioDispatcher = Dispatchers.Unconfined,
             now = { clock },
         )
@@ -51,6 +52,9 @@ class RoomEventsRepositoryTest {
     )
 
     private suspend fun trash() = repository.observeTrash().first()
+
+    /** The event's row, with the uuid and updatedAt the models don't have. */
+    private suspend fun saved(id: Long) = db.eventDao().getEvent(id)!!
 
     @Test
     fun insert_keepsEveryField_andListsEventsInTheOrderAdded() = runBlocking {
@@ -162,5 +166,44 @@ class RoomEventsRepositoryTest {
         repository.purgeExpiredTrash()
 
         assertEquals(listOf("Recent"), trash().map { it.title })
+    }
+
+    @Test
+    fun insert_givesEachEventItsOwnUuid_andTheTimeItWasSaved() = runBlocking {
+        val first = repository.insert(event("Dentist"))
+        clock += day
+        val second = repository.insert(event("Gym"))
+
+        val (a, b) = listOf(saved(first), saved(second))
+        assertTrue(a.uuid, UUID_V4.matches(a.uuid))
+        assertTrue(b.uuid, UUID_V4.matches(b.uuid))
+        assertNotEquals(a.uuid, b.uuid)
+        assertEquals(listOf(100 * day, 101 * day), listOf(a.updatedAt, b.updatedAt))
+    }
+
+    @Test
+    fun update_keepsTheUuid_andSetsUpdatedAt() = runBlocking {
+        val id = repository.insert(event("Dentist"))
+        val uuid = saved(id).uuid
+        clock += day
+
+        repository.update(event("Doctor", reminderHour = 9).copy(id = id))
+
+        assertEquals(uuid to clock, saved(id).let { it.uuid to it.updatedAt })
+    }
+
+    @Test
+    fun moveToTrash_andRestore_keepTheEventsUuid_andSetUpdatedAt() = runBlocking {
+        val id = repository.insert(event("Dentist", reminderHour = 9))
+        val uuid = saved(id).uuid
+
+        clock += day
+        repository.moveToTrash(repository.getEvents().single())
+        val trashed = db.trashedEventDao().getEvents().single()
+        assertEquals(uuid to clock, trashed.uuid to trashed.updatedAt)
+
+        clock += day
+        val restoredId = repository.restore(trash().single())
+        assertEquals(uuid to clock, saved(restoredId).let { it.uuid to it.updatedAt })
     }
 }

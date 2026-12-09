@@ -78,6 +78,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   `NoteTrashViewModel` owns the notes trash, and `HomeViewModel` the home
   screen's counts, its Notes button and the 30-day purge at start. Nothing
   changes on screen.
+* **Every note, event and goal has a permanent ID and a last-changed time**
+  (#732), ready for syncing with AI Multi. Each row gets a `uuid` that it keeps
+  for good, even through the trash and back, and an `updatedAt` time that the
+  repositories set on every write; each day a goal was done also keeps its
+  goal's uuid. Database version 17 adds them to existing rows without changing
+  anything else, and moving notes or events to the trash and back is now all or
+  nothing. Nothing changes on screen.
 * **Notes list and Note editor redesigned** to a portfolio finish; every other
   screen (except the home screen) inherits the new theme automatically.
 * The **home screen keeps its original design** — layout, "sophisticated"

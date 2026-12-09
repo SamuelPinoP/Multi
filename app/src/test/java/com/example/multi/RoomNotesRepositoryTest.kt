@@ -5,11 +5,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.RoomNotesRepository
+import com.example.multi.data.TrashedNoteEntity
+import com.example.multi.testutil.UUID_V4
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -31,8 +34,7 @@ class RoomNotesRepositoryTest {
             .allowMainThreadQueries()
             .build()
         repository = RoomNotesRepository(
-            noteDao = db.noteDao(),
-            trashedNoteDao = db.trashedNoteDao(),
+            database = db,
             ioDispatcher = Dispatchers.Unconfined,
             now = { clock },
         )
@@ -40,6 +42,9 @@ class RoomNotesRepositoryTest {
 
     @After
     fun tearDown() = db.close()
+
+    /** The note's row, with the uuid and updatedAt the models don't have. */
+    private suspend fun saved(id: Long) = db.noteDao().getNote(id)!!
 
     @Test
     fun insert_thenRead_returnsNotesNewestFirst() = runBlocking {
@@ -214,5 +219,67 @@ class RoomNotesRepositoryTest {
 
         assertTrue(repository.observeTrash().first().isEmpty())
         assertEquals(listOf("stays"), repository.getNotes().map { it.header })
+    }
+
+    @Test
+    fun insert_givesEachNoteItsOwnUuid_andTheTimeItWasSaved() = runBlocking {
+        val first = repository.insert(Note(header = "a", content = "1", created = 1, lastOpened = 1))
+        clock = 2_000_000L
+        val second = repository.insert(Note(header = "b", content = "2", created = 1, lastOpened = 1))
+
+        val (a, b) = listOf(saved(first), saved(second))
+        assertTrue(a.uuid, UUID_V4.matches(a.uuid))
+        assertTrue(b.uuid, UUID_V4.matches(b.uuid))
+        assertNotEquals(a.uuid, b.uuid)
+        assertEquals(listOf(1_000_000L, 2_000_000L), listOf(a.updatedAt, b.updatedAt))
+    }
+
+    @Test
+    fun update_andMarkOpened_keepTheUuid_andSetUpdatedAt() = runBlocking {
+        val id = repository.insert(Note(header = "draft", content = "a", created = 1, lastOpened = 1))
+        val uuid = saved(id).uuid
+
+        clock = 2_000_000L
+        // As the editor saves a note: a new Note with only the saved one's ID.
+        repository.update(Note(id = id, header = "Final", content = "Done.", created = 1, lastOpened = 1))
+        assertEquals(uuid to 2_000_000L, saved(id).let { it.uuid to it.updatedAt })
+
+        clock = 3_000_000L
+        repository.markOpened(id, time = 5)
+        assertEquals(uuid to 3_000_000L, saved(id).let { it.uuid to it.updatedAt })
+    }
+
+    @Test
+    fun moveToTrash_andRestore_keepTheNotesUuid_andSetUpdatedAt() = runBlocking {
+        val id = repository.insert(Note(header = "back", content = "again", created = 1, lastOpened = 1))
+        val uuid = saved(id).uuid
+
+        clock = 2_000_000L
+        // As the editor moves a note: a new Note with only the saved one's ID.
+        repository.moveToTrash(listOf(Note(id = id, header = "back", content = "again", created = 1, lastOpened = 1)))
+        val trashed = db.trashedNoteDao().getNotes().single()
+        assertEquals(uuid to 2_000_000L, trashed.uuid to trashed.updatedAt)
+
+        clock = 3_000_000L
+        val restoredId = repository.restore(repository.observeTrash().first().single())
+        assertEquals(uuid to 3_000_000L, saved(restoredId).let { it.uuid to it.updatedAt })
+    }
+
+    @Test
+    fun moveToTrash_movesEveryNoteOrNone() = runBlocking {
+        repository.insert(Note(header = "first", content = "1", created = 1, lastOpened = 2))
+        val second = repository.insert(Note(header = "second", content = "2", created = 1, lastOpened = 1))
+        // A trashed note with the second note's uuid makes moving that one fail.
+        db.trashedNoteDao().insert(
+            TrashedNoteEntity(
+                header = "clash", content = "", created = 0, deleted = 0, uuid = saved(second).uuid, updatedAt = 0,
+            )
+        )
+
+        val moved = runCatching { repository.moveToTrash(repository.getNotes()) }
+
+        assertTrue(moved.isFailure)
+        assertEquals(listOf("first", "second"), repository.getNotes().map { it.header })
+        assertEquals(listOf("clash"), db.trashedNoteDao().getNotes().map { it.header })
     }
 }

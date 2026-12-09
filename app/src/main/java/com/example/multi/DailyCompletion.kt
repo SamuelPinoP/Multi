@@ -9,12 +9,17 @@ data class DailyCompletion(
 )
 
 // Extension functions
-fun DailyCompletion.toEntity() = DailyCompletionEntity(
+
+/** The row for this day, with the [uuid], [updatedAt] and [goalUuid] its repository gives it. */
+fun DailyCompletion.toEntity(uuid: String, updatedAt: Long, goalUuid: String?) = DailyCompletionEntity(
     goalId = goalId,
     goalHeader = goalHeader,
     completionDate = completionDate,
     weekStart = weekStart,
-    weekEnd = weekEnd
+    weekEnd = weekEnd,
+    uuid = uuid,
+    updatedAt = updatedAt,
+    goalUuid = goalUuid,
 )
 
 fun DailyCompletionEntity.toModel() = DailyCompletion(
