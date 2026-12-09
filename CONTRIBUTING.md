@@ -86,7 +86,10 @@ schema change must never lose a row:
 
 A new table also gets a `uuid` column with a unique index and an `updatedAt`
 column, which only its repository writes: see
-[IDs that sync](ARCHITECTURE.md#ids-that-sync-uuid-and-updatedat).
+[IDs that sync](ARCHITECTURE.md#ids-that-sync-uuid-and-updatedat). If people
+can delete its rows, it also gets `deletedAt` and `purged`, and its repository
+marks rows deleted instead of removing them: see
+[Deletes that sync](ARCHITECTURE.md#deletes-that-sync-deletedat-and-purged).
 
 There is no destructive fallback: a missing migration stops the app at start
 instead of deleting data. Only databases older than version 15, from before
