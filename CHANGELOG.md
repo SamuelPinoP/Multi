@@ -111,6 +111,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Edits to an open note are no longer lost when Android ends Multi in the
+  background** (#784). The editor came back with the copy of the note it was
+  opened with and saved it over the newer edits. It now reads the note from the
+  database again, with the cursor where it was, and a new note keeps being
+  updated instead of saved a second time.
 * Text that was hard to read, mostly in dark, now takes the theme's colors:
   event addresses, "Note attached", "No events yet" and "No goals yet", the
   days on Weekly goals and Past weeks, and the choices that aren't selected in
