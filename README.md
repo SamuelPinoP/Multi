@@ -7,7 +7,7 @@
 
 A modern multi-feature productivity hub built with Kotlin and Jetpack Compose.
 
-Multi combines Notes, Tasks, Events, Weekly Goals, and Calendar views into a unified, animated, and theme-adaptive workspace. Built to demonstrate production-level Android development practices including Compose UI, Room persistence, animations, navigation, and modern architecture.
+Multi combines Notes, Tasks with labels and projects, Events, Weekly Goals, and Calendar views into a unified, animated, and theme-adaptive workspace. Built to demonstrate production-level Android development practices including Compose UI, Room persistence, animations, navigation, and modern architecture.
 
 ## 🏗 Architecture
 

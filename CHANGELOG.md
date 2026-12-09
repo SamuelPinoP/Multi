@@ -42,6 +42,19 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   date, priority and status.
   Database version 19 adds the `tasks` table, with a `uuid`, `updatedAt`,
   `deletedAt` and `purged` from the start, and changes nothing else.
+* **Labels and projects for tasks** (#735), shaped like AI Multi's and kept on
+  the phone, ready for sync. A label has a name and one of AI Multi's eight
+  colors, and is personal or a project's; a task has up to 20 labels of its own
+  scope, and names are unique ignoring case. A project has a name, a color and
+  a status: Active, Completed or Archived. The task sheet's Project and Labels
+  chips find, pick and create them, and Edit labels renames, recolors and
+  deletes labels; deleting one takes it off every task. Each task shows its
+  project and up to two labels, and the list filters by project, no project
+  included, and by label. The Projects page, opened from the task list's top
+  bar until the menu, lists the projects by status with their open tasks, and
+  creates, renames, recolors, completes and archives them. Label colors meet
+  3:1 in light and dark. Database version 20 adds the `labels`, `task_labels`
+  and `projects` tables and `tasks.projectUuid`, and changes nothing else.
 
 ### Changed
 * **`DESIGN.md` describes the redesign** (#754) in the look the owner chose

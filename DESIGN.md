@@ -35,7 +35,7 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 | **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is Multi's mark, an "M" on a 26 dp teal square, followed by "Multi". Search sits on the right ([#765](https://github.com/SamuelPinoP/Multi/issues/765)). A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
 | **Tabs** | Home, Tasks, +, Calendar and Notes, at the bottom of every screen. Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
-| **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects joins after [#735](https://github.com/SamuelPinoP/Multi/issues/735), and the AI page in Phase 2. The light and dark switch in every app bar today moves to the menu's header, next to ×. On a page from the menu, no tab is lit. |
+| **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects joins it, and the AI page in Phase 2; until the menu is built, the folder button in the task list's top bar opens Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)). The light and dark switch in every app bar today moves to the menu's header, next to ×. On a page from the menu, no tab is lit. |
 | **The AI bar** | One line above the tabs on every screen except the AI page ([#759](https://github.com/SamuelPinoP/Multi/issues/759)). Its states are below. |
 | **Sheets and pages** | Tasks, events and goals open in a sheet over the page they came from. A note opens as its own page, because notes are long. |
 | **The AI page** | Phase 2 ([#766](https://github.com/SamuelPinoP/Multi/issues/766)): the chat with AI Multi's assistant. It opens from the menu, and from "Open on the AI page" in the bar's ⋯ menu. The page has its own box above the tabs, so the AI bar hides there. Its header holds the chat history, the chat's title, New chat and ⋯, as on AI Multi. |
@@ -114,6 +114,21 @@ The roles not listed follow the same idea, and `Theme.kt` says how. Multi has on
 
 Dynamic color, which takes colors from the wallpaper, stays off, so Multi looks the same on every phone. The theme follows the phone's light or dark setting unless the person picks one in Settings or with the menu's switch.
 
+### Label colors
+
+Labels and projects take their color from AI Multi's palette of eight (`LABEL_COLORS` in its [`src/lib/labels.ts`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/lib/labels.ts)). Multi stores the value AI Multi stores, so colors match once they sync. Light mode shows that value; dark mode shows a lighter tone of the same hue, from `labelTones` in `Color.kt`. A color is a dot or an icon beside the name, never the only way to tell labels apart, so each tone needs 3:1 on `surface` and `raised`, where chips, rows and pickers show it. The ratios are each tone's lowest of the two. `DesignTokensTest` checks this table too.
+
+| Color | Stored as | Light | Dark | Light ratio | Dark ratio |
+|---|---|---|---|---|---|
+| Teal | `#0f9488` | `#0f9488` | `#2dd4bf` | 3.74:1 | 7.83:1 |
+| Blue | `#2563eb` | `#2563eb` | `#60a5fa` | 5.17:1 | 5.73:1 |
+| Violet | `#7c3aed` | `#7c3aed` | `#a78bfa` | 5.70:1 | 5.36:1 |
+| Pink | `#db2777` | `#db2777` | `#f472b6` | 4.60:1 | 5.50:1 |
+| Red | `#e11d48` | `#e11d48` | `#fb7185` | 4.70:1 | 5.42:1 |
+| Amber | `#d97706` | `#d97706` | `#fbbf24` | 3.19:1 | 8.73:1 |
+| Green | `#65a30d` | `#65a30d` | `#a3e635` | 3.09:1 | 9.67:1 |
+| Slate | `#64748b` | `#64748b` | `#94a3b8` | 4.76:1 | 5.69:1 |
+
 ## Type
 
 Everything is set in Geist. Geist Mono is for numbers that line up: counts, start and reminder times, and stats. Both are variable fonts under the SIL Open Font License, bundled with the app as on AI Multi: the Latin files AI Multi serves, in `res/font`, with the license in `assets/licenses/`. Sizes are in sp, so they grow with the phone's font size.
@@ -173,7 +188,11 @@ Motion uses the tokens in `Motion.kt`.
 | **List row** | At least 56 dp. It has a 22 dp check ring (`muted`, or `danger` when overdue), the title and a second line in which the due date takes its meaning's color, with an optional priority badge on the right. Dividers start where the text does. |
 | **Event row** | A 62 dp column on the left shows the start time, "All day", or "Due" for tasks. Beside it is a card with a 4 dp `accent` bar on its left edge, showing the title, then the reminder (with a bell), the repeat and the place. Tasks shown on the calendar get a `line` bar and a check ring instead. |
 | **Chip** (`Pill`) | 24 dp tall with 8 dp corners and 12 sp text. Neutral chips have a `line` border; a linked event is `accent-soft`; warnings are `warning-soft`. A tappable chip has a 48 dp target. |
-| **Property chip** (`PropertyChip`) | 38 dp with 12 dp corners: an icon and a value, such as the due date, priority or status. A set value shows its icon in `accent`, and a tap opens its picker. |
+| **Property chip** (`PropertyChip`) | 38 dp with 12 dp corners: an icon and a value, such as the due date, priority, status, project or labels. A set value shows its icon in `accent`, or in the project's color for the project, and a tap opens its picker. |
+| **Label chip** (`LabelChip`) | 24 dp tall with full corners: a `line` border on `surface`, an 8 dp dot in the label's color and the name in 12 sp `ink`. A task row shows two, then "+1" for the rest, as AI Multi's rows do. A project shows as its color dot (`ColorDot`) and name. |
+| **Filter button** | 36 dp with 12 dp corners, in a 48 dp target: an icon, what it shows and ⌄. It is `ink` with a `line` border on `surface` while it shows everything, and `accent` with an `accent` border on `accent-soft` once it filters, such as "Labels: 2". |
+| **Picker** (`PickerDialog`) | A `raised` dialog with 24 dp corners: a title and a line on what it does, a field that finds or creates, then 48 dp rows, each with a box to check (a round mark where only one can be chosen), the color dot and the name, and its buttons at the bottom. Typing a name nothing has yet offers "Create label “…”". |
+| **Color swatches** (`ColorSwatches`) | The eight label colors as 24 dp circles in 48 dp targets. The chosen one has a 2 dp `ink` ring, so the choice never rests on color alone. |
 | **Segmented control** (`SegmentedControl`) | A `sunken` track. The selected segment is `surface` with bold `ink` text; the others are `muted`. |
 | **Calendar day** | A circle, 38 dp in the week strip and 34 dp in the month. The selected day is filled with `accent`; today has an `accent` ring. Dots under the day: a filled `accent` dot for an event, a `muted` ring for a task, and a filled `success` dot for a goal done. |
 | **Day chip** | A 40 dp circle for each day of a goal's week: `success` when done, `danger-soft` when missed, an `accent` ring for today, and `sunken` for days still to come. |
@@ -183,12 +202,13 @@ Motion uses the tokens in `Motion.kt`.
 
 ## Where today's screens go
 
-Each of today's 14 activities, and the piece of #754 that moves it.
+Each of today's 15 activities, and the piece of #754 that moves it.
 
 | Today | In the new design | Piece |
 |---|---|---|
 | `MainActivity`: the medallion home and its quick actions | The Home tab. The quick actions become the + and the AI bar. | #758, #760 |
 | `TasksActivity`, opened by the home screen's Tasks button | The Tasks tab. The + and the AI bar open New task. | #758 |
+| `ProjectsActivity`, opened by the task list's folder button | Projects, in the menu | #758 |
 | `NotesActivity` | The Notes tab. The widget's list button opens it. | #762 |
 | `NoteEditorActivity` | The note editor, a page over the Notes tab. The widget's note opens it. | #762 |
 | `TrashbinActivity` (deleted notes) | Trash, in the menu | #764 |
@@ -245,7 +265,9 @@ Each of today's 14 activities, and the piece of #754 that moves it.
 | The ✦ button | "Add a task" |
 | The bar's ⋯ and ⌄ | "More options", "Close" |
 | ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
-| A task row | Its title, due date, priority and whether it's done, as [#734](https://github.com/SamuelPinoP/Multi/issues/734) asks. The check ring says "Mark done". |
+| A task row | Its title, due date, priority and whether it's done, as [#734](https://github.com/SamuelPinoP/Multi/issues/734) asks, then its project and labels: "in Home, labels Bills and Urgent". The check ring says "Mark done". |
+| A filter button | What it filters and what it shows, such as "Filter by label: Labels: 2" |
+| A color swatch | The color's name, such as "Teal", as a radio button |
 | A calendar day | For example, "Monday, December 7, 2 events, 1 task, selected" |
 | An event in the agenda | For example, "Team standup, 10:30 AM, reminder at 10:15 AM, every Monday" |
 | A day chip | For example, "Sunday, done" or "Monday, today, not done yet" |
