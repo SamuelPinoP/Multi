@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -46,6 +47,19 @@ class RoomNotesRepositoryTest {
         repository.insert(Note(header = "new", content = "b", created = 2, lastOpened = 5))
 
         assertEquals(listOf("new", "old"), repository.getNotes().map { it.header })
+    }
+
+    @Test
+    fun getNote_returnsTheNoteWithThatId_orNullOnceItIsGone() = runBlocking {
+        val note = Note(header = "Book list", content = "Dune.", created = 1, lastOpened = 2, scroll = 40, cursor = 3)
+        val id = repository.insert(note)
+        repository.insert(Note(header = "other", content = "b", created = 3, lastOpened = 4))
+
+        assertEquals(note.copy(id = id), repository.getNote(id))
+
+        repository.delete(note.copy(id = id))
+
+        assertNull(repository.getNote(id))
     }
 
     @Test

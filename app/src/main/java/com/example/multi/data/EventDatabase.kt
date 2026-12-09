@@ -152,6 +152,9 @@ interface NoteDao {
     @Query("SELECT COUNT(*) FROM notes")
     fun observeCount(): Flow<Int>
 
+    @Query("SELECT * FROM notes WHERE id = :id")
+    suspend fun getNote(id: Long): NoteEntity?
+
     @Query("UPDATE notes SET lastOpened = :time WHERE id = :id")
     suspend fun touch(id: Long, time: Long)
 

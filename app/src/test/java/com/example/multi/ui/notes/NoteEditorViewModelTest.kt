@@ -56,6 +56,21 @@ class NoteEditorViewModelTest {
     /** What the notes list's new-note button passes: nothing but the time. */
     private val newNote = NoteEditorArgs(created = 1_000L)
 
+    /** The note in #784's steps. */
+    private val bookList = Note(id = 3, header = "Book list", content = "Dune.\nThe Hobbit.", created = 300, lastOpened = 400)
+
+    /**
+     * What happens when Android ends the app's process while the editor is in
+     * the background, and the user comes back: a new editor, built from the
+     * [opened] arguments that the screen's Intent keeps, and from the note ID
+     * that [before] left in the saved state.
+     */
+    private fun TestScope.bringBack(
+        repository: NotesRepository,
+        opened: NoteEditorArgs,
+        before: NoteEditorViewModel,
+    ): NoteEditorViewModel = openEditor(repository, opened.copy(restoredNoteId = before.noteId))
+
     private fun repositoryWith(vararg notes: Note) = FakeNotesRepository(notes.toList(), now = { deletedAt })
 
     @Before
@@ -273,5 +288,105 @@ class NoteEditorViewModelTest {
 
         assertEquals("Milk", repository.currentNotes.single().content)
         assertTrue(repository.currentTrash.isEmpty())
+    }
+
+    @Test
+    fun anEditorBroughtBackAfterTheProcessEnds_showsTheLatestEdits_andSavesNothingOlderOverThem() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList)
+        val opened = argsFor(bookList)
+        val before = openEditor(repository, opened)
+        before.onHeaderChange("Books to read")
+        before.onScroll(120)
+        before.onContentChange("ZedDune.\nThe Hobbit.", 3)
+        before.saveOnLeave()
+        advanceUntilIdle()
+
+        val after = bringBack(repository, opened, before)
+
+        val saved = repository.currentNotes.single()
+        assertEquals("ZedDune.\nThe Hobbit.", saved.content)
+        assertEquals("Books to read", saved.header)
+        assertEquals(3, saved.cursor)
+        assertTrue(after.ready.value)
+        assertEquals(3L, after.noteId)
+        assertEquals("Books to read", after.header)
+        assertEquals("ZedDune.\nThe Hobbit.", after.content)
+        assertEquals(3, after.cursor)
+        assertEquals(120, after.scroll)
+    }
+
+    @Test
+    fun aNewNoteBroughtBackAfterTheProcessEnds_isUpdated_notSavedASecondTime() = runTest(dispatcher) {
+        val repository = FakeNotesRepository()
+        val before = openEditor(repository, newNote)
+        before.onHeaderChange("Plan")
+        before.onContentChange("First step", 10)
+        before.saveOnLeave()
+        advanceUntilIdle()
+
+        // A new note's Intent carries no time, so the editor brought back takes a later one.
+        val after = bringBack(repository, newNote.copy(created = 2_000L), before)
+        after.onContentChange("First step. Second", 18)
+        advanceUntilIdle()
+
+        assertEquals(1L, after.noteId)
+        assertEquals(
+            listOf(Note(id = 1, header = "Plan", content = "First step. Second", created = 1_000L, lastOpened = openedAt, cursor = 18)),
+            repository.currentNotes,
+        )
+    }
+
+    @Test
+    fun anEditorBroughtBackAfterItsNoteWasEmptied_opensEmpty_andTypingStartsANewNote() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList)
+        val opened = argsFor(bookList)
+        val before = openEditor(repository, opened)
+        before.onHeaderChange("")
+        before.onContentChange("", 0)
+        advanceUntilIdle() // The emptied note is deleted.
+
+        val after = bringBack(repository, opened, before)
+
+        assertEquals("", after.header)
+        assertEquals("", after.content)
+        assertTrue(repository.currentNotes.isEmpty())
+
+        after.onContentChange("Again", 5)
+        advanceUntilIdle()
+
+        val again = repository.currentNotes.single()
+        assertEquals("Again", again.content)
+        assertTrue(again.id != 3L)
+    }
+
+    @Test
+    fun anEditorBroughtBackToANoteThatIsGone_opensEmpty_andSavesNothing() = runTest(dispatcher) {
+        val repository = FakeNotesRepository()
+
+        val after = openEditor(repository, argsFor(bookList).copy(restoredNoteId = 3))
+        after.saveOnLeave()
+        advanceUntilIdle()
+
+        assertEquals(0L, after.noteId)
+        assertEquals("", after.content)
+        assertTrue(repository.currentNotes.isEmpty())
+    }
+
+    @Test
+    fun anEditorBroughtBackThatCannotReadItsNote_showsAnError_andNeitherSavesNorTrashesIt() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList)
+        repository.failReads = true
+
+        val after = openEditor(repository, argsFor(bookList).copy(restoredNoteId = 3))
+        after.onContentChange("Typed anyway", 12)
+        after.saveOnLeave()
+        after.moveToTrash()
+        advanceUntilIdle()
+
+        assertFalse(after.ready.value)
+        assertEquals("disk unreadable", after.errorMessage.value)
+        assertEquals(listOf(bookList), repository.currentNotes)
+        assertTrue(repository.currentTrash.isEmpty())
+        assertFalse(after.closed.value)
     }
 }

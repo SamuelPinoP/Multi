@@ -45,6 +45,9 @@ class FakeNotesRepository(
     /** When true, every write fails, to exercise the error messages. */
     var failWrites = false
 
+    /** When true, [getNote] fails, to exercise the error messages. */
+    var failReads = false
+
     override fun observeNotes(): Flow<List<Note>> {
         if (failObserve) return flow { throw IllegalStateException("boom") }
         return notes.asStateFlow()
@@ -56,6 +59,13 @@ class FakeNotesRepository(
     }
 
     override suspend fun getNotes(): List<Note> = notes.value
+
+    override suspend fun getNote(id: Long): Note? {
+        if (failReads) throw IllegalStateException("disk unreadable")
+        // Takes (virtual) time like a real database read, so code that doesn't wait for it fails tests.
+        delay(1)
+        return notes.value.firstOrNull { it.id == id }
+    }
 
     override suspend fun insert(note: Note): Long {
         write()

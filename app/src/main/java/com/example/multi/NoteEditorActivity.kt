@@ -2,6 +2,7 @@ package com.example.multi
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Bundle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,11 +80,17 @@ const val EXTRA_NOTE_CURSOR = "extra_note_cursor"
 const val EXTRA_NOTE_ATTACHMENT_URI = "extra_note_attachment_uri"
 const val EXTRA_NOTE_BACK_TARGET = "extra_note_back_target"
 
+/** Saved state: the note's ID, to read the note again if Android ends the app's process. */
+private const val STATE_NOTE_ID = "state_note_id"
+
 class NoteEditorActivity : SegmentActivity("Note") {
     override val hasOverflowMenu: Boolean get() = true
 
+    /** The note ID saved before Android ended the app's process, or null when the editor opens afresh. */
+    private var restoredNoteId: Long? = null
+
     private val viewModel: NoteEditorViewModel by viewModels {
-        NoteEditorViewModel.factory(ServiceLocator.provideNotesRepository(this), intent.toNoteEditorArgs())
+        NoteEditorViewModel.factory(ServiceLocator.provideNotesRepository(this), intent.toNoteEditorArgs(restoredNoteId))
     }
 
     private val textSizeState = mutableIntStateOf(20)
@@ -91,6 +98,17 @@ class NoteEditorActivity : SegmentActivity("Note") {
 
     private var textSize by textSizeState
     private var showSizeDialog by showSizeDialogState
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Read before super.onCreate sets the content, which asks for the ViewModel.
+        restoredNoteId = savedInstanceState?.takeIf { it.containsKey(STATE_NOTE_ID) }?.getLong(STATE_NOTE_ID)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!viewModel.readOnly) outState.putLong(STATE_NOTE_ID, viewModel.noteId)
+    }
 
     override fun navigateBackOrFinish() {
         val backTargetName = intent.getStringExtra(EXTRA_NOTE_BACK_TARGET)
@@ -115,6 +133,7 @@ class NoteEditorActivity : SegmentActivity("Note") {
     @Composable
     override fun SegmentContent() {
         val context = LocalContext.current
+        val ready by viewModel.ready.collectAsStateWithLifecycle()
         val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
         errorMessage?.let { message ->
             LaunchedEffect(message) {
@@ -129,6 +148,8 @@ class NoteEditorActivity : SegmentActivity("Note") {
         }
 
         Surface(modifier = Modifier.fillMaxSize()) {
+            // An editor that Android brought back shows its note once it has read it again.
+            if (!ready) return@Surface
             val scope = rememberCoroutineScope()
             val readOnly = viewModel.readOnly
             val scrollState = rememberScrollState(initial = viewModel.scroll)
@@ -343,7 +364,7 @@ class NoteEditorActivity : SegmentActivity("Note") {
     }
 }
 
-private fun Intent.toNoteEditorArgs() = NoteEditorArgs(
+private fun Intent.toNoteEditorArgs(restoredNoteId: Long?) = NoteEditorArgs(
     noteId = getLongExtra(EXTRA_NOTE_ID, 0L),
     header = getStringExtra(EXTRA_NOTE_HEADER) ?: "",
     content = getStringExtra(EXTRA_NOTE_CONTENT) ?: "",
@@ -353,4 +374,5 @@ private fun Intent.toNoteEditorArgs() = NoteEditorArgs(
     cursor = getIntExtra(EXTRA_NOTE_CURSOR, 0),
     attachmentUri = getStringExtra(EXTRA_NOTE_ATTACHMENT_URI),
     readOnly = getBooleanExtra(EXTRA_NOTE_READ_ONLY, false),
+    restoredNoteId = restoredNoteId,
 )

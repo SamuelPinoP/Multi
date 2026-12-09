@@ -87,6 +87,13 @@ is inserted once however fast you type. Each save runs in `NonCancellable`, so
 it finishes even if the screen closes meanwhile. A note opened from the trash
 is read-only, and nothing about it is saved.
 
+When Android ends the app's process while the editor is in the background,
+`NoteEditorActivity` keeps only the note's ID in its saved state. When the
+user comes back, `NoteEditorViewModel` reads the note again from
+`NotesRepository`, which has every edit, instead of using the copy that the
+screen that opened the editor put in its `Intent`, and the editor shows the
+note once it has it.
+
 ### Events
 
 Events follow the same pattern. `EventsRepository` (`RoomEventsRepository`
@@ -172,7 +179,7 @@ receivers and the widget all go through a repository.
 | Test | Type | What it proves |
 | --- | --- | --- |
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge |
-| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends |
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, trash copy + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore, delete forever, empty |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note, the purge at start |
