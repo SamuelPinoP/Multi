@@ -70,7 +70,7 @@ An interface with two implementations:
 | `FakeNotesRepository` | unit tests | in-memory `MutableStateFlow` |
 
 `RoomNotesRepository` injects its `CoroutineDispatcher` and a `now: () -> Long`
-clock so trash-retention logic is deterministic under test.
+clock so trash retention and `updatedAt` are deterministic under test.
 
 ### Note editor and notes trash
 
@@ -164,6 +164,28 @@ note (`lastOpenedNote()`), and when the app starts, `HomeViewModel` drops what
 has been in the notes and events trash for over 30 days. `LastNoteWidget` opens
 the last opened note through `NotesRepository` as well.
 
+### IDs that sync: `uuid` and `updatedAt`
+
+Every row in the database also has a `uuid` and an `updatedAt` time, so that
+sync with AI Multi can match items across devices and ask only for what
+changed:
+
+* `uuid` is a random UUID v4 (`newUuid()`, from `java.util.UUID`) that the row
+  keeps for good. The `Long` `id` stays the local primary key, which intents,
+  reminder request codes and the widget use; `uuid` is the ID that syncs. A
+  note or an event keeps its uuid in the trash and when it comes back, and each
+  day a goal was done keeps its goal's uuid in `daily_completions.goalUuid`.
+* `updatedAt` is when the row last changed, in UTC epoch milliseconds.
+
+Only the Room repositories write them, with their injected clock: a new row
+gets a new uuid, every write sets `updatedAt`, and a row's uuid is read back
+from the database, never taken from a model, since the models have none.
+Moving to the trash and back runs in one transaction, so an item is never left
+in both places with the same uuid. Migration 16 → 17 gave every existing row a
+uuid, and an `updatedAt` from the best time it had: when a note was last
+opened, when a trashed note or event was deleted, and otherwise the time of the
+migration.
+
 ### Wiring — `ServiceLocator`
 
 A hand-rolled DI container. The app is small enough that Hilt/Dagger would add
@@ -181,21 +203,21 @@ receivers and the widget all go through a repository.
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge |
 | `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends |
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
-| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, trash copy + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore, delete forever, empty |
+| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, trash copy + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore, delete forever, empty, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note, the purge at start |
 | `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, saving new events, error messages |
-| `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, trash copy + timestamp, restore, 30-day retention purge |
+| `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, trash copy + timestamp, restore, 30-day retention purge, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
 | `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
 | `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, a year either side of today; adding a goal; error messages |
-| `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date |
+| `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, and each day done keeping its goal's uuid |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
 | `TrashedNoteDaoTest` | Robolectric + Room | DAO queries |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).
