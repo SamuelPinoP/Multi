@@ -62,6 +62,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.notes.NoteEditorArgs
 import com.example.multi.ui.notes.NoteEditorViewModel
+import com.example.multi.ui.voice.DictationResults
+import com.example.multi.ui.voice.DictationViewModel
+import com.example.multi.ui.voice.ListeningPanel
+import com.example.multi.ui.voice.MicrophoneButton
+import com.example.multi.ui.voice.withDictation
 import com.example.multi.util.capitalizeSentences
 import com.example.multi.util.toDateString
 import com.example.multi.util.shareAsTxt
@@ -83,6 +88,9 @@ const val EXTRA_NOTE_BACK_TARGET = "extra_note_back_target"
 /** Saved state: the note's ID, to read the note again if Android ends the app's process. */
 private const val STATE_NOTE_ID = "state_note_id"
 
+/** The note's fields, for where spoken words go: the one last typed in. */
+private enum class NoteField { TITLE, TEXT }
+
 class NoteEditorActivity : SegmentActivity("Note") {
     override val hasOverflowMenu: Boolean get() = true
 
@@ -92,6 +100,13 @@ class NoteEditorActivity : SegmentActivity("Note") {
     private val viewModel: NoteEditorViewModel by viewModels {
         NoteEditorViewModel.factory(ServiceLocator.provideNotesRepository(this), intent.toNoteEditorArgs(restoredNoteId))
     }
+
+    private val dictation: DictationViewModel by viewModels {
+        DictationViewModel.factory(ServiceLocator.provideSpeechToText(this))
+    }
+
+    /** Whether the microphone button shows: for a note that can be changed, on a phone that can turn speech into text. */
+    private val canDictate: Boolean get() = !viewModel.readOnly && dictation.available
 
     private val textSizeState = mutableIntStateOf(20)
     private val showSizeDialogState = mutableStateOf(false)
@@ -155,12 +170,13 @@ class NoteEditorActivity : SegmentActivity("Note") {
             val scrollState = rememberScrollState(initial = viewModel.scroll)
             val headerBringIntoView = remember { BringIntoViewRequester() }
             val textBringIntoView = remember { BringIntoViewRequester() }
-            val headerState = remember { mutableStateOf(viewModel.header) }
+            val headerState = remember { mutableStateOf(TextFieldValue(viewModel.header, TextRange(viewModel.header.length))) }
             val textState = remember { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
             val textFocusRequester = remember { FocusRequester() }
+            var dictationTarget by remember { mutableStateOf(NoteField.TEXT) }
             var textSize by textSizeState
             var showSizeDialog by showSizeDialogState
-            
+
             val density = LocalDensity.current
 
             LaunchedEffect(scrollState.value) { viewModel.onScroll(scrollState.value) }
@@ -170,165 +186,191 @@ class NoteEditorActivity : SegmentActivity("Note") {
                 }
             }
 
+            // Typed and spoken words both go through these.
+            fun onHeaderTyped(value: TextFieldValue) {
+                if (value.text.lines().size <= 3) {
+                    val formatted = value.text.capitalizeSentences()
+                    val changed = formatted != headerState.value.text
+                    headerState.value = value.copy(text = formatted)
+                    if (changed) viewModel.onHeaderChange(formatted)
+                }
+            }
+
+            fun onTextTyped(value: TextFieldValue) {
+                val formatted = value.text.capitalizeSentences()
+                textState.value = value.copy(text = formatted)
+                viewModel.onContentChange(formatted, value.selection.start)
+            }
+
+            if (canDictate) {
+                DictationResults(dictation) { spoken ->
+                    when (dictationTarget) {
+                        NoteField.TITLE -> onHeaderTyped(headerState.value.withDictation(spoken.replace('\n', ' ')))
+                        NoteField.TEXT -> onTextTyped(textState.value.withDictation(spoken))
+                    }
+                }
+            }
+
             val spacing = MultiTheme.spacing
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = spacing.xl)
-            ) {
-                Column(
+            Column(Modifier.fillMaxSize()) {
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .imePadding()
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.xl)
                 ) {
-                    Spacer(Modifier.height(spacing.sm))
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                        Pill(
-                            text = viewModel.created.toDateString(),
-                            icon = Icons.Default.CalendarToday,
-                        )
-                        if (readOnly && viewModel.deleted != 0L) {
-                            val daysLeft = ((viewModel.deleted + 30L * 24 * 60 * 60 * 1000 - System.currentTimeMillis()) / (24 * 60 * 60 * 1000)).toInt().coerceAtLeast(0)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .imePadding()
+                    ) {
+                        Spacer(Modifier.height(spacing.sm))
+                        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
                             Pill(
-                                text = "$daysLeft days left",
-                                icon = Icons.Default.Schedule,
-                                tone = PillTone.Warning,
+                                text = viewModel.created.toDateString(),
+                                icon = Icons.Default.CalendarToday,
                             )
-                        }
-                    }
-                    Spacer(Modifier.height(spacing.lg))
-                    Box {
-                        if (headerState.value.isEmpty()) {
-                            Text(
-                                text = "Title",
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFamily = Geist,
-                                    fontSize = (textSize + 6).sp,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                            )
-                        }
-                        BasicTextField(
-                            value = headerState.value,
-                            onValueChange = {
-                                if (it.lines().size <= 3) {
-                                    val formatted = it.capitalizeSentences()
-                                    headerState.value = formatted
-                                    viewModel.onHeaderChange(formatted)
-                                }
-                            },
-                            enabled = !readOnly,
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bringIntoViewRequester(headerBringIntoView)
-                                .onFocusEvent {
-                                    if (it.isFocused) {
-                                        scope.launch {
-                                            headerBringIntoView.bringIntoView()
-                                        }
-                                    }
-                                },
-                            textStyle = TextStyle(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontFamily = Geist,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = (textSize + 6).sp,
-                                lineHeight = (textSize + 12).sp,
-                            ),
-                            keyboardOptions = KeyboardOptions.Default.copy(
-                                capitalization = KeyboardCapitalization.Sentences
-                            ),
-                            maxLines = 3
-                        )
-                    }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = spacing.md),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (textState.value.text.isEmpty()) {
-                            Text(
-                                text = "Start writing…",
-                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = textSize.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                            )
-                        }
-                        BasicTextField(
-                            value = textState.value,
-                            onValueChange = {
-                                val formatted = it.text.capitalizeSentences()
-                                textState.value = it.copy(text = formatted)
-                                viewModel.onContentChange(formatted, it.selection.start)
-                            },
-                            enabled = !readOnly,
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .focusRequester(textFocusRequester)
-                                .bringIntoViewRequester(textBringIntoView)
-                                .onFocusEvent {
-                                    if (it.isFocused) {
-                                        scope.launch {
-                                            textBringIntoView.bringIntoView()
-                                        }
-                                    }
-                                },
-                            textStyle = TextStyle(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontFamily = Geist,
-                                fontSize = textSize.sp,
-                                lineHeight = (textSize * 1.55f).sp,
-                            ),
-                            keyboardOptions = KeyboardOptions.Default.copy(
-                                capitalization = KeyboardCapitalization.Sentences
-                            )
-                        )
-                    }
-                    Spacer(Modifier.height(spacing.xxl))
-                }
-
-
-                if (!readOnly) {
-                    // Top bar actions handle share and delete. Only dialog is shown here.
-                    if (showSizeDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showSizeDialog = false },
-                            confirmButton = {
-                                TextButton(onClick = { showSizeDialog = false }) { Text("Close") }
-                            },
-                            title = { Text("Select Text Size") },
-                            text = {
-                                Column {
-                                    listOf(16, 20, 24, 28, 32).forEach { size ->
-                                        Button(
-                                            onClick = {
-                                                textSize = size
-                                                showSizeDialog = false
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp)
-                                        ) {
-                                            Text("${size}sp")
-                                        }
-                                    }
-                                }
+                            if (readOnly && viewModel.deleted != 0L) {
+                                val daysLeft = ((viewModel.deleted + 30L * 24 * 60 * 60 * 1000 - System.currentTimeMillis()) / (24 * 60 * 60 * 1000)).toInt().coerceAtLeast(0)
+                                Pill(
+                                    text = "$daysLeft days left",
+                                    icon = Icons.Default.Schedule,
+                                    tone = PillTone.Warning,
+                                )
                             }
-                        )
-                    }
-                }
+                        }
+                        Spacer(Modifier.height(spacing.lg))
+                        Box {
+                            if (headerState.value.text.isEmpty()) {
+                                Text(
+                                    text = "Title",
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontFamily = Geist,
+                                        fontSize = (textSize + 6).sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                )
+                            }
+                            BasicTextField(
+                                value = headerState.value,
+                                onValueChange = { onHeaderTyped(it) },
+                                enabled = !readOnly,
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bringIntoViewRequester(headerBringIntoView)
+                                    .onFocusEvent {
+                                        if (it.isFocused) {
+                                            dictationTarget = NoteField.TITLE
+                                            scope.launch {
+                                                headerBringIntoView.bringIntoView()
+                                            }
+                                        }
+                                    },
+                                textStyle = TextStyle(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontFamily = Geist,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = (textSize + 6).sp,
+                                    lineHeight = (textSize + 12).sp,
+                                ),
+                                keyboardOptions = KeyboardOptions.Default.copy(
+                                    capitalization = KeyboardCapitalization.Sentences
+                                ),
+                                maxLines = 3
+                            )
+                        }
 
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = spacing.md),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (textState.value.text.isEmpty()) {
+                                Text(
+                                    text = "Start writing…",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = textSize.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                )
+                            }
+                            BasicTextField(
+                                value = textState.value,
+                                onValueChange = { onTextTyped(it) },
+                                enabled = !readOnly,
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .focusRequester(textFocusRequester)
+                                    .bringIntoViewRequester(textBringIntoView)
+                                    .onFocusEvent {
+                                        if (it.isFocused) {
+                                            dictationTarget = NoteField.TEXT
+                                            scope.launch {
+                                                textBringIntoView.bringIntoView()
+                                            }
+                                        }
+                                    },
+                                textStyle = TextStyle(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontFamily = Geist,
+                                    fontSize = textSize.sp,
+                                    lineHeight = (textSize * 1.55f).sp,
+                                ),
+                                keyboardOptions = KeyboardOptions.Default.copy(
+                                    capitalization = KeyboardCapitalization.Sentences
+                                )
+                            )
+                        }
+                        Spacer(Modifier.height(spacing.xxl))
+                    }
+
+
+                    if (!readOnly) {
+                        // Top bar actions handle share and delete. Only dialog is shown here.
+                        if (showSizeDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showSizeDialog = false },
+                                confirmButton = {
+                                    TextButton(onClick = { showSizeDialog = false }) { Text("Close") }
+                                },
+                                title = { Text("Select Text Size") },
+                                text = {
+                                    Column {
+                                        listOf(16, 20, 24, 28, 32).forEach { size ->
+                                            Button(
+                                                onClick = {
+                                                    textSize = size
+                                                    showSizeDialog = false
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp)
+                                            ) {
+                                                Text("${size}sp")
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                }
+                // Spoken words show here while the person speaks, above the keyboard.
+                if (canDictate) {
+                    ListeningPanel(dictation, Modifier.padding(horizontal = spacing.md, vertical = spacing.sm))
+                }
             }
         }
     }
 
     @Composable
     override fun SegmentActions() {
-        /* No top bar actions - menu provided via overflow */
+        // The microphone; the rest is in the overflow menu.
+        val ready by viewModel.ready.collectAsStateWithLifecycle()
+        if (ready && canDictate) MicrophoneButton(dictation)
     }
 
     @Composable
@@ -360,6 +402,8 @@ class NoteEditorActivity : SegmentActivity("Note") {
 
     override fun onStop() {
         super.onStop()
+        // What was said before leaving goes in when the editor is back.
+        dictation.stop()
         viewModel.saveOnLeave()
     }
 }

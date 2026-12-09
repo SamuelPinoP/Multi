@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,6 +47,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -76,6 +79,11 @@ import com.example.multi.TaskStatus
 import com.example.multi.ui.components.PropertyChip
 import com.example.multi.ui.components.labelColor
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.voice.Dictation
+import com.example.multi.ui.voice.DictationResults
+import com.example.multi.ui.voice.ListeningPanel
+import com.example.multi.ui.voice.MicrophoneButton
+import com.example.multi.ui.voice.withDictation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -94,6 +102,11 @@ import java.util.Locale
  * ViewModel always has the draft to save or keep. Closing it with ×, Back, a
  * swipe down or a tap outside calls [onClose]; [onSave], [onDiscard] and
  * [onMoveToTrash] run once the sheet has slid away.
+ *
+ * With [dictation], the header has the microphone button: what is said goes
+ * in at the cursor of the field last typed in, or, before either was, the
+ * title while it's empty and the end of the description after. Closing the
+ * sheet stops listening.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -108,16 +121,38 @@ fun TaskEditorSheet(
     onDiscard: () -> Unit,
     onClose: () -> Unit,
     onMoveToTrash: () -> Unit,
+    dictation: Dictation? = null,
 ) {
     val colors = MultiTheme.colors
 
     // What the sheet shows: the draft it opened with, then every change typed or picked in it.
     var current by remember(draft.taskId) { mutableStateOf(draft) }
     var title by remember(draft.taskId) { mutableStateOf(TextFieldValue(draft.title, TextRange(draft.title.length))) }
-    var description by remember(draft.taskId) { mutableStateOf(TextFieldValue(draft.description)) }
+    var description by remember(draft.taskId) {
+        mutableStateOf(TextFieldValue(draft.description, TextRange(draft.description.length)))
+    }
     fun change(next: TaskDraft) {
         current = next
         onChange(next)
+    }
+
+    var dictationTarget by remember(draft.taskId) {
+        mutableStateOf(if (draft.title.isEmpty()) TaskField.TITLE else TaskField.DESCRIPTION)
+    }
+    if (dictation != null) {
+        DictationResults(dictation) { spoken ->
+            when (dictationTarget) {
+                TaskField.TITLE -> {
+                    title = title.withDictation(spoken.replace(LINE_BREAK, ' '))
+                    change(current.copy(title = title.text))
+                }
+                TaskField.DESCRIPTION -> {
+                    description = description.withDictation(spoken)
+                    change(current.copy(description = description.text))
+                }
+            }
+        }
+        DisposableEffect(dictation) { onDispose { dictation.cancel() } }
     }
 
     val titleFocus = remember { FocusRequester() }
@@ -137,6 +172,10 @@ fun TaskEditorSheet(
         onDiscard = onDiscard,
         onClose = onClose,
         onMoveToTrash = if (current.isNew) null else onMoveToTrash,
+        headerActions = { if (dictation != null) MicrophoneButton(dictation) },
+        aboveFooter = {
+            if (dictation != null) ListeningPanel(dictation, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+        },
     ) {
         PlainTextField(
             value = title,
@@ -149,7 +188,9 @@ fun TaskEditorSheet(
             label = "Title",
             textStyle = MultiTheme.typography.itemTitle,
             imeAction = ImeAction.Next,
-            modifier = Modifier.focusRequester(titleFocus),
+            modifier = Modifier
+                .focusRequester(titleFocus)
+                .onFocusChanged { if (it.isFocused) dictationTarget = TaskField.TITLE },
         )
         PlainTextField(
             value = description,
@@ -161,6 +202,7 @@ fun TaskEditorSheet(
             label = "Description",
             textStyle = MultiTheme.typography.body,
             textColor = colors.muted,
+            modifier = Modifier.onFocusChanged { if (it.isFocused) dictationTarget = TaskField.DESCRIPTION },
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -182,9 +224,10 @@ fun TaskEditorSheet(
 
 /**
  * DESIGN.md's editor sheet, a task's or a project's: a `raised` sheet with
- * rounded top corners and a drag handle, its [title], Move to the trash when
- * there is [onMoveToTrash], and ×; then the scrolling [content]; then Discard
- * and the primary button, [saveText], enabled when it [canSave].
+ * rounded top corners and a drag handle, its [title], any [headerActions],
+ * Move to the trash when there is [onMoveToTrash], and ×; then the scrolling
+ * [content] and what goes [aboveFooter]; then Discard and the primary button,
+ * [saveText], enabled when it [canSave].
  *
  * Closing it with ×, Back, a swipe down or a tap outside calls [onClose];
  * [onSave], [onDiscard] and [onMoveToTrash] run once the sheet has slid away.
@@ -199,6 +242,8 @@ internal fun EditorSheet(
     onDiscard: () -> Unit,
     onClose: () -> Unit,
     onMoveToTrash: (() -> Unit)? = null,
+    headerActions: @Composable RowScope.() -> Unit = {},
+    aboveFooter: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MultiTheme.colors
@@ -240,6 +285,7 @@ internal fun EditorSheet(
                         .weight(1f)
                         .semantics { heading() },
                 )
+                headerActions()
                 if (onMoveToTrash != null) {
                     IconButton(onClick = { hideThen(onMoveToTrash) }) {
                         Icon(Icons.Outlined.Delete, contentDescription = "Move to the trash", tint = colors.muted)
@@ -256,6 +302,7 @@ internal fun EditorSheet(
                     .verticalScroll(rememberScrollState()),
                 content = content,
             )
+            aboveFooter()
 
             HorizontalDivider(color = colors.line)
             Row(
@@ -409,6 +456,9 @@ private fun StatusChip(status: TaskStatus, onPick: (TaskStatus) -> Unit) {
         )
     }
 }
+
+/** The task's text fields, for where spoken words go. */
+private enum class TaskField { TITLE, DESCRIPTION }
 
 /** Which of the project and label pickers is open. */
 private enum class Picker { PROJECT, LABELS, EDIT_LABELS }

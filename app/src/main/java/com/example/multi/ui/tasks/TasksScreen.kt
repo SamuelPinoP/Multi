@@ -83,6 +83,7 @@ import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.SegmentedControl
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.voice.Dictation
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -95,8 +96,8 @@ private enum class FilterDialog { PROJECTS, LABELS }
 /**
  * The task list: a summary, All, Active and Done, the Project and Labels
  * filters, the open tasks in their groups, and the done ones folded at the
- * bottom; the New task button; the sheet of the task being written; and the
- * snackbar that offers Undo.
+ * bottom; the New task button; the sheet of the task being written, with the
+ * microphone when there is [dictation]; and the snackbar that offers Undo.
  */
 @Composable
 fun TasksScreen(
@@ -116,6 +117,7 @@ fun TasksScreen(
     onUndo: (TasksMessage) -> Unit,
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
+    dictation: Dictation? = null,
 ) {
     var filter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
     var filterDialog by rememberSaveable { mutableStateOf<FilterDialog?>(null) }
@@ -218,6 +220,7 @@ fun TasksScreen(
             onDiscard = onDiscard,
             onClose = onCloseEditor,
             onMoveToTrash = onMoveToTrash,
+            dictation = dictation,
         )
     }
 }

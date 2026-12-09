@@ -55,6 +55,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   creates, renames, recolors, completes and archives them. Label colors meet
   3:1 in light and dark. Database version 20 adds the `labels`, `task_labels`
   and `projects` tables and `tasks.projectUuid`, and changes nothing else.
+* **Speak a note or a task** (#736). A microphone button in the note editor's
+  top bar and the task sheet's header turns speech into text with Android's own
+  recognition: on the phone with its on-device recognizer, from Android 12,
+  and otherwise with the phone's regular recognizer, offline first. The words
+  show while the person speaks, and what was said goes in at the cursor in the
+  phone's language. Multi asks for the microphone (the new `RECORD_AUDIO`
+  permission) at first use with a line on why; if it's denied, the app keeps
+  working and the button says how to allow it in Settings. TalkBack says
+  "Listening" when the microphone turns on. Phones without speech recognition
+  show no button.
 
 ### Changed
 * **`DESIGN.md` describes the redesign** (#754) in the look the owner chose

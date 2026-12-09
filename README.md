@@ -66,6 +66,12 @@ Bulk actions (multi-select delete/restore/move)
 
 Integrated Trash Bin with 30-day retention
 
+🎙 Speech to Text
+
+Speak a note or a task: a microphone in the note editor and the task sheet types what you say
+
+Android's own speech recognition, on the phone when it can, in the phone's language
+
 📅 Events & Scheduling
 
 Scrollable Kizitonwose Calendar for quick browsing

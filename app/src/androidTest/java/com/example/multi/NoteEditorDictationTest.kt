@@ -1,0 +1,141 @@
+package com.example.multi
+
+import android.Manifest
+import android.content.Intent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.room.Room
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.multi.data.EventDatabase
+import com.example.multi.data.RoomNotesRepository
+import com.example.multi.data.SpeechEvent
+import com.example.multi.data.SpeechToText
+import com.example.multi.di.ServiceLocator
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Speaking in the note editor, through its ViewModel, with a recognizer the
+ * test speaks into: the words show while the person speaks, and what was said
+ * goes in at the cursor. The notes are kept in memory, not in the phone's
+ * database.
+ */
+@RunWith(AndroidJUnit4::class)
+class NoteEditorDictationTest {
+
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private lateinit var database: EventDatabase
+    private val speech = TestSpeechToText()
+
+    @Before
+    fun setUp() {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+        database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
+        ServiceLocator.setNotesRepository(RoomNotesRepository(database))
+        ServiceLocator.setSpeechToText(speech)
+    }
+
+    @After
+    fun tearDown() {
+        ServiceLocator.setNotesRepository(null)
+        ServiceLocator.setSpeechToText(null)
+        database.close()
+    }
+
+    private fun openNewNote() = ActivityScenario.launch<NoteEditorActivity>(Intent(context, NoteEditorActivity::class.java))
+
+    /** Taps the microphone and lets the recognizer start. */
+    private fun speak() {
+        composeRule.onNodeWithContentDescription("Speak to type").performClick()
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun theWordsShowWhileSpeaking_thenGoInTheNote() {
+        openNewNote().use {
+            speak()
+            speech.hear(SpeechEvent.Ready)
+            speech.hear(SpeechEvent.Partial("buy milk"))
+
+            composeRule.onNodeWithText("buy milk").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Stop listening").assertIsDisplayed()
+
+            speech.hear(SpeechEvent.Final("buy milk and eggs"))
+
+            composeRule.onNodeWithText("Buy milk and eggs").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Speak to type").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun theWordsGoInTheTitle_whenItWasLastTypedIn() {
+        openNewNote().use {
+            composeRule.onNodeWithText("Title").performClick()
+            speak()
+            speech.hear(SpeechEvent.Final("groceries"))
+
+            composeRule.onNodeWithText("Groceries").assertIsDisplayed()
+            composeRule.onNodeWithText("Start writing…").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aNoteInTheTrash_hasNoMicrophone() {
+        val trashed = Intent(context, NoteEditorActivity::class.java)
+            .putExtra(EXTRA_NOTE_ID, 5L)
+            .putExtra(EXTRA_NOTE_HEADER, "Old list")
+            .putExtra(EXTRA_NOTE_READ_ONLY, true)
+        ActivityScenario.launch<NoteEditorActivity>(trashed).use {
+            composeRule.onNodeWithText("Old list").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Speak to type").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aPhoneWithoutSpeechToText_hasNoMicrophone() {
+        ServiceLocator.setSpeechToText(TestSpeechToText(available = false))
+
+        openNewNote().use {
+            composeRule.onNodeWithText("Start writing…").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Speak to type").assertDoesNotExist()
+        }
+    }
+
+    /** A recognizer that reports what the test [hear]s. */
+    private class TestSpeechToText(private val available: Boolean = true) : SpeechToText {
+        @Volatile
+        private var session: Channel<SpeechEvent>? = null
+
+        override fun isAvailable() = available
+
+        override fun listen(): Flow<SpeechEvent> = flow {
+            val events = Channel<SpeechEvent>(Channel.UNLIMITED)
+            session = events
+            for (event in events) {
+                emit(event)
+                if (event is SpeechEvent.Final || event is SpeechEvent.Failed) break
+            }
+        }
+
+        override fun stop() = Unit
+
+        fun hear(event: SpeechEvent) {
+            checkNotNull(session) { "Not listening" }.trySend(event)
+        }
+    }
+}

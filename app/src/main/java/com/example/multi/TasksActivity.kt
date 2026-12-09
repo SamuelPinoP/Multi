@@ -12,17 +12,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.tasks.TasksScreen
 import com.example.multi.ui.tasks.TasksViewModel
+import com.example.multi.ui.voice.DictationViewModel
 
 /**
  * The task list and its sheet, opened from the home screen's Tasks button
  * until the tabs (#758) give Tasks its own tab. It only renders: the state and
- * every change go through [TasksViewModel]. Its top bar opens the projects,
- * until the menu (#758) does.
+ * every change go through [TasksViewModel], and speech to text in the sheet
+ * through [DictationViewModel]. Its top bar opens the projects, until the menu
+ * (#758) does.
  */
 class TasksActivity : SegmentActivity("Tasks") {
 
     private val viewModel: TasksViewModel by viewModels {
         TasksViewModel.factory(ServiceLocator.provideTasksRepository(this))
+    }
+
+    private val dictation: DictationViewModel by viewModels {
+        DictationViewModel.factory(ServiceLocator.provideSpeechToText(this))
     }
 
     @Composable
@@ -44,7 +50,14 @@ class TasksActivity : SegmentActivity("Tasks") {
             onMoveToTrash = viewModel::moveToTrash,
             onUndo = viewModel::undo,
             onMessageShown = viewModel::consumeMessage,
+            dictation = dictation.takeIf { it.available },
         )
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // What was said before leaving goes in when the sheet is back.
+        dictation.stop()
     }
 
     @Composable
