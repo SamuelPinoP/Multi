@@ -29,8 +29,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /**
- * A single-row bar of 4 sophisticated quick-action buttons with subtle animations.
- * Notes opens [lastOpenedNote], or the notes list when there is none.
+ * A single-row bar of 5 sophisticated quick-action buttons with subtle animations.
+ * Notes opens [lastOpenedNote], or the notes list when there is none. Tasks
+ * opens the task list until the tabs (#758) give it its own tab.
  */
 @Composable
 fun HomeQuickActions(
@@ -81,6 +82,14 @@ fun HomeQuickActions(
                 }
             }
         }
+
+        SophisticatedButton(
+            modifier = Modifier.weight(1f),
+            label = "Tasks",
+            shape = shape,
+            borderWidth = borderWidth,
+            height = height
+        ) { context.startActivity(Intent(context, TasksActivity::class.java)) }
 
         SophisticatedButton(
             modifier = Modifier.weight(1f),
