@@ -76,6 +76,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   text, and the list marks it "Audio". The trash keeps the recording; deleting
   the note for good deletes it. Database version 21 adds `notes.audioFile` and
   changes nothing else.
+* **Say what to create** (#738). A microphone button on the home screen
+  understands sentences such as "Create an event on Saturday the 12th, camping
+  trip" on the phone, with rules and no AI: what to make (an event, a task or a
+  note), the day (today, tomorrow, weekdays, "the 12th", "December 12",
+  "12/24"), an event's time ("at 5", "5 pm", "17:30"), and the title and the
+  description. The new-event form, the new-task sheet or a new note opens
+  filled in, and nothing is saved until its button is tapped. When the weekday
+  said doesn't match the day of the month, the form says which date it chose.
+  When the sentence doesn't say what to make, Multi asks. English only for now;
+  the words are in one place, so other languages can be added.
 
 ### Changed
 * **`DESIGN.md` describes the redesign** (#754) in the look the owner chose
