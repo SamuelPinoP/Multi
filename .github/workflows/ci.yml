@@ -39,8 +39,17 @@ jobs:
       # genuine. Stays on v5: v6 moved the caching into a closed-source part
       # with its own terms of use.
       - uses: gradle/actions/setup-gradle@v5
+      # The tests take under 2 minutes. One that hangs fails this step at 10,
+      # instead of holding the job until its limit, and at 9 the step writes
+      # down where each thread of the tests is, for the next step to show.
       - name: Run the unit tests
-        run: ./gradlew testDebugUnitTest
+        timeout-minutes: 10
+        run: |
+          (sleep 540; for pid in $(jps -l | awk '/GradleWorkerMain/ {print $1}'); do jstack "$pid"; done > unit-test-threads.txt) > /dev/null 2>&1 &
+          ./gradlew testDebugUnitTest
+      - name: Show where a stuck test was
+        if: ${{ failure() && hashFiles('unit-test-threads.txt') != '' }}
+        run: cat unit-test-threads.txt
       - name: Summarize the results
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/ci_report.py tests --title "Unit tests" app/build/test-results/testDebugUnitTest
