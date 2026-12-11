@@ -1,5 +1,6 @@
 package com.example.multi.ui.voice
 
+import java.text.Normalizer
 import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -36,22 +37,24 @@ data class VoiceCommand(
  * and the description. [today] is the day "tomorrow" and "Friday" count from.
  * When [target] is given, the sentence makes that, whatever it says.
  *
- * The words it knows are in [words], so another language is another
- * [VoiceWords]. The rules:
- * - It makes an event, a task or a note when the sentence starts with one,
- *   as in "create an event" or "new task", or says where to put it, as in
- *   "to my tasks" or "on my calendar". "Schedule" makes an event.
+ * The words it knows are in [words], one [VoiceWords] for each language:
+ * [EnglishVoiceWords] and [SpanishVoiceWords]. The rules, in English:
+ * - It makes an event, a task or a note when the sentence starts with one, as
+ *   in "create an event" or "new task", or when it starts with a verb and says
+ *   where to put it, as in "add milk to my tasks". "Schedule" makes an event.
  * - The first day said is the date: today, tonight, tomorrow, a weekday (this
- *   one or the next), "the 12th", "December 12", "the 12th of December" and
- *   "12/24", month first. A day without a year is the next one from today on.
- *   When a weekday and a day of the month disagree, as in "Friday the 12th"
- *   when the 12th is a Saturday, the day of the month wins and [VoiceCommand.dateNote]
- *   says so. A day that doesn't exist, such as February 30, stays in the title.
+ *   one or the next), "the 12th", "December 12", "the 12th of December", and
+ *   "12/24" in the language's order. A day without a year is the next one from
+ *   today on. When a weekday and a day of the month disagree, as in "Friday the
+ *   12th" when the 12th is a Saturday, the day of the month wins and
+ *   [VoiceCommand.dateNote] says so. A day that doesn't exist, such as
+ *   February 30, stays in the title.
  * - An event takes the first time said: "at 5", "at 5 pm", "17:30" or "noon".
- *   An hour without am or pm is in the afternoon from 1 to 7, and in the
- *   evening after "tonight". A task drops its time, as on AI Multi.
- * - What follows "saying" or "description" is the description; a note with
- *   neither keeps everything as its text.
+ *   An hour without am or pm is in the part of the day said, as in "tomorrow
+ *   morning at 6", and otherwise in the afternoon from 1 to 7. A task drops
+ *   its time, as on AI Multi.
+ * - What follows "saying" or "with the description" is the description; a
+ *   note with neither keeps everything as its text.
  */
 fun parseVoiceCommand(
     text: String,
@@ -60,23 +63,30 @@ fun parseVoiceCommand(
     words: VoiceWords = EnglishVoiceWords,
 ): VoiceCommand = VoiceParser(tokenize(text), today, words).parse(target)
 
+/** A word as [VoiceWords] match it: in lower case, without accents and without the punctuation around it. */
+internal fun keyOf(word: String): String =
+    Normalizer.normalize(word.lowercase(), Normalizer.Form.NFD).replace(ACCENTS, "").trim { !it.isLetterOrDigit() }
+
 private class Token(val raw: String, val key: String)
 
-private val P_M = Regex("""(?i)\b([ap])\.\s?m\.?""")
+private val ACCENTS = Regex("""\p{Mn}+""")
+private val SPACES = Regex("""[\s\p{Z}]+""")
+// "p.m.", "p. m." and "7p.m." are "pm"; then "3pm" and "5:30pm" are "3 pm" and "5:30 pm".
+private val P_M = Regex("""(?i)(?<!\p{L})([ap])\.[\s\p{Z}]?m\.?(?!\p{L})""")
 private val GLUED_MERIDIEM = Regex("""(?i)\b(\d{1,2}(?::\d{2})?)([ap]m)\b""")
 private val CLOCK = Regex("""^(\d{1,2})(?::(\d{2}))?$""")
 private val SLASH_DATE = Regex("""^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$""")
 private val NUMBER = Regex("""^\d{1,2}$""")
 private val YEAR = Regex("""^\d{4}$""")
-private const val EDGE_PUNCTUATION = ",.;:!?\"'“”‘’()"
+private val YEARS = 2000..2100
+private const val EDGE_PUNCTUATION = ",.;:!?¿¡\"'“”‘’«»()"
 
 private fun tokenize(text: String): List<Token> =
     text.replace('’', '\'')
         .replace(P_M) { "${it.groupValues[1]}m" }
         .replace(GLUED_MERIDIEM) { "${it.groupValues[1]} ${it.groupValues[2]}" }
-        .split(Regex("\\s+"))
-        .filter { it.isNotEmpty() }
-        .map { Token(it, it.lowercase().trim { c -> !c.isLetterOrDigit() }) }
+        .split(SPACES)
+        .map { Token(it, keyOf(it)) }
         .filter { it.key.isNotEmpty() }
 
 private fun List<Token>.text(): String =
@@ -88,16 +98,21 @@ private class VoiceParser(tokens: List<Token>, private val today: LocalDate, pri
 
     private val tokens = tokens.toMutableList()
 
-    private class DateMatch(val end: Int, val date: LocalDate, val note: String? = null, val tonight: Boolean = false)
+    /** A date said up to [end], what the editor says when it's a guess, and the [part] of the day said with it. */
+    private class DateMatch(val end: Int, val date: LocalDate, val note: String? = null, val part: DayPart? = null)
+
+    /** A day of the month said up to [end]: digits as in "12", [suffixed] as in "12th", or a [word] as in "twelfth". */
+    private class Day(val value: Int, val end: Int, val suffixed: Boolean = false, val word: Boolean = false)
 
     fun parse(asTarget: VoiceTarget?): VoiceCommand {
         dropFillers()
+        dropTrailingFillers()
         val said = whatToMake()
         val target = asTarget ?: said
         if (target == null) return VoiceCommand(null, tokens.text().capitalized())
 
         val marker = descriptionMarker()
-        val title = if (marker == null) tokens else tokens.subList(0, marker.first).dropLastWhile { it.key in words.descriptionLeads }.toMutableList()
+        val title = tokens.subList(0, marker?.first ?: tokens.size).toMutableList()
         val description = marker?.let { (_, end) -> tokens.subList(end, tokens.size).dropWhile { it.key in words.descriptionFillers }.text() }.orEmpty()
 
         if (target == VoiceTarget.NOTE) {
@@ -109,12 +124,11 @@ private class VoiceParser(tokens: List<Token>, private val today: LocalDate, pri
             }
         }
 
-        val titleTokens = title.toMutableList()
-        val date = takeDate(titleTokens)
-        val time = takeTime(titleTokens, tonight = date?.tonight == true)
+        val date = takeDate(title)
+        val time = takeTime(title, date?.part)
         return VoiceCommand(
             target = target,
-            title = titleTokens.cleanTitle().capitalized(),
+            title = title.cleanTitle().capitalized(),
             description = description.capitalized(),
             date = date?.date,
             time = time.takeIf { target == VoiceTarget.EVENT },
@@ -125,11 +139,15 @@ private class VoiceParser(tokens: List<Token>, private val today: LocalDate, pri
     private fun key(list: List<Token>, i: Int): String? = list.getOrNull(i)?.key
 
     private fun List<Token>.phraseAt(i: Int, phrase: List<String>): Boolean =
-        phrase.indices.all { getOrNull(i + it)?.key == phrase[it] }
+        i >= 0 && phrase.indices.all { getOrNull(i + it)?.key == phrase[it] }
 
     /** The length of the longest of [phrases] at [i], or 0 when none is there. */
     private fun List<Token>.anyPhraseAt(i: Int, phrases: Iterable<List<String>>): Int =
         phrases.filter { phraseAt(i, it) }.maxOfOrNull { it.size } ?: 0
+
+    /** The longest of [phrases] at [i], as its length and what it means, or null when none is there. */
+    private fun <T> List<Token>.meaningAt(i: Int, phrases: Map<List<String>, T>): Pair<Int, T>? =
+        phrases.entries.filter { phraseAt(i, it.key) }.maxByOrNull { it.key.size }?.let { it.key.size to it.value }
 
     private fun dropFillers() {
         while (true) {
@@ -139,32 +157,48 @@ private class VoiceParser(tokens: List<Token>, private val today: LocalDate, pri
         }
     }
 
+    private fun dropTrailingFillers() {
+        while (true) {
+            val length = words.trailingFillers.filter { tokens.phraseAt(tokens.size - it.size, it) }.maxOfOrNull { it.size } ?: return
+            repeat(length) { tokens.removeAt(tokens.lastIndex) }
+        }
+    }
+
     /** What the sentence says to make, taking those words out of it, or null when it doesn't say. */
     private fun whatToMake(): VoiceTarget? = madeAtStart() ?: madeInList()
 
-    /** "Create an event…", "New task…", "Schedule…". */
+    /** "Create an event…", "New task…", "Schedule…", and where to put it if that's said too, as in "add an event to my calendar". */
     private fun madeAtStart(): VoiceTarget? {
-        var i = tokens.anyPhraseAt(0, words.verbs)
-        if (i == 0 && key(tokens, 0) in words.eventVerbs) {
-            tokens.removeAt(0)
-            while (key(tokens, 0) in words.articles) tokens.removeAt(0)
-            return VoiceTarget.EVENT
-        }
+        val verb = tokens.anyPhraseAt(0, words.verbs)
+        val schedule = verb == 0 && key(tokens, 0) in words.eventVerbs
+        var i = if (schedule) 1 else verb
         while (key(tokens, i) in words.articles) i++
-        val noun = words.targets.keys.filter { tokens.phraseAt(i, it) }.maxByOrNull { it.size } ?: return null
-        repeat(i + noun.size) { tokens.removeAt(0) }
+        val noun = words.targets.keys.filter { tokens.phraseAt(i, it) }.maxByOrNull { it.size }
+        val target = noun?.let(words.targets::getValue) ?: VoiceTarget.EVENT.takeIf { schedule } ?: return null
+        repeat(i + (noun?.size ?: 0)) { tokens.removeAt(0) }
+        takeList(from = 0, target)
         dropFillers()
-        return words.targets.getValue(noun)
+        return target
     }
 
-    /** "…to my tasks", "…on my calendar", said anywhere. The verb that starts the sentence goes too. */
+    /** "Add milk to my tasks", "Put the dentist on my calendar": a verb, then where to put it. Both go. */
     private fun madeInList(): VoiceTarget? {
-        for (i in tokens.indices) {
-            if (key(tokens, i) !in words.listPrepositions || key(tokens, i + 1) !in words.listOwners) continue
-            val list = words.lists.keys.filter { tokens.phraseAt(i + 2, it) }.maxByOrNull { it.size } ?: continue
-            repeat(2 + list.size) { tokens.removeAt(i) }
-            repeat(tokens.anyPhraseAt(0, words.verbs)) { tokens.removeAt(0) }
-            return words.lists.getValue(list)
+        val verb = tokens.anyPhraseAt(0, words.verbs)
+        if (verb == 0) return null
+        val made = takeList(from = verb) ?: return null
+        repeat(verb) { tokens.removeAt(0) }
+        return made
+    }
+
+    /** Takes out the last place to put things said from [from] on, such as "to my tasks", that makes [target] if given. */
+    private fun takeList(from: Int, target: VoiceTarget? = null): VoiceTarget? {
+        for (i in tokens.indices.reversed()) {
+            if (i < from) return null
+            val list = words.lists.entries
+                .filter { (phrase, made) -> (target == null || made == target) && tokens.phraseAt(i, phrase) }
+                .maxByOrNull { it.key.size } ?: continue
+            repeat(list.key.size) { tokens.removeAt(i) }
+            return list.value
         }
         return null
     }
@@ -178,15 +212,18 @@ private class VoiceParser(tokens: List<Token>, private val today: LocalDate, pri
         return null
     }
 
-    private fun List<Token>.cleanTitle(): String =
-        dropWhile { it.key in words.titleLeads }.dropLastWhile { it.key in words.titleTails }.text()
+    /** The title: the words left, without one that leads to it, as "called" does. */
+    private fun List<Token>.cleanTitle(): String = drop(anyPhraseAt(0, words.titleLeads)).text()
 
     // Dates.
 
-    /** Takes the first date out of [list]. */
+    /** Takes the first date out of [list], with the part of the day said right after it, as in "tomorrow morning". */
     private fun takeDate(list: MutableList<Token>): DateMatch? {
         for (i in list.indices) {
-            val match = dateAt(list, i) ?: continue
+            val found = dateAt(list, i) ?: continue
+            val match = list.meaningAt(found.end, words.datePeriods)
+                ?.let { (length, part) -> DateMatch(found.end + length, found.date, found.note, part) }
+                ?: found
             repeat(match.end - i) { list.removeAt(i) }
             return match
         }
@@ -196,92 +233,126 @@ private class VoiceParser(tokens: List<Token>, private val today: LocalDate, pri
     private fun dateAt(list: List<Token>, i: Int): DateMatch? {
         var j = i
         while (key(list, j) in words.datePrepositions) j++
-        val next = key(list, j) in words.next
-        if (next || key(list, j) in words.thisWeek) j++
-        val k = key(list, j) ?: return null
-
-        val afterTomorrow = list.anyPhraseAt(j, words.dayAfterTomorrow)
-        if (afterTomorrow > 0) return DateMatch(j + afterTomorrow, today.plusDays(2))
-        if (k in words.today) return DateMatch(j + 1, today)
-        if (k in words.tonight) return DateMatch(j + 1, today, tonight = true)
-        if (k in words.tomorrow) return DateMatch(j + 1, today.plusDays(1))
-
-        words.weekdays[k]?.let { weekday -> return weekdayAt(list, j + 1, weekday, next) }
-
-        // "the 12th", "the 12th of December". Without a month, only "12th" is a day: "the second draft" and "the 12" aren't.
-        if (k in words.dayLeads) {
-            val day = dayOfMonth(key(list, j + 1)) ?: return null
-            withMonth(list, j + 2, day.value)?.let { return it }
-            return if (day.ordinal && !day.word) DateMatch(j + 2, nextDayOfMonth(day.value) ?: return null) else null
+        // "Tomorrow", "tonight", but not "mañana" in "por la mañana", which is the morning.
+        list.meaningAt(j, words.relativeDays)?.let { (length, day) ->
+            if (key(list, j - 1) !in words.notDateAfter) return DateMatch(j + length, today.plusDays(day.days), part = day.part)
         }
-        // "12th of December", "12 December".
-        dayOfMonth(k)?.let { day -> return withMonth(list, j + 1, day.value) }
-        // "December 12", "December 12th 2027".
+        weekdayFrom(list, j)?.let { return it }
+        // "The 12th of December", "12 December". Without a month, a day needs its lead, as in "the 12th".
+        var d = j
+        var lead = false
+        while (key(list, d) in words.dayLeads) {
+            lead = true
+            d++
+        }
+        dayAt(list, d)?.let { day ->
+            monthAt(list, day.end)?.let { (end, month) -> return monthDay(list, end, month, day.value) }
+            val alone = lead && !day.word && (day.suffixed || words.plainDays && !isTime(list, d))
+            return if (alone) DateMatch(day.end, nextDayOfMonth(day.value) ?: return null) else null
+        }
+        val k = key(list, d) ?: return null
+        // "December 12", "December the 12th, 2027".
         words.months[k]?.let { month ->
-            val day = dayOfMonth(key(list, j + 1)) ?: return null
-            return monthDay(list, j + 2, month, day.value)
+            var m = d + 1
+            while (key(list, m) in words.dayLeads) m++
+            val day = dayAt(list, m) ?: return null
+            return monthDay(list, day.end, month, day.value)
         }
-        SLASH_DATE.matchEntire(k)?.let { slash ->
-            val (month, day, year) = slash.destructured
-            val monthOf = month.toInt().takeIf { it in 1..12 }?.let(Month::of) ?: return null
-            val date = if (year.isEmpty()) {
-                nextDate(monthOf, day.toInt())
-            } else {
-                dateOf(year.toInt().let { if (it < 100) 2000 + it else it }, monthOf, day.toInt())
-            }
-            return DateMatch(j + 1, date ?: return null)
-        }
+        SLASH_DATE.matchEntire(k)?.let { slash -> return DateMatch(d + 1, slashDate(slash) ?: return null) }
         return null
     }
 
-    /** [weekday], said just before [k]: alone, or with its day of the month as in "Saturday the 12th". */
+    /** A weekday said at [i], as in "Friday", "next Friday" or "el próximo viernes", or null when none is. */
+    private fun weekdayFrom(list: List<Token>, i: Int): DateMatch? {
+        var j = i
+        while (key(list, j) in words.weekdayLeads) j++
+        var next = false
+        while (true) {
+            val k = key(list, j)
+            if (k in words.next) next = true else if (k !in words.thisWeek) break
+            j++
+        }
+        val weekday = words.weekdays[key(list, j)] ?: return null
+        return weekdayAt(list, j + 1, weekday, next)
+    }
+
+    /** [weekday], said just before [k]: alone, as the next one, or with its day of the month as in "Saturday the 12th". */
     private fun weekdayAt(list: List<Token>, k: Int, weekday: DayOfWeek, next: Boolean): DateMatch? {
-        val lead = key(list, k) in words.dayLeads
-        val day = dayOfMonth(key(list, if (lead) k + 1 else k))?.takeIf { lead || it.ordinal }
-        if (day != null) {
-            val end = if (lead) k + 2 else k + 1
-            val match = withMonth(list, end, day.value)
-                ?: DateMatch(end, nextDayOfMonth(day.value) ?: return null)
-            return match.checked(weekday)
+        var d = k
+        var lead = false
+        while (key(list, d) in words.dayLeads) {
+            lead = true
+            d++
         }
+        dayAt(list, d)?.let { day ->
+            monthAt(list, day.end)?.let { (end, month) -> return monthDay(list, end, month, day.value)?.checked(weekday) }
+            val counts = when {
+                day.suffixed -> true
+                day.word -> lead
+                else -> (lead || words.plainDays) && !isTime(list, d)
+            }
+            if (counts) return DateMatch(day.end, nextDayOfMonth(day.value) ?: return null).checked(weekday)
+        }
+        // "Friday December 12".
         words.months[key(list, k)]?.let { month ->
-            val monthDay = dayOfMonth(key(list, k + 1))?.let { monthDay(list, k + 2, month, it.value) }
-            if (monthDay != null) return monthDay.checked(weekday)
+            var m = k + 1
+            while (key(list, m) in words.dayLeads) m++
+            dayAt(list, m)?.let { day -> return monthDay(list, day.end, month, day.value)?.checked(weekday) }
         }
+        val later = list.anyPhraseAt(k, words.nextAfterWeekday)
         val ahead = (weekday.value - today.dayOfWeek.value + 7) % 7
-        return DateMatch(k, today.plusDays(if (next && ahead == 0) 7L else ahead.toLong()))
+        val days = if ((next || later > 0) && ahead == 0) 7 else ahead
+        return DateMatch(k + later, today.plusDays(days.toLong()))
     }
 
     private fun DateMatch.checked(said: DayOfWeek): DateMatch =
-        if (date.dayOfWeek == said) this else DateMatch(end, date, words.weekdayMismatch(said, date))
+        if (date.dayOfWeek == said) this else DateMatch(end, date, words.weekdayMismatch(said, date), part)
 
-    /** The month after a day of the month, as in "of December" or "December", at [i]. */
-    private fun withMonth(list: List<Token>, i: Int, day: Int): DateMatch? {
-        val of = key(list, i) in words.ofMonth
-        val month = words.months[key(list, if (of) i + 1 else i)] ?: return null
-        return monthDay(list, if (of) i + 2 else i + 1, month, day)
+    /** The month said at [i], as in "December" or "of December", and where it ends. */
+    private fun monthAt(list: List<Token>, i: Int): Pair<Int, Month>? {
+        val of = if (key(list, i) in words.ofMonth) 1 else 0
+        val month = words.months[key(list, i + of)] ?: return null
+        return i + of + 1 to month
     }
 
-    /** [month] and [day], with the year at [i] if one is said there. */
+    /**
+     * [month] [day], in the year said at [i] if one is, as in "December 12 2027"
+     * or "12 de diciembre de 2027", or null when there's no such day.
+     */
     private fun monthDay(list: List<Token>, i: Int, month: Month, day: Int): DateMatch? {
-        val year = key(list, i)?.takeIf { YEAR.matches(it) }?.toInt()?.takeIf { it in 2000..2100 }
-        val date = if (year != null) dateOf(year, month, day) else nextDate(month, day)
-        return DateMatch(if (year != null) i + 1 else i, date ?: return null)
+        val lead = if (key(list, i) in words.yearLeads && yearAt(list, i + 1) != null) 1 else 0
+        val year = yearAt(list, i + lead)
+        val date = if (year == null) nextDate(month, day) else dateOf(year, month, day)
+        return DateMatch(if (year == null) i else i + lead + 1, date ?: return null)
     }
 
-    /** A day of the month: "12th" and "twelfth" are [ordinal], "twelfth" is a [word], and a bare "12" is neither. */
-    private class Day(val value: Int, val ordinal: Boolean, val word: Boolean = false)
+    private fun yearAt(list: List<Token>, i: Int): Int? =
+        key(list, i)?.takeIf { YEAR.matches(it) }?.toInt()?.takeIf { it in YEARS }
 
-    private fun dayOfMonth(key: String?): Day? {
-        key ?: return null
-        words.ordinals[key]?.let { return Day(it, ordinal = true, word = true) }
-        if (NUMBER.matches(key)) return key.toInt().takeIf { it in 1..31 }?.let { Day(it, ordinal = false) }
-        val suffix = key.takeLast(2)
-        val number = key.dropLast(2)
-        if (suffix in words.ordinalSuffixes && NUMBER.matches(number)) {
-            return number.toInt().takeIf { it in 1..31 }?.let { Day(it, ordinal = true) }
+    private fun dayAt(list: List<Token>, i: Int): Day? {
+        list.meaningAt(i, words.dayWords)?.let { (length, value) -> return Day(value, i + length, word = true) }
+        val key = key(list, i) ?: return null
+        if (NUMBER.matches(key)) return key.toInt().takeIf { it in 1..31 }?.let { Day(it, i + 1) }
+        val suffix = words.ordinalSuffixes.firstOrNull { key.endsWith(it) && NUMBER.matches(key.dropLast(it.length)) } ?: return null
+        return key.dropLast(suffix.length).toInt().takeIf { it in 1..31 }?.let { Day(it, i + 1, suffixed = true) }
+    }
+
+    /** Whether a time starts at [i], as "5" does in "Friday 5 pm": then it isn't a day of the month. */
+    private fun isTime(list: List<Token>, i: Int): Boolean = timeAt(list, i, datePart = null) != null
+
+    /** 12/24, month first or day first as the language says it; when that's no month, the other way round. */
+    private fun slashDate(slash: MatchResult): LocalDate? {
+        val (first, second, yearSaid) = slash.destructured
+        var month = (if (words.dayFirst) second else first).toInt()
+        var day = (if (words.dayFirst) first else second).toInt()
+        if (month !in 1..12) month = day.also { day = month }
+        if (month !in 1..12) return null
+        val year = yearSaid.takeIf { it.isNotEmpty() }?.toInt()?.let { if (it < 100) 2000 + it else it }
+        return when {
+            year == null -> nextDate(Month.of(month), day)
+            year in YEARS -> dateOf(year, Month.of(month), day)
+            else -> null
         }
-        return null
     }
 
     /** The next [day] of a month from today on. */
@@ -307,54 +378,67 @@ private class VoiceParser(tokens: List<Token>, private val today: LocalDate, pri
 
     // Times.
 
-    /** Takes the first time out of [list]. */
-    private fun takeTime(list: MutableList<Token>, tonight: Boolean): LocalTime? {
+    /** Takes the first time out of [list]. An hour alone is in [datePart], the part of the day said with the date. */
+    private fun takeTime(list: MutableList<Token>, datePart: DayPart?): LocalTime? {
         for (i in list.indices) {
-            val (end, time) = timeAt(list, i, tonight) ?: continue
+            val (end, time) = timeAt(list, i, datePart) ?: continue
             repeat(end - i) { list.removeAt(i) }
             return time
         }
         return null
     }
 
-    private fun timeAt(list: List<Token>, i: Int, tonight: Boolean): Pair<Int, LocalTime>? {
-        val at = key(list, i) in words.timePrepositions
-        val j = if (at) i + 1 else i
-        val k = key(list, j) ?: return null
-        if (k in words.noon) return j + 1 to LocalTime.NOON
-        if (k in words.midnight) return j + 1 to LocalTime.MIDNIGHT
+    /** The time said at [i] and where it ends. Its part of the day can come first, as in "in the evening at 7". */
+    private fun timeAt(list: List<Token>, i: Int, datePart: DayPart?): Pair<Int, LocalTime>? {
+        list.meaningAt(i, words.dayParts)?.let { (length, part) ->
+            clockAt(list, i + length, before = part, datePart)?.let { return it }
+        }
+        return clockAt(list, i, before = null, datePart)
+    }
 
+    /** "At 5", "5 pm", "17:30", "noon", "a las 5 y media de la tarde": an hour, its minutes and its part of the day. */
+    private fun clockAt(list: List<Token>, i: Int, before: DayPart?, datePart: DayPart?): Pair<Int, LocalTime>? {
+        val at = list.anyPhraseAt(i, words.timePrepositions)
+        val j = i + at
+        list.anyPhraseAt(j, words.noon).takeIf { it > 0 }?.let { return j + it to LocalTime.NOON }
+        list.anyPhraseAt(j, words.midnight).takeIf { it > 0 }?.let { return j + it to LocalTime.MIDNIGHT }
+        val k = key(list, j) ?: return null
         val clock = CLOCK.matchEntire(k)
         val hour = clock?.groupValues?.get(1)?.toInt() ?: words.hourWords[k] ?: return null
         val minutes = clock?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }?.toInt()
         var end = j + 1
-        if (key(list, end) in words.oClock) end++
-        val half = when {
-            key(list, end) in words.am -> Half.AM.also { end++ }
-            key(list, end) in words.pm -> Half.PM.also { end++ }
-            else -> {
-                val morning = list.anyPhraseAt(end, words.morning)
-                val evening = list.anyPhraseAt(end, words.evening)
-                end += morning + evening
-                if (morning > 0) Half.AM else if (evening > 0) Half.PM else null
-            }
+        var offset = 0
+        val sign = words.minuteJoins[key(list, end)]
+        val joined = if (minutes == null && sign != null) minutesAt(list, end + 1) else null
+        if (sign != null && joined != null) {
+            offset = sign * joined
+            end += 2
         }
-        // A bare number is a time only after "at", with am or pm, or as 17:30.
-        if (!at && half == null && minutes == null) return null
-        val time = timeOf(hour, minutes ?: 0, half, tonight) ?: return null
-        return end to time
+        end += list.anyPhraseAt(end, words.oClock)
+        val said = list.meaningAt(end, words.dayParts)
+        if (said != null) end += said.first
+        // A number alone is a time only after "at", with a part of the day, or as in 17:30.
+        if (at == 0 && before == null && said == null && minutes == null) return null
+        val time = timeOf(hour, minutes ?: 0, said?.second ?: before ?: datePart) ?: return null
+        return end to time.plusMinutes(offset.toLong())
     }
 
-    private enum class Half { AM, PM }
+    /** Minutes after a join, as "20", "veinte" or "media" in "a las 5 y media". */
+    private fun minutesAt(list: List<Token>, i: Int): Int? {
+        val key = key(list, i) ?: return null
+        val minutes = words.minuteWords[key] ?: key.takeIf { NUMBER.matches(it) }?.toInt()
+        return minutes?.takeIf { it in 1..59 }
+    }
 
-    private fun timeOf(hour: Int, minute: Int, half: Half?, tonight: Boolean): LocalTime? {
+    private fun timeOf(hour: Int, minute: Int, part: DayPart?): LocalTime? {
         if (minute !in 0..59) return null
         val hour24 = when {
-            half != null -> if (hour in 1..12) hour % 12 + if (half == Half.PM) 12 else 0 else return null
             hour == 0 || hour in 13..23 -> hour
             hour !in 1..12 -> return null
-            tonight -> hour % 12 + 12
-            hour in 1..7 -> hour + 12
+            part == DayPart.MORNING -> hour % 12
+            part == DayPart.AFTERNOON -> hour % 12 + 12
+            part == DayPart.NIGHT -> if (hour == 12) 0 else if (hour <= 4) hour else hour + 12
+            hour <= 7 -> hour + 12
             else -> hour
         }
         return LocalTime.of(hour24, minute)

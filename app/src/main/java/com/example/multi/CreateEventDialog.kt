@@ -246,7 +246,8 @@ fun CreateEventDialog(
                     TextButton(onClick = { showPicker = true }) { Text("Date") }
                     previewDate?.let { Text(it, modifier = Modifier.padding(start = 8.dp)) }
                 }
-                dateNote?.let { note ->
+                // Only while the date shown is the one guessed: weekdays to repeat on replace it.
+                dateNote?.takeIf { previewDate == selectedDate }?.let { note ->
                     Text(
                         text = note,
                         style = MultiTheme.typography.secondary,

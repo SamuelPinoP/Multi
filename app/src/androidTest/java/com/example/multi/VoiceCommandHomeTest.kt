@@ -5,7 +5,9 @@ import android.os.Build
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,8 +34,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 
 /**
@@ -54,6 +58,7 @@ class VoiceCommandHomeTest {
     private lateinit var tasks: RoomTasksRepository
     private lateinit var events: RoomEventsRepository
     private val speech = TestSpeechToText()
+    private val phoneLanguage = Locale.getDefault()
 
     @Before
     fun setUp() {
@@ -80,11 +85,14 @@ class VoiceCommandHomeTest {
         ServiceLocator.setEventsRepository(null)
         ServiceLocator.setSpeechToText(null)
         database.close()
+        Locale.setDefault(phoneLanguage)
     }
 
-    /** Opens Home, taps its microphone and says [sentence]. */
-    private fun say(sentence: String) {
+    /** Opens Home, taps its microphone and says [sentence] in [language], the phone's. */
+    private fun say(sentence: String, language: Locale = Locale.US) {
         ActivityScenario.launch(MainActivity::class.java)
+        // After the launch: opening an activity sets the language back to the device's.
+        Locale.setDefault(language)
         composeRule.onNodeWithContentDescription("Say what to create").performClick()
         composeRule.waitForIdle()
         speech.hear(SpeechEvent.Ready)
@@ -115,6 +123,22 @@ class VoiceCommandHomeTest {
     }
 
     @Test
+    fun aGuessedDate_isFlaggedOnTheEventForm_untilTheEventRepeatsOnWeekdays() {
+        val date = LocalDate.now().plusDays(3)
+        val said = date.dayOfWeek.plus(1)
+        val name = { day: DayOfWeek -> day.getDisplayName(TextStyle.FULL, Locale.ENGLISH) }
+        say("create an event camping on ${name(said)} the ${date.dayOfMonth}")
+
+        val month = date.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+        val note = "You said ${name(said)}, but $month ${date.dayOfMonth} is a ${name(date.dayOfWeek)}. Check the date."
+        waitFor(note)
+        composeRule.onNodeWithText("Every").performClick()
+        // Sunday's box, always on screen.
+        composeRule.onAllNodes(isToggleable()).onFirst().performClick()
+        composeRule.onNodeWithText(note).assertDoesNotExist()
+    }
+
+    @Test
     fun aSentenceThatDoesNotSayWhatToMake_asksFirst() {
         say("dentist tomorrow at 5")
 
@@ -124,6 +148,16 @@ class VoiceCommandHomeTest {
 
         waitFor("Dentist")
         composeRule.onNodeWithText("Notification Time: 17:00").assertIsDisplayed()
+    }
+
+    @Test
+    fun onASpanishPhone_aRequestInSpanishIsUnderstood() {
+        say("crea una tarea llamar al banco mañana", Locale.forLanguageTag("es-ES"))
+
+        waitFor("Llamar al banco")
+        val tomorrow = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.getDefault()).format(LocalDate.now().plusDays(1))
+        composeRule.onNodeWithContentDescription("Due date: $tomorrow").assertExists()
+        assertTrue(runBlocking { tasks.observeTasks().first() }.isEmpty())
     }
 
     /** A recognizer that reports what the test [hear]s. */

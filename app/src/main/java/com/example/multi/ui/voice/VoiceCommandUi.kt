@@ -12,20 +12,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.example.multi.ui.theme.MultiTheme
 import java.time.LocalDate
+import java.util.Locale
 
 /**
  * Spoken requests (#738): what [dictation] hears is understood with
- * [parseVoiceCommand], and the editor of what it asks for opens filled in.
- * When the sentence doesn't say what to make, a dialog asks, with the words
- * heard. Nothing is saved until the person taps the editor's button.
+ * [parseVoiceCommand], in the [words] of the language the phone listens in,
+ * and the editor of what it asks for opens filled in. When the sentence
+ * doesn't say what to make, a dialog asks, with the words heard. Nothing is
+ * saved until the person taps the editor's button.
  */
 @Composable
-fun VoiceCommands(dictation: Dictation, today: () -> LocalDate = { LocalDate.now() }) {
+fun VoiceCommands(
+    dictation: Dictation,
+    today: () -> LocalDate = { LocalDate.now() },
+    words: () -> VoiceWords = { voiceWordsFor(Locale.getDefault()) },
+) {
     val context = LocalContext.current
     var unclear by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun open(heard: String, target: VoiceTarget?) {
-        voiceCommandIntent(context, parseVoiceCommand(heard, today(), target))
+        voiceCommandIntent(context, parseVoiceCommand(heard, today(), target, words()))
             ?.let { context.startActivity(it) }
             ?: run { unclear = heard }
     }

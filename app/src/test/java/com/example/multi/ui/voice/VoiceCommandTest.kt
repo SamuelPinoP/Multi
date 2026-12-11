@@ -96,9 +96,35 @@ class VoiceCommandTest(
             case("create an event meeting with the March team", Expected(EVENT, "Meeting with the March team")),
             case("create an event party on February 30", Expected(EVENT, "Party on February 30")),
             case("create an event call at 25:00", Expected(EVENT, "Call at 25:00")),
+            // Words a title ends or starts with, and words that only sometimes start a description, stay in it.
+            case("create a task sign in", Expected(TASK, "Sign in")),
+            case("add a task turn the lights on", Expected(TASK, "Turn the lights on")),
+            case("create a task review the project details tomorrow", Expected(TASK, "Review the project details", date = day(12, 9))),
+            case("add a task buy milk please", Expected(TASK, "Buy milk")),
+            // A day that doesn't exist isn't swapped for another one.
+            case("create an event party on the 30th of February", Expected(EVENT, "Party on the 30th of February")),
+            // A part of the day after the date, and a.m. or p.m. after a no-break space, as recognizers write them.
+            case("create an event dinner tomorrow evening at 7", Expected(EVENT, "Dinner", date = day(12, 9), time = at(19))),
+            case("create an event run tomorrow morning at 6", Expected(EVENT, "Run", date = day(12, 9), time = at(6))),
+            case("create an event dinner at 7\u00A0p.m.", Expected(EVENT, "Dinner", time = at(19))),
+            // Weekdays said in other ways, and words that look like them.
+            case("create a task buy a sun hat", Expected(TASK, "Buy a sun hat")),
+            case("create a task write the Friday report", Expected(TASK, "Write the report", date = day(12, 11))),
+            case("create a task call the bank Friday first thing", Expected(TASK, "Call the bank first thing", date = day(12, 11))),
+            case("create an event party on the twenty first of December", Expected(EVENT, "Party", date = day(12, 21))),
+            case("create an event dinner on Friday the 30th of February", Expected(EVENT, "Dinner on Friday the 30th of February")),
+            case("create an event lunch at 1 in the afternoon on 24/12", Expected(EVENT, "Lunch", date = day(12, 24), time = at(13))),
+            case("create an event gym in the morning at 7", Expected(EVENT, "Gym", time = at(7))),
+            // Where to put it, said with what to make or instead of it.
+            case("schedule a task to call mom", Expected(TASK, "Call mom")),
+            case("add fix the bug in the calendar to my tasks", Expected(TASK, "Fix the bug in the calendar")),
+            case("add an event to my calendar dentist on Friday", Expected(EVENT, "Dentist", date = day(12, 11))),
+            case("schedule dentist on my calendar for Friday", Expected(EVENT, "Dentist", date = day(12, 11))),
+            case("make a note of the wifi password", Expected(NOTE, "", "The wifi password")),
             // Sentences it can't tell what to make of.
             case("I have a dentist appointment tomorrow", Expected(null, "I have a dentist appointment tomorrow")),
             case("what's the weather like", Expected(null, "What's the weather like")),
+            case("fix the bug in the calendar", Expected(null, "Fix the bug in the calendar")),
             case("", Expected(null, "")),
             // Once the person picks what to make, the same sentence is understood as that.
             case("dentist tomorrow at 5", Expected(EVENT, "Dentist", date = day(12, 9), time = at(17)), asTarget = EVENT),
@@ -114,6 +140,13 @@ class VoiceCommandDateNoteTest {
         val command = parseVoiceCommand("create an event on Friday the 12th camping trip", LocalDate.of(2026, 12, 8))
 
         assertEquals("You said Friday, but December 12 is a Saturday. Check the date.", command.dateNote)
+    }
+
+    @Test
+    fun inSpanish_theNoteIsInSpanish() {
+        val command = parseVoiceCommand("Crea un evento campamento el viernes 12", LocalDate.of(2026, 12, 8), words = SpanishVoiceWords)
+
+        assertEquals("Dijiste viernes, pero el 12 de diciembre es sábado. Revisa la fecha.", command.dateNote)
     }
 
     @Test
