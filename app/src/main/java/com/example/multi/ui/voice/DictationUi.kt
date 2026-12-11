@@ -56,14 +56,15 @@ import kotlinx.coroutines.delay
  * The microphone button: a tap starts listening, and while it listens it is a
  * filled `accent` circle that a tap stops. The first time, it says in a line
  * why Multi wants the microphone before Android asks; once Android won't ask
- * any more, it says how to allow it in Settings. TalkBack reads "Speak to
- * type", then "Stop listening" while it listens.
+ * any more, it says how to allow it in Settings. TalkBack reads [label],
+ * "Speak to type" in the editors, then "Stop listening" while it listens.
  */
 @Composable
 fun MicrophoneButton(
     dictation: Dictation,
     modifier: Modifier = Modifier,
     tint: Color = MultiTheme.colors.muted,
+    label: String = "Speak to type",
 ) {
     val colors = MultiTheme.colors
     val state by dictation.state.collectAsStateWithLifecycle()
@@ -84,7 +85,7 @@ fun MicrophoneButton(
                 Icon(Icons.Filled.Mic, contentDescription = "Stop listening", tint = colors.accentInk, modifier = Modifier.size(20.dp))
             }
         } else {
-            Icon(Icons.Outlined.Mic, contentDescription = "Speak to type", tint = tint)
+            Icon(Icons.Outlined.Mic, contentDescription = label, tint = tint)
         }
     }
 }

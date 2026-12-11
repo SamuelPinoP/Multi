@@ -208,7 +208,7 @@ fun TaskEditorSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp),
         ) {
-            DueDateChip(current.dueDate, today) { change(current.copy(dueDate = it)) }
+            DueDateChip(current.dueDate, today) { change(current.copy(dueDate = it, dateNote = null)) }
             PriorityChip(current.priority) { change(current.copy(priority = it)) }
             StatusChip(current.status) { change(current.copy(status = it)) }
             ProjectAndLabelChips(
@@ -217,6 +217,14 @@ fun TaskEditorSheet(
                 projects = projects,
                 organizer = organizer,
                 onChange = { change(it) },
+            )
+        }
+        current.dateNote?.let { note ->
+            Text(
+                text = note,
+                style = MultiTheme.typography.secondary,
+                color = colors.warning,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
             )
         }
     }

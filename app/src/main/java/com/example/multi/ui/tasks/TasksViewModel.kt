@@ -36,6 +36,11 @@ data class TaskDraft(
     val projectUuid: String? = null,
     /** The task's labels, all in its scope: see [Task.labelUuids]. */
     val labelUuids: Set<String> = emptySet(),
+    /**
+     * Why to check [dueDate]: it was understood from a spoken request and is a
+     * guess (#738). It isn't saved, and goes once the date is picked.
+     */
+    val dateNote: String? = null,
 ) {
     val isNew: Boolean get() = taskId == null
 
@@ -213,6 +218,14 @@ class TasksViewModel(
      */
     fun newTask() {
         editor.value = keptDrafts[null] ?: emptyNewTask()
+    }
+
+    /**
+     * Opens the sheet for a new task filled in with [draft], such as one
+     * understood from a spoken request. Nothing is saved until Create task.
+     */
+    fun newTask(draft: TaskDraft) {
+        editor.value = draft.copy(taskId = null)
     }
 
     private fun emptyNewTask(): TaskDraft = uiState.value.let { TaskDraft.newIn(it.filter, it.labels) }
