@@ -26,6 +26,8 @@ data class NoteEditorArgs(
     val scroll: Int = 0,
     val cursor: Int = 0,
     val attachmentUri: String? = null,
+    /** An audio note's recording, which the editor plays (#737). */
+    val audioFile: String? = null,
     /** A trashed note: shown, never saved. */
     val readOnly: Boolean = false,
     /**
@@ -45,7 +47,8 @@ data class NoteEditorArgs(
  * capitalized, with the cursor and scroll positions it reopens at. Scrolling
  * alone saves nothing until the next change. Opening a note marks it opened
  * and saves it once, and leaving the screen saves what is left. A note whose
- * title and text are both emptied is deleted, without going to the trash.
+ * title and text are both emptied is deleted, without going to the trash,
+ * unless it is an audio note: its recording is still there.
  *
  * Saves run one at a time, so a new note is inserted once however fast you
  * type, and each one finishes even if the screen closes meanwhile.
@@ -68,6 +71,10 @@ class NoteEditorViewModel(
     val deleted: Long = args.deleted
     private var attachmentUri: String? = args.attachmentUri
     private val lastOpened: Long = now()
+
+    /** An audio note's recording, or null for other notes. */
+    var audioFile: String? = args.audioFile
+        private set
 
     /** The note's ID once it is saved: 0 while it is new, and again after it was emptied and deleted. */
     var noteId: Long = args.restoredNoteId ?: args.noteId
@@ -176,6 +183,7 @@ class NoteEditorViewModel(
         scroll = scroll,
         cursor = cursor,
         attachmentUri = attachmentUri,
+        audioFile = audioFile,
     )
 
     fun consumeError() {
@@ -202,6 +210,7 @@ class NoteEditorViewModel(
         if (saved != null) {
             created = saved.created
             attachmentUri = saved.attachmentUri
+            audioFile = saved.audioFile
         }
         _ready.value = true
     }
@@ -211,7 +220,7 @@ class NoteEditorViewModel(
         dirty = false
         val note = currentNote()
         try {
-            if (note.header.isBlank() && note.content.isBlank()) {
+            if (note.header.isBlank() && note.content.isBlank() && note.audioFile == null) {
                 if (noteId != 0L) {
                     repository.delete(note)
                     noteId = 0L

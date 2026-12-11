@@ -44,6 +44,7 @@ class LastNoteWidget : AppWidgetProvider() {
                         putExtra(EXTRA_NOTE_SCROLL, note.scroll)
                         putExtra(EXTRA_NOTE_CURSOR, note.cursor)
                         putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
+                        putExtra(EXTRA_NOTE_AUDIO_FILE, note.audioFile)
                     }
                     context.startActivity(openIntent)
                 } else {

@@ -179,6 +179,20 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate20To21_givesEveryNoteNoRecording_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 20).use { db -> insertRows(db, version20Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 21, true, EventDatabase.MIGRATION_20_21).use { db ->
+            assertRowsUnchanged(db, version20Rows)
+            val notes = version20Rows.count { it.table == "notes" }
+            assertEquals(
+                List(notes) { listOf<Any?>(null) },
+                db.query("SELECT audioFile FROM notes ORDER BY id").toRows(),
+            )
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -423,6 +437,30 @@ class EventDatabaseMigrationTest {
             "updatedAt" to 1_700_000_800_000L, "deletedAt" to 1_700_000_800_000L, "purged" to 0L,
         ),
     )
+
+    /**
+     * Version 20's rows: version 19's, and a label, a project and a task in
+     * it with the label, every column set.
+     */
+    private val version20Rows = version19Rows.map { row -> if (row.table == "tasks") row.with("projectUuid" to null) else row } +
+        listOf(
+            Row(
+                "projects", "id" to 1L, "name" to "Home", "description" to "", "color" to "#0f9488", "status" to "ACTIVE",
+                "priority" to "NONE", "createdAt" to 1_700_000_900_000L, "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d15",
+                "updatedAt" to 1_700_000_900_000L, "deletedAt" to null, "purged" to 0L,
+            ),
+            Row(
+                "labels", "id" to 1L, "name" to "Bills", "color" to "#2563eb", "projectUuid" to null,
+                "createdAt" to 1_700_000_900_000L, "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d16",
+                "updatedAt" to 1_700_000_900_000L, "deletedAt" to null, "purged" to 0L,
+            ),
+            Row(
+                "tasks", "id" to 3L, "title" to "Fix the sink", "description" to "", "status" to "TODO",
+                "priority" to "HIGH", "dueDate" to null, "completedAt" to null, "createdAt" to 1_700_000_950_000L,
+                "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d17", "updatedAt" to 1_700_000_950_000L,
+                "deletedAt" to null, "purged" to 0L, "projectUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d15",
+            ),
+        )
 
     private fun insertRows(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.forEach { row ->

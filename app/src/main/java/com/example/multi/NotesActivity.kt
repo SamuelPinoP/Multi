@@ -33,8 +33,10 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +44,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text as M3Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +83,11 @@ class NotesActivity : SegmentActivity("Notes") {
     }
 
     private var importRequest: (() -> Unit)? = null
+
+    /** Whether the phone can make audio notes (#737): it needs a microphone. */
+    private val canRecordAudioNotes: Boolean by lazy {
+        ServiceLocator.provideAudioNoteRecorder(this).modes.isNotEmpty()
+    }
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
@@ -147,7 +155,8 @@ class NotesActivity : SegmentActivity("Notes") {
                         start = spacing.gutter,
                         end = spacing.gutter,
                         top = spacing.sm,
-                        bottom = spacing.fabClearance,
+                        // The audio note button stands above the +.
+                        bottom = spacing.fabClearance + if (canRecordAudioNotes) 40.dp + spacing.md else 0.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
@@ -186,17 +195,7 @@ class NotesActivity : SegmentActivity("Notes") {
                                             },
                                         )
                                     } else {
-                                        context.startActivity(
-                                            Intent(context, NoteEditorActivity::class.java).apply {
-                                                putExtra(EXTRA_NOTE_ID, note.id)
-                                                putExtra(EXTRA_NOTE_HEADER, note.header)
-                                                putExtra(EXTRA_NOTE_CONTENT, note.content)
-                                                putExtra(EXTRA_NOTE_CREATED, note.created)
-                                                putExtra(EXTRA_NOTE_SCROLL, note.scroll)
-                                                putExtra(EXTRA_NOTE_CURSOR, note.cursor)
-                                                putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
-                                            },
-                                        )
+                                        context.startActivity(noteEditorIntent(context, note))
                                     }
                                 },
                                 onLongClick = {
@@ -284,22 +283,42 @@ class NotesActivity : SegmentActivity("Notes") {
                 }
             }
 
-            AnimatedVisibility(
-                visible = !selectionMode && !uiState.isEmpty,
-                enter = fadeIn() + scaleIn(initialScale = 0.9f),
-                exit = fadeOut() + scaleOut(targetScale = 0.9f),
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(bottom = spacing.xl, end = spacing.xl),
             ) {
-                FloatingActionButton(
-                    onClick = {
-                        context.startActivity(Intent(context, NoteEditorActivity::class.java))
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                AnimatedVisibility(
+                    visible = !selectionMode && canRecordAudioNotes,
+                    enter = fadeIn() + scaleIn(initialScale = 0.9f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.9f),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "New note")
+                    SmallFloatingActionButton(
+                        onClick = {
+                            context.startActivity(Intent(context, AudioNoteActivity::class.java))
+                        },
+                        containerColor = MultiTheme.colors.raised,
+                        contentColor = MultiTheme.colors.accent,
+                    ) {
+                        Icon(Icons.Outlined.Mic, contentDescription = "New audio note")
+                    }
+                }
+                AnimatedVisibility(
+                    visible = !selectionMode && !uiState.isEmpty,
+                    enter = fadeIn() + scaleIn(initialScale = 0.9f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.9f),
+                ) {
+                    FloatingActionButton(
+                        onClick = {
+                            context.startActivity(Intent(context, NoteEditorActivity::class.java))
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "New note")
+                    }
                 }
             }
         }
@@ -341,7 +360,7 @@ private fun NoteRow(
 
     val title = note.header.trim().ifEmpty {
         note.content.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-    }.ifEmpty { "Untitled note" }
+    }.ifEmpty { if (note.audioFile != null) "Audio note" else "Untitled note" }
 
     val snippet = buildList {
         if (note.header.isNotBlank()) {
@@ -396,6 +415,9 @@ private fun NoteRow(
             Spacer(Modifier.height(spacing.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
                 Pill(text = note.created.toDateString(), icon = Icons.Default.CalendarToday)
+                if (note.audioFile != null) {
+                    Pill(text = "Audio", icon = Icons.Default.Mic)
+                }
                 if (isFileAttachment) {
                     Pill(text = "File", icon = Icons.Default.AttachFile)
                 } else if (isEventAttachment) {
@@ -405,7 +427,7 @@ private fun NoteRow(
                         tone = PillTone.Accent,
                         onClick = onOpenEvent,
                     )
-                } else if (wordCount > 0) {
+                } else if (wordCount > 0 && note.audioFile == null) {
                     Pill(text = pluralWords(wordCount))
                 }
             }

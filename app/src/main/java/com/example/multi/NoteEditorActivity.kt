@@ -1,6 +1,7 @@
 package com.example.multi
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -60,8 +61,10 @@ import androidx.compose.ui.unit.sp
 import androidx.activity.viewModels
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.notes.AudioPlayerCard
 import com.example.multi.ui.notes.NoteEditorArgs
 import com.example.multi.ui.notes.NoteEditorViewModel
+import com.example.multi.ui.notes.NotePlayerViewModel
 import com.example.multi.ui.voice.DictationResults
 import com.example.multi.ui.voice.DictationViewModel
 import com.example.multi.ui.voice.ListeningPanel
@@ -83,6 +86,8 @@ const val EXTRA_NOTE_DELETED = "extra_note_deleted"
 const val EXTRA_NOTE_SCROLL = "extra_note_scroll"
 const val EXTRA_NOTE_CURSOR = "extra_note_cursor"
 const val EXTRA_NOTE_ATTACHMENT_URI = "extra_note_attachment_uri"
+/** An audio note's recording (#737): without it, the editor shows no player and may delete an emptied note. */
+const val EXTRA_NOTE_AUDIO_FILE = "extra_note_audio_file"
 const val EXTRA_NOTE_BACK_TARGET = "extra_note_back_target"
 
 /** Saved state: the note's ID, to read the note again if Android ends the app's process. */
@@ -103,6 +108,15 @@ class NoteEditorActivity : SegmentActivity("Note") {
 
     private val dictation: DictationViewModel by viewModels {
         DictationViewModel.factory(ServiceLocator.provideSpeechToText(this))
+    }
+
+    /** The player for an audio note's recording, made the first time it shows. */
+    private val player: NotePlayerViewModel by viewModels {
+        NotePlayerViewModel.factory(
+            audioFile = checkNotNull(viewModel.audioFile) { "Not an audio note" },
+            files = ServiceLocator.provideAudioFiles(this),
+            newPlayer = { ServiceLocator.provideAudioPlayer() },
+        )
     }
 
     /** Whether the microphone button shows: for a note that can be changed, on a phone that can turn speech into text. */
@@ -239,6 +253,15 @@ class NoteEditorActivity : SegmentActivity("Note") {
                                     tone = PillTone.Warning,
                                 )
                             }
+                        }
+                        if (viewModel.audioFile != null) {
+                            val playerState by player.state.collectAsStateWithLifecycle()
+                            Spacer(Modifier.height(spacing.md))
+                            AudioPlayerCard(
+                                state = playerState,
+                                onToggle = { player.toggle() },
+                                onSeek = { player.seekTo(it) },
+                            )
                         }
                         Spacer(Modifier.height(spacing.lg))
                         Box {
@@ -404,9 +427,22 @@ class NoteEditorActivity : SegmentActivity("Note") {
         super.onStop()
         // What was said before leaving goes in when the editor is back.
         dictation.stop()
+        if (viewModel.audioFile != null) player.pause()
         viewModel.saveOnLeave()
     }
 }
+
+/** Opens [note] in the editor, where it was left, with its recording if it's an audio note. */
+fun noteEditorIntent(context: Context, note: Note): Intent =
+    Intent(context, NoteEditorActivity::class.java)
+        .putExtra(EXTRA_NOTE_ID, note.id)
+        .putExtra(EXTRA_NOTE_HEADER, note.header)
+        .putExtra(EXTRA_NOTE_CONTENT, note.content)
+        .putExtra(EXTRA_NOTE_CREATED, note.created)
+        .putExtra(EXTRA_NOTE_SCROLL, note.scroll)
+        .putExtra(EXTRA_NOTE_CURSOR, note.cursor)
+        .putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
+        .putExtra(EXTRA_NOTE_AUDIO_FILE, note.audioFile)
 
 private fun Intent.toNoteEditorArgs(restoredNoteId: Long?) = NoteEditorArgs(
     noteId = getLongExtra(EXTRA_NOTE_ID, 0L),
@@ -417,6 +453,7 @@ private fun Intent.toNoteEditorArgs(restoredNoteId: Long?) = NoteEditorArgs(
     scroll = getIntExtra(EXTRA_NOTE_SCROLL, 0),
     cursor = getIntExtra(EXTRA_NOTE_CURSOR, 0),
     attachmentUri = getStringExtra(EXTRA_NOTE_ATTACHMENT_URI),
+    audioFile = getStringExtra(EXTRA_NOTE_AUDIO_FILE),
     readOnly = getBooleanExtra(EXTRA_NOTE_READ_ONLY, false),
     restoredNoteId = restoredNoteId,
 )

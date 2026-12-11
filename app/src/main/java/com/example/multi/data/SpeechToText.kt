@@ -120,25 +120,16 @@ class AndroidSpeechToText(
 
     override fun isAvailable(): Boolean =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) &&
-            (SpeechRecognizer.isRecognitionAvailable(context) || onDeviceAvailable())
-
-    private fun onDeviceAvailable(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+            availableRecognizers(context).isNotEmpty()
 
     override fun listen(): Flow<SpeechEvent> = callbackFlow {
-        val recognizers = buildList {
-            if (onDeviceAvailable()) add(Recognizer.ON_DEVICE)
-            if (SpeechRecognizer.isRecognitionAvailable(context)) {
-                add(Recognizer.OFFLINE)
-                add(Recognizer.ONLINE)
-            }
-        }
+        val recognizers = availableRecognizers(context)
         val listening = Session()
         session = listening
 
         fun start(index: Int) {
             val kind = recognizers[index]
-            val recognizer = create(kind)
+            val recognizer = createRecognizer(context, kind)
             listening.recognizer = recognizer
             listening.tried += recognizer
             var heardWords = false
@@ -175,7 +166,7 @@ class AndroidSpeechToText(
                 override fun onEndOfSpeech() = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
-            recognizer.startListening(intentFor(kind))
+            recognizer.startListening(recognizerIntent(context, kind, language()))
         }
 
         if (recognizers.isEmpty()) {
@@ -198,16 +189,44 @@ class AndroidSpeechToText(
         }
     }
 
-    private fun create(kind: Recognizer): SpeechRecognizer =
-        if (kind == Recognizer.ON_DEVICE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        } else {
-            SpeechRecognizer.createSpeechRecognizer(context)
-        }
+}
 
-    private fun intentFor(kind: Recognizer) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+/** The recognizers that turn speech into text, tried in this order (#736, #737). */
+internal enum class Recognizer {
+    /** The on-device recognizer, from Android 12: the audio never leaves the phone. */
+    ON_DEVICE,
+
+    /** The phone's regular recognizer, asked to work offline. */
+    OFFLINE,
+
+    /** The regular recognizer allowed to go online, which may send the audio to Google. */
+    ONLINE,
+}
+
+/** The recognizers this phone has, in the order they are tried. */
+internal fun availableRecognizers(context: Context): List<Recognizer> = buildList {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+        add(Recognizer.ON_DEVICE)
+    }
+    if (SpeechRecognizer.isRecognitionAvailable(context)) {
+        add(Recognizer.OFFLINE)
+        add(Recognizer.ONLINE)
+    }
+}
+
+/** A new recognizer of this [kind]. Only on the main thread. */
+internal fun createRecognizer(context: Context, kind: Recognizer): SpeechRecognizer =
+    if (kind == Recognizer.ON_DEVICE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+    } else {
+        SpeechRecognizer.createSpeechRecognizer(context)
+    }
+
+/** What a recognizer of this [kind] is asked to do: free speech in [language], with the words so far. */
+internal fun recognizerIntent(context: Context, kind: Recognizer, language: Locale) =
+    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, language().toLanguageTag())
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.toLanguageTag())
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
@@ -218,12 +237,8 @@ class AndroidSpeechToText(
         }
     }
 
-    /** The recognizers [listen] tries, in this order. */
-    private enum class Recognizer { ON_DEVICE, OFFLINE, ONLINE }
-}
-
 /** The best guess in a recognizer's results, or "" when there is none. */
-private fun Bundle?.firstResult(): String =
+internal fun Bundle?.firstResult(): String =
     this?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
 
 /**
@@ -232,7 +247,7 @@ private fun Bundle?.firstResult(): String =
  * reports the newer ones.
  */
 @SuppressLint("InlinedApi")
-private val CANT_SERVE = setOf(
+internal val CANT_SERVE = setOf(
     SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
     SpeechRecognizer.ERROR_NETWORK,
     SpeechRecognizer.ERROR_SERVER,

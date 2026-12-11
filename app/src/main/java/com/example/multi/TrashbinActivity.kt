@@ -90,6 +90,7 @@ class TrashbinActivity : SegmentActivity("Trash") {
                                 intent.putExtra(EXTRA_NOTE_CREATED, it.created)
                                 intent.putExtra(EXTRA_NOTE_DELETED, it.deleted)
                                 intent.putExtra(EXTRA_NOTE_READ_ONLY, true)
+                                intent.putExtra(EXTRA_NOTE_AUDIO_FILE, it.audioFile)
                                 context.startActivity(intent)
                             }
                     },

@@ -26,13 +26,17 @@ class FakeNotesRepository(
 
     /** A note in the trash: all of it, as Room keeps it, and when it was deleted. */
     private data class Trashed(val note: Note, val deleted: Long) {
-        fun toTrashedNote() = TrashedNote(note.id, note.header, note.content, note.created, deleted, note.attachmentUri)
+        fun toTrashedNote() =
+            TrashedNote(note.id, note.header, note.content, note.created, deleted, note.attachmentUri, note.audioFile)
     }
 
     private val notes = MutableStateFlow(initial)
     private val trash = MutableStateFlow(
         initialTrash.map {
-            val note = Note(id = it.id, header = it.header, content = it.content, created = it.created, attachmentUri = it.attachmentUri)
+            val note = Note(
+                id = it.id, header = it.header, content = it.content, created = it.created,
+                attachmentUri = it.attachmentUri, audioFile = it.audioFile,
+            )
             Trashed(note, it.deleted)
         }
     )
@@ -87,7 +91,8 @@ class FakeNotesRepository(
 
     override suspend fun update(note: Note) {
         write()
-        notes.value = notes.value.map { if (it.id == note.id) note else it }
+        // Like Room: an audio note keeps its recording whatever the copy says.
+        notes.value = notes.value.map { if (it.id == note.id) note.copy(audioFile = it.audioFile) else it }
     }
 
     override suspend fun markOpened(id: Long, time: Long) {
@@ -133,6 +138,12 @@ class FakeNotesRepository(
     override suspend fun emptyTrash() {
         write()
         trash.value = emptyList()
+    }
+
+    override suspend fun recordings(): List<String> {
+        // Takes (virtual) time like a real database read, so code that doesn't wait for it fails tests.
+        delay(1)
+        return notes.value.mapNotNull { it.audioFile } + trash.value.mapNotNull { it.note.audioFile }
     }
 
     override suspend fun purgeExpiredTrash(retentionMillis: Long) {

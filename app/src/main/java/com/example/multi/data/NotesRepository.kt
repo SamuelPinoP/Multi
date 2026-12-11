@@ -35,18 +35,18 @@ interface NotesRepository {
     /** Inserts [note] and returns the generated row id. */
     suspend fun insert(note: Note): Long
 
-    /** Persists edits to an existing [note]. */
+    /** Persists edits to an existing [note]. An audio note keeps its recording whatever [note] says. */
     suspend fun update(note: Note)
 
     /** Saves that note [id] was opened at [time], which puts it first in the list. */
     suspend fun markOpened(id: Long, time: Long)
 
-    /** Deletes [note] for good, without going through the trash. */
+    /** Deletes [note] for good, without going through the trash, and its recording with it. */
     suspend fun delete(note: Note)
 
     /**
      * Moves [notes] to the trash bin, as they are given, with the time they
-     * were deleted, all or nothing. Each keeps its ID and `uuid`.
+     * were deleted, all or nothing. Each keeps its ID, `uuid` and recording.
      */
     suspend fun moveToTrash(notes: List<Note>)
 
@@ -59,14 +59,20 @@ interface NotesRepository {
      */
     suspend fun restore(note: TrashedNote)
 
-    /** Deletes [note], which is in the trash, for good. */
+    /** Deletes [note], which is in the trash, for good, and its recording with it. */
     suspend fun deleteForever(note: TrashedNote)
 
-    /** Deletes everything in the trash for good. */
+    /** Deletes everything in the trash for good, recordings included. */
     suspend fun emptyTrash()
 
-    /** Deletes for good the notes that have been in the trash longer than [retentionMillis]. */
+    /**
+     * Deletes for good the notes that have been in the trash longer than
+     * [retentionMillis], and their recordings.
+     */
     suspend fun purgeExpiredTrash(retentionMillis: Long = DEFAULT_TRASH_RETENTION_MILLIS)
+
+    /** The recordings that notes keep, in use or in the trash (#737). */
+    suspend fun recordings(): List<String>
 
     companion object {
         /** Trashed notes are kept for 30 days before being purged. */
@@ -82,12 +88,20 @@ interface NotesRepository {
  * uuid, every write sets `updatedAt` from [now], and a deleted note stays in
  * `notes`, in the trash and then as a tombstone, so it keeps its ID and uuid.
  *
+ * An audio note's recording is set when the note is made, and the note keeps
+ * it, whatever a later write says, through edits and the trash, so a copy of
+ * the note that lacks it can't lose it. When the note becomes a tombstone,
+ * the repository deletes the file from [audioFiles], once the database has
+ * committed, so a write that fails never leaves a note without its recording.
+ *
+ * @param audioFiles where the recordings are, to delete them with their notes.
  * @param ioDispatcher injected so tests can pump work on a deterministic
  *   scheduler; defaults to [Dispatchers.IO] in production.
  * @param now injected clock, keeps trash timestamps and `updatedAt` testable.
  */
 class RoomNotesRepository(
     private val database: EventDatabase,
+    private val audioFiles: AudioFiles,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) : NotesRepository {
@@ -115,7 +129,7 @@ class RoomNotesRepository(
         // Read and written in one transaction, so a note that is deleted meanwhile stays deleted.
         database.withTransaction {
             val saved = noteDao.getNote(note.id) ?: return@withTransaction
-            noteDao.update(note.toEntity(uuid = saved.uuid, updatedAt = now()))
+            noteDao.update(note.toEntity(uuid = saved.uuid, updatedAt = now(), audioFile = saved.audioFile))
         }
     }
 
@@ -124,7 +138,10 @@ class RoomNotesRepository(
     }
 
     override suspend fun delete(note: Note): Unit = withContext(ioDispatcher) {
-        noteDao.delete(note.id, time = now())
+        val recording = database.withTransaction {
+            noteDao.recordingInUse(note.id).also { noteDao.delete(note.id, time = now()) }
+        }
+        recording?.let(audioFiles::delete)
     }
 
     override suspend fun moveToTrash(notes: List<Note>): Unit = withContext(ioDispatcher) {
@@ -133,7 +150,9 @@ class RoomNotesRepository(
             notes.forEach { note ->
                 // A note that is gone, or already deleted, stays as it is.
                 val saved = noteDao.getNote(note.id) ?: return@forEach
-                noteDao.update(note.toEntity(uuid = saved.uuid, updatedAt = deletedAt, deletedAt = deletedAt))
+                noteDao.update(
+                    note.toEntity(uuid = saved.uuid, updatedAt = deletedAt, deletedAt = deletedAt, audioFile = saved.audioFile)
+                )
             }
         }
     }
@@ -146,15 +165,28 @@ class RoomNotesRepository(
     }
 
     override suspend fun deleteForever(note: TrashedNote): Unit = withContext(ioDispatcher) {
-        noteDao.purge(note.id, time = now())
+        val recording = database.withTransaction {
+            noteDao.recordingInTrash(note.id).also { noteDao.purge(note.id, time = now()) }
+        }
+        recording?.let(audioFiles::delete)
     }
 
     override suspend fun emptyTrash(): Unit = withContext(ioDispatcher) {
-        noteDao.purgeTrash(deletedBefore = Long.MAX_VALUE, time = now())
+        purgeTrash(deletedBefore = Long.MAX_VALUE, time = now())
     }
 
     override suspend fun purgeExpiredTrash(retentionMillis: Long): Unit = withContext(ioDispatcher) {
         val time = now()
-        noteDao.purgeTrash(deletedBefore = time - retentionMillis, time = time)
+        purgeTrash(deletedBefore = time - retentionMillis, time = time)
+    }
+
+    override suspend fun recordings(): List<String> = withContext(ioDispatcher) { noteDao.recordings() }
+
+    /** Deletes for good the notes in the trash deleted before [deletedBefore], then their recordings. */
+    private suspend fun purgeTrash(deletedBefore: Long, time: Long) {
+        val recordings = database.withTransaction {
+            noteDao.recordingsInTrash(deletedBefore).also { noteDao.purgeTrash(deletedBefore, time) }
+        }
+        recordings.forEach(audioFiles::delete)
     }
 }
