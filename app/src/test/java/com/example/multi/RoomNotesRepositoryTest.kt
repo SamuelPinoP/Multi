@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.RoomNotesRepository
+import com.example.multi.testutil.FakeAudioFiles
 import com.example.multi.testutil.UUID_V4
 import com.example.multi.testutil.row
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ class RoomNotesRepositoryTest {
 
     private lateinit var db: EventDatabase
     private lateinit var repository: RoomNotesRepository
+    private val files = FakeAudioFiles()
     private var clock = 1_000_000L
 
     @Before
@@ -35,6 +37,7 @@ class RoomNotesRepositoryTest {
             .build()
         repository = RoomNotesRepository(
             database = db,
+            audioFiles = files,
             ioDispatcher = Dispatchers.Unconfined,
             now = { clock },
         )
@@ -50,9 +53,10 @@ class RoomNotesRepositoryTest {
     private fun deletion(id: Long) = db.row("notes", id, "uuid", "updatedAt", "deletedAt", "purged")
 
     /** What a tombstone clears. */
-    private fun content(id: Long) = db.row("notes", id, "header", "content", "attachmentUri", "scroll", "cursor")
+    private fun content(id: Long) = db.row("notes", id, "header", "content", "attachmentUri", "audioFile", "scroll", "cursor")
 
-    private val cleared = mapOf("header" to "", "content" to "", "attachmentUri" to null, "scroll" to 0L, "cursor" to 0L)
+    private val cleared =
+        mapOf("header" to "", "content" to "", "attachmentUri" to null, "audioFile" to null, "scroll" to 0L, "cursor" to 0L)
 
     private suspend fun trash() = repository.observeTrash().first()
 
@@ -396,5 +400,113 @@ class RoomNotesRepositoryTest {
         assertTrue(moved.isFailure)
         assertEquals(listOf("first", "second"), repository.getNotes().map { it.header })
         assertTrue(trash().isEmpty())
+    }
+
+    // Audio notes (#737): a note keeps its recording until it is deleted for good, and the file goes with it.
+
+    /** Makes an audio note whose recording is in [files], as the recorder saves one. */
+    private suspend fun audioNote(header: String = "Memo"): Pair<Long, String> {
+        val recording = files.create()
+        val id = repository.insert(
+            Note(header = header, content = "What was said", created = 1, lastOpened = 1, audioFile = recording)
+        )
+        return id to recording
+    }
+
+    @Test
+    fun anAudioNote_keepsItsRecordingThroughEditsTheTrashAndBack() = runBlocking {
+        val (id, recording) = audioNote()
+        assertEquals(recording, repository.getNote(id)!!.audioFile)
+
+        // Copies of the note that don't have the recording, as an editor opened without it saves them.
+        repository.update(Note(id = id, header = "Memo", content = "Edited", created = 1, lastOpened = 1))
+        assertEquals("Edited" to recording, repository.getNote(id)!!.let { it.content to it.audioFile })
+        repository.moveToTrash(listOf(Note(id = id, header = "Memo", content = "Edited", created = 1, lastOpened = 1)))
+        assertEquals(recording, trash().single().audioFile)
+        repository.restore(trash().single())
+
+        assertEquals(recording, repository.getNote(id)!!.audioFile)
+        assertEquals(setOf(recording), files.names)
+    }
+
+    @Test
+    fun recordings_areThoseOfTheNotesInUseAndInTheTrash() = runBlocking {
+        val (_, inUse) = audioNote("In use")
+        val (trashed, inTrash) = audioNote("Trashed")
+        val (purged, _) = audioNote("Purged")
+        repository.insert(Note(header = "Text", content = "No recording", created = 1, lastOpened = 1))
+        repository.moveToTrash(listOf(repository.getNote(trashed)!!, repository.getNote(purged)!!))
+        repository.deleteForever(trash().single { it.id == purged })
+
+        assertEquals(setOf(inUse, inTrash), repository.recordings().toSet())
+        assertEquals(2, repository.recordings().size)
+    }
+
+    @Test
+    fun deleteForever_deletesTheRecording_andTheTombstoneForgetsIt() = runBlocking {
+        val (id, _) = audioNote()
+        val (other, otherRecording) = audioNote("Other")
+        repository.moveToTrash(listOf(repository.getNote(id)!!, repository.getNote(other)!!))
+
+        repository.deleteForever(trash().single { it.id == id })
+
+        assertEquals(setOf(otherRecording), files.names)
+        assertEquals(cleared, content(id))
+        assertEquals(listOf(otherRecording), trash().map { it.audioFile })
+    }
+
+    @Test
+    fun deleteForever_leavesTheRecordingOfANoteRestoredMeanwhile() = runBlocking {
+        val (id, recording) = audioNote()
+        repository.moveToTrash(listOf(repository.getNote(id)!!))
+        val trashed = trash().single()
+        repository.restore(trashed)
+
+        repository.deleteForever(trashed)
+
+        assertEquals(setOf(recording), files.names)
+        assertEquals(recording, repository.getNote(id)!!.audioFile)
+    }
+
+    @Test
+    fun emptyTrash_deletesTheRecordingsInTheTrash_andKeepsTheOthers() = runBlocking {
+        val (kept, keptRecording) = audioNote("Kept")
+        val (trashed, _) = audioNote("Trashed")
+        val (alsoTrashed, _) = audioNote("Also trashed")
+        repository.moveToTrash(listOf(repository.getNote(trashed)!!, repository.getNote(alsoTrashed)!!))
+
+        repository.emptyTrash()
+
+        assertEquals(setOf(keptRecording), files.names)
+        assertEquals(keptRecording, repository.getNote(kept)!!.audioFile)
+        assertEquals(cleared to cleared, content(trashed) to content(alsoTrashed))
+    }
+
+    @Test
+    fun purgeExpiredTrash_deletesOnlyTheRecordingsOfNotesInTheTrashOver30Days() = runBlocking {
+        val day = 24L * 60 * 60 * 1000
+        val (stale, _) = audioNote("Stale")
+        repository.moveToTrash(listOf(repository.getNote(stale)!!))
+        clock += 20 * day
+        val (fresh, freshRecording) = audioNote("Fresh")
+        repository.moveToTrash(listOf(repository.getNote(fresh)!!))
+        clock += 11 * day
+
+        repository.purgeExpiredTrash()
+
+        assertEquals(setOf(freshRecording), files.names)
+        assertEquals(listOf(freshRecording), trash().map { it.audioFile })
+    }
+
+    @Test
+    fun delete_deletesTheRecording_withTheNote() = runBlocking {
+        val (id, recording) = audioNote()
+        val (_, otherRecording) = audioNote("Other")
+
+        repository.delete(repository.getNote(id)!!)
+
+        assertEquals(listOf(recording), files.deleted)
+        assertEquals(setOf(otherRecording), files.names)
+        assertEquals(cleared, content(id))
     }
 }

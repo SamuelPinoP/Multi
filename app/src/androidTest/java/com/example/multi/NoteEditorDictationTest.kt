@@ -12,6 +12,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
+import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.SpeechEvent
 import com.example.multi.data.SpeechToText
@@ -24,6 +25,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 /**
  * Speaking in the note editor, through its ViewModel, with a recognizer the
@@ -46,7 +48,7 @@ class NoteEditorDictationTest {
     fun setUp() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        ServiceLocator.setNotesRepository(RoomNotesRepository(database))
+        ServiceLocator.setNotesRepository(RoomNotesRepository(database, PrivateAudioFiles(File(context.cacheDir, "audio"))))
         ServiceLocator.setSpeechToText(speech)
     }
 

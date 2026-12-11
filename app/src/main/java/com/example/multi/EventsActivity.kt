@@ -329,6 +329,7 @@ private fun EventsScreen(
                                         intent.putExtra(EXTRA_NOTE_SCROLL, note.scroll)
                                         intent.putExtra(EXTRA_NOTE_CURSOR, note.cursor)
                                         intent.putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
+                                        intent.putExtra(EXTRA_NOTE_AUDIO_FILE, note.audioFile)
                                         context.startActivity(intent)
                                     }
                             )
@@ -499,5 +500,6 @@ private fun Context.openAttachedNote(note: Note) {
     intent.putExtra(EXTRA_NOTE_CONTENT, note.content)
     intent.putExtra(EXTRA_NOTE_CREATED, note.created)
     intent.putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
+    intent.putExtra(EXTRA_NOTE_AUDIO_FILE, note.audioFile)
     startActivity(intent)
 }

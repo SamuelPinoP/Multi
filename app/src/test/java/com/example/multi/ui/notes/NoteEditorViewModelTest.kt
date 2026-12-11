@@ -51,7 +51,11 @@ class NoteEditorViewModelTest {
         scroll = note.scroll,
         cursor = note.cursor,
         attachmentUri = note.attachmentUri,
+        audioFile = note.audioFile,
     )
+
+    /** An audio note (#737), as the recorder saves one: its transcript, with no title. */
+    private val memo = Note(id = 11, content = "Call the plumber on Monday.", created = 500, lastOpened = 600, audioFile = "memo.m4a")
 
     /** What the notes list's new-note button passes: nothing but the time. */
     private val newNote = NoteEditorArgs(created = 1_000L)
@@ -194,6 +198,33 @@ class NoteEditorViewModelTest {
         assertTrue(again.id != 7L)
         assertEquals("Again", again.content)
         assertEquals(100L, again.created)
+    }
+
+    @Test
+    fun emptyingAnAudioNotesTitleAndText_keepsTheNote_withItsRecording() = runTest(dispatcher) {
+        val repository = repositoryWith(memo)
+        val viewModel = openEditor(repository, argsFor(memo))
+
+        viewModel.onContentChange("", 0)
+        viewModel.saveOnLeave()
+        advanceUntilIdle()
+
+        assertEquals(listOf(memo.copy(content = "", cursor = 0, lastOpened = openedAt)), repository.currentNotes)
+        assertEquals(11L, viewModel.noteId)
+        assertEquals("memo.m4a", viewModel.audioFile)
+    }
+
+    @Test
+    fun anAudioNoteBroughtBackAfterTheProcessEnds_stillHasItsRecording() = runTest(dispatcher) {
+        val repository = repositoryWith(memo)
+        // A screen that opened the note without its recording, after which the process ended.
+        val opened = argsFor(memo).copy(audioFile = null)
+        val before = openEditor(repository, opened)
+
+        val after = bringBack(repository, opened, before)
+
+        assertEquals("memo.m4a", after.audioFile)
+        assertEquals("memo.m4a", after.currentNote().audioFile)
     }
 
     @Test

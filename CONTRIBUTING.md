@@ -53,7 +53,7 @@ every push to `master`. Each one shows up on its own on the pull request:
 
 | Check | What it runs | It fails when |
 | --- | --- | --- |
-| **Unit tests** | `testDebugUnitTest` | a unit test fails |
+| **Unit tests** | `testDebugUnitTest` | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was |
 | **Android Lint** | `lintDebug` | lint finds an error that isn't in the baseline |
 | **Build debug APK** | `assembleDebug` | the app doesn't build, or the database changed without its exported schema in `app/schemas/` (see [Room schema changes](#room-schema-changes)) |
 | **Emulator tests (Android 15)** | `connectedDebugAndroidTest` on a fresh emulator | an instrumented test fails, for example because the app crashes at start |

@@ -74,6 +74,7 @@ fun HomeQuickActions(
                         putExtra(EXTRA_NOTE_SCROLL, lastNote.scroll)
                         putExtra(EXTRA_NOTE_CURSOR, lastNote.cursor)
                         putExtra(EXTRA_NOTE_ATTACHMENT_URI, lastNote.attachmentUri)
+                        putExtra(EXTRA_NOTE_AUDIO_FILE, lastNote.audioFile)
                         putExtra(EXTRA_NOTE_BACK_TARGET, NotesActivity::class.java.name)
                     }
                     context.startActivity(intent)

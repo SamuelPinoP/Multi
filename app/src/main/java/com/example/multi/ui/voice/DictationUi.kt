@@ -66,34 +66,12 @@ fun MicrophoneButton(
     tint: Color = MultiTheme.colors.muted,
 ) {
     val colors = MultiTheme.colors
-    val context = LocalContext.current
     val state by dictation.state.collectAsStateWithLifecycle()
     val listening = state is DictationState.Listening
-    // Whether Android was asked from this screen, so a "no" it gives without asking means Settings.
-    var asked by rememberSaveable { mutableStateOf(false) }
-    var dialog by rememberSaveable { mutableStateOf<MicrophoneStep?>(null) }
-
-    fun take(step: MicrophoneStep?) {
-        when (step) {
-            MicrophoneStep.LISTEN -> dictation.toggle()
-            MicrophoneStep.REASON, MicrophoneStep.SETTINGS -> dialog = step
-            null -> Unit
-        }
-    }
-
-    val askAndroid = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        asked = true
-        take(microphoneAnswerStep(granted, context.canAskForMicrophone()))
-    }
+    val listen = rememberMicrophoneAccess(DICTATION_REASON) { dictation.toggle() }
 
     IconButton(
-        onClick = {
-            if (listening) {
-                dictation.toggle()
-            } else {
-                take(microphoneStep(context.hasMicrophonePermission(), context.canAskForMicrophone(), asked))
-            }
-        },
+        onClick = { if (listening) dictation.toggle() else listen() },
         modifier = modifier.semantics { if (listening) stateDescription = "Listening" },
     ) {
         if (listening) {
@@ -109,13 +87,57 @@ fun MicrophoneButton(
             Icon(Icons.Outlined.Mic, contentDescription = "Speak to type", tint = tint)
         }
     }
+}
+
+/**
+ * What Multi says about the microphone: in [title] and [text], with an
+ * optional [note], why it wants it, before Android asks; and in [settings],
+ * how to allow it once Android won't ask any more.
+ */
+data class MicrophoneReason(val title: String, val text: String, val note: String? = null, val settings: String)
+
+/** Why the microphone button wants the microphone (#736). */
+private val DICTATION_REASON = MicrophoneReason(
+    title = "Speak to type",
+    text = "Multi listens only while the microphone button is on, and types what you say.",
+    note = "If this phone can't recognize your language by itself, Android's speech service " +
+        "may send the audio to Google to turn it into text.",
+    settings = "Multi isn't allowed to use the microphone. To speak notes and tasks, open Settings, " +
+        "then Permissions › Microphone, and allow it while using the app.",
+)
+
+/**
+ * Asks for the microphone the way Multi always does: a tap says why, from
+ * [reason], before Android asks; once Android won't ask any more, it says how
+ * to allow it in Settings. Returns what a tap calls: [onAllowed] runs at once
+ * when the microphone is allowed, or once Android allows it.
+ */
+@Composable
+fun rememberMicrophoneAccess(reason: MicrophoneReason, onAllowed: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val allowed by rememberUpdatedState(onAllowed)
+    // Whether Android was asked from this screen, so a "no" it gives without asking means Settings.
+    var asked by rememberSaveable { mutableStateOf(false) }
+    var dialog by rememberSaveable { mutableStateOf<MicrophoneStep?>(null) }
+
+    fun take(step: MicrophoneStep?) {
+        when (step) {
+            MicrophoneStep.LISTEN -> allowed()
+            MicrophoneStep.REASON, MicrophoneStep.SETTINGS -> dialog = step
+            null -> Unit
+        }
+    }
+
+    val askAndroid = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        asked = true
+        take(microphoneAnswerStep(granted, context.canAskForMicrophone()))
+    }
 
     when (dialog) {
         MicrophoneStep.REASON -> MicrophoneDialog(
-            title = "Speak to type",
-            text = "Multi listens only while the microphone button is on, and types what you say.",
-            note = "If this phone can't recognize your language by itself, Android's speech service " +
-                "may send the audio to Google to turn it into text.",
+            title = reason.title,
+            text = reason.text,
+            note = reason.note,
             confirm = "Continue",
             onConfirm = {
                 dialog = null
@@ -125,8 +147,7 @@ fun MicrophoneButton(
         )
         MicrophoneStep.SETTINGS -> MicrophoneDialog(
             title = "Allow the microphone",
-            text = "Multi isn't allowed to use the microphone. To speak notes and tasks, open Settings, " +
-                "then Permissions › Microphone, and allow it while using the app.",
+            text = reason.settings,
             confirm = "Open settings",
             onConfirm = {
                 dialog = null
@@ -136,6 +157,7 @@ fun MicrophoneButton(
         )
         else -> Unit
     }
+    return { take(microphoneStep(context.hasMicrophonePermission(), context.canAskForMicrophone(), asked)) }
 }
 
 /**

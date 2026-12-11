@@ -59,8 +59,8 @@ import java.util.UUID
  * - `purged`: true once the row is deleted for good, by "Delete forever",
  *   "Empty trash", the 30-day purge, or deleting it without the trash. The row
  *   is then a tombstone: it keeps its `uuid` and `deletedAt`, its `updatedAt`
- *   is when it became one, its text and attachment link are cleared, and
- *   nothing shows it.
+ *   is when it became one, its text, attachment link and recording are
+ *   cleared, and nothing shows it.
  *
  * So every list, count and reminder reads only rows that aren't deleted
  * ([NOT_DELETED]), the trash reads [IN_TRASH], and every write checks where
@@ -83,8 +83,13 @@ private const val NOT_DELETED = "deletedAt IS NULL"
 /** The rows in the trash: deleted, but not for good yet. */
 private const val IN_TRASH = "deletedAt IS NOT NULL AND purged = 0"
 
-/** Makes a note a tombstone: clears its text, its attachment link and where it was scrolled to. */
-private const val NOTE_TOMBSTONE = "header = '', content = '', attachmentUri = NULL, scroll = 0, cursor = 0, purged = 1"
+/**
+ * Makes a note a tombstone: clears its text, its attachment link, its
+ * recording's name and where it was scrolled to. [RoomNotesRepository]
+ * deletes the recording itself.
+ */
+private const val NOTE_TOMBSTONE =
+    "header = '', content = '', attachmentUri = NULL, audioFile = NULL, scroll = 0, cursor = 0, purged = 1"
 
 /** Makes an event a tombstone: clears its text, its date, its place and its reminder. */
 private const val EVENT_TOMBSTONE = "title = '', description = '', date = NULL, address = NULL, " +
@@ -161,6 +166,8 @@ data class NoteEntity(
     val updatedAt: Long,
     val deletedAt: Long? = null,
     @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
+    /** An audio note's recording: its name among [AudioFiles], or null for other notes (#737). */
+    val audioFile: String? = null,
 )
 
 /**
@@ -362,6 +369,22 @@ interface NoteDao {
     /** Deletes for good every note in the trash that was deleted before [deletedBefore]. */
     @Query("UPDATE notes SET $NOTE_TOMBSTONE, updatedAt = :time WHERE $IN_TRASH AND deletedAt < :deletedBefore")
     suspend fun purgeTrash(deletedBefore: Long, time: Long)
+
+    /** The recording of the note [id] in use, which [delete] would delete, or null. */
+    @Query("SELECT audioFile FROM notes WHERE id = :id AND $NOT_DELETED")
+    suspend fun recordingInUse(id: Long): String?
+
+    /** The recording of the note [id] in the trash, which [purge] would delete, or null. */
+    @Query("SELECT audioFile FROM notes WHERE id = :id AND $IN_TRASH")
+    suspend fun recordingInTrash(id: Long): String?
+
+    /** Every recording a note keeps, in use or in the trash. */
+    @Query("SELECT audioFile FROM notes WHERE audioFile IS NOT NULL")
+    suspend fun recordings(): List<String>
+
+    /** The recordings of the notes [purgeTrash] would delete. */
+    @Query("SELECT audioFile FROM notes WHERE $IN_TRASH AND deletedAt < :deletedBefore AND audioFile IS NOT NULL")
+    suspend fun recordingsInTrash(deletedBefore: Long): List<String>
 }
 
 @Dao
@@ -497,7 +520,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 20
+        const val LATEST_VERSION = 21
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -560,9 +583,20 @@ abstract class EventDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 21 gives notes a recording (#737): `audioFile`, the name of
+         * an audio note's file, none for every note so far. It changes nothing
+         * else.
+         */
+        internal val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `notes` ADD COLUMN `audioFile` TEXT")
+            }
+        }
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
         internal val ALL_MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
+            arrayOf(MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
 
         fun getInstance(context: Context): EventDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -724,18 +758,23 @@ fun WeeklyGoalRecord.toEntity(uuid: String, updatedAt: Long) = WeeklyGoalRecordE
 )
 
 fun NoteEntity.toModel() =
-    Note(id, header, content, created, lastOpened, scroll, cursor, attachmentUri)
+    Note(id, header, content, created, lastOpened, scroll, cursor, attachmentUri, audioFile)
 
 /**
  * The row for this note, with the [uuid] and [updatedAt] its repository gives
- * it, and [deletedAt] if it is going to the trash.
+ * it, [deletedAt] if it is going to the trash, and its recording, [audioFile],
+ * which the repository keeps as saved once the note has one.
  */
-fun Note.toEntity(uuid: String, updatedAt: Long, deletedAt: Long? = null) =
-    NoteEntity(id, header, content, created, lastOpened, scroll, cursor, attachmentUri, uuid, updatedAt, deletedAt)
+fun Note.toEntity(uuid: String, updatedAt: Long, deletedAt: Long? = null, audioFile: String? = this.audioFile) =
+    NoteEntity(
+        id, header, content, created, lastOpened, scroll, cursor, attachmentUri, uuid, updatedAt, deletedAt,
+        audioFile = audioFile,
+    )
 
 /** This note in the trash. Only for rows in the trash, which always have a `deletedAt`. */
 fun NoteEntity.toTrashedNote() = TrashedNote(
     id, header, content, created, deleted = checkNotNull(deletedAt) { "Note $id isn't deleted" }, attachmentUri,
+    audioFile,
 )
 
 /** This task, with the uuids of its [labelUuids]. */

@@ -1,13 +1,10 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   What Android 11 and lower back up to Google Drive, and move to a new phone.
    See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Audio notes' recordings stay out of Google Drive (#737); their notes and words are backed up.
+         These rules also apply to a move to a new phone. -->
+    <exclude domain="file" path="audio/" />
 </full-backup-content>
