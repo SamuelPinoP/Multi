@@ -122,15 +122,23 @@ class NotePlayerViewModel(
         /** How often the position moves on while playing. */
         private const val FOLLOW_MS = 200L
 
-        /** Factory so the Activity can hand in the files and the player from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(audioFile: String, files: AudioFiles, newPlayer: () -> AudioPlayer): ViewModelProvider.Factory =
+        /**
+         * Factory so the Activity can hand in the files and the player from the [com.example.multi.di.ServiceLocator].
+         * Tests hand in [ioDispatcher] too, so no work outlives them on a real thread.
+         */
+        fun factory(
+            audioFile: String,
+            files: AudioFiles,
+            ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+            newPlayer: () -> AudioPlayer,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(NotePlayerViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return NotePlayerViewModel(audioFile, files, newPlayer) as T
+                    return NotePlayerViewModel(audioFile, files, newPlayer, ioDispatcher) as T
                 }
             }
     }

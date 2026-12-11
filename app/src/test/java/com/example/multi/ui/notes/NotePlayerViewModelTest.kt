@@ -146,10 +146,11 @@ class NotePlayerViewModelTest {
         val store = ViewModelStore()
         val viewModel = ViewModelProvider(
             store,
-            NotePlayerViewModel.factory(name, files) { player },
+            NotePlayerViewModel.factory(name, files, StandardTestDispatcher(testScheduler)) { player },
         )[NotePlayerViewModel::class.java]
         advanceUntilIdle()
         viewModel.toggle()
+        assertTrue(player.playing)
 
         store.clear()
 
