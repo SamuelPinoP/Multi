@@ -2,6 +2,7 @@ package com.example.multi
 
 import android.Manifest
 import android.content.Context
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
@@ -19,9 +20,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.example.multi.data.AudioPlayer
 import com.example.multi.data.AudioRecorder
 import com.example.multi.data.EventDatabase
@@ -114,6 +116,18 @@ class AudioNoteTest {
         waitFor("Recording")
     }
 
+    /**
+     * Android's Back, as the page in front gets it. Espresso's key press needs the app's window to
+     * have the focus, which an emulator doesn't promise, and goes to the keyboard instead while the
+     * keyboard is still opening (#796).
+     */
+    private fun pressBack() = instrumentation.runOnMainSync {
+        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<ComponentActivity>()
+            .single()
+            .onBackPressedDispatcher.onBackPressed()
+    }
+
     private fun notes() = runBlocking { repository.getNotes() }
 
     @Test
@@ -133,8 +147,7 @@ class AudioNoteTest {
             composeRule.onNodeWithContentDescription("Position in the recording")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 seconds of 3 seconds"))
 
-            Espresso.closeSoftKeyboard()
-            Espresso.pressBack()
+            pressBack()
             waitFor("Audio")
             composeRule.onNodeWithText("Buy milk and eggs").assertIsDisplayed()
         }

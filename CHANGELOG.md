@@ -175,6 +175,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **The audio note emulator test no longer fails at random** (#796). It left
+  the editor with Espresso's Back, which waits for the app's window to have the
+  focus and went to the keyboard while it was opening. It now uses the editor's
+  own Back handling, and `CONTRIBUTING.md` says to drive instrumented tests
+  through Compose's test APIs.
 * **Edits to an open note are no longer lost when Android ends Multi in the
   background** (#784). The editor came back with the copy of the note it was
   opened with and saved it over the newer edits. It now reads the note from the

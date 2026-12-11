@@ -34,6 +34,14 @@ CI runs all of these on every push and pull request: see
 phone and uninstalls it when the tests end, which deletes the app's data
 there. Run it on an emulator, with the phone you use the app on unplugged.
 
+Instrumented tests drive the app through Compose's test APIs
+(`onNodeWithText(…).performClick()` and the like), which reach the app's views
+directly. Don't use Espresso's view actions or key presses (`pressBack()`,
+`closeSoftKeyboard()`, `typeText()`): they wait for the app's window to have
+the focus, which an emulator doesn't promise, and a key press goes to the
+keyboard first while it's opening. For Back, call the activity's
+`onBackPressedDispatcher.onBackPressed()`, as `AudioNoteTest` does (#796).
+
 ### Lint baseline
 
 Pre-existing lint findings (deprecated APIs, etc.) are recorded in
