@@ -65,6 +65,17 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   working and the button says how to allow it in Settings. TalkBack says
   "Listening" when the microphone turns on. Phones without speech recognition
   show no button.
+* **Audio notes** (#737). A microphone button in the notes list records a
+  note: the recording stays on the phone, in the app's own storage and out of
+  Google Drive backups, and from Android 13 what is said becomes the note's
+  text while it records, on the phone when it can. Older phones choose between
+  keeping the audio and typing the words, and the choice is remembered. The
+  page shows the time and the words, and recording goes on with the screen off,
+  with a notification that can stop it (new permissions: `FOREGROUND_SERVICE`
+  and `FOREGROUND_SERVICE_MICROPHONE`). The note opens with a player above its
+  text, and the list marks it "Audio". The trash keeps the recording; deleting
+  the note for good deletes it. Database version 21 adds `notes.audioFile` and
+  changes nothing else.
 
 ### Changed
 * **`DESIGN.md` describes the redesign** (#754) in the look the owner chose

@@ -72,6 +72,10 @@ Speak a note or a task: a microphone in the note editor and the task sheet types
 
 Android's own speech recognition, on the phone when it can, in the phone's language
 
+Audio notes: record a note and keep the recording on the phone, with what you said as its text
+
+Recording goes on with the screen off, and recordings stay out of Google Drive backups
+
 📅 Events & Scheduling
 
 Scrollable Kizitonwose Calendar for quick browsing

@@ -201,10 +201,13 @@ Motion uses the tokens in `Motion.kt`.
 | **Snackbar** | Offers Undo after a task is checked off, an item goes to the trash, a draft is discarded or the AI bar is hidden. |
 | **Microphone button** (`MicrophoneButton`) | Speech to text ([#736](https://github.com/SamuelPinoP/Multi/issues/736)), in the note editor's top bar and the task sheet's header: a 48 dp icon button with a `muted` microphone. While it listens, the microphone is `accent-ink` on a 36 dp `accent` circle, and a tap stops it. It's hidden on phones that can't turn speech into text and for notes in the trash. The first tap says why in a dialog before Android asks for the microphone: "Multi listens only while the microphone button is on, and types what you say", with a note in `muted` that Android's speech service may send the audio to Google when the phone can't recognize its language by itself. Once Android won't ask again, a tap says how to allow it in Settings. |
 | **Listening panel** (`ListeningPanel`) | A `raised` box with a `line` border and 16 dp corners, at least 56 dp tall and 12 dp from the sides: above the keyboard in the note editor, and above the footer in a sheet. A 28 dp `accent` circle with the microphone, then "Listening…" in `muted` until words come, then the words in `ink`, the latest ones when there are many. After a problem, a `sunken` circle with a crossed-out microphone and what went wrong, for 5 seconds. |
+| **Recording page** (`AudioNotePage`) | Audio notes ([#737](https://github.com/SamuelPinoP/Multi/issues/737)), opened by the notes list's microphone button. Under the top bar: a status line in the card title style ("Recording" or "Listening" in `accent` after a 10 dp `accent` dot, or "Starting…" and "Saving…" in `muted`), the time in the `stat` style at 48 / 56 (`ink` while it records, `muted` otherwise), and the words in a `raised` box with a `line` border and 16 dp corners that fills the space, with "Your words show here as you speak." in `muted` until words come. At the bottom, Record or Stop is a 72 dp `accent` circle with its label under it, and Discard a 56 dp `sunken` circle beside Stop, which asks first; a `muted` line says the recording goes on with the screen off. Before it records, a phone older than Android 13 shows a segmented control, "Keep audio" or "Text only", with a line on what each keeps, and a problem shows in a `raised` box with a crossed-out microphone in a `sunken` circle. |
+| **Player** (`AudioPlayerCard`) | An audio note's player in the editor, between its chips and its title: a `surface` card with a `line` border and 16 dp corners, at least 64 dp tall. A 40 dp `accent` circle with play or pause in a 48 dp target, then a slider (`accent` on `sunken`) with the time played and the length under it in the `numbers` style, in `muted`. A recording that isn't on the phone, or can't be played, says so in its place. |
+| **New audio note** | In the notes list, a 40 dp `raised` circle with an `accent` microphone, above the +, on phones with a microphone; it hides while notes are selected. An audio note's row shows a neutral chip with a microphone, "Audio", in place of the word count. |
 
 ## Where today's screens go
 
-Each of today's 15 activities, and the piece of #754 that moves it.
+Each of today's 16 activities, and the piece of #754 that moves it.
 
 | Today | In the new design | Piece |
 |---|---|---|
@@ -213,6 +216,7 @@ Each of today's 15 activities, and the piece of #754 that moves it.
 | `ProjectsActivity`, opened by the task list's folder button | Projects, in the menu | #758 |
 | `NotesActivity` | The Notes tab. The widget's list button opens it. | #762 |
 | `NoteEditorActivity` | The note editor, a page over the Notes tab. The widget's note opens it. | #762 |
+| `AudioNoteActivity`, opened by the notes list's microphone button | Audio note, a page over the Notes tab | #762 |
 | `TrashbinActivity` (deleted notes) | Trash, in the menu | #764 |
 | `EventTrashActivity` (deleted events) | Trash, in the menu | #764 |
 | `EventsActivity` | The Calendar tab's Agenda view. An event's reminder opens it on that day. | #761 |
@@ -274,6 +278,9 @@ Each of today's 15 activities, and the piece of #754 that moves it.
 | An event in the agenda | For example, "Team standup, 10:30 AM, reminder at 10:15 AM, every Monday" |
 | A day chip | For example, "Sunday, done" or "Monday, today, not done yet" |
 | The microphone button | "Speak to type", then "Stop listening" while it listens. TalkBack says "Listening" once the microphone is on, and reads a problem in the listening panel, but not the words, so it doesn't talk over the person. |
+| New audio note | "New audio note" |
+| The recording page | "Record", "Stop" and "Discard" as buttons, and the time in words, such as "1 minute 5 seconds". It says "Recording" or "Listening" once the microphone is on, and reads a problem when it happens, but not the words, so it doesn't talk over the person. |
+| The player | "Play the recording" or "Pause the recording", and the slider as "Position in the recording" with where it is, such as "5 seconds of 1 minute 24 seconds" |
 
 **Font size:** layouts reflow up to 200%. Titles wrap and rows grow; the tab labels may be shortened, but they never overlap.
 

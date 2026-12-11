@@ -227,6 +227,53 @@ on the microphone listens, says why Multi wants it, or points to Settings.
 When the editor goes to the background, listening stops and what was heard
 goes in when it is back; closing the task sheet drops it.
 
+### Audio notes
+
+An audio note keeps its recording on the phone, with what was said as its text
+(#737). The recording is AAC in an `.m4a` file of its own in the app's private
+`files/audio/` folder, which Google Drive backups leave out
+(`backup_rules.xml` and `data_extraction_rules.xml`); the note's `audioFile`
+column names it, and its text is backed up with the note. Migration 20 → 21
+added that column, empty for every note it found. `AudioFiles`
+(`PrivateAudioFiles` in the app, `FakeAudioFiles` in tests) makes, lists and
+deletes the files, and never touches one whose name isn't a recording's.
+
+`AudioNoteRecorder`, one for the app, makes a note in a way that depends on
+the phone:
+
+* From Android 13 it keeps the audio and types what is said while it records.
+  `AndroidAudioRecorder` reads the microphone at 16 kHz, encodes AAC with
+  `MediaCodec` into the file with `MediaMuxer`, and hands the same audio to
+  `PipedTranscriber`, which a recognizer reads through a pipe
+  (`RecognizerIntent.EXTRA_AUDIO_SOURCE`) in one segmented session. It tries
+  the recognizers speech to text tries, in the same order, and the next one
+  gets the audio from the start, kept until the first words. A recognizer
+  that reports nothing for 5 seconds, as Google's online recognizer does after
+  a pause, is cancelled, and listens again once it reports that session's end,
+  so the late report isn't taken for the new session's. A problem with the
+  words never stops the recording.
+* Before Android 13 the recording page offers a choice, which
+  `AudioNotePreferences` remembers: keep the audio without words, or type what
+  is said with `SpeechToText` and keep no audio.
+* Without a microphone, the notes list has no button for it.
+
+The recording goes on with the screen off: `AudioNoteService` is a foreground
+service of type `microphone`, whose notification counts the time and can stop
+it. Stopping saves the note through `NotesRepository` and opens it in the
+editor; Discard, a problem, or a note that can't be saved deletes the file. A
+recording that the app's end interrupted leaves a file no note names, and the
+recorder deletes those once it is made, before anything records.
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `AudioNoteViewModel` | `AudioNoteActivity` | the ways this phone can make a note and the one chosen, the recorder's state (idle, recording with its words, saving, or what went wrong), and the time it shows, once a second |
+| `NotePlayerViewModel` | `NoteEditorActivity`, for an audio note | the player: opening the recording, or saying it's missing or can't be played; play, pause, the position while it plays, and seeking |
+
+The repository keeps the recording through edits, the trash and back, and
+deletes the file once the note is deleted for good: Delete forever, Empty
+trash, the 30-day purge, or deleting without the trash. An audio note whose
+title and text were emptied stays, with its recording.
+
 ### Home screen
 
 `MainActivity` gets `HomeViewModel`, which reads the Notes, Events and Weekly
@@ -276,7 +323,7 @@ was deleted:
   title and text were emptied, a new event whose reminder couldn't be set, a
   label, a goal or a past week, which have no trash). The row is then a tombstone: it
   keeps its `uuid` and `deletedAt`, its `updatedAt` is when it became one, and
-  its text and attachment link are cleared.
+  its text, attachment link and recording's name are cleared.
 
 Every list, count, calendar and reminder reads only the rows in use, the trash
 screens read the trash, and nothing shows a tombstone. Each write checks where
@@ -294,8 +341,9 @@ A hand-rolled DI container. The app is small enough that Hilt/Dagger would add
 more build cost than value; the service locator still gives a single wiring
 point, and `setNotesRepository()`, `setEventsRepository()`,
 `setEventReminders()`, `setWeeklyGoalsRepository()`,
-`setWeeklyGoalsPreferences()`, `setTasksRepository()` and `setSpeechToText()`
-seams for instrumentation tests. It is the only
+`setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
+`setAudioFiles()`, `setAudioRecorder()` and `setAudioPlayer()` seams for
+instrumentation tests. It is the only
 code that opens the database (`EventDatabase.getInstance()`): screens,
 receivers and the widget all go through a repository.
 
@@ -304,9 +352,9 @@ receivers and the widget all go through a repository.
 | Test | Type | What it proves |
 | --- | --- | --- |
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge |
-| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, an audio note emptied of its title and text kept with its recording |
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
-| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing |
+| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, and the recordings notes keep |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note, the purge at start |
 | `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, a restored event's reminder, saving new events, error messages |
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write |
@@ -328,8 +376,15 @@ receivers and the widget all go through a repository.
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
 | `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; Android's error codes |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, and a name that isn't a recording's never reaching a file |
+| `AudioNoteRecorderTest` | pure JVM + `kotlinx-coroutines-test` | the ways to make a note on each kind of phone; a recording's time and words and the note saved with them; words that stop while the recording goes on; Discard, a problem, a recording too short and a note that can't be saved leaving no file; text only listening again after each pause; and the recordings no note keeps deleted before anything records |
+| `AudioNoteViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the choice on older phones, remembered; recording the chosen way; the time each second while recording; a note saved with no page open not shown again, a recording still going shown by a new page; what each problem says |
+| `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; letting every recognizer go |
+| `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; letting the player go when the editor closes |
+| `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, and closing the task sheet stops listening |
+| `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).
