@@ -239,8 +239,11 @@ taps the editor's button.
 How a sentence is understood is plain code in `ui/voice/VoiceCommand.kt`:
 `parseVoiceCommand()` finds what to make (an event, a task or a note), the
 first day said, an event's time, and the title and the description, and says
-when the day is a guess. Its words are all in `ui/voice/VoiceWords.kt`, so
-another language is another `VoiceWords`; English comes first.
+when the day is a guess. Its words are all in `ui/voice/VoiceWords.kt`, one
+`VoiceWords` per language, matched without case or accents: English and
+Spanish so far, so another language is another `VoiceWords`.
+`voiceWordsFor()` picks the phone's language, the one the recognizer listens
+in, and any other language is understood as English.
 `ui/voice/VoiceCommandIntents.kt` turns the result into the intent that opens
 its editor and reads it back there: the Events list opens `CreateEventDialog`
 with an `EventPrefill`, where the time said is the reminder's until events get
@@ -399,7 +402,7 @@ receivers and the widget all go through a repository.
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
-| `VoiceCommandTest` | pure JVM, table-driven, on a fixed day | 40 sentences: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month, words that look like dates or times but aren't, and sentences it can't understand |
+| `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
 | `VoiceCommandIntentsTest` | Robolectric | which editor a spoken request opens, what it starts with there, and that it opens only once |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
 | `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; Android's error codes |
@@ -412,7 +415,7 @@ receivers and the widget all go through a repository.
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, closing the task sheet stops listening, and the sheet says to check a guessed date |
-| `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the new-event form filled in and saves nothing, and one that doesn't say what to make asks first |
+| `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the new-event form filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

@@ -84,8 +84,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   description. The new-event form, the new-task sheet or a new note opens
   filled in, and nothing is saved until its button is tapped. When the weekday
   said doesn't match the day of the month, the form says which date it chose.
-  When the sentence doesn't say what to make, Multi asks. English only for now;
-  the words are in one place, so other languages can be added.
+  When the sentence doesn't say what to make, Multi asks. It understands
+  English and Spanish ("Crea un evento el sábado 12, viaje de campamento"),
+  in the phone's language; the app's own screens stay in English.
 
 ### Changed
 * **`DESIGN.md` describes the redesign** (#754) in the look the owner chose
