@@ -9,7 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.theme.MultiTheme
 import java.time.LocalDate
 import java.util.Locale
@@ -24,16 +24,15 @@ import java.util.Locale
 @Composable
 fun VoiceCommands(
     dictation: Dictation,
+    onOpen: (Screen) -> Unit,
     today: () -> LocalDate = { LocalDate.now() },
     words: () -> VoiceWords = { voiceWordsFor(Locale.getDefault()) },
 ) {
-    val context = LocalContext.current
     var unclear by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun open(heard: String, target: VoiceTarget?) {
-        voiceCommandIntent(context, parseVoiceCommand(heard, today(), target, words()))
-            ?.let { context.startActivity(it) }
-            ?: run { unclear = heard }
+        val screen = parseVoiceCommand(heard, today(), target, words()).screen()
+        if (screen != null) onOpen(screen) else unclear = heard
     }
 
     DictationResults(dictation) { heard -> open(heard, target = null) }

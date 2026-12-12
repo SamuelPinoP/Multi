@@ -43,7 +43,7 @@ AI Multi runs on Vercel's Hobby plan, which allows 4 hours of function CPU in an
 Every step resends the whole conversation, so the number of steps and their size are the cost.
 
 - Send long Gradle output to a file and read the summary and the failures.
-- Search with `grep`, and read big files by section (`WeeklyGoalsActivity.kt` is over 1,400 lines).
+- Search with `grep`, and read big files by section (`WeeklyGoalsDestination.kt` is over 1,000 lines).
 - Batch commands that don't depend on each other into one step.
 - Take screenshots only to prove a visible change, and look at each one once.
 - Before the end, run the three checks once on the final commit, and again only if the code changes after it.

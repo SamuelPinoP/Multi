@@ -6,7 +6,6 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -52,19 +50,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.components.MonogramAvatar
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.notes.NotesViewModel
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.TextMetrics
@@ -74,68 +80,79 @@ import com.example.multi.util.shareNotesAsTxt
 import com.example.multi.util.showModernToast
 import com.example.multi.util.toDateString
 
-class NotesActivity : SegmentActivity("Notes") {
+/** The notes list. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun NotesDestination(navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: NotesViewModel = viewModel(
+        factory = NotesViewModel.factory(ServiceLocator.provideNotesRepository(context)),
+    )
+    // Whether the phone can make audio notes (#737): it needs a microphone.
+    val canRecordAudioNotes = remember { ServiceLocator.provideAudioNoteRecorder(context).modes.isNotEmpty() }
 
-    override val hasOverflowMenu: Boolean get() = true
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val notes = uiState.notes
+    var selectionMode by rememberSaveable { mutableStateOf(false) }
+    val selectedIds = rememberSaveable(
+        saver = listSaver<SnapshotStateList<Long>, Long>(save = { it.toList() }, restore = { it.toMutableStateList() }),
+    ) { mutableStateListOf() }
+    var shareMenuExpanded by remember { mutableStateOf(false) }
 
-    private val viewModel: NotesViewModel by viewModels {
-        NotesViewModel.factory(ServiceLocator.provideNotesRepository(this))
-    }
-
-    private var importRequest: (() -> Unit)? = null
-
-    /** Whether the phone can make audio notes (#737): it needs a microphone. */
-    private val canRecordAudioNotes: Boolean by lazy {
-        ServiceLocator.provideAudioNoteRecorder(this).modes.isNotEmpty()
-    }
-
-    @OptIn(ExperimentalFoundationApi::class)
-    @Composable
-    override fun SegmentContent() {
-        val context = LocalContext.current
-        val spacing = MultiTheme.spacing
-
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-        val notes = uiState.notes
-        var selectionMode by remember { mutableStateOf(false) }
-        val selectedIds = remember { mutableStateListOf<Long>() }
-        var shareMenuExpanded by remember { mutableStateOf(false) }
-
-        val importLauncher = rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocument(),
-        ) { uri: Uri? ->
-            uri?.let {
-                context.contentResolver.takePersistableUriPermission(
-                    it, Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-                var name: String? = null
-                context.contentResolver.query(
-                    it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null,
-                )?.use { c ->
-                    if (c.moveToFirst()) {
-                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) name = c.getString(idx)
-                    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        uri?.let {
+            context.contentResolver.takePersistableUriPermission(
+                it, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+            var name: String? = null
+            context.contentResolver.query(
+                it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) name = c.getString(idx)
                 }
-                viewModel.importNote(name ?: "Imported File", it.toString())
             }
+            viewModel.importNote(name ?: "Imported File", it.toString())
         }
-        importRequest = { importLauncher.launch(arrayOf("*/*")) }
-
-        uiState.errorMessage?.let { message ->
-            LaunchedEffect(message) {
-                context.showModernToast(message)
-                viewModel.consumeError()
-            }
+    }
+    uiState.errorMessage?.let { message ->
+        LaunchedEffect(message) {
+            context.showModernToast(message)
+            viewModel.consumeError()
         }
+    }
 
-        fun exitSelection() {
-            selectedIds.clear()
-            selectionMode = false
-        }
+    fun exitSelection() {
+        selectedIds.clear()
+        selectionMode = false
+    }
 
-        BackHandler(enabled = selectionMode) { exitSelection() }
+    BackHandler(enabled = selectionMode) { exitSelection() }
 
+    SegmentPage(
+        title = "Notes",
+        onBack = navigator::back,
+        overflowItems = { onDismiss ->
+            DropdownMenuItem(
+                text = { M3Text("Import a file") },
+                onClick = {
+                    onDismiss()
+                    importLauncher.launch(arrayOf("*/*"))
+                },
+            )
+            DropdownMenuItem(
+                text = { M3Text("Trash") },
+                onClick = {
+                    onDismiss()
+                    navigator.open(Screen.NoteTrash)
+                },
+            )
+        },
+    ) {
+        val spacing = MultiTheme.spacing
         Box(modifier = Modifier.fillMaxSize()) {
             if (uiState.isEmpty) {
                 EmptyState(
@@ -144,7 +161,7 @@ class NotesActivity : SegmentActivity("Notes") {
                     subtitle = "Capture a thought, a list, or a whole draft. Everything you write here stays on your device.",
                     actionLabel = "New note",
                     onAction = {
-                        context.startActivity(Intent(context, NoteEditorActivity::class.java))
+                        navigator.open(Screen.NewNote())
                     },
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -184,7 +201,7 @@ class NotesActivity : SegmentActivity("Notes") {
                                     if (selectionMode) {
                                         toggle()
                                     } else if (isFileAttachment) {
-                                        val fileUri = Uri.parse(note.attachmentUri)
+                                        val fileUri = note.attachmentUri!!.toUri()
                                         context.contentResolver.takePersistableUriPermission(
                                             fileUri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
                                         )
@@ -195,7 +212,7 @@ class NotesActivity : SegmentActivity("Notes") {
                                             },
                                         )
                                     } else {
-                                        context.startActivity(noteEditorIntent(context, note))
+                                        navigator.open(Screen.Note(note.id))
                                     }
                                 },
                                 onLongClick = {
@@ -215,13 +232,7 @@ class NotesActivity : SegmentActivity("Notes") {
                                 onOpenEvent = {
                                     val eventId = note.attachmentUri!!
                                         .removePrefix("event:").toLongOrNull()
-                                    if (eventId != null) {
-                                        context.startActivity(
-                                            Intent(context, EventsActivity::class.java).apply {
-                                                putExtra(EXTRA_EVENT_ID, eventId)
-                                            },
-                                        )
-                                    }
+                                    if (eventId != null) navigator.open(Screen.Events(eventId = eventId))
                                 },
                             )
                         }
@@ -297,7 +308,7 @@ class NotesActivity : SegmentActivity("Notes") {
                 ) {
                     SmallFloatingActionButton(
                         onClick = {
-                            context.startActivity(Intent(context, AudioNoteActivity::class.java))
+                            navigator.open(Screen.AudioNote)
                         },
                         containerColor = MultiTheme.colors.raised,
                         contentColor = MultiTheme.colors.accent,
@@ -312,7 +323,7 @@ class NotesActivity : SegmentActivity("Notes") {
                 ) {
                     FloatingActionButton(
                         onClick = {
-                            context.startActivity(Intent(context, NoteEditorActivity::class.java))
+                            navigator.open(Screen.NewNote())
                         },
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -322,25 +333,6 @@ class NotesActivity : SegmentActivity("Notes") {
                 }
             }
         }
-    }
-
-    @Composable
-    override fun OverflowMenuItems(onDismiss: () -> Unit) {
-        val context = LocalContext.current
-        DropdownMenuItem(
-            text = { M3Text("Import a file") },
-            onClick = {
-                onDismiss()
-                importRequest?.invoke()
-            },
-        )
-        DropdownMenuItem(
-            text = { M3Text("Trash") },
-            onClick = {
-                onDismiss()
-                context.startActivity(Intent(context, TrashbinActivity::class.java))
-            },
-        )
     }
 }
 

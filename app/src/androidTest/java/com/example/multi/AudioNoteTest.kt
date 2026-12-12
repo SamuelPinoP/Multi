@@ -35,6 +35,8 @@ import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.SpeechEvent
 import com.example.multi.data.SpeechToText
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.linkIntent
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -95,7 +97,7 @@ class AudioNoteTest {
         folder.deleteRecursively()
     }
 
-    private fun openNotes() = ActivityScenario.launch(NotesActivity::class.java)
+    private fun openNotes() = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Notes))
 
     private fun waitFor(text: String) = composeRule.waitUntil(TIMEOUT_MS) { shows { onAllNodesWithText(text) } }
 

@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.linkIntent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,25 +36,8 @@ class LastNoteWidget : AppWidgetProvider() {
         if (intent.action == ACTION_OPEN) {
             CoroutineScope(Dispatchers.IO).launch {
                 val note = ServiceLocator.provideNotesRepository(context).getNotes().firstOrNull()
-                if (note != null) {
-                    val openIntent = Intent(context, NoteEditorActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        putExtra(EXTRA_NOTE_ID, note.id)
-                        putExtra(EXTRA_NOTE_HEADER, note.header)
-                        putExtra(EXTRA_NOTE_CONTENT, note.content)
-                        putExtra(EXTRA_NOTE_CREATED, note.created)
-                        putExtra(EXTRA_NOTE_SCROLL, note.scroll)
-                        putExtra(EXTRA_NOTE_CURSOR, note.cursor)
-                        putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
-                        putExtra(EXTRA_NOTE_AUDIO_FILE, note.audioFile)
-                    }
-                    context.startActivity(openIntent)
-                } else {
-                    val openList = Intent(context, NotesActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
-                    context.startActivity(openList)
-                }
+                val screen = if (note != null) Screen.Note(note.id) else Screen.Notes
+                context.startActivity(linkIntent(context, screen))
             }
         }
     }

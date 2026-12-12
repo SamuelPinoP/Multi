@@ -70,74 +70,27 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- The app's only activity: every screen is a destination of its navigation graph (MultiApp).
+             Single top, so the launcher and the links from the widget and the notifications come to the one that is open. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.Multi">
+            android:theme="@style/Theme.Multi"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity
-            android:name=".CalendarActivity"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".CalendarMenuActivity"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".KizCalendarActivity"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".EventsActivity"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".NotesActivity"
-            android:screenOrientation="portrait" />
-        <!-- Portrait like every other screen, whose same warnings are in lint-baseline.xml. -->
-        <activity
-            android:name=".TasksActivity"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize"
-            tools:ignore="LockedOrientationActivity,DiscouragedApi" />
-        <activity
-            android:name=".ProjectsActivity"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize"
-            tools:ignore="LockedOrientationActivity,DiscouragedApi" />
-        <activity
-            android:name=".WeeklyGoalsActivity"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".WeeklyGoalsCalendarActivity"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".RecordActivity"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".NoteEditorActivity"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize|stateVisible" />
-        <!-- Single top, so the recording's notification brings back the page that is open. -->
-        <activity
-            android:name=".AudioNoteActivity"
-            android:launchMode="singleTop"
-            android:screenOrientation="portrait"
-            tools:ignore="LockedOrientationActivity,DiscouragedApi" />
         <!-- Keeps an audio note recording with the screen off, and shows its notification (#737). -->
         <service
             android:name=".AudioNoteService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
-        <activity
-            android:name=".TrashbinActivity"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".EventTrashActivity"
-            android:screenOrientation="portrait" />
     </application>
 
 </manifest>

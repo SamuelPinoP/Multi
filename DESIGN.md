@@ -207,26 +207,26 @@ Motion uses the tokens in `Motion.kt`.
 
 ## Where today's screens go
 
-Each of today's 16 activities, and the piece of #754 that moves it.
+Each of today's screens, and the piece of #754 that moves it.
 
 | Today | In the new design | Piece |
 |---|---|---|
-| `MainActivity`: the medallion home and its quick actions | The Home tab. The quick actions become the + and the AI bar. | #758, #760 |
-| `TasksActivity`, opened by the home screen's Tasks button | The Tasks tab. The + and the AI bar open New task. | #758 |
-| `ProjectsActivity`, opened by the task list's folder button | Projects, in the menu | #758 |
-| `NotesActivity` | The Notes tab. The widget's list button opens it. | #762 |
-| `NoteEditorActivity` | The note editor, a page over the Notes tab. The widget's note opens it. | #762 |
-| `AudioNoteActivity`, opened by the notes list's microphone button | Audio note, a page over the Notes tab | #762 |
-| `TrashbinActivity` (deleted notes) | Trash, in the menu | #764 |
-| `EventTrashActivity` (deleted events) | Trash, in the menu | #764 |
-| `EventsActivity` | The Calendar tab's Agenda view. An event's reminder opens it on that day. | #761 |
-| `CreateEventActivity` and `CreateEventDialog` | The event sheet, from Calendar's "+ Event" or from an event | #761 |
-| `CalendarMenuActivity` (choosing a calendar) | Calendar's three views: Agenda, Month and Goals. The tab remembers the last view, as the medallion remembered the last calendar. | #761 |
-| `KizCalendarActivity` (the events month) | Calendar's Month view | #761 |
-| `WeeklyGoalsCalendarActivity` | Calendar's Goals view | #761 |
-| `CalendarActivity` | Removed. Nothing opens it today. | #761 |
-| `WeeklyGoalsActivity` | Weekly Goals, in the menu, with this week's goals also on Home. Its reminders open it. | #763 |
-| `RecordActivity` (past weeks) | Weekly Goals › Past weeks, a page | #763 |
+| `HomeDestination`: the medallion home and its quick actions | The Home tab. The quick actions become the + and the AI bar. | #758, #760 |
+| `TasksDestination`, opened by the home screen's Tasks button | The Tasks tab. The + and the AI bar open New task. | #758 |
+| `ProjectsDestination`, opened by the task list's folder button | Projects, in the menu | #758 |
+| `NotesDestination` | The Notes tab. The widget's list button opens it. | #762 |
+| `NoteEditorDestination` | The note editor, a page over the Notes tab. The widget's note opens it. | #762 |
+| `AudioNoteDestination`, opened by the notes list's microphone button | Audio note, a page over the Notes tab | #762 |
+| `NoteTrashDestination` (deleted notes) | Trash, in the menu | #764 |
+| `EventTrashDestination` (deleted events) | Trash, in the menu | #764 |
+| `EventsDestination` | The Calendar tab's Agenda view. An event's reminder opens it on that day. | #761 |
+| `CreateEventDialog` | The event sheet, from Calendar's "+ Event" or from an event | #761 |
+| `CalendarMenuDestination` (choosing a calendar) | Calendar's three views: Agenda, Month and Goals. The tab remembers the last view, as the medallion remembered the last calendar. | #761 |
+| `KizCalendarDestination` (the events month) | Calendar's Month view | #761 |
+| `WeeklyGoalsCalendarDestination` | Calendar's Goals view | #761 |
+| `CalendarDestination` | Removed. Nothing opens it today. | #761 |
+| `WeeklyGoalsDestination` | Weekly Goals, in the menu, with this week's goals also on Home. Its reminders open it. | #763 |
+| `RecordDestination` (past weeks) | Weekly Goals › Past weeks, a page | #763 |
 
 ## Accessibility
 

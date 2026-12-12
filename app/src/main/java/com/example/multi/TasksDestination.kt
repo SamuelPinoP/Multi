@@ -1,21 +1,25 @@
 package com.example.multi
 
-import android.content.Intent
-import android.os.Bundle
-import androidx.activity.viewModels
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.LeaveEffect
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.tasks.TasksScreen
 import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.ui.voice.DictationViewModel
-import com.example.multi.ui.voice.removeVoiceExtras
-import com.example.multi.ui.voice.voiceTaskDraft
 
 /**
  * The task list and its sheet, opened from the home screen's Tasks button
@@ -25,26 +29,33 @@ import com.example.multi.ui.voice.voiceTaskDraft
  * (#758) does. Opened from a spoken request, it starts with that task's sheet
  * filled in (#738).
  */
-class TasksActivity : SegmentActivity("Tasks") {
-
-    private val viewModel: TasksViewModel by viewModels {
-        TasksViewModel.factory(ServiceLocator.provideTasksRepository(this))
+@Composable
+fun TasksDestination(screen: Screen.Tasks, navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: TasksViewModel = viewModel(
+        factory = TasksViewModel.factory(ServiceLocator.provideTasksRepository(context)),
+    )
+    val dictation: DictationViewModel = viewModel(
+        factory = DictationViewModel.factory(ServiceLocator.provideSpeechToText(context)),
+    )
+    // Once: after that, the ViewModel keeps the sheet.
+    var newTaskOpened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!newTaskOpened) screen.newTask?.let { viewModel.newTask(it) }
+        newTaskOpened = true
     }
-
-    private val dictation: DictationViewModel by viewModels {
-        DictationViewModel.factory(ServiceLocator.provideSpeechToText(this))
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // Once: after that, the ViewModel keeps the sheet.
-        if (savedInstanceState == null) intent.voiceTaskDraft()?.let { viewModel.newTask(it) }
-        intent.removeVoiceExtras()
-    }
-
-    @Composable
-    override fun SegmentContent() {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // What was said before leaving goes in when the sheet is back.
+    LeaveEffect { dictation.stop() }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    SegmentPage(
+        title = "Tasks",
+        onBack = navigator::back,
+        actions = {
+            IconButton(onClick = { navigator.open(Screen.Projects) }) {
+                Icon(Icons.Outlined.Folder, contentDescription = "Projects")
+            }
+        },
+    ) {
         TasksScreen(
             state = uiState,
             organizer = viewModel,
@@ -63,18 +74,5 @@ class TasksActivity : SegmentActivity("Tasks") {
             onMessageShown = viewModel::consumeMessage,
             dictation = dictation.takeIf { it.available },
         )
-    }
-
-    override fun onStop() {
-        super.onStop()
-        // What was said before leaving goes in when the sheet is back.
-        dictation.stop()
-    }
-
-    @Composable
-    override fun SegmentActions() {
-        IconButton(onClick = { startActivity(Intent(this, ProjectsActivity::class.java)) }) {
-            Icon(Icons.Outlined.Folder, contentDescription = "Projects")
-        }
     }
 }

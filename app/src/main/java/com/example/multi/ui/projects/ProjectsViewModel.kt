@@ -196,7 +196,7 @@ class ProjectsViewModel(private val repository: TasksRepository) : ViewModel() {
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        /** Factory so the Activity can hand in the repository from the [com.example.multi.di.ServiceLocator]. */
+        /** Factory so the screen can hand in the repository from the [com.example.multi.di.ServiceLocator]. */
         fun factory(repository: TasksRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

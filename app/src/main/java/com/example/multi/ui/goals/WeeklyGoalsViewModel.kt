@@ -370,7 +370,7 @@ class WeeklyGoalsViewModel(
         /** The check that marks today done hides once a goal is this many days over its target. */
         private const val MAX_OVER_TARGET = 20
 
-        /** Factory so the Activity can hand in the dependencies from the [com.example.multi.di.ServiceLocator]. */
+        /** Factory so the screen can hand in the dependencies from the [com.example.multi.di.ServiceLocator]. */
         fun factory(
             repository: WeeklyGoalsRepository,
             preferences: WeeklyGoalsPreferences,

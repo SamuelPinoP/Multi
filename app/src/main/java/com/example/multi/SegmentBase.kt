@@ -1,8 +1,5 @@
 package com.example.multi
 
-import android.os.Bundle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
@@ -36,44 +33,30 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import com.example.multi.ui.theme.MultiTheme
 
-open class SegmentActivity(
-    private val segmentTitle: String,
-) : BaseActivity() {
-    @Composable
-    open fun SegmentContent() {
-        Text(segmentTitle)
-    }
-
-    @Composable
-    open fun SegmentActions() {}
-
-    @Composable
-    open fun OverflowMenuItems(onDismiss: () -> Unit) {}
-
-    /** Screens that provide [OverflowMenuItems] set this so the ⋮ button appears. */
-    open val hasOverflowMenu: Boolean get() = false
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            val darkThemeState = remember { mutableStateOf(ThemePreferences.isDarkTheme(this)) }
-            MultiTheme(darkTheme = darkThemeState.value) {
-                SegmentScreen(
-                    title = segmentTitle,
-                    onBack = { navigateBackOrFinish() },
-                    actions = {
-                        SegmentActions()
-                        OverflowAction(
-                            darkThemeState = darkThemeState,
-                            hasOverflowMenu = hasOverflowMenu,
-                        ) { OverflowMenuItems(it) }
-                    },
-                ) {
-                    SegmentContent()
-                }
-            }
-        }
+/**
+ * A screen with the app's top bar: [title], Back, [actions], the light and dark
+ * switch and, with [overflowItems], a ⋮ menu. Its colors follow the switch.
+ */
+@Composable
+fun SegmentPage(
+    title: String,
+    onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+    overflowItems: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val darkThemeState = remember { mutableStateOf(ThemePreferences.isDarkTheme(context)) }
+    MultiTheme(darkTheme = darkThemeState.value) {
+        SegmentScreen(
+            title = title,
+            onBack = onBack,
+            actions = {
+                actions()
+                OverflowAction(darkThemeState = darkThemeState, extraItems = overflowItems)
+            },
+            content = content,
+        )
     }
 }
 
@@ -132,8 +115,7 @@ fun SegmentScreen(
 @Composable
 private fun OverflowAction(
     darkThemeState: MutableState<Boolean>,
-    hasOverflowMenu: Boolean,
-    extraItems: @Composable (onDismiss: () -> Unit) -> Unit = {},
+    extraItems: (@Composable (onDismiss: () -> Unit) -> Unit)?,
 ) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
@@ -150,7 +132,7 @@ private fun OverflowAction(
         )
     }
 
-    if (hasOverflowMenu) {
+    if (extraItems != null) {
         Box {
             IconButton(onClick = { expanded = true }) {
                 Icon(Icons.Default.MoreVert, contentDescription = "More options")

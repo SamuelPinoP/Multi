@@ -1,6 +1,5 @@
 package com.example.multi
 
-import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -23,9 +22,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.multi.ui.navigation.Screen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun HomeQuickActions(
     lastOpenedNote: suspend () -> Note?,
+    onOpen: (Screen) -> Unit,
     modifier: Modifier = Modifier,
     calendarLabel: String = "Calendar",
     // ↓ MAIN SIZE CONTROLS (edit these to tune the bottom button size)
@@ -44,7 +45,6 @@ fun HomeQuickActions(
     gap: Dp = 2.dp,
     borderWidth: Dp = 1.5.dp
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val shape = RoundedCornerShape(cornerRadius)
 
@@ -63,24 +63,10 @@ fun HomeQuickActions(
             borderWidth = borderWidth,
             height = height
         ) {
-            scope.launch {
+            // On the main thread whatever the read resumes on: a screen can only be opened there.
+            scope.launch(Dispatchers.Main) {
                 val lastNote = lastOpenedNote()
-                if (lastNote != null) {
-                    val intent = Intent(context, NoteEditorActivity::class.java).apply {
-                        putExtra(EXTRA_NOTE_ID, lastNote.id)
-                        putExtra(EXTRA_NOTE_HEADER, lastNote.header)
-                        putExtra(EXTRA_NOTE_CONTENT, lastNote.content)
-                        putExtra(EXTRA_NOTE_CREATED, lastNote.created)
-                        putExtra(EXTRA_NOTE_SCROLL, lastNote.scroll)
-                        putExtra(EXTRA_NOTE_CURSOR, lastNote.cursor)
-                        putExtra(EXTRA_NOTE_ATTACHMENT_URI, lastNote.attachmentUri)
-                        putExtra(EXTRA_NOTE_AUDIO_FILE, lastNote.audioFile)
-                        putExtra(EXTRA_NOTE_BACK_TARGET, NotesActivity::class.java.name)
-                    }
-                    context.startActivity(intent)
-                } else {
-                    context.startActivity(Intent(context, NotesActivity::class.java))
-                }
+                onOpen(lastNote?.let { Screen.Note(it.id, backToNotes = true) } ?: Screen.Notes)
             }
         }
 
@@ -90,7 +76,7 @@ fun HomeQuickActions(
             shape = shape,
             borderWidth = borderWidth,
             height = height
-        ) { context.startActivity(Intent(context, TasksActivity::class.java)) }
+        ) { onOpen(Screen.Tasks()) }
 
         SophisticatedButton(
             modifier = Modifier.weight(1f),
@@ -98,7 +84,7 @@ fun HomeQuickActions(
             shape = shape,
             borderWidth = borderWidth,
             height = height
-        ) { context.startActivity(Intent(context, WeeklyGoalsActivity::class.java)) }
+        ) { onOpen(Screen.WeeklyGoals()) }
 
         SophisticatedButton(
             modifier = Modifier.weight(1f),
@@ -106,7 +92,7 @@ fun HomeQuickActions(
             shape = shape,
             borderWidth = borderWidth,
             height = height
-        ) { context.startActivity(Intent(context, EventsActivity::class.java)) }
+        ) { onOpen(Screen.Events()) }
 
         SophisticatedButton(
             modifier = Modifier.weight(1f),
@@ -114,7 +100,7 @@ fun HomeQuickActions(
             shape = shape,
             borderWidth = borderWidth,
             height = height
-        ) { context.startActivity(Intent(context, CalendarMenuActivity::class.java)) }
+        ) { onOpen(Screen.CalendarMenu) }
     }
 }
 

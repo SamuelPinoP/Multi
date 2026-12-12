@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
 /**
  * The **pre-redesign** theme, preserved verbatim.
  *
- * Used only by the home screen ([com.example.multi.MainActivity]), which was
+ * Used only by the home screen ([com.example.multi.HomeDestination]), which was
  * rolled back to its original look on request: dynamic (wallpaper) colours on
  * Android 12+, the old purple fallback palette, the platform default font, and
  * stock Material 3 shapes. Every other screen uses [MultiTheme].

@@ -2,15 +2,15 @@
 
 Multi is a single-module Android app written in **Kotlin** with a **Jetpack
 Compose** UI and **Room** persistence, in a testable **MVVM + repository**
-architecture: Activities render state from ViewModels, and only repositories
-touch the database.
+architecture: composable screens render state from ViewModels, and only
+repositories touch the database. One activity hosts every screen.
 
 ## Layers
 
 ```mermaid
 flowchart TD
     subgraph UI["UI layer (Compose)"]
-        A["NotesActivity\n(thin renderer)"]
+        A["NotesDestination\n(thin renderer)"]
     end
     subgraph VM["Presentation layer"]
         B["NotesViewModel\nStateFlow&lt;NotesUiState&gt;"]
@@ -40,13 +40,46 @@ flowchart TD
     B -. "tested against" .-> H
 ```
 
-### UI layer — `NotesActivity`
+### UI layer — `NotesDestination`
 
 Holds **no business logic and no data**. It collects an immutable
 `NotesUiState` from the ViewModel with `collectAsStateWithLifecycle()` and
 forwards user actions (delete selection, import file) as function calls. Purely
 visual state — selection mode, which rows are checked, whether the share menu is
 open — stays local to the composable via `remember`.
+
+### Navigation
+
+`MainActivity` is the app's only activity (#739). It hosts `MultiApp`
+(`ui/navigation/`), one Compose Navigation graph that starts on the home
+screen.
+
+* **`Screen`** names every screen with its typed arguments, such as
+  `Screen.Note(id)`, and turns them into the route the graph uses. An argument
+  is an ID, or the few words a new item starts with, never a saved item's
+  contents: the screen reads those from its repository.
+* **A destination** is a composable named after its screen, such as
+  `NotesDestination`. Its ViewModels are scoped to its place in the back
+  stack: they outlive a covered screen and are cleared when it closes. A
+  covered screen leaves the composition, so what must be there on the way back
+  goes in the ViewModel or `rememberSaveable`, an open dialog included.
+* **`Navigator`** is how a screen opens another or goes back. It only acts
+  while its screen is the one in front, so a double tap opens one screen.
+* **`LeaveEffect`** runs when the person leaves a screen for another one or
+  leaves the app. The editors save there.
+* **Links into the app:** the widget and the notifications open
+  `linkIntent(context, screen)`, an intent to `MainActivity` with the screen in
+  its data (`multi://open/note/7`). With the app closed, the screen opens over
+  Home; with the app open, it opens over the screen in front, and Back goes
+  there. An event's or the daily reminder starts over from Home instead. Other
+  apps can send `MainActivity` an intent too, so `linkedScreen()` accepts only
+  the screens that the app itself links to, and `MainActivity` drops everything
+  else before the navigation library reads it.
+* `LastVisitedPreferences` keeps the route of the screen the person left, for
+  the app to reopen on (#756).
+
+To add a screen, add it to `Screen` and `ScreenTypes`, and its destination to
+`MultiApp`. `ScreenTest` fails while one is missing.
 
 ### Presentation layer — `NotesViewModel`
 
@@ -78,8 +111,8 @@ The rest of Notes goes through the same repository:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `NoteEditorViewModel` | `NoteEditorActivity` | opening a note, saving it as you type and when you leave, deleting a note whose title and text were emptied, moving it to the trash, and the cursor and scroll positions it reopens at |
-| `NoteTrashViewModel` | `TrashbinActivity` | the trash: restore, delete forever, empty, and the 30-day purge before the list shows |
+| `NoteEditorViewModel` | `NoteEditorDestination` | opening a note, saving it as you type and when you leave, deleting a note whose title and text were emptied, moving it to the trash, and the cursor and scroll positions it reopens at |
+| `NoteTrashViewModel` | `NoteTrashDestination` | the trash: restore, delete forever, empty, and the 30-day purge before the list shows |
 
 The editor's text fields hold what you type and hand each change to
 `NoteEditorViewModel`, which saves the note one save at a time, so a new note
@@ -87,12 +120,11 @@ is inserted once however fast you type. Each save runs in `NonCancellable`, so
 it finishes even if the screen closes meanwhile. A note opened from the trash
 is read-only, and nothing about it is saved.
 
-When Android ends the app's process while the editor is in the background,
-`NoteEditorActivity` keeps only the note's ID in its saved state. When the
-user comes back, `NoteEditorViewModel` reads the note again from
-`NotesRepository`, which has every edit, instead of using the copy that the
-screen that opened the editor put in its `Intent`, and the editor shows the
-note once it has it.
+The editor gets only a note's ID. `NoteEditorViewModel` reads the note from
+`NotesRepository`, which has every edit, and the editor shows it once it has
+it. When Android ends the app's process while the editor is in the background,
+the ID is in the destination's saved state, also for a note that was new, so
+the same note is read again when the user comes back.
 
 ### Events
 
@@ -102,8 +134,8 @@ trash. Three ViewModels use it:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `EventsViewModel` | `EventsActivity` and the events calendar | the list, editing, moving to the trash, reminder times, attached notes |
-| `EventTrashViewModel` | `EventTrashActivity` | the trash: restore with the event's reminder, delete forever, empty, and the 30-day purge before the list shows |
+| `EventsViewModel` | `EventsDestination` and the events calendar | the list, editing, moving to the trash, reminder times, attached notes |
+| `EventTrashViewModel` | `EventTrashDestination` | the trash: restore with the event's reminder, delete forever, empty, and the 30-day purge before the list shows |
 | `CreateEventViewModel` | `CreateEventDialog`, which the Events list and the calendar screens share | saving a new event and its reminder; the event is kept only if its reminder can be scheduled |
 
 Reminders go through `EventReminders`, an interface over AlarmManager
@@ -124,8 +156,8 @@ order and the week whose goals were all done) goes through
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `WeeklyGoalsViewModel` | `WeeklyGoalsActivity` | the goals and the new week, marking days done or missed, the confetti and the "Week Completed!" dialog, the mindset cards, the descriptions and the cards' order |
-| `RecordViewModel` | `RecordActivity` | the past weeks, newest first, and deleting them |
+| `WeeklyGoalsViewModel` | `WeeklyGoalsDestination` | the goals and the new week, marking days done or missed, the confetti and the "Week Completed!" dialog, the mindset cards, the descriptions and the cards' order |
+| `RecordViewModel` | `RecordDestination` | the past weeks, newest first, and deleting them |
 
 The new week is plain code: `rollOverWeek()` in `data/WeekRollover.kt` takes the
 goals and today's date and returns the past weeks to save and the goals to
@@ -140,8 +172,8 @@ The two calendar screens read through the same repositories:
 
 | Screen | ViewModel | Owns |
 | --- | --- | --- |
-| Events calendar (`KizCalendarActivity`) | `EventsViewModel`, as on the Events list, and `CreateEventViewModel` | the events, editing them, their reminders and moving them to the trash |
-| Goals calendar (`WeeklyGoalsCalendarActivity`) | `GoalsCalendarViewModel` | the days goals were done, from a year before today to a year after, and adding a goal |
+| Events calendar (`KizCalendarDestination`) | `EventsViewModel`, as on the Events list, and `CreateEventViewModel` | the events, editing them, their reminders and moving them to the trash |
+| Goals calendar (`WeeklyGoalsCalendarDestination`) | `GoalsCalendarViewModel` | the days goals were done, from a year before today to a year after, and adding a goal |
 
 The events calendar shows the same events, and offers the same changes, as the
 Events list, so it shares `EventsViewModel` instead of copying it. Which days
@@ -165,8 +197,8 @@ projects, and two ViewModels use it:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `TasksViewModel` | `TasksActivity`, which the home screen's Tasks button opens until the tabs (#758) | the list in its groups, the Project and Labels filters, the sheet that creates and edits a task with its project and labels, checking a task off or opening it again, moving it to the trash, and Undo; and, through `TaskOrganizer`, creating, renaming, recoloring and deleting labels and creating projects from the sheet's pickers |
-| `ProjectsViewModel` | `ProjectsActivity`, which the task list's folder button opens until the menu (#758) | the projects by status with their open tasks, and the sheet that creates, renames, recolors, completes and archives a project |
+| `TasksViewModel` | `TasksDestination`, which the home screen's Tasks button opens until the tabs (#758) | the list in its groups, the Project and Labels filters, the sheet that creates and edits a task with its project and labels, checking a task off or opening it again, moving it to the trash, and Undo; and, through `TaskOrganizer`, creating, renaming, recoloring and deleting labels and creating projects from the sheet's pickers |
+| `ProjectsViewModel` | `ProjectsDestination`, which the task list's folder button opens until the menu (#758) | the projects by status with their open tasks, and the sheet that creates, renames, recolors, completes and archives a project |
 
 Labels and projects follow AI Multi's rules (#735). A `Label` has a name, a
 color from AI Multi's palette (`LabelColor`, stored as the hex value AI Multi
@@ -216,7 +248,7 @@ connects to the same recognition service can disconnect the next one too.
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `DictationViewModel` | `NoteEditorActivity` and `TasksActivity`, one each | whether the phone can turn speech into text, and the listening state: idle, listening with the words so far, the text waiting for the editor, or what went wrong |
+| `DictationViewModel` | `NoteEditorDestination` and `TasksDestination`, one each | whether the phone can turn speech into text, and the listening state: idle, listening with the words so far, the text waiting for the editor, or what went wrong |
 
 The editors reach it through the `Dictation` interface, so the task sheet is
 tested without a ViewModel. What is said goes in at the cursor of the field
@@ -244,11 +276,10 @@ when the day is a guess. Its words are all in `ui/voice/VoiceWords.kt`, one
 Spanish so far, so another language is another `VoiceWords`.
 `voiceWordsFor()` picks the phone's language, the one the recognizer listens
 in, and any other language is understood as English.
-`ui/voice/VoiceCommandIntents.kt` turns the result into the intent that opens
-its editor and reads it back there: the Events list opens `CreateEventDialog`
-with an `EventPrefill`, where the time said is the reminder's until events get
-a start time (#769); the task list opens the new-task sheet with a `TaskDraft`
-through `TasksViewModel.newTask(draft)`; and a note opens in the note editor.
+`ui/voice/VoiceCommandScreens.kt` turns the result into the `Screen` that opens
+its editor: the Events list opens `CreateEventDialog` with an `EventPrefill`,
+where the time said is the reminder's until events get a start time (#769);
+the task list opens the new-task sheet with a `TaskDraft` through `TasksViewModel.newTask(draft)`; and a note opens in the note editor.
 A guessed day shows in the form or the sheet as a line saying what to check
 (`TaskDraft.dateNote`, never saved), until a date is picked. `VoiceCommands`
 in `ui/voice/VoiceCommandUi.kt` does this on Home, with the same
@@ -294,8 +325,8 @@ recorder deletes those once it is made, before anything records.
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `AudioNoteViewModel` | `AudioNoteActivity` | the ways this phone can make a note and the one chosen, the recorder's state (idle, recording with its words, saving, or what went wrong), and the time it shows, once a second |
-| `NotePlayerViewModel` | `NoteEditorActivity`, for an audio note | the player: opening the recording, or saying it's missing or can't be played; play, pause, the position while it plays, and seeking |
+| `AudioNoteViewModel` | `AudioNoteDestination` | the ways this phone can make a note and the one chosen, the recorder's state (idle, recording with its words, saving, or what went wrong), and the time it shows, once a second |
+| `NotePlayerViewModel` | `NoteEditorDestination`, for an audio note | the player: opening the recording, or saying it's missing or can't be played; play, pause, the position while it plays, and seeking |
 
 The repository keeps the recording through edits, the trash and back, and
 deletes the file once the note is deleted for good: Delete forever, Empty
@@ -304,7 +335,7 @@ title and text were emptied stays, with its recording.
 
 ### Home screen
 
-`MainActivity` gets `HomeViewModel`, which reads the Notes, Events and Weekly
+`HomeDestination` gets `HomeViewModel`, which reads the Notes, Events and Weekly
 Goals repositories for the medallion: the number of notes, the events today and
 this week, Monday to Sunday (`summarizeEvents()`), and this week's goal days
 done (`summarizeGoals()`). The home screen's Notes button opens the last opened
@@ -319,7 +350,7 @@ sync with AI Multi can match items across devices and ask only for what
 changed:
 
 * `uuid` is a random UUID v4 (`newUuid()`, from `java.util.UUID`) that the row
-  keeps for good. The `Long` `id` stays the local primary key, which intents,
+  keeps for good. The `Long` `id` stays the local primary key, which routes,
   reminder request codes and the widget use; `uuid` is the ID that syncs. A
   note or an event keeps its uuid in the trash and when it comes back, and each
   day a goal was done keeps its goal's uuid in `daily_completions.goalUuid`.
@@ -403,7 +434,11 @@ receivers and the widget all go through a repository.
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
 | `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
-| `VoiceCommandIntentsTest` | Robolectric | which editor a spoken request opens, what it starts with there, and that it opens only once |
+| `VoiceCommandScreensTest` | Robolectric | which editor a spoken request opens, and what it starts with there |
+| `ScreenTest` | Robolectric | every screen has a destination, and its route gives back the same arguments, text with slashes, accents and question marks included |
+| `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, and a link to the screen in front opens nothing more |
+| `AppLinksTest` | Robolectric | each link leads back to its screen, two links are never the same pending intent, and only the screens the app links to are accepted |
+| `LastScreenPreferencesTest` | Robolectric | the last route is kept without what was typed, and the last calendar survives the update from the old activities |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
 | `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; Android's error codes |
 | `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, and a name that isn't a recording's never reaching a file |

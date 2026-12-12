@@ -1,6 +1,5 @@
 /*
 *****************DO LITTLE BY LITTLE*****************
-*** Create a single activity and multiple screens ***
     ******************PRIORITY*******************
 
 * Make sure the Note Widget has an Icon and a name Multi Notes could be the name.

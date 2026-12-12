@@ -1,8 +1,10 @@
 package com.example.multi
 
 import android.Manifest
-import android.content.Intent
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -17,9 +19,12 @@ import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.SpeechEvent
 import com.example.multi.data.SpeechToText
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.linkIntent
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -33,6 +38,7 @@ import java.io.File
  * goes in at the cursor. The notes are kept in memory, not in the phone's
  * database.
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class NoteEditorDictationTest {
 
@@ -42,13 +48,15 @@ class NoteEditorDictationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private lateinit var database: EventDatabase
+    private lateinit var notes: RoomNotesRepository
     private val speech = TestSpeechToText()
 
     @Before
     fun setUp() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        ServiceLocator.setNotesRepository(RoomNotesRepository(database, PrivateAudioFiles(File(context.cacheDir, "audio"))))
+        notes = RoomNotesRepository(database, PrivateAudioFiles(File(context.cacheDir, "audio")))
+        ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setSpeechToText(speech)
     }
 
@@ -59,7 +67,15 @@ class NoteEditorDictationTest {
         database.close()
     }
 
-    private fun openNewNote() = ActivityScenario.launch<NoteEditorActivity>(Intent(context, NoteEditorActivity::class.java))
+    private fun openNotes() = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Notes))
+
+    private fun openNewNote() = openNotes().also {
+        waitFor("No notes yet")
+        composeRule.onNodeWithText("New note").performClick()
+        waitFor("Start writing…")
+    }
+
+    private fun waitFor(text: String) = composeRule.waitUntilAtLeastOneExists(hasText(text), TIMEOUT_MS)
 
     /** Taps the microphone and lets the recognizer start. */
     private fun speak() {
@@ -98,11 +114,16 @@ class NoteEditorDictationTest {
 
     @Test
     fun aNoteInTheTrash_hasNoMicrophone() {
-        val trashed = Intent(context, NoteEditorActivity::class.java)
-            .putExtra(EXTRA_NOTE_ID, 5L)
-            .putExtra(EXTRA_NOTE_HEADER, "Old list")
-            .putExtra(EXTRA_NOTE_READ_ONLY, true)
-        ActivityScenario.launch<NoteEditorActivity>(trashed).use {
+        runBlocking {
+            val id = notes.insert(Note(header = "Old list", content = "Milk"))
+            notes.moveToTrash(listOf(checkNotNull(notes.getNote(id))))
+        }
+        openNotes().use {
+            composeRule.onNodeWithContentDescription("More options").performClick()
+            composeRule.onNodeWithText("Trash").performClick()
+            waitFor("Clear trash")
+            composeRule.onNodeWithText("Old list", substring = true).performClick()
+            composeRule.waitUntilAtLeastOneExists(hasText("Old list") and isNotEnabled(), TIMEOUT_MS)
             composeRule.onNodeWithText("Old list").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Speak to type").assertDoesNotExist()
         }
@@ -139,5 +160,9 @@ class NoteEditorDictationTest {
         fun hear(event: SpeechEvent) {
             checkNotNull(session) { "Not listening" }.trySend(event)
         }
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 5_000L
     }
 }

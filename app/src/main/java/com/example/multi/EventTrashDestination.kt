@@ -1,6 +1,5 @@
 package com.example.multi
 
-import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -13,27 +12,28 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.components.GradientDangerButton
 import com.example.multi.ui.components.PrettyConfirmDialog
 import com.example.multi.ui.events.EventTrashMessage
 import com.example.multi.ui.events.EventTrashViewModel
+import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.openAddressInMaps
 import kotlinx.coroutines.launch
 
-/** Activity showing deleted events. */
-class EventTrashActivity : SegmentActivity("Trash") {
-    private val viewModel: EventTrashViewModel by viewModels {
-        EventTrashViewModel.factory(
-            ServiceLocator.provideEventsRepository(this),
-            ServiceLocator.provideEventReminders(this),
-        )
-    }
-
-    @Composable
-    override fun SegmentContent() {
-        val context = LocalContext.current
+/** The deleted events. */
+@Composable
+fun EventTrashDestination(navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: EventTrashViewModel = viewModel(
+        factory = EventTrashViewModel.factory(
+            ServiceLocator.provideEventsRepository(context),
+            ServiceLocator.provideEventReminders(context),
+        ),
+    )
+    SegmentPage(title = "Trash", onBack = navigator::back) {
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val events = uiState.events
         val scope = rememberCoroutineScope()

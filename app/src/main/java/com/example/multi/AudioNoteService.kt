@@ -18,6 +18,8 @@ import com.example.multi.data.AudioNoteRecorder
 import com.example.multi.data.AudioNoteState
 import com.example.multi.data.RecordingForeground
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.linkIntent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -107,7 +109,7 @@ class AudioNoteService : Service() {
         val open = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, AudioNoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            linkIntent(this, Screen.AudioNote),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)

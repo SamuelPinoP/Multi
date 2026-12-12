@@ -1,6 +1,5 @@
 package com.example.multi
 
-import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -27,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
@@ -57,6 +58,7 @@ import com.example.multi.ui.goals.WeeklyGoalsViewModel
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.capitalizeSentences
 import kotlinx.coroutines.launch
+import java.io.Serializable
 import java.util.concurrent.TimeUnit
 
 // Konfetti (Compose) ✨
@@ -75,26 +77,26 @@ import org.burnoutcrew.reorderable.detectReorderAfterLongPress
 import org.burnoutcrew.reorderable.rememberReorderableLazyListState
 import org.burnoutcrew.reorderable.reorderable
 import com.example.multi.ui.components.optionButtonColors
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 
-const val EXTRA_GOAL_ID = "extra_goal_id"
-
-/** The week's goals and mindset cards. [EXTRA_GOAL_ID] opens one goal's dialog once the goals load. */
-class WeeklyGoalsActivity : SegmentActivity("Weekly Goals") {
-    private val viewModel: WeeklyGoalsViewModel by viewModels {
-        WeeklyGoalsViewModel.factory(
-            ServiceLocator.provideWeeklyGoalsRepository(this),
-            ServiceLocator.provideWeeklyGoalsPreferences(this),
-        )
-    }
-
-    @Composable
-    override fun SegmentContent() {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-        val goalId = intent.getLongExtra(EXTRA_GOAL_ID, -1L)
+/** The week's goals and mindset cards. With [Screen.WeeklyGoals.goalId], that goal's dialog opens once the goals load. */
+@Composable
+fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: WeeklyGoalsViewModel = viewModel(
+        factory = WeeklyGoalsViewModel.factory(
+            ServiceLocator.provideWeeklyGoalsRepository(context),
+            ServiceLocator.provideWeeklyGoalsPreferences(context),
+        ),
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    SegmentPage(title = "Weekly Goals", onBack = navigator::back) {
         WeeklyGoalsScreen(
             uiState = uiState,
             viewModel = viewModel,
-            highlightGoalId = goalId.takeIf { it > 0 },
+            highlightGoalId = screen.goalId,
+            onOpen = navigator::open,
         )
     }
 }
@@ -131,13 +133,13 @@ private fun DayChoiceDialog(
 }
 
 /** The mindset dialog: it edits mindset [mindsetId], or adds one when [mindsetId] is null. */
-private data class MindsetDialogState(val mindsetId: Long?, val text: String)
+private data class MindsetDialogState(val mindsetId: Long?, val text: String) : Serializable
 
 /** The description dialog for goal [goalId]. */
-private data class DescriptionDialogState(val goalId: Long, val text: String)
+private data class DescriptionDialogState(val goalId: Long, val text: String) : Serializable
 
 /** A day picked on a goal's card: day [dayIndex] of this week (0 is Sunday). */
-private data class SelectedDay(val goalId: Long, val dayIndex: Int)
+private data class SelectedDay(val goalId: Long, val dayIndex: Int) : Serializable
 
 /** The goal dialog's goal ID when it adds a goal. */
 private const val NEW_GOAL_ID = 0L
@@ -159,17 +161,18 @@ private fun WeeklyGoalsScreen(
     uiState: WeeklyGoalsUiState,
     viewModel: WeeklyGoalsViewModel,
     highlightGoalId: Long?,
+    onOpen: (Screen) -> Unit,
 ) {
-    val context = LocalContext.current
     val goals = uiState.goals
-    var editingGoalId by remember { mutableStateOf<Long?>(null) } // NEW_GOAL_ID adds a goal
+    // Saveable, as in every screen's dialogs: what is typed stays when a link opens another screen over this one.
+    var editingGoalId by rememberSaveable { mutableStateOf<Long?>(null) } // NEW_GOAL_ID adds a goal
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedDay by remember { mutableStateOf<SelectedDay?>(null) }
+    var selectedDay by rememberSaveable { mutableStateOf<SelectedDay?>(null) }
     var showConfetti by remember { mutableStateOf(false) }
-    var mindsetDialog by remember { mutableStateOf<MindsetDialogState?>(null) }
-    var descriptionDialog by remember { mutableStateOf<DescriptionDialogState?>(null) }
-    var pendingOpenGoalId by remember { mutableStateOf(highlightGoalId) }
+    var mindsetDialog by rememberSaveable { mutableStateOf<MindsetDialogState?>(null) }
+    var descriptionDialog by rememberSaveable { mutableStateOf<DescriptionDialogState?>(null) }
+    var pendingOpenGoalId by rememberSaveable { mutableStateOf(highlightGoalId) }
 
     // Open the goal the screen was asked to show, once the goals have loaded.
     LaunchedEffect(uiState.isLoading, pendingOpenGoalId) {
@@ -233,11 +236,7 @@ private fun WeeklyGoalsScreen(
                 horizontalArrangement = Arrangement.Center
             ) {
                 ElevatedButton(
-                    onClick = {
-                        context.startActivity(
-                            android.content.Intent(context, RecordActivity::class.java)
-                        )
-                    },
+                    onClick = { onOpen(Screen.Record) },
                     modifier = Modifier
                         .height(50.dp)
                         .defaultMinSize(minWidth = 170.dp)
@@ -647,11 +646,7 @@ private fun WeeklyGoalsScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
             ExtendedFloatingActionButton(
-                onClick = {
-                    context.startActivity(
-                        android.content.Intent(context, WeeklyGoalsCalendarActivity::class.java)
-                    )
-                },
+                onClick = { onOpen(Screen.GoalsCalendar) },
                 icon = { Icon(Icons.Default.DateRange, contentDescription = null) },
                 text = { Text("Calendar") },
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -752,7 +747,7 @@ private fun WeeklyGoalsScreen(
                 onDismiss = viewModel::dismissWeekCompleted,
                 onOpenRecords = {
                     viewModel.dismissWeekCompleted()
-                    context.startActivity(android.content.Intent(context, RecordActivity::class.java))
+                    onOpen(Screen.Record)
                 }
             )
         }
@@ -774,8 +769,8 @@ private fun WeeklyGoalDialog(
     onDelete: (() -> Unit)? = null,
     onProgress: (() -> Unit)? = null
 ) {
-    var header by remember { mutableStateOf(initial.header) }
-    var frequency by remember { mutableStateOf<Int?>(initial.frequency) }
+    var header by rememberSaveable { mutableStateOf(initial.header) }
+    var frequency by rememberSaveable { mutableStateOf<Int?>(initial.frequency) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -962,7 +957,7 @@ private fun MindsetInputDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
-    var text by remember { mutableStateOf(initial) }
+    var text by rememberSaveable { mutableStateOf(initial) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -997,7 +992,7 @@ private fun GoalDescriptionDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
-    var text by remember { mutableStateOf(initial) }
+    var text by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit Goal Description") },
