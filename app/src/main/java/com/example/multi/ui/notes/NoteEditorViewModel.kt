@@ -27,6 +27,9 @@ data class NoteEditorArgs(
     val cursor: Int = 0,
 )
 
+/** The turns that all the app's note editors share: see [NoteEditorViewModel]. */
+private val editorTurns = Mutex()
+
 /**
  * Owns the note editor's note and how it is saved.
  *
@@ -43,11 +46,21 @@ data class NoteEditorArgs(
  *
  * It reads the note it opens from the repository, and shows, changes and saves
  * it only once it has it.
+ *
+ * A note can be open in two editors at once: the widget opens it over the
+ * screen in front, also when that screen, or one below it, is an editor that
+ * has it already (#799). So an editor that the person comes back to reads its
+ * note again, and goes on from what was saved in the other one.
+ *
+ * @param turns lets one editor at a time read or write, in the order they
+ *   asked, so an editor reads its note again after the other one's last save.
+ *   All the app's editors share one.
  */
 class NoteEditorViewModel(
     private val repository: NotesRepository,
     args: NoteEditorArgs,
     now: () -> Long = System::currentTimeMillis,
+    private val turns: Mutex = editorTurns,
 ) : ViewModel() {
 
     val readOnly: Boolean = args.trashed
@@ -89,14 +102,22 @@ class NoteEditorViewModel(
     /** Whether there is something to save. Opening a note saves it once, as the editor always has. */
     private var dirty = !readOnly
     private var movedToTrash = false
-    private val writes = Mutex()
+
+    /** The note as this editor last read or saved it, or null before that: nothing is saved over a note it hasn't read. */
+    private var lastSaved: Note? = null
+
+    /** Whether the person left the screen and hasn't come back: the note is read again then, so it isn't [ready] before. */
+    private var away = false
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
     private val _closed = MutableStateFlow(false)
 
-    /** True once the note was moved to the trash, or a trashed one is gone from it, so the screen closes. */
+    /**
+     * True once the note was moved to the trash or is gone for another reason,
+     * or a trashed one is gone from the trash, so the screen closes.
+     */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
     private val _ready = MutableStateFlow(args.noteId == 0L)
@@ -108,6 +129,11 @@ class NoteEditorViewModel(
      */
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
+    private val _revision = MutableStateFlow(0)
+
+    /** Goes up when the note turns out to have changed in another editor: its title, text, cursor and scroll are new. */
+    val revision: StateFlow<Int> = _revision.asStateFlow()
+
     init {
         if (readOnly) {
             write { openTrashed(args.noteId) }
@@ -115,8 +141,7 @@ class NoteEditorViewModel(
             if (args.noteId != 0L) write { open(args.noteId) }
             write {
                 // Read here, after the note was opened, or wasn't found.
-                val openedId = noteId
-                if (openedId != 0L && _ready.value) repository.markOpened(openedId, lastOpened)
+                if (lastSaved != null) repository.markOpened(noteId, lastOpened)
             }
             write { save() }
         }
@@ -142,7 +167,25 @@ class NoteEditorViewModel(
 
     /** The screen is no longer visible: saves what hasn't been saved yet. */
     fun saveOnLeave() {
-        if (!readOnly) write { save() }
+        if (readOnly) return
+        away = true
+        write { save() }
+    }
+
+    /**
+     * The screen isn't drawn any more: another one covers it, or it closed.
+     * The note isn't [ready] until [onReturn] has read it again, so nothing is
+     * typed or dictated into an old copy of it.
+     */
+    fun onCovered() {
+        if (!readOnly) _ready.value = false
+    }
+
+    /** The screen is visible again: reads the note again, which may have changed in another editor. */
+    fun onReturn() {
+        if (!away) return
+        away = false
+        write { readAgain() }
     }
 
     /**
@@ -193,17 +236,41 @@ class NoteEditorViewModel(
      */
     private suspend fun open(id: Long) {
         val saved = repository.getNote(id)
-        noteId = saved?.id ?: 0L
-        if (saved != null) {
-            header = saved.header
-            content = saved.content
-            cursor = saved.cursor.coerceIn(0, content.length)
-            scroll = saved.scroll
-            created = saved.created
-            attachmentUri = saved.attachmentUri
-            audioFile = saved.audioFile
+        if (saved != null) take(saved) else noteId = 0L
+        _ready.value = !away
+    }
+
+    /**
+     * Takes the note as another editor saved it, with the cursor and the scroll
+     * position where that one left them. If none changed it, this editor goes
+     * on as it was. If the note is gone, it closes.
+     */
+    private suspend fun readAgain() {
+        if (noteId != 0L) {
+            val saved = repository.getNote(noteId)
+            if (saved == null) {
+                _closed.value = true
+                return
+            }
+            if (saved.header != lastSaved?.header || saved.content != lastSaved?.content) {
+                take(saved)
+                dirty = false
+                _revision.value++
+            }
         }
-        _ready.value = true
+        _ready.value = !away
+    }
+
+    /** Goes on from the note as it is [saved]. */
+    private fun take(saved: Note) {
+        header = saved.header
+        content = saved.content
+        cursor = saved.cursor.coerceIn(0, content.length)
+        scroll = saved.scroll
+        created = saved.created
+        attachmentUri = saved.attachmentUri
+        audioFile = saved.audioFile
+        lastSaved = saved
     }
 
     /** Takes the note with this [id] from the trash, or closes if it isn't there any more. */
@@ -222,7 +289,7 @@ class NoteEditorViewModel(
     }
 
     private suspend fun save() {
-        if (!dirty || movedToTrash || !_ready.value) return
+        if (!dirty || movedToTrash || (noteId != 0L && lastSaved == null)) return
         dirty = false
         val note = currentNote()
         try {
@@ -237,6 +304,7 @@ class NoteEditorViewModel(
                     content = note.content.trim().capitalizeSentences(),
                 )
                 if (noteId == 0L) noteId = repository.insert(formatted) else repository.update(formatted)
+                lastSaved = formatted
             }
         } catch (e: Exception) {
             dirty = true // Tried again with the next change, or when leaving.
@@ -251,7 +319,7 @@ class NoteEditorViewModel(
     private fun write(block: suspend () -> Unit) {
         viewModelScope.launch {
             withContext(NonCancellable) {
-                writes.withLock {
+                turns.withLock {
                     runCatching { block() }
                         .onFailure { _errorMessage.value = it.message ?: "Could not save the note" }
                 }

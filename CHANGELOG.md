@@ -197,6 +197,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **A note that the home-screen widget opens a second time no longer loses what
+  was typed** (#799). The editor that had the note open already kept its older
+  text and saved it over the newer one. An editor now reads its note again when
+  you come back to it and goes on from the newest text, or closes if the note
+  was deleted meanwhile.
 * **The audio note emulator test no longer fails at random** (#796). It left
   the editor with Espresso's Back, which waits for the app's window to have the
   focus and went to the keyboard while it was opening. It now uses the editor's

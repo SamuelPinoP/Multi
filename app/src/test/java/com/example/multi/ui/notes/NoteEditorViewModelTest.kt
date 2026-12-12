@@ -10,6 +10,7 @@ import com.example.multi.data.NotesRepository
 import com.example.multi.testutil.FakeNotesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -32,6 +33,9 @@ class NoteEditorViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val openedAt = 5_000L
     private val deletedAt = 9_000L
+
+    /** What the test's editors share, as the app's do. */
+    private val turns = Mutex()
 
     private val groceries = Note(
         id = 7,
@@ -64,6 +68,12 @@ class NoteEditorViewModelTest {
     private fun TestScope.bringBack(repository: NotesRepository, before: NoteEditorViewModel): NoteEditorViewModel =
         openEditor(repository, NoteEditorArgs(noteId = before.noteId))
 
+    /** What happens when another screen opens over this one, such as a note's from the widget. */
+    private fun NoteEditorViewModel.cover() {
+        saveOnLeave()
+        onCovered()
+    }
+
     private fun repositoryWith(vararg notes: Note) = FakeNotesRepository(notes.toList(), now = { deletedAt })
 
     @Before
@@ -77,7 +87,7 @@ class NoteEditorViewModelTest {
     }
 
     private fun TestScope.openEditor(repository: NotesRepository, args: NoteEditorArgs): NoteEditorViewModel {
-        val viewModel = NoteEditorViewModel(repository, args, now = { openedAt })
+        val viewModel = NoteEditorViewModel(repository, args, now = { openedAt }, turns = turns)
         advanceUntilIdle()
         return viewModel
     }
@@ -110,10 +120,12 @@ class NoteEditorViewModelTest {
 
         assertTrue(viewModel.ready.value)
         viewModel.onContentChange("Changed", 7)
-        viewModel.saveOnLeave()
+        viewModel.cover()
+        viewModel.onReturn()
         viewModel.moveToTrash()
         advanceUntilIdle()
 
+        assertTrue(viewModel.ready.value)
         assertEquals("Old", viewModel.header)
         assertEquals("Gone", viewModel.content)
         assertEquals(100L, viewModel.created)
@@ -135,7 +147,7 @@ class NoteEditorViewModelTest {
 
     @Test
     fun aSavedNote_isShownOnlyOnceItHasBeenRead() = runTest(dispatcher) {
-        val viewModel = NoteEditorViewModel(repositoryWith(groceries), argsFor(groceries), now = { openedAt })
+        val viewModel = NoteEditorViewModel(repositoryWith(groceries), argsFor(groceries), now = { openedAt }, turns = turns)
         runCurrent()
         assertFalse(viewModel.ready.value)
 
@@ -293,7 +305,7 @@ class NoteEditorViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val repository = FakeNotesRepository()
         val store = ViewModelStore()
-        val factory = viewModelFactory { initializer { NoteEditorViewModel(repository, newNote) } }
+        val factory = viewModelFactory { initializer { NoteEditorViewModel(repository, newNote, turns = turns) } }
         val viewModel = ViewModelProvider(store, factory)[NoteEditorViewModel::class.java]
 
         viewModel.onContentChange("last words", 10)
@@ -440,5 +452,194 @@ class NoteEditorViewModelTest {
         assertEquals(listOf(bookList), repository.currentNotes)
         assertTrue(repository.currentTrash.isEmpty())
         assertFalse(after.closed.value)
+    }
+
+    // ---- A note open in two editors, as when the widget opens it over its own (#799).
+
+    @Test
+    fun comingBack_goesOnFromWhatAnotherEditorSaved() = runTest(dispatcher) {
+        val repository = FakeNotesRepository()
+        val first = openEditor(repository, newNote)
+        first.onContentChange("Gamma", 5)
+        advanceUntilIdle()
+        first.cover()
+        val second = openEditor(repository, NoteEditorArgs(noteId = first.noteId))
+        second.onHeaderChange("Greek")
+        second.onScroll(80)
+        second.onContentChange("Gamma delta", 11)
+        second.saveOnLeave()
+
+        first.onReturn()
+        advanceUntilIdle()
+
+        assertEquals("Greek", first.header)
+        assertEquals("Gamma delta", first.content)
+        assertEquals(11, first.cursor)
+        assertEquals(80, first.scroll)
+        assertEquals(1, first.revision.value)
+
+        first.onContentChange("Gamma delta x", 13)
+        advanceUntilIdle()
+
+        val saved = repository.currentNotes.single()
+        assertEquals("Greek", saved.header)
+        assertEquals("Gamma delta x", saved.content)
+    }
+
+    @Test
+    fun comingBack_waitsForTheOtherEditorsLastSave_andTakesNothingTypedUntilThen() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList)
+        val first = openEditor(repository, argsFor(bookList))
+        first.cover()
+        val second = openEditor(repository, argsFor(bookList))
+
+        second.onContentChange("Dune. Emma", 10)
+        runCurrent() // This save is now on its way, and the next one waits for it.
+        second.onContentChange("Dune. Emma. Ulysses", 19)
+        second.saveOnLeave()
+        first.onReturn()
+        first.onContentChange("Dune.\nThe Hobbit. Typed too soon", 33)
+        runCurrent()
+        assertFalse(first.ready.value)
+        advanceUntilIdle()
+
+        assertTrue(first.ready.value)
+        assertEquals("Dune. Emma. Ulysses", first.content)
+        assertEquals("Dune. Emma. Ulysses", repository.currentNotes.single().content)
+    }
+
+    @Test
+    fun comingBackToANoteNobodyChanged_goesOnAsItWas() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val first = openEditor(repository, argsFor(groceries))
+        first.onContentChange("Milk. Eggs. ", 12) // Saved without the space at the end.
+        advanceUntilIdle()
+        first.onScroll(90)
+        first.cover()
+        openEditor(repository, argsFor(groceries)).saveOnLeave()
+
+        first.onReturn()
+        advanceUntilIdle()
+
+        assertTrue(first.ready.value)
+        assertEquals("Milk. Eggs. ", first.content)
+        assertEquals(12, first.cursor)
+        assertEquals(90, first.scroll)
+        assertEquals(0, first.revision.value)
+    }
+
+    @Test
+    fun comingBackToTheApp_keepsTheNoteThereMeanwhile() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        viewModel.saveOnLeave() // The app goes to the background, with nothing over the editor.
+        advanceUntilIdle()
+        viewModel.onReturn()
+        assertTrue(viewModel.ready.value)
+        viewModel.onContentChange("Milk", 4)
+        advanceUntilIdle()
+
+        assertEquals("Milk", viewModel.content)
+        assertEquals("Milk", repository.currentNotes.single().content)
+    }
+
+    @Test
+    fun comingBackToANoteDeletedInAnotherEditor_closes_andLeavesItInTheTrash() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val first = openEditor(repository, argsFor(groceries))
+        first.cover()
+        val second = openEditor(repository, argsFor(groceries))
+        second.onContentChange("Milk", 4)
+        second.moveToTrash()
+
+        first.onReturn()
+        advanceUntilIdle()
+        first.saveOnLeave()
+        advanceUntilIdle()
+
+        assertTrue(first.closed.value)
+        assertTrue(repository.currentNotes.isEmpty())
+        assertEquals(listOf("Milk"), repository.currentTrash.map { it.content })
+    }
+
+    @Test
+    fun comingBackToANoteEmptiedInAnotherEditor_closes_andSavesNothing() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val first = openEditor(repository, argsFor(groceries))
+        first.cover()
+        val second = openEditor(repository, argsFor(groceries))
+        second.onHeaderChange("")
+        second.onContentChange("", 0)
+        second.saveOnLeave()
+
+        first.onReturn()
+        advanceUntilIdle()
+        first.saveOnLeave()
+        advanceUntilIdle()
+
+        assertTrue(first.closed.value)
+        assertTrue(repository.currentNotes.isEmpty())
+    }
+
+    @Test
+    fun comingBackToANewNoteStillEmpty_isReadyForItsFirstWords() = runTest(dispatcher) {
+        val repository = FakeNotesRepository()
+        val viewModel = openEditor(repository, newNote)
+        viewModel.cover()
+        assertFalse(viewModel.ready.value)
+
+        viewModel.onReturn()
+        advanceUntilIdle()
+        viewModel.onContentChange("Plan", 4)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.ready.value)
+        assertEquals("Plan", repository.currentNotes.single().content)
+    }
+
+    @Test
+    fun comingBackToANoteThatCannotBeRead_savesNothingOverIt_untilItCan() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val first = openEditor(repository, argsFor(groceries))
+        first.cover()
+        openEditor(repository, argsFor(groceries)).apply { onContentChange("Milk", 4) }.saveOnLeave()
+        advanceUntilIdle()
+        repository.failReads = true
+
+        first.onReturn()
+        advanceUntilIdle()
+        first.onContentChange("Milk. Eggs. Bread", 17)
+        first.cover()
+        advanceUntilIdle()
+
+        assertEquals("disk unreadable", first.errorMessage.value)
+        assertFalse(first.ready.value)
+        assertEquals("Milk", repository.currentNotes.single().content)
+
+        repository.failReads = false
+        first.onReturn()
+        advanceUntilIdle()
+
+        assertTrue(first.ready.value)
+        assertEquals("Milk", first.content)
+    }
+
+    @Test
+    fun anEditorCoveredWhileItReadsItsNote_readsItAgain_whenThePersonComesBack() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val first = NoteEditorViewModel(repository, argsFor(groceries), now = { openedAt }, turns = turns)
+        runCurrent()
+        first.cover()
+        val second = openEditor(repository, argsFor(groceries))
+        assertFalse(first.ready.value)
+        second.onContentChange("Milk", 4)
+        second.saveOnLeave()
+
+        first.onReturn()
+        advanceUntilIdle()
+
+        assertTrue(first.ready.value)
+        assertEquals("Milk", first.content)
     }
 }
