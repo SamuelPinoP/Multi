@@ -49,6 +49,9 @@ import com.example.multi.ui.events.EventsViewModel
 import com.example.multi.util.openAddressInMaps
 import com.example.multi.util.showModernToast
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.voice.EventPrefill
+import com.example.multi.ui.voice.removeVoiceExtras
+import com.example.multi.ui.voice.voiceEventPrefill
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
@@ -85,8 +88,10 @@ class EventsActivity : SegmentActivity("Events") {
         val showAttachDialog by showAttachDialogState
         val openEventId = remember { intent.getLongExtra(EXTRA_EVENT_ID, -1L).takeIf { it >= 0 } }
         val startWithCreate = remember { intent.getBooleanExtra(EXTRA_AUTO_CREATE_EVENT, false) }
+        val voicePrefill = remember { intent.voiceEventPrefill() }
         LaunchedEffect(Unit) { intent.removeExtra(EXTRA_EVENT_ID) }
         LaunchedEffect(Unit) { intent.removeExtra(EXTRA_AUTO_CREATE_EVENT) }
+        LaunchedEffect(Unit) { intent.removeVoiceExtras() }
         uiState.message?.let { message ->
             LaunchedEffect(message) {
                 context.showEventsMessage(message)
@@ -103,6 +108,7 @@ class EventsActivity : SegmentActivity("Events") {
             uiState = uiState,
             openEventId = openEventId,
             startWithCreate = startWithCreate,
+            voicePrefill = voicePrefill,
             createEventViewModel = createEventViewModel,
             onEdit = viewModel::edit,
             onMoveToTrash = viewModel::moveToTrash,
@@ -146,6 +152,7 @@ private fun EventsScreen(
     uiState: EventsUiState,
     openEventId: Long?,
     startWithCreate: Boolean,
+    voicePrefill: EventPrefill?,
     createEventViewModel: CreateEventViewModel,
     onEdit: (event: Event, title: String, description: String, date: String?, address: String?) -> Unit,
     onMoveToTrash: (Event) -> Unit,
@@ -157,6 +164,8 @@ private fun EventsScreen(
     val context = LocalContext.current
     var editingEventId by remember { mutableStateOf<Long?>(null) }
     var showCreateDialog by remember { mutableStateOf(startWithCreate) }
+    // A spoken request fills in the first new-event form only.
+    var createPrefill by remember { mutableStateOf(voicePrefill) }
     var pendingOpenEventId by remember { mutableStateOf(openEventId) }
     var pendingNotificationEvent by remember { mutableStateOf<Event?>(null) }
     // Open the event the screen was asked to show, once the events have loaded.
@@ -427,8 +436,15 @@ private fun EventsScreen(
         if (showCreateDialog) {
             CreateEventDialog(
                 viewModel = createEventViewModel,
-                onDismiss = { showCreateDialog = false },
-                onCreated = { showCreateDialog = false }
+                onDismiss = {
+                    showCreateDialog = false
+                    createPrefill = null
+                },
+                onCreated = {
+                    showCreateDialog = false
+                    createPrefill = null
+                },
+                prefill = createPrefill,
             )
         }
     }

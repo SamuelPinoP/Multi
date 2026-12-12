@@ -1,6 +1,7 @@
 package com.example.multi
 
 import android.content.Intent
+import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
@@ -13,13 +14,16 @@ import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.tasks.TasksScreen
 import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.ui.voice.DictationViewModel
+import com.example.multi.ui.voice.removeVoiceExtras
+import com.example.multi.ui.voice.voiceTaskDraft
 
 /**
  * The task list and its sheet, opened from the home screen's Tasks button
  * until the tabs (#758) give Tasks its own tab. It only renders: the state and
  * every change go through [TasksViewModel], and speech to text in the sheet
  * through [DictationViewModel]. Its top bar opens the projects, until the menu
- * (#758) does.
+ * (#758) does. Opened from a spoken request, it starts with that task's sheet
+ * filled in (#738).
  */
 class TasksActivity : SegmentActivity("Tasks") {
 
@@ -29,6 +33,13 @@ class TasksActivity : SegmentActivity("Tasks") {
 
     private val dictation: DictationViewModel by viewModels {
         DictationViewModel.factory(ServiceLocator.provideSpeechToText(this))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Once: after that, the ViewModel keeps the sheet.
+        if (savedInstanceState == null) intent.voiceTaskDraft()?.let { viewModel.newTask(it) }
+        intent.removeVoiceExtras()
     }
 
     @Composable

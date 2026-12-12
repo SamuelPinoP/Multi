@@ -227,6 +227,34 @@ on the microphone listens, says why Multi wants it, or points to Settings.
 When the editor goes to the background, listening stops and what was heard
 goes in when it is back; closing the task sheet drops it.
 
+### Spoken requests
+
+Home has a microphone button too: say "Create an event on Saturday the 12th,
+camping trip", and the new-event form opens with "Camping trip" on that date
+(#738). The sentence is understood on the phone, with rules and no AI, so it
+is free and works offline; once the app connects, AI Multi's assistant takes
+over and this stays as the fallback (#744). Nothing is saved until the person
+taps the editor's button.
+
+How a sentence is understood is plain code in `ui/voice/VoiceCommand.kt`:
+`parseVoiceCommand()` finds what to make (an event, a task or a note), the
+first day said, an event's time, and the title and the description, and says
+when the day is a guess. Its words are all in `ui/voice/VoiceWords.kt`, one
+`VoiceWords` per language, matched without case or accents: English and
+Spanish so far, so another language is another `VoiceWords`.
+`voiceWordsFor()` picks the phone's language, the one the recognizer listens
+in, and any other language is understood as English.
+`ui/voice/VoiceCommandIntents.kt` turns the result into the intent that opens
+its editor and reads it back there: the Events list opens `CreateEventDialog`
+with an `EventPrefill`, where the time said is the reminder's until events get
+a start time (#769); the task list opens the new-task sheet with a `TaskDraft`
+through `TasksViewModel.newTask(draft)`; and a note opens in the note editor.
+A guessed day shows in the form or the sheet as a line saying what to check
+(`TaskDraft.dateNote`, never saved), until a date is picked. `VoiceCommands`
+in `ui/voice/VoiceCommandUi.kt` does this on Home, with the same
+`DictationViewModel` as the editors, and asks "What should Multi make?" when
+the sentence doesn't say.
+
 ### Audio notes
 
 An audio note keeps its recording on the phone, with what was said as its text
@@ -363,7 +391,7 @@ receivers and the widget all go through a repository.
 | `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, a year either side of today; adding a goal; error messages |
-| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected |
+| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a spoken task opening its sheet filled in and saved only on Create task, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected |
 | `ProjectsViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the projects by status with their open tasks, creating a project in the next palette color, a name needed to save, renaming, recoloring, completing and archiving, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, error messages |
 | `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, what TalkBack reads for a row with its project and labels, what the filters match and say, the label groups and the projects by status |
 | `LabelsAndProjectsTest` | pure JVM | AI Multi's rules for label and project names, which names are the same label, and which palette color comes next |
@@ -374,6 +402,8 @@ receivers and the widget all go through a repository.
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
+| `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
+| `VoiceCommandIntentsTest` | Robolectric | which editor a spoken request opens, what it starts with there, and that it opens only once |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
 | `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; Android's error codes |
 | `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, and a name that isn't a recording's never reaching a file |
@@ -384,7 +414,8 @@ receivers and the widget all go through a repository.
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
-| `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, and closing the task sheet stops listening |
+| `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, closing the task sheet stops listening, and the sheet says to check a guessed date |
+| `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the new-event form filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

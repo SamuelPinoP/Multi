@@ -54,6 +54,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.ui.events.CreateEventResult
 import com.example.multi.ui.events.CreateEventViewModel
+import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.voice.EventPrefill
 import com.example.multi.util.capitalizeSentences
 import com.example.multi.util.openAddressInMaps
 import com.example.multi.util.showModernToast
@@ -63,6 +65,8 @@ import com.example.multi.ui.components.optionButtonColors
 /**
  * The new-event form, shared by the Events list and the calendar screens. It
  * keeps the form's text; [viewModel] saves the event and schedules its reminder.
+ * With [prefill], from a spoken request, it starts filled in, and says why to
+ * check the date when that was a guess.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,11 +75,13 @@ fun CreateEventDialog(
     onDismiss: () -> Unit,
     onCreated: (Event) -> Unit,
     initialDate: String? = null,
+    prefill: EventPrefill? = null,
 ) {
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf(prefill?.title.orEmpty()) }
+    var description by remember { mutableStateOf(prefill?.description.orEmpty()) }
     var address by remember { mutableStateOf("") }
-    var selectedDate by remember { mutableStateOf(initialDate) }
+    var selectedDate by remember { mutableStateOf(prefill?.date?.toString() ?: initialDate) }
+    var dateNote by remember { mutableStateOf(prefill?.dateNote) }
     var showPicker by remember { mutableStateOf(false) }
     val pickerState = rememberDatePickerState()
     var repeatOption by remember { mutableStateOf<String?>(null) }
@@ -109,7 +115,7 @@ fun CreateEventDialog(
             }
         }
     }
-    var notificationTime by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var notificationTime by remember { mutableStateOf(prefill?.reminder?.let { it.hour to it.minute }) }
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -240,6 +246,15 @@ fun CreateEventDialog(
                     TextButton(onClick = { showPicker = true }) { Text("Date") }
                     previewDate?.let { Text(it, modifier = Modifier.padding(start = 8.dp)) }
                 }
+                // Only while the date shown is the one guessed: weekdays to repeat on replace it.
+                dateNote?.takeIf { previewDate == selectedDate }?.let { note ->
+                    Text(
+                        text = note,
+                        style = MultiTheme.typography.secondary,
+                        color = MultiTheme.colors.warning,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -305,6 +320,7 @@ fun CreateEventDialog(
                 TextButton(onClick = {
                     showPicker = false
                     pickerState.selectedDateMillis?.let { millis ->
+                        dateNote = null
                         selectedDate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             java.time.Instant.ofEpochMilli(millis)
                                 .atZone(java.time.ZoneOffset.UTC)

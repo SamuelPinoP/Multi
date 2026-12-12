@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.home.HomeViewModel
 import com.example.multi.ui.theme.LegacyMultiTheme
+import com.example.multi.ui.voice.DictationViewModel
 
 /**
  * Main entry point of the application.
@@ -36,6 +37,11 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    // Spoken requests, such as "Create an event on Saturday the 12th" (#738).
+    private val dictation: DictationViewModel by viewModels {
+        DictationViewModel.factory(ServiceLocator.provideSpeechToText(this))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scheduleDailyActivityReminder(this)
@@ -48,11 +54,21 @@ class MainActivity : ComponentActivity() {
                     contentWindowInsets = WindowInsets.safeDrawing
                 ) { innerPadding ->
                     Box(modifier = Modifier.padding(innerPadding)) {
-                        MedallionScreen(uiState = uiState, lastOpenedNote = viewModel::lastOpenedNote)
+                        MedallionScreen(
+                            uiState = uiState,
+                            lastOpenedNote = viewModel::lastOpenedNote,
+                            dictation = dictation.takeIf { it.available },
+                        )
                     }
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // What was said before leaving opens its editor when Home is back.
+        dictation.stop()
     }
 
     companion object {

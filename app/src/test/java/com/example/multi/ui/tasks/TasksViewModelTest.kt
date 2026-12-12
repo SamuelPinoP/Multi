@@ -102,6 +102,40 @@ class TasksViewModelTest {
     }
 
     @Test
+    fun aSpokenTask_opensTheSheetFilledIn_andSavesNothingUntilCreate() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(now = { now })
+        val viewModel = subscribedViewModel(repository)
+        val spoken = TaskDraft(title = "Call the bank", dueDate = today.plusDays(5), dateNote = "Check the date.")
+
+        viewModel.newTask(spoken)
+        advanceUntilIdle()
+
+        assertEquals(spoken, viewModel.state.editor)
+        assertTrue(repository.currentTasks.isEmpty())
+
+        viewModel.saveEditor()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(Task(id = 1, title = "Call the bank", dueDate = today.plusDays(5), createdAt = now)),
+            repository.currentTasks,
+        )
+    }
+
+    @Test
+    fun aSpokenTaskClosedWithoutSaving_comesBackAsTheNewTasksDraft() = runTest(dispatcher) {
+        val viewModel = subscribedViewModel(FakeTasksRepository(now = { now }))
+        val spoken = TaskDraft(title = "Call the bank", dueDate = today.plusDays(1))
+
+        viewModel.newTask(spoken)
+        viewModel.closeEditor()
+        viewModel.newTask()
+        advanceUntilIdle()
+
+        assertEquals(spoken, viewModel.state.editor)
+    }
+
+    @Test
     fun newTask_thenSave_createsTheTask_andClosesTheSheet() = runTest(dispatcher) {
         val repository = FakeTasksRepository(now = { now })
         val viewModel = subscribedViewModel(repository)

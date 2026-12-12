@@ -29,6 +29,11 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.voice.Dictation
+import com.example.multi.ui.voice.ListeningPanel
+import com.example.multi.ui.voice.MicrophoneButton
+import com.example.multi.ui.voice.VoiceCommands
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -664,6 +669,7 @@ fun Medallion(
 fun MedallionScreen(
     uiState: HomeUiState,
     lastOpenedNote: suspend () -> Note?,
+    dictation: Dictation? = null,
 ) {
     val context = LocalContext.current
     Surface(
@@ -704,6 +710,26 @@ fun MedallionScreen(
                                 ?: CalendarMenuActivity::class.java
                             context.startActivity(Intent(context, target))
                         }
+                    }
+                }
+                // On top of the medallion.
+                if (dictation != null) {
+                    MultiTheme(darkTheme = ThemePreferences.isDarkTheme(context)) {
+                        // Say "Create an event on Saturday", and its editor opens filled in (#738).
+                        VoiceCommands(dictation)
+                        MicrophoneButton(
+                            dictation = dictation,
+                            label = "Say what to create",
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp),
+                        )
+                        ListeningPanel(
+                            dictation = dictation,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
                     }
                 }
             }

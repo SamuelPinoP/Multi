@@ -76,6 +76,14 @@ class TaskSheetDictationTest {
     private val rent = TaskDraft(taskId = 4, title = "Pay rent", description = "Before Friday")
 
     @Test
+    fun aSpokenTasksGuessedDate_saysToCheckIt() {
+        val note = "You said Friday, but December 12 is a Saturday. Check the date."
+        showSheet(TaskDraft(title = "Camping trip", dueDate = LocalDate.of(2026, 12, 12), dateNote = note))
+
+        composeRule.onNodeWithText(note).assertIsDisplayed()
+    }
+
+    @Test
     fun withoutSpeechToText_theSheetHasNoMicrophone() {
         showSheet(rent, dictation = null)
 
