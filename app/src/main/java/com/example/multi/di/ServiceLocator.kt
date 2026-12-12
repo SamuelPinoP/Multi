@@ -181,7 +181,10 @@ object ServiceLocator {
     fun provideAudioNotePreferences(context: Context): AudioNotePreferences =
         SharedAudioNotePreferences(context.applicationContext)
 
-    /** Test hook: force a specific repository implementation. */
+    /**
+     * Test hook: force a specific repository implementation. Set [setAudioFiles]
+     * with it: the notes list deletes the recordings that its notes don't keep.
+     */
     fun setNotesRepository(repository: NotesRepository?) {
         notesRepositoryOverride = repository
     }

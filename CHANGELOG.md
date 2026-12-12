@@ -89,14 +89,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   in the phone's language; the app's own screens stay in English.
 
 ### Changed
-* **One activity instead of 13** (#739). `MainActivity` hosts every screen in a
+* **One activity instead of 15** (#739). `MainActivity` hosts every screen in a
   Compose Navigation graph (`androidx.navigation:navigation-compose` 2.7.7), and
   each `…Activity` is now a `…Destination` composable with typed arguments
   (`Screen`) and its own ViewModels. The screens look the same, and the widget
   and the notifications open the same ones.
-  * What is typed in an event or goal form stays there when the widget opens a
-    note over it, or when Android ends the app in the background.
+  * What is typed in an event or goal form is still there after Android ends
+    the app in the background.
   * The widget no longer opens a second copy of the note that is in front.
+  * Deleting a note that the widget opened goes to the home screen instead of
+    closing the app.
   * Switching between light and dark changes every open screen at once.
 * **`DESIGN.md` describes the redesign** (#754) in the look the owner chose
   in #755: AI Multi's phone layout, its teal colors and its Geist type. It

@@ -13,7 +13,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -50,8 +49,8 @@ import java.io.File
 /**
  * The app's screens in its one activity (#739): each link from outside the
  * app, with the app closed and open, the home screen's quick actions, and
- * where Back goes from each. Everything is kept in memory, not in the phone's
- * database.
+ * where Back goes from each. Everything is kept in memory and in the test's own
+ * folder, not in the phone's database or among its recordings.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -66,7 +65,9 @@ class NavigationTest {
     private lateinit var notes: RoomNotesRepository
 
     private val home = hasContentDescription("Multi wheel")
-    private val notesList = hasContentDescription("New audio note")
+
+    /** The notes list, with notes (its + button) or without them (the button in the middle). */
+    private val notesList = hasContentDescription("New note") or hasText("New note")
     private val editor = hasText("Groceries") and hasSetTextAction()
     private val goals = hasText("No goals yet")
     private val events = hasText("No events yet")
@@ -77,8 +78,11 @@ class NavigationTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        notes = RoomNotesRepository(database, PrivateAudioFiles(File(context.cacheDir, "navigation-test")))
+        val recordings = PrivateAudioFiles(File(context.cacheDir, "navigation-test"))
+        notes = RoomNotesRepository(database, recordings)
         ServiceLocator.setNotesRepository(notes)
+        ServiceLocator.setAudioFiles(recordings)
+        ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
         ServiceLocator.setTasksRepository(RoomTasksRepository(database))
@@ -91,6 +95,8 @@ class NavigationTest {
             Stage.entries.flatMap { monitor.getActivitiesInStage(it) }.forEach { it.finish() }
         }
         ServiceLocator.setNotesRepository(null)
+        ServiceLocator.setAudioFiles(null)
+        ServiceLocator.setAudioRecorder(null)
         ServiceLocator.setEventsRepository(null)
         ServiceLocator.setWeeklyGoalsRepository(null)
         ServiceLocator.setTasksRepository(null)
@@ -232,7 +238,7 @@ class NavigationTest {
     fun theRecordingsNotification_bringsBackThePageThatIsOpen() {
         openClosedAppOn(Screen.Notes)
         waitFor(notesList)
-        composeRule.onNodeWithContentDescription("New audio note").performClick()
+        openLink(Screen.AudioNote)
         waitFor(hasText("Audio note"))
 
         openLink(Screen.AudioNote)
@@ -333,6 +339,6 @@ class NavigationTest {
     }
 
     private companion object {
-        const val TIMEOUT_MS = 5_000L
+        const val TIMEOUT_MS = 10_000L // Long, because CI's emulator draws whole screens without a GPU.
     }
 }

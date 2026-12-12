@@ -35,8 +35,8 @@ import java.io.File
 /**
  * Speaking in the note editor, through its ViewModel, with a recognizer the
  * test speaks into: the words show while the person speaks, and what was said
- * goes in at the cursor. The notes are kept in memory, not in the phone's
- * database.
+ * goes in at the cursor. The notes are kept in memory and in the test's own
+ * folder, not in the phone's database or among its recordings.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -55,14 +55,19 @@ class NoteEditorDictationTest {
     fun setUp() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        notes = RoomNotesRepository(database, PrivateAudioFiles(File(context.cacheDir, "audio")))
+        val recordings = PrivateAudioFiles(File(context.cacheDir, "audio"))
+        notes = RoomNotesRepository(database, recordings)
         ServiceLocator.setNotesRepository(notes)
+        ServiceLocator.setAudioFiles(recordings)
+        ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         ServiceLocator.setSpeechToText(speech)
     }
 
     @After
     fun tearDown() {
         ServiceLocator.setNotesRepository(null)
+        ServiceLocator.setAudioFiles(null)
+        ServiceLocator.setAudioRecorder(null)
         ServiceLocator.setSpeechToText(null)
         database.close()
     }
