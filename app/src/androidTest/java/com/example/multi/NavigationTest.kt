@@ -13,9 +13,11 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -35,8 +37,10 @@ import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -257,6 +261,101 @@ class NavigationTest {
         waitFor(home)
         assertNull(activity().intent.data)
         assertNull(activity().intent.extras)
+    }
+
+    // ---- Links from outside to a note that is open in an editor already (#799).
+
+    /** Types [words] at the cursor of the note in front, once it is the only one drawn and shows its text. */
+    private fun type(words: String) {
+        composeRule.waitForIdle()
+        waitFor(hasSetTextAction())
+        composeRule.onAllNodes(hasSetTextAction())[1].performTextInput(words) // The first one is the title.
+    }
+
+    /** Waits until the only note says [text]. If it never does, fails with what it says. */
+    private fun assertSaved(text: String) = runBlocking {
+        withTimeoutOrNull(TIMEOUT_MS) { notes.observeNotes().first { it.singleOrNull()?.content == text } }
+        assertEquals(listOf(text), notes.getNotes().map { it.content })
+    }
+
+    /** Opens a link and waits until its screen is the one in front. */
+    private fun openLinkOverTheScreenInFront(screen: Screen) {
+        openLink(screen)
+        composeRule.waitUntil(TIMEOUT_MS) { LastVisitedPreferences.getLastRoute(context) == screen.route }
+    }
+
+    /** From the notes list, writes a new note that says [text], and leaves its editor open. */
+    private fun writeNewNote(text: String): Long {
+        openClosedAppOn(Screen.Notes)
+        waitFor(hasText("New note"))
+        composeRule.onNodeWithText("New note").performClick()
+        waitFor(hasText("Start writing…"))
+        type(text)
+        assertSaved(text)
+        return runBlocking { notes.getNotes() }.single().id
+    }
+
+    @Test
+    fun aNewNoteThatTheWidgetOpensAgain_keepsWhatIsTypedInBothEditors() {
+        val note = writeNewNote("Gamma")
+
+        openLinkOverTheScreenInFront(Screen.Note(note))
+        type(" delta")
+        pressBack()
+        type(" x")
+        pressBack()
+        waitFor(notesList)
+
+        assertSaved("Gamma delta x")
+    }
+
+    @Test
+    fun aNoteUnderAnotherScreenThatTheWidgetOpensAgain_keepsWhatIsTypedInBothEditors() {
+        val note = runBlocking { notes.insert(Note(content = "Gamma", cursor = 5)) }
+        openClosedAppOn(Screen.Note(note))
+        type(" one")
+        openLinkOverTheScreenInFront(Screen.AudioNote)
+
+        openLinkOverTheScreenInFront(Screen.Note(note))
+        type(" two")
+        pressBack()
+        waitFor(hasText("Audio note"))
+        pressBack()
+        type(" three")
+        pressBack()
+        waitFor(home)
+
+        assertSaved("Gamma one two three")
+    }
+
+    @Test
+    fun aNoteDeletedInTheEditorTheWidgetOpened_isNotLeftOpenInTheFirstOne() {
+        val note = writeNewNote("Gamma")
+
+        openLinkOverTheScreenInFront(Screen.Note(note))
+        composeRule.waitForIdle()
+        waitFor(hasText("Gamma")) // Delete does nothing before the editor has read the note.
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Delete").performClick()
+
+        waitFor(hasText("No notes yet"))
+    }
+
+    /** The editor stays drawn while the app is in the background. Nothing writes notes there yet, so the test does. */
+    @Test
+    fun aNoteThatChangesWhileItsEditorIsInTheBackground_isShownAsItIsNow() {
+        val note = runBlocking { notes.insert(Note(content = "Gamma", cursor = 5)) }
+        val scenario = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Note(note)))
+        type(" one")
+        assertSaved("Gamma one")
+
+        scenario.moveToState(Lifecycle.State.CREATED)
+        runBlocking { notes.update(checkNotNull(notes.getNote(note)).copy(content = "Gamma one two", cursor = 13)) }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        waitFor(hasText("Gamma one two") and hasSetTextAction())
+        type(" three")
+
+        assertSaved("Gamma one two three")
     }
 
     // ---- The home screen's quick actions.

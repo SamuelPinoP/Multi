@@ -3,12 +3,14 @@ package com.example.multi
 import android.Manifest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,6 +23,7 @@ import com.example.multi.data.SpeechToText
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
+import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -114,6 +117,28 @@ class NoteEditorDictationTest {
 
             composeRule.onNodeWithText("Groceries").assertIsDisplayed()
             composeRule.onNodeWithText("Start writing…").assertIsDisplayed()
+        }
+    }
+
+    /** The widget opens the note again before the recognizer has said what it heard in the first editor (#799). */
+    @Test
+    fun theWordsGoInAfterWhatWasTypedInAnotherEditorOfTheNote() {
+        openNewNote().use { scenario ->
+            composeRule.onAllNodes(hasSetTextAction())[1].performTextInput("Buy milk.")
+            composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNotes() }.isNotEmpty() }
+            val note = runBlocking { notes.getNotes() }.single().id
+            speak()
+            speech.hear(SpeechEvent.Ready)
+
+            context.startActivity(linkIntent(context, Screen.Note(note)))
+            composeRule.waitUntil(TIMEOUT_MS) { LastVisitedPreferences.getLastRoute(context) == "note/$note" }
+            composeRule.waitForIdle()
+            speech.hear(SpeechEvent.Final("call Ana"))
+            waitFor("Buy milk.")
+            composeRule.onAllNodes(hasSetTextAction())[1].performTextInput(" Buy eggs.")
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+            waitFor("Buy milk. Buy eggs. Call Ana")
         }
     }
 

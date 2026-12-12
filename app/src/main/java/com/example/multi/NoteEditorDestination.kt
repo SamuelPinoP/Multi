@@ -35,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.theme.Geist
@@ -45,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -58,7 +60,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.os.bundleOf
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -108,6 +112,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
     var textSize by rememberSaveable { mutableIntStateOf(20) }
     var showSizeDialog by rememberSaveable { mutableStateOf(false) }
     val ready by viewModel.ready.collectAsStateWithLifecycle()
+    val revision by viewModel.revision.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
 
     val backToNotes = (screen as? Screen.Note)?.backToNotes == true
@@ -118,6 +123,11 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
         // What was said before leaving goes in when the editor is back.
         dictation.stop()
         viewModel.saveOnLeave()
+    }
+    // The widget can open this note again, over this editor, and it can be changed there.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onReturn() }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.onCovered() }
     }
     errorMessage?.let { message ->
         LaunchedEffect(message) {
@@ -160,14 +170,14 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
         },
     ) {
         Surface(modifier = Modifier.fillMaxSize()) {
-            // An editor that Android brought back shows its note once it has read it again.
+            // An editor that Android or the person brought back shows its note once it has read it again.
             if (!ready) return@Surface
             val scope = rememberCoroutineScope()
-            val scrollState = rememberScrollState(initial = viewModel.scroll)
+            val scrollState = key(revision) { rememberScrollState(initial = viewModel.scroll) }
             val headerBringIntoView = remember { BringIntoViewRequester() }
             val textBringIntoView = remember { BringIntoViewRequester() }
-            val headerState = remember { mutableStateOf(TextFieldValue(viewModel.header, TextRange(viewModel.header.length))) }
-            val textState = remember { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
+            val headerState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.header, TextRange(viewModel.header.length))) }
+            val textState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
             val textFocusRequester = remember { FocusRequester() }
             var dictationTarget by remember { mutableStateOf(NoteField.TEXT) }
 
