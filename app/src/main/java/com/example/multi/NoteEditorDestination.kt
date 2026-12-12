@@ -1,9 +1,7 @@
 package com.example.multi
 
-import android.app.Activity
-import android.content.Context
-import android.content.Intent
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -58,9 +57,18 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.activity.viewModels
+import androidx.core.os.bundleOf
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.multi.data.NotesRepository
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.LeaveEffect
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.notes.AudioPlayerCard
 import com.example.multi.ui.notes.NoteEditorArgs
 import com.example.multi.ui.notes.NoteEditorViewModel
@@ -77,110 +85,84 @@ import com.example.multi.util.showModernToast
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-const val EXTRA_NOTE_ID = "extra_note_id"
-const val EXTRA_NOTE_CONTENT = "extra_note_content"
-const val EXTRA_NOTE_CREATED = "extra_note_created"
-const val EXTRA_NOTE_HEADER = "extra_note_header"
-const val EXTRA_NOTE_READ_ONLY = "extra_note_read_only"
-const val EXTRA_NOTE_DELETED = "extra_note_deleted"
-const val EXTRA_NOTE_SCROLL = "extra_note_scroll"
-const val EXTRA_NOTE_CURSOR = "extra_note_cursor"
-const val EXTRA_NOTE_ATTACHMENT_URI = "extra_note_attachment_uri"
-/** An audio note's recording (#737): without it, the editor shows no player and may delete an emptied note. */
-const val EXTRA_NOTE_AUDIO_FILE = "extra_note_audio_file"
-const val EXTRA_NOTE_BACK_TARGET = "extra_note_back_target"
-
 /** Saved state: the note's ID, to read the note again if Android ends the app's process. */
 private const val STATE_NOTE_ID = "state_note_id"
 
 /** The note's fields, for where spoken words go: the one last typed in. */
 private enum class NoteField { TITLE, TEXT }
 
-class NoteEditorActivity : SegmentActivity("Note") {
-    override val hasOverflowMenu: Boolean get() = true
+/** The note editor, with the note that [screen] names: a saved one, a new one or one in the trash. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: NoteEditorViewModel = viewModel(
+        factory = noteEditorFactory(screen, ServiceLocator.provideNotesRepository(context)),
+    )
+    val dictation: DictationViewModel = viewModel(
+        factory = DictationViewModel.factory(ServiceLocator.provideSpeechToText(context)),
+    )
+    val readOnly = viewModel.readOnly
+    // Whether the microphone button shows: for a note that can be changed, on a phone that can turn speech into text.
+    val canDictate = !readOnly && dictation.available
+    var textSize by rememberSaveable { mutableIntStateOf(20) }
+    var showSizeDialog by rememberSaveable { mutableStateOf(false) }
+    val ready by viewModel.ready.collectAsStateWithLifecycle()
+    val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
 
-    /** The note ID saved before Android ended the app's process, or null when the editor opens afresh. */
-    private var restoredNoteId: Long? = null
+    val backToNotes = (screen as? Screen.Note)?.backToNotes == true
+    fun goBack() = if (backToNotes) navigator.replaceWith(Screen.Notes) else navigator.back()
+    BackHandler(enabled = backToNotes) { goBack() }
 
-    private val viewModel: NoteEditorViewModel by viewModels {
-        NoteEditorViewModel.factory(ServiceLocator.provideNotesRepository(this), intent.toNoteEditorArgs(restoredNoteId))
+    LeaveEffect {
+        // What was said before leaving goes in when the editor is back.
+        dictation.stop()
+        viewModel.saveOnLeave()
     }
-
-    private val dictation: DictationViewModel by viewModels {
-        DictationViewModel.factory(ServiceLocator.provideSpeechToText(this))
-    }
-
-    /** The player for an audio note's recording, made the first time it shows. */
-    private val player: NotePlayerViewModel by viewModels {
-        NotePlayerViewModel.factory(
-            audioFile = checkNotNull(viewModel.audioFile) { "Not an audio note" },
-            files = ServiceLocator.provideAudioFiles(this),
-            newPlayer = { ServiceLocator.provideAudioPlayer() },
-        )
-    }
-
-    /** Whether the microphone button shows: for a note that can be changed, on a phone that can turn speech into text. */
-    private val canDictate: Boolean get() = !viewModel.readOnly && dictation.available
-
-    private val textSizeState = mutableIntStateOf(20)
-    private val showSizeDialogState = mutableStateOf(false)
-
-    private var textSize by textSizeState
-    private var showSizeDialog by showSizeDialogState
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        // Read before super.onCreate sets the content, which asks for the ViewModel.
-        restoredNoteId = savedInstanceState?.takeIf { it.containsKey(STATE_NOTE_ID) }?.getLong(STATE_NOTE_ID)
-        super.onCreate(savedInstanceState)
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        if (!viewModel.readOnly) outState.putLong(STATE_NOTE_ID, viewModel.noteId)
-    }
-
-    override fun navigateBackOrFinish() {
-        val backTargetName = intent.getStringExtra(EXTRA_NOTE_BACK_TARGET)
-        if (!backTargetName.isNullOrBlank()) {
-            val backTarget = runCatching { Class.forName(backTargetName) }
-                .getOrNull()
-                ?.takeIf { Activity::class.java.isAssignableFrom(it) } as? Class<out Activity>
-            if (backTarget != null) {
-                startActivity(
-                    Intent(this, backTarget).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    }
-                )
-                finish()
-                return
-            }
+    errorMessage?.let { message ->
+        LaunchedEffect(message) {
+            context.showModernToast(message)
+            viewModel.consumeError()
         }
-        super.navigateBackOrFinish()
     }
-
-    @OptIn(ExperimentalFoundationApi::class)
-    @Composable
-    override fun SegmentContent() {
-        val context = LocalContext.current
-        val ready by viewModel.ready.collectAsStateWithLifecycle()
-        val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
-        errorMessage?.let { message ->
-            LaunchedEffect(message) {
-                context.showModernToast(message)
-                viewModel.consumeError()
-            }
-        }
-        LaunchedEffect(viewModel) {
-            // Delete moved the note to the trash: close the editor.
-            viewModel.closed.first { it }
-            finish()
-        }
-
+    LaunchedEffect(viewModel) {
+        // Delete moved the note to the trash: close the editor.
+        viewModel.closed.first { it }
+        navigator.back()
+    }
+    SegmentPage(
+        title = "Note",
+        onBack = { goBack() },
+        // The microphone; the rest is in the overflow menu.
+        actions = { if (ready && canDictate) MicrophoneButton(dictation) },
+        overflowItems = { onDismiss ->
+            DropdownMenuItem(
+                text = { Text("Share") },
+                onClick = {
+                    onDismiss()
+                    viewModel.currentNote().shareAsTxt(context)
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Text Size") },
+                onClick = {
+                    onDismiss()
+                    showSizeDialog = true
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Delete") },
+                onClick = {
+                    onDismiss()
+                    viewModel.moveToTrash()
+                }
+            )
+        },
+    ) {
         Surface(modifier = Modifier.fillMaxSize()) {
             // An editor that Android brought back shows its note once it has read it again.
             if (!ready) return@Surface
             val scope = rememberCoroutineScope()
-            val readOnly = viewModel.readOnly
             val scrollState = rememberScrollState(initial = viewModel.scroll)
             val headerBringIntoView = remember { BringIntoViewRequester() }
             val textBringIntoView = remember { BringIntoViewRequester() }
@@ -188,8 +170,6 @@ class NoteEditorActivity : SegmentActivity("Note") {
             val textState = remember { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
             val textFocusRequester = remember { FocusRequester() }
             var dictationTarget by remember { mutableStateOf(NoteField.TEXT) }
-            var textSize by textSizeState
-            var showSizeDialog by showSizeDialogState
 
             val density = LocalDensity.current
 
@@ -254,7 +234,15 @@ class NoteEditorActivity : SegmentActivity("Note") {
                                 )
                             }
                         }
-                        if (viewModel.audioFile != null) {
+                        viewModel.audioFile?.let { audioFile ->
+                            val player: NotePlayerViewModel = viewModel(
+                                factory = NotePlayerViewModel.factory(
+                                    audioFile = audioFile,
+                                    files = ServiceLocator.provideAudioFiles(context),
+                                    newPlayer = { ServiceLocator.provideAudioPlayer() },
+                                ),
+                            )
+                            LeaveEffect { player.pause() }
                             val playerState by player.state.collectAsStateWithLifecycle()
                             Spacer(Modifier.height(spacing.md))
                             AudioPlayerCard(
@@ -388,72 +376,26 @@ class NoteEditorActivity : SegmentActivity("Note") {
             }
         }
     }
-
-    @Composable
-    override fun SegmentActions() {
-        // The microphone; the rest is in the overflow menu.
-        val ready by viewModel.ready.collectAsStateWithLifecycle()
-        if (ready && canDictate) MicrophoneButton(dictation)
-    }
-
-    @Composable
-    override fun OverflowMenuItems(onDismiss: () -> Unit) {
-        val context = LocalContext.current
-
-        DropdownMenuItem(
-            text = { Text("Share") },
-            onClick = {
-                onDismiss()
-                viewModel.currentNote().shareAsTxt(context)
-            }
-        )
-        DropdownMenuItem(
-            text = { Text("Text Size") },
-            onClick = {
-                onDismiss()
-                showSizeDialog = true
-            }
-        )
-        DropdownMenuItem(
-            text = { Text("Delete") },
-            onClick = {
-                onDismiss()
-                viewModel.moveToTrash()
-            }
-        )
-    }
-
-    override fun onStop() {
-        super.onStop()
-        // What was said before leaving goes in when the editor is back.
-        dictation.stop()
-        if (viewModel.audioFile != null) player.pause()
-        viewModel.saveOnLeave()
-    }
 }
 
-/** Opens [note] in the editor, where it was left, with its recording if it's an audio note. */
-fun noteEditorIntent(context: Context, note: Note): Intent =
-    Intent(context, NoteEditorActivity::class.java)
-        .putExtra(EXTRA_NOTE_ID, note.id)
-        .putExtra(EXTRA_NOTE_HEADER, note.header)
-        .putExtra(EXTRA_NOTE_CONTENT, note.content)
-        .putExtra(EXTRA_NOTE_CREATED, note.created)
-        .putExtra(EXTRA_NOTE_SCROLL, note.scroll)
-        .putExtra(EXTRA_NOTE_CURSOR, note.cursor)
-        .putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
-        .putExtra(EXTRA_NOTE_AUDIO_FILE, note.audioFile)
-
-private fun Intent.toNoteEditorArgs(restoredNoteId: Long?) = NoteEditorArgs(
-    noteId = getLongExtra(EXTRA_NOTE_ID, 0L),
-    header = getStringExtra(EXTRA_NOTE_HEADER) ?: "",
-    content = getStringExtra(EXTRA_NOTE_CONTENT) ?: "",
-    created = getLongExtra(EXTRA_NOTE_CREATED, System.currentTimeMillis()),
-    deleted = getLongExtra(EXTRA_NOTE_DELETED, 0L),
-    scroll = getIntExtra(EXTRA_NOTE_SCROLL, 0),
-    cursor = getIntExtra(EXTRA_NOTE_CURSOR, 0),
-    attachmentUri = getStringExtra(EXTRA_NOTE_ATTACHMENT_URI),
-    audioFile = getStringExtra(EXTRA_NOTE_AUDIO_FILE),
-    readOnly = getBooleanExtra(EXTRA_NOTE_READ_ONLY, false),
-    restoredNoteId = restoredNoteId,
-)
+/**
+ * Makes the editor's ViewModel for [screen]. It keeps the note's ID in the
+ * screen's saved state, so an editor that Android brings back after ending the
+ * app's process opens the note it had, also when it started as a new one.
+ */
+private fun noteEditorFactory(screen: Screen, repository: NotesRepository): ViewModelProvider.Factory = viewModelFactory {
+    initializer {
+        val state = createSavedStateHandle()
+        val restoredNoteId = state.get<Bundle>(STATE_NOTE_ID)?.getLong(STATE_NOTE_ID)
+        val args = when {
+            restoredNoteId != null -> NoteEditorArgs(noteId = restoredNoteId, trashed = screen is Screen.TrashedNote)
+            screen is Screen.Note -> NoteEditorArgs(noteId = screen.id)
+            screen is Screen.TrashedNote -> NoteEditorArgs(noteId = screen.id, trashed = true)
+            screen is Screen.NewNote -> NoteEditorArgs(header = screen.title, content = screen.text, cursor = screen.text.length)
+            else -> error("$screen isn't a note")
+        }
+        NoteEditorViewModel(repository, args).also { viewModel ->
+            state.setSavedStateProvider(STATE_NOTE_ID) { bundleOf(STATE_NOTE_ID to viewModel.noteId) }
+        }
+    }
+}

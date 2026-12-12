@@ -1,9 +1,5 @@
 package com.example.multi
 
-import android.os.Bundle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,7 +34,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.goals.RecordUiState
 import com.example.multi.ui.goals.RecordViewModel
@@ -50,24 +48,19 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /** The past weeks the goals were closed into, newest first. */
-class RecordActivity : BaseActivity() {
-    private val viewModel: RecordViewModel by viewModels {
-        RecordViewModel.factory(ServiceLocator.provideWeeklyGoalsRepository(this))
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            MultiTheme(darkTheme = ThemePreferences.isDarkTheme(this)) {
-                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-                RecordScreen(
-                    uiState = uiState,
-                    onDelete = viewModel::delete,
-                    onErrorShown = viewModel::consumeError,
-                )
-            }
-        }
+@Composable
+fun RecordDestination() {
+    val context = LocalContext.current
+    val viewModel: RecordViewModel = viewModel(
+        factory = RecordViewModel.factory(ServiceLocator.provideWeeklyGoalsRepository(context)),
+    )
+    MultiTheme(darkTheme = ThemePreferences.isDarkTheme(context)) {
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        RecordScreen(
+            uiState = uiState,
+            onDelete = viewModel::delete,
+            onErrorShown = viewModel::consumeError,
+        )
     }
 }
 

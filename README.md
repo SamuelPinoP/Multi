@@ -11,7 +11,7 @@ Multi combines Notes, Tasks with labels and projects, Events, Weekly Goals, and 
 
 ## 🏗 Architecture
 
-The Notes feature follows an **MVVM + repository** design: `NotesActivity` is a
+The Notes feature follows an **MVVM + repository** design: `NotesDestination` is a
 thin Compose renderer, `NotesViewModel` owns state as a single
 `StateFlow<NotesUiState>`, and a `NotesRepository` interface abstracts Room so
 the ViewModel can be unit-tested against an in-memory fake with no device. A

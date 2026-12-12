@@ -2,8 +2,6 @@ package com.example.multi
 
 import android.app.TimePickerDialog
 import android.content.Context
-import android.content.Intent
-import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,10 +26,13 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.events.CreateEventViewModel
 import com.example.multi.ui.events.EventsMessage
@@ -50,66 +52,72 @@ import com.example.multi.util.openAddressInMaps
 import com.example.multi.util.showModernToast
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.EventPrefill
-import com.example.multi.ui.voice.removeVoiceExtras
-import com.example.multi.ui.voice.voiceEventPrefill
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieComposition
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 import java.util.Calendar
 
-const val EXTRA_DATE = "extra_date"
-const val EXTRA_EVENT_ID = "extra_event_id"
-const val EXTRA_AUTO_CREATE_EVENT = "extra_auto_create_event"
-
-/** Activity displaying the list of user events. */
-class EventsActivity : SegmentActivity("Events") {
-    override val hasOverflowMenu: Boolean get() = true
-
-    private val viewModel: EventsViewModel by viewModels {
-        EventsViewModel.factory(
-            ServiceLocator.provideEventsRepository(this),
-            ServiceLocator.provideNotesRepository(this),
-            ServiceLocator.provideEventReminders(this),
-        )
-    }
-    private val createEventViewModel: CreateEventViewModel by viewModels {
-        CreateEventViewModel.factory(
-            ServiceLocator.provideEventsRepository(this),
-            ServiceLocator.provideEventReminders(this),
-        )
-    }
-    private val showAttachDialogState = mutableStateOf(false)
-
-    @Composable
-    override fun SegmentContent() {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-        val context = LocalContext.current
-        val showAttachDialog by showAttachDialogState
-        val openEventId = remember { intent.getLongExtra(EXTRA_EVENT_ID, -1L).takeIf { it >= 0 } }
-        val startWithCreate = remember { intent.getBooleanExtra(EXTRA_AUTO_CREATE_EVENT, false) }
-        val voicePrefill = remember { intent.voiceEventPrefill() }
-        LaunchedEffect(Unit) { intent.removeExtra(EXTRA_EVENT_ID) }
-        LaunchedEffect(Unit) { intent.removeExtra(EXTRA_AUTO_CREATE_EVENT) }
-        LaunchedEffect(Unit) { intent.removeVoiceExtras() }
-        uiState.message?.let { message ->
-            LaunchedEffect(message) {
-                context.showEventsMessage(message)
-                viewModel.consumeMessage()
-            }
+/** The list of events. It starts with what [screen] asks for: an event's dialog, or the new-event form filled in. */
+@Composable
+fun EventsDestination(screen: Screen.Events, navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: EventsViewModel = viewModel(
+        factory = EventsViewModel.factory(
+            ServiceLocator.provideEventsRepository(context),
+            ServiceLocator.provideNotesRepository(context),
+            ServiceLocator.provideEventReminders(context),
+        ),
+    )
+    val createEventViewModel: CreateEventViewModel = viewModel(
+        factory = CreateEventViewModel.factory(
+            ServiceLocator.provideEventsRepository(context),
+            ServiceLocator.provideEventReminders(context),
+        ),
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showAttachDialog by rememberSaveable { mutableStateOf(false) }
+    uiState.message?.let { message ->
+        LaunchedEffect(message) {
+            context.showEventsMessage(message)
+            viewModel.consumeMessage()
         }
-        uiState.noteToOpen?.let { note ->
-            LaunchedEffect(note) {
-                context.openAttachedNote(note)
-                viewModel.consumeNoteToOpen()
-            }
+    }
+    uiState.noteToOpen?.let { note ->
+        LaunchedEffect(note) {
+            navigator.open(Screen.Note(note.id))
+            viewModel.consumeNoteToOpen()
         }
+    }
+    SegmentPage(
+        title = "Events",
+        onBack = navigator::back,
+        overflowItems = { onDismiss ->
+            DropdownMenuItem(
+                text = { Text("Attach Note") },
+                onClick = {
+                    onDismiss()
+                    showAttachDialog = true
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Trash") },
+                onClick = {
+                    onDismiss()
+                    navigator.open(Screen.EventTrash)
+                }
+            )
+        },
+    ) {
         EventsScreen(
             uiState = uiState,
-            openEventId = openEventId,
-            startWithCreate = startWithCreate,
-            voicePrefill = voicePrefill,
+            openEventId = screen.eventId,
+            startWithCreate = screen.newEvent != null,
+            voicePrefill = screen.newEvent,
             createEventViewModel = createEventViewModel,
+            onOpen = navigator::open,
             onEdit = viewModel::edit,
             onMoveToTrash = viewModel::moveToTrash,
             onRemoveNotification = viewModel::removeNotification,
@@ -118,32 +126,13 @@ class EventsActivity : SegmentActivity("Events") {
         if (showAttachDialog) {
             AttachNoteDialog(
                 events = uiState.eventsWithoutNote,
-                onDismiss = { showAttachDialogState.value = false },
+                onDismiss = { showAttachDialog = false },
                 onAttach = { event ->
-                    showAttachDialogState.value = false
+                    showAttachDialog = false
                     viewModel.attachNote(event)
                 }
             )
         }
-    }
-
-    @Composable
-    override fun OverflowMenuItems(onDismiss: () -> Unit) {
-        val context = LocalContext.current
-        DropdownMenuItem(
-            text = { Text("Attach Note") },
-            onClick = {
-                onDismiss()
-                showAttachDialogState.value = true
-            }
-        )
-        DropdownMenuItem(
-            text = { Text("Trash") },
-            onClick = {
-                onDismiss()
-                context.startActivity(android.content.Intent(context, EventTrashActivity::class.java))
-            }
-        )
     }
 }
 
@@ -154,6 +143,7 @@ private fun EventsScreen(
     startWithCreate: Boolean,
     voicePrefill: EventPrefill?,
     createEventViewModel: CreateEventViewModel,
+    onOpen: (Screen) -> Unit,
     onEdit: (event: Event, title: String, description: String, date: String?, address: String?) -> Unit,
     onMoveToTrash: (Event) -> Unit,
     onRemoveNotification: (Event) -> Unit,
@@ -162,11 +152,11 @@ private fun EventsScreen(
     val events = uiState.events
     val notes = uiState.attachedNotes
     val context = LocalContext.current
-    var editingEventId by remember { mutableStateOf<Long?>(null) }
-    var showCreateDialog by remember { mutableStateOf(startWithCreate) }
+    var editingEventId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(startWithCreate) }
     // A spoken request fills in the first new-event form only.
-    var createPrefill by remember { mutableStateOf(voicePrefill) }
-    var pendingOpenEventId by remember { mutableStateOf(openEventId) }
+    var prefillUsed by rememberSaveable { mutableStateOf(false) }
+    var pendingOpenEventId by rememberSaveable { mutableStateOf(openEventId) }
     var pendingNotificationEvent by remember { mutableStateOf<Event?>(null) }
     // Open the event the screen was asked to show, once the events have loaded.
     LaunchedEffect(uiState.isLoading, pendingOpenEventId) {
@@ -329,18 +319,7 @@ private fun EventsScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier
                                     .padding(top = 4.dp)
-                                    .clickable {
-                                        val intent = Intent(context, NoteEditorActivity::class.java)
-                                        intent.putExtra(EXTRA_NOTE_ID, note.id)
-                                        intent.putExtra(EXTRA_NOTE_HEADER, note.header)
-                                        intent.putExtra(EXTRA_NOTE_CONTENT, note.content)
-                                        intent.putExtra(EXTRA_NOTE_CREATED, note.created)
-                                        intent.putExtra(EXTRA_NOTE_SCROLL, note.scroll)
-                                        intent.putExtra(EXTRA_NOTE_CURSOR, note.cursor)
-                                        intent.putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
-                                        intent.putExtra(EXTRA_NOTE_AUDIO_FILE, note.audioFile)
-                                        context.startActivity(intent)
-                                    }
+                                    .clickable { onOpen(Screen.Note(note.id)) }
                             )
                         }
                     }
@@ -349,7 +328,7 @@ private fun EventsScreen(
         }
 
         pendingNotificationEvent?.let { event ->
-            LaunchedEffect(event) {
+            DisposableEffect(event) {
                 val calendar = Calendar.getInstance()
                 val initialHour = event.notificationHour ?: calendar.get(Calendar.HOUR_OF_DAY)
                 val initialMinute = event.notificationMinute ?: calendar.get(Calendar.MINUTE)
@@ -364,6 +343,8 @@ private fun EventsScreen(
                 )
                 dialog.setOnDismissListener { pendingNotificationEvent = null }
                 dialog.show()
+                // It's a window of the activity, not of this screen: without this, it would stay over the next screen.
+                onDispose { dialog.dismiss() }
             }
         }
 
@@ -405,11 +386,7 @@ private fun EventsScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
             ExtendedFloatingActionButton(
-                onClick = {
-                    context.startActivity(
-                        android.content.Intent(context, KizCalendarActivity::class.java)
-                    )
-                },
+                onClick = { onOpen(Screen.EventsCalendar) },
                 icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
                 text = { Text("Calendar") },
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -438,13 +415,13 @@ private fun EventsScreen(
                 viewModel = createEventViewModel,
                 onDismiss = {
                     showCreateDialog = false
-                    createPrefill = null
+                    prefillUsed = true
                 },
                 onCreated = {
                     showCreateDialog = false
-                    createPrefill = null
+                    prefillUsed = true
                 },
-                prefill = createPrefill,
+                prefill = voicePrefill.takeUnless { prefillUsed },
             )
         }
     }
@@ -456,7 +433,7 @@ private fun AttachNoteDialog(
     onDismiss: () -> Unit,
     onAttach: (Event) -> Unit
 ) {
-    var selectedIndex by remember { mutableStateOf(-1) }
+    var selectedIndex by remember { mutableIntStateOf(-1) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -507,15 +484,4 @@ internal fun Context.showEventsMessage(message: EventsMessage) {
         EventsMessage.ExactAlarmPermissionNeeded -> requestExactAlarmPermission()
         is EventsMessage.Error -> showModernToast(message.text)
     }
-}
-
-private fun Context.openAttachedNote(note: Note) {
-    val intent = Intent(this, NoteEditorActivity::class.java)
-    intent.putExtra(EXTRA_NOTE_ID, note.id)
-    intent.putExtra(EXTRA_NOTE_HEADER, note.header)
-    intent.putExtra(EXTRA_NOTE_CONTENT, note.content)
-    intent.putExtra(EXTRA_NOTE_CREATED, note.created)
-    intent.putExtra(EXTRA_NOTE_ATTACHMENT_URI, note.attachmentUri)
-    intent.putExtra(EXTRA_NOTE_AUDIO_FILE, note.audioFile)
-    startActivity(intent)
 }

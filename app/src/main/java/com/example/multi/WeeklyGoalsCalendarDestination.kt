@@ -1,8 +1,5 @@
 package com.example.multi
 
-import android.os.Build
-import androidx.activity.viewModels
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,8 +23,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.goals.GoalsCalendarUiState
 import com.example.multi.ui.goals.GoalsCalendarViewModel
@@ -46,48 +47,48 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import com.example.multi.ui.components.optionButtonColors
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 
-/** Activity showing weekly goals in a calendar view. */
-class WeeklyGoalsCalendarActivity : SegmentActivity("Goals Calendar") {
-    private val viewModel: GoalsCalendarViewModel by viewModels {
-        GoalsCalendarViewModel.factory(ServiceLocator.provideWeeklyGoalsRepository(this))
+/** The days goals were done, in a month. */
+@Composable
+fun WeeklyGoalsCalendarDestination(navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: GoalsCalendarViewModel = viewModel(
+        factory = GoalsCalendarViewModel.factory(ServiceLocator.provideWeeklyGoalsRepository(context)),
+    )
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        LastCalendarPreferences.setLastCalendar(context, Screen.GoalsCalendar)
     }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    @Composable
-    override fun SegmentContent() {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-        val context = LocalContext.current
-        uiState.errorMessage?.let { message ->
-            LaunchedEffect(message) {
-                context.showModernToast(message)
-                viewModel.consumeError()
-            }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    uiState.errorMessage?.let { message ->
+        LaunchedEffect(message) {
+            context.showModernToast(message)
+            viewModel.consumeError()
         }
-        if (uiState.openWeeklyGoals) {
-            LaunchedEffect(Unit) {
-                context.startActivity(android.content.Intent(context, WeeklyGoalsActivity::class.java))
-                viewModel.consumeOpenWeeklyGoals()
-            }
-        }
-        WeeklyGoalsCalendarScreen(uiState = uiState, onAddGoal = viewModel::addGoal)
     }
-
-    override fun onResume() {
-        super.onResume()
-        LastCalendarPreferences.setLastCalendar(this, this::class.java)
+    if (uiState.openWeeklyGoals) {
+        LaunchedEffect(Unit) {
+            navigator.open(Screen.WeeklyGoals())
+            viewModel.consumeOpenWeeklyGoals()
+        }
+    }
+    SegmentPage(title = "Goals Calendar", onBack = navigator::back) {
+        WeeklyGoalsCalendarScreen(
+            uiState = uiState,
+            onAddGoal = viewModel::addGoal,
+            onOpenGoals = { goalId -> navigator.open(Screen.WeeklyGoals(goalId)) },
+        )
     }
 }
 
-@RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WeeklyGoalsCalendarScreen(
     uiState: GoalsCalendarUiState,
     onAddGoal: (header: String, frequency: Int) -> Unit,
+    onOpenGoals: (goalId: Long?) -> Unit,
 ) {
-    val context = LocalContext.current
-
     val currentMonth = remember { YearMonth.now() }
     val startMonth = remember { currentMonth.minusMonths(12) }
     val endMonth = remember { currentMonth.plusMonths(12) }
@@ -109,7 +110,7 @@ private fun WeeklyGoalsCalendarScreen(
     var showDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
-    var creatingGoal by remember { mutableStateOf(false) }
+    var creatingGoal by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -246,9 +247,7 @@ private fun WeeklyGoalsCalendarScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
             ExtendedFloatingActionButton(
-                onClick = {
-                    context.startActivity(android.content.Intent(context, WeeklyGoalsActivity::class.java))
-                },
+                onClick = { onOpenGoals(null) },
                 icon = { Icon(Icons.Default.Flag, contentDescription = null) },
                 text = { Text("My Goals") },
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -278,12 +277,7 @@ private fun WeeklyGoalsCalendarScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     showDialog = false
-                                    val intent = android.content.Intent(
-                                        context,
-                                        WeeklyGoalsActivity::class.java
-                                    )
-                                    intent.putExtra(EXTRA_GOAL_ID, completion.goalId)
-                                    context.startActivity(intent)
+                                    onOpenGoals(completion.goalId)
                                 }
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
@@ -324,8 +318,8 @@ private fun WeeklyGoalDialog(
     onDismiss: () -> Unit,
     onSave: (String, Int) -> Unit
 ) {
-    var header by remember { mutableStateOf(initial.header) }
-    var frequency by remember { mutableStateOf<Int?>(initial.frequency) }
+    var header by rememberSaveable { mutableStateOf(initial.header) }
+    var frequency by rememberSaveable { mutableStateOf<Int?>(initial.frequency) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

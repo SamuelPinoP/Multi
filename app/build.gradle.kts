@@ -79,12 +79,19 @@ kapt {
     }
 }
 
+// navigation-compose brings lifecycle-viewmodel-compose, and Gradle would take lifecycle's 2.9, which upgrades
+// Compose to 1.7. This version works with the Compose version that composeBom sets.
+configurations.configureEach {
+    resolutionStrategy.force(libs.androidx.lifecycle.viewmodel.compose)
+}
+
 dependencies {
     implementation("org.burnoutcrew.composereorderable:reorderable:0.9.6")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.navigation.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)

@@ -24,7 +24,7 @@ data class NotesUiState(
 }
 
 /**
- * Owns all Notes-list state and business logic. The Activity became a thin
+ * Owns all Notes-list state and business logic. The screen is a thin
  * renderer: it collects [uiState] and forwards user intents to the functions
  * below. Because the list is driven by a Room [kotlinx.coroutines.flow.Flow],
  * edits made anywhere in the app (the editor, the widget, the trash bin) show
@@ -94,7 +94,7 @@ class NotesViewModel(
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        /** Factory so the Activity can hand in the repository from the [ServiceLocator]. */
+        /** Factory so the screen can hand in the repository from the [ServiceLocator]. */
         fun factory(repository: NotesRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

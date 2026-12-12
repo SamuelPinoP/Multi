@@ -87,7 +87,7 @@ class CreateEventViewModel(
     }
 
     companion object {
-        /** Factory so an Activity can hand in the dependencies from the [com.example.multi.di.ServiceLocator]. */
+        /** Factory so a screen can hand in the dependencies from the [com.example.multi.di.ServiceLocator]. */
         fun factory(repository: EventsRepository, reminders: EventReminders): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

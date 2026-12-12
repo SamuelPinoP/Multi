@@ -3,8 +3,11 @@ package com.example.multi
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.testutil.FakeWeeklyGoalsRepository
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.linkedScreen
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -13,7 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
-/** The midnight "Daily Activities" reminder reads the goals through the repository. */
+/** The midnight "Daily Activities" reminder reads the goals through the repository, and each reminder opens its screen. */
 @RunWith(RobolectricTestRunner::class)
 class NotificationReceiverTest {
 
@@ -37,10 +40,7 @@ class NotificationReceiverTest {
             "You have daily activities to do.",
             notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
-        assertEquals(
-            WeeklyGoalsActivity::class.java.name,
-            shadowOf(notification.contentIntent).savedIntent.component?.className,
-        )
+        assertEquals(Screen.WeeklyGoals(), linkedScreen(shadowOf(notification.contentIntent).savedIntent.data))
     }
 
     @Test
@@ -50,5 +50,18 @@ class NotificationReceiverTest {
         NotificationReceiver().showDailyActivityReminder(context, repository)
 
         assertTrue(notifications.isEmpty())
+    }
+
+    @Test
+    fun anEventsReminder_opensTheEvents_alsoWhileADailyReminderIsShown() = runBlocking {
+        val repository = FakeWeeklyGoalsRepository(listOf(goal(frequency = 3, days = "C------")))
+        NotificationReceiver().showDailyActivityReminder(context, repository)
+        NotificationReceiver().onReceive(
+            context,
+            Intent().putExtra("event_type", "event_reminder").putExtra("title", "Dentist").putExtra("description", "At 5"),
+        )
+
+        val screens = notifications.map { linkedScreen(shadowOf(it.contentIntent).savedIntent.data) }
+        assertEquals(setOf(Screen.WeeklyGoals(), Screen.Events()), screens.toSet())
     }
 }

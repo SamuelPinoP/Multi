@@ -1,13 +1,7 @@
 package com.example.multi
 
-import android.content.Intent
-import androidx.activity.viewModels
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.events.CreateEventViewModel
-import android.os.Build
-import android.os.Bundle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CutCornerShape
@@ -29,7 +23,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,59 +33,54 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.LastCalendarPreferences
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-class CalendarMenuActivity : BaseActivity() {
-    private val createEventViewModel: CreateEventViewModel by viewModels {
-        CreateEventViewModel.factory(
-            ServiceLocator.provideEventsRepository(this),
-            ServiceLocator.provideEventReminders(this),
-        )
+/** Chooses a calendar, or a day to add an event on. */
+@Composable
+fun CalendarMenuDestination(navigator: Navigator) {
+    val context = LocalContext.current
+    val createEventViewModel: CreateEventViewModel = viewModel(
+        factory = CreateEventViewModel.factory(
+            ServiceLocator.provideEventsRepository(context),
+            ServiceLocator.provideEventReminders(context),
+        ),
+    )
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu)
     }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            MultiTheme(darkTheme = ThemePreferences.isDarkTheme(this)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.surface,
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CalendarMenuScreen(createEventViewModel)
-                }
-            }
+    MultiTheme(darkTheme = ThemePreferences.isDarkTheme(context)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surface,
+                            MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            CalendarMenuScreen(createEventViewModel, onOpen = navigator::open)
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        LastCalendarPreferences.setLastCalendar(this, this::class.java)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel) {
-    val context = LocalContext.current
-    var showPicker by remember { mutableStateOf(false) }
+fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel, onOpen: (Screen) -> Unit) {
+    var showPicker by rememberSaveable { mutableStateOf(false) }
     val pickerState = rememberDatePickerState()
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var createDate by remember { mutableStateOf<String?>(null) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var createDate by rememberSaveable { mutableStateOf<String?>(null) }
 
     if (showPicker) {
         DatePickerDialog(
@@ -100,15 +89,10 @@ fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel) {
                 TextButton(onClick = {
                     showPicker = false
                     pickerState.selectedDateMillis?.let { millis ->
-                        createDate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            java.time.Instant.ofEpochMilli(millis)
-                                .atZone(java.time.ZoneOffset.UTC)
-                                .toLocalDate()
-                                .toString()
-                        } else {
-                            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                            fmt.format(Date(millis))
-                        }
+                        createDate = java.time.Instant.ofEpochMilli(millis)
+                            .atZone(java.time.ZoneOffset.UTC)
+                            .toLocalDate()
+                            .toString()
                         showCreateDialog = true
                     }
                 }) { Text("OK") }
@@ -139,11 +123,7 @@ fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel) {
             ),
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             shape = RoundedCornerShape(24.dp),
-            onClick = {
-                context.startActivity(
-                    Intent(context, KizCalendarActivity::class.java)
-                )
-            },
+            onClick = { onOpen(Screen.EventsCalendar) },
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -160,11 +140,7 @@ fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel) {
             ),
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             shape = CutCornerShape(16.dp),
-            onClick = {
-                context.startActivity(
-                    Intent(context, WeeklyGoalsCalendarActivity::class.java)
-                )
-            },
+            onClick = { onOpen(Screen.GoalsCalendar) },
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)

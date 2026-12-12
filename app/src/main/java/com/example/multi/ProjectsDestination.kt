@@ -1,10 +1,12 @@
 package com.example.multi
 
-import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.projects.ProjectsScreen
 import com.example.multi.ui.projects.ProjectsViewModel
 
@@ -13,15 +15,14 @@ import com.example.multi.ui.projects.ProjectsViewModel
  * menu (#758) lists them. It only renders: the state and every change go
  * through [ProjectsViewModel].
  */
-class ProjectsActivity : SegmentActivity("Projects") {
-
-    private val viewModel: ProjectsViewModel by viewModels {
-        ProjectsViewModel.factory(ServiceLocator.provideTasksRepository(this))
-    }
-
-    @Composable
-    override fun SegmentContent() {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+@Composable
+fun ProjectsDestination(navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: ProjectsViewModel = viewModel(
+        factory = ProjectsViewModel.factory(ServiceLocator.provideTasksRepository(context)),
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    SegmentPage(title = "Projects", onBack = navigator::back) {
         ProjectsScreen(
             state = uiState,
             onNewProject = viewModel::newProject,

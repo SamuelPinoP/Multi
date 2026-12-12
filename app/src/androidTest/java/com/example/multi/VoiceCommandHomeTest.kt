@@ -89,14 +89,15 @@ class VoiceCommandHomeTest {
     }
 
     /** Opens Home, taps its microphone and says [sentence] in [language], the phone's. */
-    private fun say(sentence: String, language: Locale = Locale.US) {
-        ActivityScenario.launch(MainActivity::class.java)
+    private fun say(sentence: String, language: Locale = Locale.US): ActivityScenario<MainActivity> {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
         // After the launch: opening an activity sets the language back to the device's.
         Locale.setDefault(language)
         composeRule.onNodeWithContentDescription("Say what to create").performClick()
         composeRule.waitForIdle()
         speech.hear(SpeechEvent.Ready)
         speech.hear(SpeechEvent.Final(sentence))
+        return scenario
     }
 
     private fun waitFor(text: String) = composeRule.waitUntilAtLeastOneExists(hasText(text), TIMEOUT_MS)
@@ -120,6 +121,23 @@ class VoiceCommandHomeTest {
         waitFor("Camping trip")
         composeRule.onNodeWithText("Notification Time: 17:00").assertIsDisplayed()
         assertTrue(runBlocking { events.observeEvents().first() }.isEmpty())
+    }
+
+    @Test
+    fun aSpokenEvent_opensItsFormOnlyOnce() {
+        val scenario = say("create an event camping trip tomorrow at 5 pm")
+        waitFor("Camping trip")
+        composeRule.onNodeWithText("Cancel").performClick()
+        waitFor("No events yet")
+
+        scenario.recreate() // As when Android brings the app back.
+        waitFor("No events yet")
+        composeRule.onNodeWithText("Camping trip").assertDoesNotExist()
+
+        // Material hides the words of this kind of button from the merged tree.
+        composeRule.onNodeWithText("Add Event", useUnmergedTree = true).performClick()
+        waitFor("Create with Notification")
+        composeRule.onNodeWithText("Camping trip").assertDoesNotExist()
     }
 
     @Test

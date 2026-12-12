@@ -1,39 +1,38 @@
 package com.example.multi.util
 
 import android.content.Context
-import androidx.activity.ComponentActivity
+import androidx.core.content.edit
+import com.example.multi.ui.navigation.Screen
 
 /**
- * Stores and retrieves the last calendar-related [ComponentActivity] so the
- * calendar medallion entry point can jump straight to the user's preferred
- * view.
+ * Stores and retrieves the last calendar screen, so the calendar medallion
+ * entry point can jump straight to the user's preferred view.
  */
 object LastCalendarPreferences {
     private const val PREFS_NAME = "last_calendar_activity"
     private const val KEY_LAST_CALENDAR = "last_calendar_class"
 
-    /** Saves the fully qualified class name of the provided [activityClass]. */
-    fun setLastCalendar(context: Context, activityClass: Class<out ComponentActivity>) {
+    /**
+     * What each calendar is saved as: the name of the activity it was before
+     * #739, so a phone that updates keeps its last calendar.
+     */
+    private val calendars = mapOf(
+        "com.example.multi.CalendarMenuActivity" to Screen.CalendarMenu,
+        "com.example.multi.CalendarActivity" to Screen.Calendar,
+        "com.example.multi.KizCalendarActivity" to Screen.EventsCalendar,
+        "com.example.multi.WeeklyGoalsCalendarActivity" to Screen.GoalsCalendar,
+    )
+
+    /** Saves [calendar] as the last one. */
+    fun setLastCalendar(context: Context, calendar: Screen) {
+        val name = calendars.entries.first { it.value == calendar }.key
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_LAST_CALENDAR, activityClass.name).apply()
+        prefs.edit { putString(KEY_LAST_CALENDAR, name) }
     }
 
-    /**
-     * Returns the previously saved calendar activity class or `null` if it is
-     * missing or no longer available.
-     */
-    fun getLastCalendar(context: Context): Class<out ComponentActivity>? {
+    /** The last calendar, or null when there is none or it no longer exists. */
+    fun getLastCalendar(context: Context): Screen? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val className = prefs.getString(KEY_LAST_CALENDAR, null) ?: return null
-        return runCatching {
-            Class.forName(className).let { activityClass ->
-                if (ComponentActivity::class.java.isAssignableFrom(activityClass)) {
-                    @Suppress("UNCHECKED_CAST")
-                    activityClass as Class<out ComponentActivity>
-                } else {
-                    null
-                }
-            }
-        }.getOrNull()
+        return calendars[prefs.getString(KEY_LAST_CALENDAR, null)]
     }
 }

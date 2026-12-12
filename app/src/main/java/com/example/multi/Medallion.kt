@@ -1,6 +1,5 @@
 package com.example.multi
 
-import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -66,6 +65,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableIntStateOf
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.voice.EventPrefill
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -669,6 +670,7 @@ fun Medallion(
 fun MedallionScreen(
     uiState: HomeUiState,
     lastOpenedNote: suspend () -> Note?,
+    onOpen: (Screen) -> Unit,
     dictation: Dictation? = null,
 ) {
     val context = LocalContext.current
@@ -693,30 +695,19 @@ fun MedallionScreen(
             ) {
                 Medallion(uiState = uiState) { segment ->
                     when (segment) {
-                        MedallionSegment.NOTES -> {
-                            context.startActivity(Intent(context, NotesActivity::class.java))
-                        }
-                        MedallionSegment.WEEKLY_GOALS -> {
-                            context.startActivity(Intent(context, WeeklyGoalsActivity::class.java))
-                        }
-                        MedallionSegment.EVENTS -> {
-                            val intent = Intent(context, EventsActivity::class.java).apply {
-                                putExtra(EXTRA_AUTO_CREATE_EVENT, true)
-                            }
-                            context.startActivity(intent)
-                        }
-                        MedallionSegment.CALENDAR -> {
-                            val target = LastCalendarPreferences.getLastCalendar(context)
-                                ?: CalendarMenuActivity::class.java
-                            context.startActivity(Intent(context, target))
-                        }
+                        MedallionSegment.NOTES -> onOpen(Screen.Notes)
+                        MedallionSegment.WEEKLY_GOALS -> onOpen(Screen.WeeklyGoals())
+                        // The events list, with a new event's form open.
+                        MedallionSegment.EVENTS -> onOpen(Screen.Events(newEvent = EventPrefill()))
+                        MedallionSegment.CALENDAR ->
+                            onOpen(LastCalendarPreferences.getLastCalendar(context) ?: Screen.CalendarMenu)
                     }
                 }
                 // On top of the medallion.
                 if (dictation != null) {
                     MultiTheme(darkTheme = ThemePreferences.isDarkTheme(context)) {
                         // Say "Create an event on Saturday", and its editor opens filled in (#738).
-                        VoiceCommands(dictation)
+                        VoiceCommands(dictation, onOpen)
                         MicrophoneButton(
                             dictation = dictation,
                             label = "Say what to create",
@@ -739,6 +730,7 @@ fun MedallionScreen(
             //Spacer(Modifier.height(70.dp))
             HomeQuickActions(
                 lastOpenedNote = lastOpenedNote,
+                onOpen = onOpen,
                 modifier = Modifier
                     .fillMaxWidth()
                     // Adjust this padding to control how close the buttons sit to the screen edges.

@@ -1,7 +1,6 @@
 package com.example.multi.ui.notes
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.multi.Note
 import com.example.multi.data.NotesRepository
@@ -10,33 +9,22 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** The note the editor opens, as the screen that opened it passed it. A new note has ID 0. */
+/** What the editor opens with: a saved note, which it reads from the repository, or what a new one starts with. */
 data class NoteEditorArgs(
+    /** The saved note to open, or 0 for a new note. */
     val noteId: Long = 0L,
+    /** Whether the note is in the trash: it's shown, never saved. */
+    val trashed: Boolean = false,
+    /** A new note's title, text and cursor. */
     val header: String = "",
     val content: String = "",
-    val created: Long,
-    /** When a trashed note was deleted, to show the days it has left; 0 for other notes. */
-    val deleted: Long = 0L,
-    val scroll: Int = 0,
     val cursor: Int = 0,
-    val attachmentUri: String? = null,
-    /** An audio note's recording, which the editor plays (#737). */
-    val audioFile: String? = null,
-    /** A trashed note: shown, never saved. */
-    val readOnly: Boolean = false,
-    /**
-     * Set when Android brings the editor back after ending the app's process:
-     * the ID of the note the editor had then, or 0 if it had none. The editor
-     * then reads that note from the repository, which has every edit, instead
-     * of using the copy above, which is the one it was first opened with.
-     */
-    val restoredNoteId: Long? = null,
 )
 
 /**
@@ -53,9 +41,8 @@ data class NoteEditorArgs(
  * Saves run one at a time, so a new note is inserted once however fast you
  * type, and each one finishes even if the screen closes meanwhile.
  *
- * An editor that Android brings back after ending the app's process reads its
- * note from the repository again, and shows, changes and saves it only once it
- * has it.
+ * It reads the note it opens from the repository, and shows, changes and saves
+ * it only once it has it.
  */
 class NoteEditorViewModel(
     private val repository: NotesRepository,
@@ -63,21 +50,24 @@ class NoteEditorViewModel(
     now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
-    val readOnly: Boolean = args.readOnly
+    val readOnly: Boolean = args.trashed
 
     /** When the note was created. */
-    var created: Long = args.created
+    var created: Long = now()
         private set
-    val deleted: Long = args.deleted
-    private var attachmentUri: String? = args.attachmentUri
+
+    /** When a trashed note was deleted, to show the days it has left; 0 for other notes. */
+    var deleted: Long = 0L
+        private set
+    private var attachmentUri: String? = null
     private val lastOpened: Long = now()
 
     /** An audio note's recording, or null for other notes. */
-    var audioFile: String? = args.audioFile
+    var audioFile: String? = null
         private set
 
     /** The note's ID once it is saved: 0 while it is new, and again after it was emptied and deleted. */
-    var noteId: Long = args.restoredNoteId ?: args.noteId
+    var noteId: Long = args.noteId
         private set
 
     /** The title as typed. */
@@ -93,7 +83,7 @@ class NoteEditorViewModel(
         private set
 
     /** How far the text is scrolled. */
-    var scroll: Int = args.scroll
+    var scroll: Int = 0
         private set
 
     /** Whether there is something to save. Opening a note saves it once, as the editor always has. */
@@ -106,23 +96,25 @@ class NoteEditorViewModel(
 
     private val _closed = MutableStateFlow(false)
 
-    /** True once the note is in the trash, so the screen closes. */
+    /** True once the note was moved to the trash, or a trashed one is gone from it, so the screen closes. */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
-    private val _ready = MutableStateFlow(readOnly || args.restoredNoteId == null)
+    private val _ready = MutableStateFlow(args.noteId == 0L)
 
     /**
-     * Whether the note can be shown and changed. Only an editor that Android
-     * brought back waits, while it reads its note, and keeps waiting if it
-     * can't: then nothing is saved over the note.
+     * Whether the note can be shown and changed. A saved note waits while the
+     * editor reads it, and keeps waiting if it can't: then nothing is saved
+     * over the note.
      */
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
     init {
-        if (!readOnly) {
-            args.restoredNoteId?.let { id -> write { restore(id) } }
+        if (readOnly) {
+            write { openTrashed(args.noteId) }
+        } else {
+            if (args.noteId != 0L) write { open(args.noteId) }
             write {
-                // Read here, after the restore before it, which may have found no note.
+                // Read here, after the note was opened, or wasn't found.
                 val openedId = noteId
                 if (openedId != 0L && _ready.value) repository.markOpened(openedId, lastOpened)
             }
@@ -196,22 +188,36 @@ class NoteEditorViewModel(
     }
 
     /**
-     * Takes the note with this [id] as the repository has it. With no such
-     * note, because the editor had none yet or the note is gone, the editor
-     * starts empty, as a new note.
+     * Takes the note with this [id] as the repository has it. If it's gone,
+     * the editor starts empty, as a new note.
      */
-    private suspend fun restore(id: Long) {
-        val saved = if (id == 0L) null else repository.getNote(id)
+    private suspend fun open(id: Long) {
+        val saved = repository.getNote(id)
         noteId = saved?.id ?: 0L
-        header = saved?.header.orEmpty()
-        content = saved?.content.orEmpty()
-        cursor = saved?.cursor?.coerceIn(0, content.length) ?: 0
-        scroll = saved?.scroll ?: 0
         if (saved != null) {
+            header = saved.header
+            content = saved.content
+            cursor = saved.cursor.coerceIn(0, content.length)
+            scroll = saved.scroll
             created = saved.created
             attachmentUri = saved.attachmentUri
             audioFile = saved.audioFile
         }
+        _ready.value = true
+    }
+
+    /** Takes the note with this [id] from the trash, or closes if it isn't there any more. */
+    private suspend fun openTrashed(id: Long) {
+        val trashed = repository.observeTrash().first().firstOrNull { it.id == id }
+        if (trashed == null) {
+            _closed.value = true
+            return
+        }
+        header = trashed.header
+        content = trashed.content
+        created = trashed.created
+        deleted = trashed.deleted
+        audioFile = trashed.audioFile
         _ready.value = true
     }
 
@@ -251,19 +257,5 @@ class NoteEditorViewModel(
                 }
             }
         }
-    }
-
-    companion object {
-        /** Factory so the Activity can hand in the repository from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(repository: NotesRepository, args: NoteEditorArgs): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    require(modelClass.isAssignableFrom(NoteEditorViewModel::class.java)) {
-                        "Unknown ViewModel class: ${modelClass.name}"
-                    }
-                    return NoteEditorViewModel(repository, args) as T
-                }
-            }
     }
 }

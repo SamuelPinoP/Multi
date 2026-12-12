@@ -123,7 +123,7 @@ class NotePlayerViewModel(
         private const val FOLLOW_MS = 200L
 
         /**
-         * Factory so the Activity can hand in the files and the player from the [com.example.multi.di.ServiceLocator].
+         * Factory so the screen can hand in the files and the player from the [com.example.multi.di.ServiceLocator].
          * Tests hand in [ioDispatcher] too, so no work outlives them on a real thread.
          */
         fun factory(

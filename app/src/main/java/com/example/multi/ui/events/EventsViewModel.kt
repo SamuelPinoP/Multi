@@ -155,7 +155,7 @@ class EventsViewModel(
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        /** Factory so the Activity can hand in the dependencies from the [com.example.multi.di.ServiceLocator]. */
+        /** Factory so the screen can hand in the dependencies from the [com.example.multi.di.ServiceLocator]. */
         fun factory(
             eventsRepository: EventsRepository,
             notesRepository: NotesRepository,

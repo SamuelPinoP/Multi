@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -41,10 +40,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -77,15 +79,15 @@ fun CreateEventDialog(
     initialDate: String? = null,
     prefill: EventPrefill? = null,
 ) {
-    var title by remember { mutableStateOf(prefill?.title.orEmpty()) }
-    var description by remember { mutableStateOf(prefill?.description.orEmpty()) }
-    var address by remember { mutableStateOf("") }
-    var selectedDate by remember { mutableStateOf(prefill?.date?.toString() ?: initialDate) }
-    var dateNote by remember { mutableStateOf(prefill?.dateNote) }
-    var showPicker by remember { mutableStateOf(false) }
+    var title by rememberSaveable { mutableStateOf(prefill?.title.orEmpty()) }
+    var description by rememberSaveable { mutableStateOf(prefill?.description.orEmpty()) }
+    var address by rememberSaveable { mutableStateOf("") }
+    var selectedDate by rememberSaveable { mutableStateOf(prefill?.date?.toString() ?: initialDate) }
+    var dateNote by rememberSaveable { mutableStateOf(prefill?.dateNote) }
+    var showPicker by rememberSaveable { mutableStateOf(false) }
     val pickerState = rememberDatePickerState()
-    var repeatOption by remember { mutableStateOf<String?>(null) }
-    val dayChecks = remember { mutableStateListOf<Boolean>().apply { repeat(7) { add(false) } } }
+    var repeatOption by rememberSaveable { mutableStateOf<String?>(null) }
+    val dayChecks = rememberDayChecks()
     val previewDate by remember {
         derivedStateOf {
             val daysFull = listOf(
@@ -115,12 +117,17 @@ fun CreateEventDialog(
             }
         }
     }
-    var notificationTime by remember { mutableStateOf(prefill?.reminder?.let { it.hour to it.minute }) }
+    var notificationTime by rememberSaveable { mutableStateOf(prefill?.reminder?.let { it.hour to it.minute }) }
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    // The time picker is a window of the activity, so it has to be closed with this dialog.
+    var timePicker by remember { mutableStateOf<TimePickerDialog?>(null) }
     DisposableEffect(viewModel) {
-        onDispose { viewModel.onDialogClosed() }
+        onDispose {
+            timePicker?.dismiss()
+            viewModel.onDialogClosed()
+        }
     }
     uiState.result?.let { result ->
         LaunchedEffect(result) {
@@ -291,7 +298,7 @@ fun CreateEventDialog(
                         val calendar = Calendar.getInstance()
                         val hour = calendar.get(Calendar.HOUR_OF_DAY)
                         val minute = calendar.get(Calendar.MINUTE)
-                        TimePickerDialog(
+                        timePicker = TimePickerDialog(
                             context,
                             { _, selectedHour, selectedMinute ->
                                 notificationTime = Pair(selectedHour, selectedMinute)
@@ -299,7 +306,7 @@ fun CreateEventDialog(
                             hour,
                             minute,
                             true
-                        ).show()
+                        ).also { it.show() }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -341,6 +348,12 @@ fun CreateEventDialog(
         }
     }
 }
+
+/** Which weekdays are checked, Sunday first, for the new-event form and the event dialog. */
+@Composable
+internal fun rememberDayChecks(): SnapshotStateList<Boolean> = rememberSaveable(
+    saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() }),
+) { List(7) { false }.toMutableStateList() }
 
 /**
  * Opens Android's "Alarms & reminders" setting, which Android 12 and newer need

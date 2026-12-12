@@ -1,0 +1,73 @@
+package com.example.multi.ui.navigation
+
+import android.content.Context
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.ComposeNavigator
+import androidx.navigation.compose.composable
+import androidx.navigation.createGraph
+import androidx.test.core.app.ApplicationProvider
+import com.example.multi.ui.tasks.TaskDraft
+import com.example.multi.ui.voice.EventPrefill
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
+import java.time.LocalTime
+
+/** Every screen's route, through the navigation library itself: the screen that opens is the one asked for. */
+@RunWith(RobolectricTestRunner::class)
+class ScreenTest {
+
+    private val controller = NavHostController(ApplicationProvider.getApplicationContext<Context>()).apply {
+        navigatorProvider.addNavigator(ComposeNavigator())
+        graph = createGraph(startDestination = ScreenTypes.home.pattern) {
+            ScreenTypes.all.forEach { type -> composable(type.pattern, type.arguments) {} }
+        }
+    }
+
+    private fun assertOpens(screen: Screen) {
+        controller.navigate(screen.route)
+        assertEquals(screen, controller.currentBackStackEntry?.screen())
+    }
+
+    @Test
+    fun theAppStartsOnTheHomeScreen() {
+        assertEquals(Screen.Home, controller.currentBackStackEntry?.screen())
+    }
+
+    @Test
+    fun everyScreenWithoutArguments_opens() {
+        listOf(
+            Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.AudioNote, Screen.Projects, Screen.EventTrash,
+            Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.GoalsCalendar, Screen.Record,
+            Screen.Tasks(), Screen.Events(), Screen.WeeklyGoals(), Screen.NewNote(),
+        ).forEach(::assertOpens)
+    }
+
+    @Test
+    fun ids_areKept() {
+        assertOpens(Screen.Note(5))
+        assertOpens(Screen.Note(Long.MAX_VALUE, backToNotes = true))
+        assertOpens(Screen.TrashedNote(6))
+        assertOpens(Screen.Events(eventId = 7))
+        assertOpens(Screen.WeeklyGoals(goalId = 8))
+    }
+
+    @Test
+    fun whatANewItemStartsWith_isKept_whateverTheWords() {
+        val date = LocalDate.of(2026, 12, 12)
+        listOf("Camping trip", "50% off + más & ¿qué? #1 / {title} = 2", "Two\nlines", "100%25", "\"Quotes\" 🎉").forEach { words ->
+            assertOpens(Screen.NewNote(title = words, text = words))
+            assertOpens(Screen.Tasks(TaskDraft(title = words, description = words, dueDate = date, dateNote = words)))
+            assertOpens(Screen.Events(newEvent = EventPrefill(words, words, date, LocalTime.of(17, 30), words)))
+        }
+    }
+
+    @Test
+    fun aNewItemWithNothingFilledIn_stillOpensItsForm() {
+        assertOpens(Screen.Events(newEvent = EventPrefill()))
+        assertOpens(Screen.Tasks(newTask = TaskDraft()))
+        assertOpens(Screen.Events(newEvent = EventPrefill("Midnight", reminder = LocalTime.MIDNIGHT)))
+    }
+}

@@ -87,7 +87,7 @@ class DictationViewModel(private val speech: SpeechToText) : ViewModel(), Dictat
     }
 
     companion object {
-        /** Factory so the Activity can hand in the recognizer from the [com.example.multi.di.ServiceLocator]. */
+        /** Factory so the screen can hand in the recognizer from the [com.example.multi.di.ServiceLocator]. */
         fun factory(speech: SpeechToText): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

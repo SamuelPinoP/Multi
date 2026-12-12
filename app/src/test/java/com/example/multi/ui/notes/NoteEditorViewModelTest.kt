@@ -2,6 +2,8 @@ package com.example.multi.ui.notes
 
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.Note
 import com.example.multi.TrashedNote
 import com.example.multi.data.NotesRepository
@@ -42,23 +44,14 @@ class NoteEditorViewModelTest {
         attachmentUri = "content://docs/7",
     )
 
-    /** What a screen passes when it opens [note], as the notes list does. */
-    private fun argsFor(note: Note) = NoteEditorArgs(
-        noteId = note.id,
-        header = note.header,
-        content = note.content,
-        created = note.created,
-        scroll = note.scroll,
-        cursor = note.cursor,
-        attachmentUri = note.attachmentUri,
-        audioFile = note.audioFile,
-    )
+    /** What a screen passes when it opens [note]: its ID. */
+    private fun argsFor(note: Note) = NoteEditorArgs(noteId = note.id)
 
     /** An audio note (#737), as the recorder saves one: its transcript, with no title. */
     private val memo = Note(id = 11, content = "Call the plumber on Monday.", created = 500, lastOpened = 600, audioFile = "memo.m4a")
 
-    /** What the notes list's new-note button passes: nothing but the time. */
-    private val newNote = NoteEditorArgs(created = 1_000L)
+    /** What the notes list's new-note button passes: nothing. */
+    private val newNote = NoteEditorArgs()
 
     /** The note in #784's steps. */
     private val bookList = Note(id = 3, header = "Book list", content = "Dune.\nThe Hobbit.", created = 300, lastOpened = 400)
@@ -66,14 +59,10 @@ class NoteEditorViewModelTest {
     /**
      * What happens when Android ends the app's process while the editor is in
      * the background, and the user comes back: a new editor, built from the
-     * [opened] arguments that the screen's Intent keeps, and from the note ID
-     * that [before] left in the saved state.
+     * note ID that [before] left in the saved state.
      */
-    private fun TestScope.bringBack(
-        repository: NotesRepository,
-        opened: NoteEditorArgs,
-        before: NoteEditorViewModel,
-    ): NoteEditorViewModel = openEditor(repository, opened.copy(restoredNoteId = before.noteId))
+    private fun TestScope.bringBack(repository: NotesRepository, before: NoteEditorViewModel): NoteEditorViewModel =
+        openEditor(repository, NoteEditorArgs(noteId = before.noteId))
 
     private fun repositoryWith(vararg notes: Note) = FakeNotesRepository(notes.toList(), now = { deletedAt })
 
@@ -97,7 +86,7 @@ class NoteEditorViewModelTest {
     fun opening_marksTheNoteOpened_andSavesItTrimmedAndCapitalized() = runTest(dispatcher) {
         val repository = repositoryWith(groceries.copy(content = "  milk. eggs \n"))
 
-        openEditor(repository, argsFor(groceries.copy(content = "  milk. eggs \n")))
+        openEditor(repository, argsFor(groceries))
 
         assertEquals(listOf(7L to openedAt), repository.opened)
         assertEquals(listOf(groceries.copy(content = "Milk. Eggs", lastOpened = openedAt)), repository.currentNotes)
@@ -106,7 +95,7 @@ class NoteEditorViewModelTest {
     @Test
     fun opening_startsAtTheSavedScrollAndCursor_withTheCursorKeptInTheText() = runTest(dispatcher) {
         val viewModel = openEditor(repositoryWith(groceries), argsFor(groceries))
-        val pastTheEnd = openEditor(repositoryWith(groceries), argsFor(groceries.copy(cursor = 99)))
+        val pastTheEnd = openEditor(repositoryWith(groceries.copy(cursor = 99)), argsFor(groceries))
 
         assertEquals(40, viewModel.scroll)
         assertEquals(3, viewModel.cursor)
@@ -115,23 +104,59 @@ class NoteEditorViewModelTest {
 
     @Test
     fun openingATrashedNote_showsItButSavesNothing() = runTest(dispatcher) {
-        val repository = FakeNotesRepository(now = { deletedAt })
-        val viewModel = openEditor(
-            repository,
-            NoteEditorArgs(header = "Old", content = "Gone", created = 100, deleted = 50, readOnly = true),
-        )
+        val old = TrashedNote(id = 4, header = "Old", content = "Gone", created = 100, deleted = 50, audioFile = "old.m4a")
+        val repository = FakeNotesRepository(initialTrash = listOf(old), now = { deletedAt })
+        val viewModel = openEditor(repository, NoteEditorArgs(noteId = 4, trashed = true))
 
+        assertTrue(viewModel.ready.value)
         viewModel.onContentChange("Changed", 7)
         viewModel.saveOnLeave()
         viewModel.moveToTrash()
         advanceUntilIdle()
 
+        assertEquals("Old", viewModel.header)
         assertEquals("Gone", viewModel.content)
+        assertEquals(100L, viewModel.created)
         assertEquals(50L, viewModel.deleted)
+        assertEquals("old.m4a", viewModel.audioFile)
         assertTrue(repository.opened.isEmpty())
         assertTrue(repository.currentNotes.isEmpty())
-        assertTrue(repository.currentTrash.isEmpty())
+        assertEquals(listOf(old), repository.currentTrash)
         assertFalse(viewModel.closed.value)
+    }
+
+    @Test
+    fun openingATrashedNoteThatIsGone_closes() = runTest(dispatcher) {
+        val viewModel = openEditor(FakeNotesRepository(), NoteEditorArgs(noteId = 4, trashed = true))
+
+        assertTrue(viewModel.closed.value)
+        assertFalse(viewModel.ready.value)
+    }
+
+    @Test
+    fun aSavedNote_isShownOnlyOnceItHasBeenRead() = runTest(dispatcher) {
+        val viewModel = NoteEditorViewModel(repositoryWith(groceries), argsFor(groceries), now = { openedAt })
+        runCurrent()
+        assertFalse(viewModel.ready.value)
+
+        advanceUntilIdle()
+
+        assertTrue(viewModel.ready.value)
+        assertEquals("Groceries", viewModel.header)
+        assertEquals("Milk. eggs", viewModel.content)
+        assertEquals("content://docs/7", viewModel.currentNote().attachmentUri)
+    }
+
+    @Test
+    fun aNewNoteFromASpokenRequest_startsWithItsWords_andIsSaved() = runTest(dispatcher) {
+        val repository = FakeNotesRepository()
+        val viewModel = openEditor(repository, NoteEditorArgs(header = "Groceries", content = "milk", cursor = 4))
+
+        assertEquals(4, viewModel.cursor)
+        assertEquals(
+            listOf(Note(id = 1, header = "Groceries", content = "Milk", created = openedAt, lastOpened = openedAt, cursor = 4)),
+            repository.currentNotes,
+        )
     }
 
     @Test
@@ -147,7 +172,7 @@ class NoteEditorViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf(Note(id = 1, header = "Plan", content = "First steps", created = 1_000L, lastOpened = openedAt, cursor = 11)),
+            listOf(Note(id = 1, header = "Plan", content = "First steps", created = openedAt, lastOpened = openedAt, cursor = 11)),
             repository.currentNotes,
         )
     }
@@ -217,11 +242,9 @@ class NoteEditorViewModelTest {
     @Test
     fun anAudioNoteBroughtBackAfterTheProcessEnds_stillHasItsRecording() = runTest(dispatcher) {
         val repository = repositoryWith(memo)
-        // A screen that opened the note without its recording, after which the process ended.
-        val opened = argsFor(memo).copy(audioFile = null)
-        val before = openEditor(repository, opened)
+        val before = openEditor(repository, argsFor(memo))
 
-        val after = bringBack(repository, opened, before)
+        val after = bringBack(repository, before)
 
         assertEquals("memo.m4a", after.audioFile)
         assertEquals("memo.m4a", after.currentNote().audioFile)
@@ -270,7 +293,8 @@ class NoteEditorViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val repository = FakeNotesRepository()
         val store = ViewModelStore()
-        val viewModel = ViewModelProvider(store, NoteEditorViewModel.factory(repository, newNote))[NoteEditorViewModel::class.java]
+        val factory = viewModelFactory { initializer { NoteEditorViewModel(repository, newNote) } }
+        val viewModel = ViewModelProvider(store, factory)[NoteEditorViewModel::class.java]
 
         viewModel.onContentChange("last words", 10)
         viewModel.saveOnLeave()
@@ -324,15 +348,14 @@ class NoteEditorViewModelTest {
     @Test
     fun anEditorBroughtBackAfterTheProcessEnds_showsTheLatestEdits_andSavesNothingOlderOverThem() = runTest(dispatcher) {
         val repository = repositoryWith(bookList)
-        val opened = argsFor(bookList)
-        val before = openEditor(repository, opened)
+        val before = openEditor(repository, argsFor(bookList))
         before.onHeaderChange("Books to read")
         before.onScroll(120)
         before.onContentChange("ZedDune.\nThe Hobbit.", 3)
         before.saveOnLeave()
         advanceUntilIdle()
 
-        val after = bringBack(repository, opened, before)
+        val after = bringBack(repository, before)
 
         val saved = repository.currentNotes.single()
         assertEquals("ZedDune.\nThe Hobbit.", saved.content)
@@ -355,14 +378,13 @@ class NoteEditorViewModelTest {
         before.saveOnLeave()
         advanceUntilIdle()
 
-        // A new note's Intent carries no time, so the editor brought back takes a later one.
-        val after = bringBack(repository, newNote.copy(created = 2_000L), before)
+        val after = bringBack(repository, before)
         after.onContentChange("First step. Second", 18)
         advanceUntilIdle()
 
         assertEquals(1L, after.noteId)
         assertEquals(
-            listOf(Note(id = 1, header = "Plan", content = "First step. Second", created = 1_000L, lastOpened = openedAt, cursor = 18)),
+            listOf(Note(id = 1, header = "Plan", content = "First step. Second", created = openedAt, lastOpened = openedAt, cursor = 18)),
             repository.currentNotes,
         )
     }
@@ -370,13 +392,12 @@ class NoteEditorViewModelTest {
     @Test
     fun anEditorBroughtBackAfterItsNoteWasEmptied_opensEmpty_andTypingStartsANewNote() = runTest(dispatcher) {
         val repository = repositoryWith(bookList)
-        val opened = argsFor(bookList)
-        val before = openEditor(repository, opened)
+        val before = openEditor(repository, argsFor(bookList))
         before.onHeaderChange("")
         before.onContentChange("", 0)
         advanceUntilIdle() // The emptied note is deleted.
 
-        val after = bringBack(repository, opened, before)
+        val after = bringBack(repository, before)
 
         assertEquals("", after.header)
         assertEquals("", after.content)
@@ -394,7 +415,7 @@ class NoteEditorViewModelTest {
     fun anEditorBroughtBackToANoteThatIsGone_opensEmpty_andSavesNothing() = runTest(dispatcher) {
         val repository = FakeNotesRepository()
 
-        val after = openEditor(repository, argsFor(bookList).copy(restoredNoteId = 3))
+        val after = openEditor(repository, argsFor(bookList))
         after.saveOnLeave()
         advanceUntilIdle()
 
@@ -408,7 +429,7 @@ class NoteEditorViewModelTest {
         val repository = repositoryWith(bookList)
         repository.failReads = true
 
-        val after = openEditor(repository, argsFor(bookList).copy(restoredNoteId = 3))
+        val after = openEditor(repository, argsFor(bookList))
         after.onContentChange("Typed anyway", 12)
         after.saveOnLeave()
         after.moveToTrash()

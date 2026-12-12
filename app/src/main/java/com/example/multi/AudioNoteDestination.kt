@@ -1,6 +1,5 @@
 package com.example.multi
 
-import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -53,10 +53,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.data.AudioNoteState
 import com.example.multi.data.RecordingMode
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.components.SegmentedControl
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.notes.AudioNoteViewModel
 import com.example.multi.ui.notes.audioNoteProblem
 import com.example.multi.ui.notes.wordsStoppedMessage
@@ -76,29 +79,25 @@ import com.example.multi.util.spokenDuration
  * notification brings the page back. Once saved, the note opens in the
  * editor, where its words can be changed.
  */
-class AudioNoteActivity : SegmentActivity("Audio note") {
-
-    private val viewModel: AudioNoteViewModel by viewModels {
-        AudioNoteViewModel.factory(
-            ServiceLocator.provideAudioNoteRecorder(this),
-            ServiceLocator.provideAudioNotePreferences(this),
-        )
-    }
-
-    @Composable
-    override fun SegmentContent() {
-        val state by viewModel.state.collectAsStateWithLifecycle()
-        val elapsed by viewModel.elapsed.collectAsStateWithLifecycle()
-        val mode by viewModel.mode.collectAsStateWithLifecycle()
-
-        (state as? AudioNoteState.Saved)?.let { saved ->
-            LaunchedEffect(saved) {
-                startActivity(noteEditorIntent(this@AudioNoteActivity, saved.note))
-                viewModel.acknowledge()
-                finish()
-            }
+@Composable
+fun AudioNoteDestination(navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: AudioNoteViewModel = viewModel(
+        factory = AudioNoteViewModel.factory(
+            ServiceLocator.provideAudioNoteRecorder(context),
+            ServiceLocator.provideAudioNotePreferences(context),
+        ),
+    )
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val elapsed by viewModel.elapsed.collectAsStateWithLifecycle()
+    val mode by viewModel.mode.collectAsStateWithLifecycle()
+    (state as? AudioNoteState.Saved)?.let { saved ->
+        LaunchedEffect(saved) {
+            navigator.replaceWith(Screen.Note(saved.note.id))
+            viewModel.acknowledge()
         }
-
+    }
+    SegmentPage(title = "Audio note", onBack = navigator::back) {
         AudioNotePage(
             state = state,
             elapsed = elapsed,
@@ -109,7 +108,7 @@ class AudioNoteActivity : SegmentActivity("Audio note") {
             onStop = { viewModel.stop() },
             onDiscard = {
                 viewModel.discard()
-                navigateBackOrFinish()
+                navigator.back()
             },
         )
     }

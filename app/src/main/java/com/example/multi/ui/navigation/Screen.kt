@@ -1,0 +1,241 @@
+package com.example.multi.ui.navigation
+
+import android.net.Uri
+import android.os.Bundle
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.example.multi.ui.tasks.TaskDraft
+import com.example.multi.ui.voice.EventPrefill
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * A screen of the app and what it opens with: a destination of [MultiApp]'s
+ * navigation graph, with typed arguments.
+ *
+ * Arguments are IDs and the few words a new item starts with, never a saved
+ * item's contents: the screen reads those from its repository.
+ */
+sealed interface Screen {
+
+    /** This screen's route, with its arguments filled in. */
+    val route: String
+
+    data object Home : Screen {
+        override val route = "home"
+    }
+
+    data object Notes : Screen {
+        override val route = "notes"
+    }
+
+    data object NoteTrash : Screen {
+        override val route = "note-trash"
+    }
+
+    /** The editor with the saved note [id]. With [backToNotes], Back goes to the notes list, not to the screen below. */
+    data class Note(val id: Long, val backToNotes: Boolean = false) : Screen {
+        override val route = filled("note/$id", BACK_TO_NOTES to true.takeIf { backToNotes })
+    }
+
+    /** The editor with a new note, which starts with [title] and [text]. */
+    data class NewNote(val title: String = "", val text: String = "") : Screen {
+        override val route = filled("new-note", TITLE to title, DESCRIPTION to text)
+    }
+
+    /** The editor with note [id] from the trash, which can only be read. */
+    data class TrashedNote(val id: Long) : Screen {
+        override val route = "trashed-note/$id"
+    }
+
+    data object AudioNote : Screen {
+        override val route = "audio-note"
+    }
+
+    /** The task list. With [newTask], its sheet starts open, with that task's title, description, due date and date note. */
+    data class Tasks(val newTask: TaskDraft? = null) : Screen {
+        override val route = filled(
+            "tasks",
+            CREATE to true.takeIf { newTask != null },
+            TITLE to newTask?.title,
+            DESCRIPTION to newTask?.description,
+            DATE to newTask?.dueDate,
+            DATE_NOTE to newTask?.dateNote,
+        )
+    }
+
+    data object Projects : Screen {
+        override val route = "projects"
+    }
+
+    /** The events list. It starts with event [eventId] open, or with the new-event form filled in from [newEvent]. */
+    data class Events(val eventId: Long? = null, val newEvent: EventPrefill? = null) : Screen {
+        override val route = filled(
+            "events",
+            EVENT_ID to eventId,
+            CREATE to true.takeIf { newEvent != null },
+            TITLE to newEvent?.title,
+            DESCRIPTION to newEvent?.description,
+            DATE to newEvent?.date,
+            TIME to newEvent?.reminder?.toSecondOfDay(),
+            DATE_NOTE to newEvent?.dateNote,
+        )
+    }
+
+    data object EventTrash : Screen {
+        override val route = "event-trash"
+    }
+
+    data object CalendarMenu : Screen {
+        override val route = "calendar-menu"
+    }
+
+    /** The plain month. Nothing opens it any more, except a phone whose last calendar it was. */
+    data object Calendar : Screen {
+        override val route = "calendar"
+    }
+
+    data object EventsCalendar : Screen {
+        override val route = "events-calendar"
+    }
+
+    /** Weekly Goals. It starts with goal [goalId] open. */
+    data class WeeklyGoals(val goalId: Long? = null) : Screen {
+        override val route = filled("goals", GOAL_ID to goalId)
+    }
+
+    data object GoalsCalendar : Screen {
+        override val route = "goals-calendar"
+    }
+
+    /** The past weeks' goals. */
+    data object Record : Screen {
+        override val route = "record"
+    }
+}
+
+private const val NOTE_ID = "noteId"
+private const val BACK_TO_NOTES = "backToNotes"
+private const val EVENT_ID = "eventId"
+private const val GOAL_ID = "goalId"
+private const val CREATE = "create"
+private const val TITLE = "title"
+private const val DESCRIPTION = "description"
+private const val DATE = "date"
+private const val TIME = "time"
+private const val DATE_NOTE = "dateNote"
+
+/** [path] with the [arguments] that have a value. */
+private fun filled(path: String, vararg arguments: Pair<String, Any?>): String {
+    val given = arguments.filter { (_, value) -> value != null && value != "" }
+    if (given.isEmpty()) return path
+    return given.joinToString(separator = "&", prefix = "$path?") { (name, value) -> "$name=${Uri.encode(value.toString())}" }
+}
+
+/**
+ * A kind of [Screen] in the navigation graph: the [pattern] its routes have,
+ * its typed [arguments], and how to [read] the screen back from them.
+ */
+internal class ScreenType(
+    path: String,
+    val arguments: List<NamedNavArgument> = emptyList(),
+    val read: (Bundle) -> Screen,
+) {
+    val pattern: String = path + arguments
+        .filter { "{${it.name}}" !in path }
+        .joinToString(separator = "&") { "${it.name}={${it.name}}" }
+        .let { if (it.isEmpty()) "" else "?$it" }
+}
+
+private fun id(name: String) = navArgument(name) { type = NavType.LongType }
+
+private fun optionalId(name: String) = navArgument(name) {
+    type = NavType.LongType
+    defaultValue = NONE
+}
+
+private fun flag(name: String) = navArgument(name) {
+    type = NavType.BoolType
+    defaultValue = false
+}
+
+private fun text(name: String) = navArgument(name) {
+    type = NavType.StringType
+    nullable = true
+    defaultValue = null
+}
+
+private const val NONE = -1L
+
+private fun Bundle.idOrNull(name: String): Long? = getLong(name, NONE).takeIf { it != NONE }
+
+private fun Bundle.date(): LocalDate? = getString(DATE)?.let(LocalDate::parse)
+
+/** Every screen of the app, by kind: what [MultiApp]'s navigation graph is made of. */
+internal object ScreenTypes {
+    val home = ScreenType("home") { Screen.Home }
+    val notes = ScreenType("notes") { Screen.Notes }
+    val noteTrash = ScreenType("note-trash") { Screen.NoteTrash }
+    val note = ScreenType("note/{$NOTE_ID}", listOf(id(NOTE_ID), flag(BACK_TO_NOTES))) {
+        Screen.Note(it.getLong(NOTE_ID), it.getBoolean(BACK_TO_NOTES))
+    }
+    val newNote = ScreenType("new-note", listOf(text(TITLE), text(DESCRIPTION))) {
+        Screen.NewNote(it.getString(TITLE).orEmpty(), it.getString(DESCRIPTION).orEmpty())
+    }
+    val trashedNote = ScreenType("trashed-note/{$NOTE_ID}", listOf(id(NOTE_ID))) { Screen.TrashedNote(it.getLong(NOTE_ID)) }
+    val audioNote = ScreenType("audio-note") { Screen.AudioNote }
+    val tasks = ScreenType("tasks", listOf(flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE), text(DATE_NOTE))) {
+        Screen.Tasks(
+            newTask = if (!it.getBoolean(CREATE)) {
+                null
+            } else {
+                TaskDraft(
+                    title = it.getString(TITLE).orEmpty(),
+                    description = it.getString(DESCRIPTION).orEmpty(),
+                    dueDate = it.date(),
+                    dateNote = it.getString(DATE_NOTE),
+                )
+            },
+        )
+    }
+    val projects = ScreenType("projects") { Screen.Projects }
+    val events = ScreenType(
+        "events",
+        listOf(optionalId(EVENT_ID), flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE), optionalId(TIME), text(DATE_NOTE)),
+    ) {
+        Screen.Events(
+            eventId = it.idOrNull(EVENT_ID),
+            newEvent = if (!it.getBoolean(CREATE)) {
+                null
+            } else {
+                EventPrefill(
+                    title = it.getString(TITLE).orEmpty(),
+                    description = it.getString(DESCRIPTION).orEmpty(),
+                    date = it.date(),
+                    reminder = it.idOrNull(TIME)?.let(LocalTime::ofSecondOfDay),
+                    dateNote = it.getString(DATE_NOTE),
+                )
+            },
+        )
+    }
+    val eventTrash = ScreenType("event-trash") { Screen.EventTrash }
+    val calendarMenu = ScreenType("calendar-menu") { Screen.CalendarMenu }
+    val calendar = ScreenType("calendar") { Screen.Calendar }
+    val eventsCalendar = ScreenType("events-calendar") { Screen.EventsCalendar }
+    val weeklyGoals = ScreenType("goals", listOf(optionalId(GOAL_ID))) { Screen.WeeklyGoals(it.idOrNull(GOAL_ID)) }
+    val goalsCalendar = ScreenType("goals-calendar") { Screen.GoalsCalendar }
+    val record = ScreenType("record") { Screen.Record }
+
+    val all = listOf(
+        home, notes, noteTrash, note, newNote, trashedNote, audioNote, tasks, projects, events,
+        eventTrash, calendarMenu, calendar, eventsCalendar, weeklyGoals, goalsCalendar, record,
+    )
+}
+
+/** The screen this entry of the back stack shows. */
+internal fun NavBackStackEntry.screen(): Screen {
+    val type = ScreenTypes.all.first { it.pattern == destination.route }
+    return type.read(arguments ?: Bundle.EMPTY)
+}

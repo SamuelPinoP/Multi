@@ -11,6 +11,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.multi.data.WeeklyGoalsRepository
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.linkIntent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,9 +44,7 @@ class NotificationReceiver : BroadcastReceiver() {
         // Create the notification
         val notification = when (eventType) {
             "event_reminder" -> {
-                val openIntent = Intent(context, EventsActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                }
+                val openIntent = linkIntent(context, Screen.Events(), startOver = true)
                 val pendingIntent = PendingIntent.getActivity(
                     context,
                     0,
@@ -70,9 +70,7 @@ class NotificationReceiver : BroadcastReceiver() {
     /** Shows the "Daily Activities" reminder if any goal still has days to do (see [hasIncompleteGoals]). */
     internal suspend fun showDailyActivityReminder(context: Context, repository: WeeklyGoalsRepository) {
         if (!hasIncompleteGoals(repository.getGoals())) return
-        val openIntent = Intent(context, WeeklyGoalsActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        }
+        val openIntent = linkIntent(context, Screen.WeeklyGoals(), startOver = true)
         val pendingIntent = PendingIntent.getActivity(
             context,
             0,

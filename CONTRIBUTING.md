@@ -116,9 +116,9 @@ start fresh.
 ## Code conventions
 
 * Kotlin official style (`kotlin.code.style=official`), 4-space indent.
-* **New features follow MVVM**: `Activity` renders, `ViewModel` holds state and
+* **New features follow MVVM**: a screen's composable renders, `ViewModel` holds state and
   logic, a `Repository` interface owns data access. See [ARCHITECTURE.md](ARCHITECTURE.md).
-* No data access from composables or `Activity` bodies — go through a repository.
+* No data access from composables or `MainActivity` — go through a repository.
 * Every new piece of non-UI logic ships with a unit test. Prefer pure-JVM tests
   with a fake over Robolectric where possible.
 * Room schema changes follow [Room schema changes](#room-schema-changes) above.

@@ -1,7 +1,6 @@
 package com.example.multi
 
 import android.app.TimePickerDialog
-import androidx.activity.viewModels
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.events.CreateEventViewModel
 import com.example.multi.ui.events.EventsViewModel
@@ -55,55 +54,60 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.eventsOn
 import com.example.multi.util.openAddressInMaps
 import com.example.multi.util.LastCalendarPreferences
 
 /**
- * Activity showing the Kizitonwose calendar. It shows the same events, and
- * offers the same changes, as the Events list, so it uses the same [EventsViewModel].
+ * The Kizitonwose calendar. It shows the same events, and offers the same
+ * changes, as the Events list, so it uses the same [EventsViewModel].
  */
-class KizCalendarActivity : SegmentActivity("Events Calendar") {
-    private val viewModel: EventsViewModel by viewModels {
-        EventsViewModel.factory(
-            ServiceLocator.provideEventsRepository(this),
-            ServiceLocator.provideNotesRepository(this),
-            ServiceLocator.provideEventReminders(this),
-        )
+@Composable
+fun KizCalendarDestination(navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: EventsViewModel = viewModel(
+        factory = EventsViewModel.factory(
+            ServiceLocator.provideEventsRepository(context),
+            ServiceLocator.provideNotesRepository(context),
+            ServiceLocator.provideEventReminders(context),
+        ),
+    )
+    val createEventViewModel: CreateEventViewModel = viewModel(
+        factory = CreateEventViewModel.factory(
+            ServiceLocator.provideEventsRepository(context),
+            ServiceLocator.provideEventReminders(context),
+        ),
+    )
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        LastCalendarPreferences.setLastCalendar(context, Screen.EventsCalendar)
     }
-    private val createEventViewModel: CreateEventViewModel by viewModels {
-        CreateEventViewModel.factory(
-            ServiceLocator.provideEventsRepository(this),
-            ServiceLocator.provideEventReminders(this),
-        )
-    }
-
-    @Composable
-    override fun SegmentContent() {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-        val context = LocalContext.current
-        uiState.message?.let { message ->
-            LaunchedEffect(message) {
-                context.showEventsMessage(message)
-                viewModel.consumeMessage()
-            }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    uiState.message?.let { message ->
+        LaunchedEffect(message) {
+            context.showEventsMessage(message)
+            viewModel.consumeMessage()
         }
+    }
+    SegmentPage(title = "Events Calendar", onBack = navigator::back) {
         KizCalendarScreen(
             events = uiState.events,
             createEventViewModel = createEventViewModel,
+            onOpenEvents = { navigator.open(Screen.Events()) },
             onEdit = viewModel::edit,
             onMoveToTrash = viewModel::moveToTrash,
             onRemoveNotification = viewModel::removeNotification,
             onSetNotificationTime = viewModel::setNotificationTime,
         )
-    }
-
-    override fun onResume() {
-        super.onResume()
-        LastCalendarPreferences.setLastCalendar(this, this::class.java)
     }
 }
 
@@ -112,6 +116,7 @@ class KizCalendarActivity : SegmentActivity("Events Calendar") {
 private fun KizCalendarScreen(
     events: List<Event>,
     createEventViewModel: CreateEventViewModel,
+    onOpenEvents: () -> Unit,
     onEdit: (Event, String, String, String?, String?) -> Unit,
     onMoveToTrash: (Event) -> Unit,
     onRemoveNotification: (Event) -> Unit,
@@ -139,13 +144,13 @@ private fun KizCalendarScreen(
     }
 
     // The sheet lists the day's events as they are now, so a reminder changed there shows at once.
-    var selectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
+    var selectedDate by rememberSaveable { mutableStateOf<java.time.LocalDate?>(null) }
     val selectedEvents = selectedDate?.let { eventsOn(events, it) }.orEmpty()
-    var showDialog by remember { mutableStateOf(false) }
+    var showDialog by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
-    var editingEvent by remember { mutableStateOf<Event?>(null) }
+    var editingEventId by rememberSaveable { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
-    var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var pendingNotificationEvent by remember { mutableStateOf<Event?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -293,9 +298,7 @@ private fun KizCalendarScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
             ExtendedFloatingActionButton(
-                onClick = {
-                    context.startActivity(android.content.Intent(context, EventsActivity::class.java))
-                },
+                onClick = onOpenEvents,
                 icon = { Icon(Icons.Default.Event, contentDescription = null) },
                 text = { Text("My Events") },
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -304,7 +307,7 @@ private fun KizCalendarScreen(
         }
 
         pendingNotificationEvent?.let { event ->
-            LaunchedEffect(event) {
+            DisposableEffect(event) {
                 val calendar = Calendar.getInstance()
                 val initialHour = event.notificationHour ?: calendar.get(Calendar.HOUR_OF_DAY)
                 val initialMinute = event.notificationMinute ?: calendar.get(Calendar.MINUTE)
@@ -319,6 +322,8 @@ private fun KizCalendarScreen(
                 )
                 dialog.setOnDismissListener { pendingNotificationEvent = null }
                 dialog.show()
+                // It's a window of the activity, not of this screen: without this, it would stay over the next screen.
+                onDispose { dialog.dismiss() }
             }
         }
 
@@ -351,7 +356,7 @@ private fun KizCalendarScreen(
                                     }
                                 )
                                 .clickable {
-                                    editingEvent = event
+                                    editingEventId = event.id
                                     showDialog = false
                                 }
                         ) {
@@ -486,16 +491,16 @@ private fun KizCalendarScreen(
             )
         }
 
-        editingEvent?.let { event ->
+        editingEventId?.let { id -> events.firstOrNull { it.id == id } }?.let { event ->
             EventDialog(
                 initial = event,
-                onDismiss = { editingEvent = null },
+                onDismiss = { editingEventId = null },
                 onSave = { title, desc, date, addr ->
-                    editingEvent = null
+                    editingEventId = null
                     onEdit(event, title, desc, date, addr)
                 },
                 onDelete = {
-                    editingEvent = null
+                    editingEventId = null
                     onMoveToTrash(event)
                 }
             )

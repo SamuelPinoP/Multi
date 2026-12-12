@@ -1,7 +1,5 @@
 package com.example.multi
 
-import android.content.Intent
-import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -15,23 +13,25 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.components.GradientDangerButton
 import com.example.multi.ui.components.PrettyConfirmDialog
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.notes.NoteTrashMessage
 import com.example.multi.ui.notes.NoteTrashViewModel
 import com.example.multi.util.toDateString
 import kotlinx.coroutines.launch
 
-/** Activity showing deleted notes. */
-class TrashbinActivity : SegmentActivity("Trash") {
-    private val viewModel: NoteTrashViewModel by viewModels {
-        NoteTrashViewModel.factory(ServiceLocator.provideNotesRepository(this))
-    }
-
-    @Composable
-    override fun SegmentContent() {
-        val context = LocalContext.current
+/** The deleted notes. */
+@Composable
+fun NoteTrashDestination(navigator: Navigator) {
+    val context = LocalContext.current
+    val viewModel: NoteTrashViewModel = viewModel(
+        factory = NoteTrashViewModel.factory(ServiceLocator.provideNotesRepository(context)),
+    )
+    SegmentPage(title = "Trash", onBack = navigator::back) {
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val notes = uiState.notes
         val scope = rememberCoroutineScope()
@@ -83,16 +83,7 @@ class TrashbinActivity : SegmentActivity("Trash") {
                     cardModifier = {
                         Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                val intent = Intent(context, NoteEditorActivity::class.java)
-                                intent.putExtra(EXTRA_NOTE_HEADER, it.header)
-                                intent.putExtra(EXTRA_NOTE_CONTENT, it.content)
-                                intent.putExtra(EXTRA_NOTE_CREATED, it.created)
-                                intent.putExtra(EXTRA_NOTE_DELETED, it.deleted)
-                                intent.putExtra(EXTRA_NOTE_READ_ONLY, true)
-                                intent.putExtra(EXTRA_NOTE_AUDIO_FILE, it.audioFile)
-                                context.startActivity(intent)
-                            }
+                            .clickable { navigator.open(Screen.TrashedNote(it.id)) }
                     },
                     onRestore = viewModel::restore,
                     onDelete = viewModel::deleteForever,

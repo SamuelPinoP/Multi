@@ -120,7 +120,7 @@ class GoalsCalendarViewModel(
         /** The calendar shows the days goals were done this many months either side of today. */
         private const val MONTHS_AROUND_TODAY = 12L
 
-        /** Factory so the Activity can hand in the repository from the [com.example.multi.di.ServiceLocator]. */
+        /** Factory so the screen can hand in the repository from the [com.example.multi.di.ServiceLocator]. */
         fun factory(repository: WeeklyGoalsRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
