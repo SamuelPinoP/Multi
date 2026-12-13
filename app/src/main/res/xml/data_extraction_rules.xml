@@ -8,5 +8,10 @@
         <!-- Audio notes' recordings stay out of Google Drive (#737); their notes and words are backed up.
              A move to a new phone still takes them. -->
         <exclude domain="file" path="audio/" />
+        <!-- AI Multi's tokens (#740) are locked with a key that never leaves this phone, so a copy is useless. -->
+        <exclude domain="sharedpref" path="ai_multi_account.xml" />
     </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="ai_multi_account.xml" />
+    </device-transfer>
 </data-extraction-rules>

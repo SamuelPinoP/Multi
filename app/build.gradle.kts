@@ -20,7 +20,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // A local AI Multi: 10.0.2.2 is the PC, seen from the Android emulator (#740).
+            buildConfigField("String", "AI_MULTI_URL", "\"http://10.0.2.2:3000\"")
+        }
         release {
+            // No AI Multi yet: the app then doesn't offer to connect. The owner decides the address (#740).
+            buildConfigField("String", "AI_MULTI_URL", "\"\"")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -38,6 +44,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     lint {
         // Pre-existing lint debt (deprecated APIs, missing content descriptions,
@@ -102,6 +109,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     kapt(libs.androidx.room.compiler)
+    implementation(libs.appauth)
     implementation(libs.apache.poi)
     implementation(libs.kizitonwose.calendar.compose)
     implementation(libs.lottie.compose)

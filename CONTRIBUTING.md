@@ -42,6 +42,24 @@ the focus, which an emulator doesn't promise, and a key press goes to the
 keyboard first while it's opening. For Back, call the activity's
 `onBackPressedDispatcher.onBackPressed()`, as `AudioNoteTest` does (#796).
 
+### Signing in to a local AI Multi
+
+Debug builds connect to the AI Multi on the PC that runs the emulator,
+`http://10.0.2.2:3000`. Never use AI Multi's production site or its previews.
+
+1. In a clone of [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management),
+   follow its README to run it with a local database, with `MCP_ENABLED="true"`
+   and a `MCP_TOKEN_SECRET` in `.env`, and without `APP_BASE_URL`.
+2. Add `allowedDevOrigins: ["10.0.2.2"]` to its `next.config.ts`, without
+   committing it. Otherwise its pages open on the emulator without their
+   scripts.
+3. Run `npm run dev`, then in Multi tap the cloud on the home screen and
+   Connect to AI Multi.
+
+Logging in there ends on "This site can't be reached", because the development
+server sends the browser to `localhost`. The login worked: go back to Multi and
+tap Connect to AI Multi again.
+
 ### Lint baseline
 
 Pre-existing lint findings (deprecated APIs, etc.) are recorded in

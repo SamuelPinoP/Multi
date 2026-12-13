@@ -12,6 +12,8 @@
     <!-- An audio note goes on recording with the screen off, with a notification (#737). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Signing in to AI Multi (#740). Nothing else in the app uses the network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Multi works without a microphone: its button is hidden then. -->
     <uses-feature
@@ -84,6 +86,21 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Brings the browser back from AI Multi's sign-in page (#740). AppAuth's own declaration with the app's ID
+             as the scheme, so it follows the ID when that changes (#745). -->
+        <activity
+            android:name="net.openid.appauth.RedirectUriReceiverActivity"
+            android:exported="true"
+            tools:node="replace">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="${applicationId}" />
             </intent-filter>
         </activity>
         <!-- Keeps an audio note recording with the screen off, and shows its notification (#737). -->

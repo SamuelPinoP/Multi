@@ -20,6 +20,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.createGraph
+import com.example.multi.AccountDestination
 import com.example.multi.AudioNoteDestination
 import com.example.multi.CalendarDestination
 import com.example.multi.CalendarMenuDestination
@@ -100,6 +101,8 @@ private fun NavGraphBuilder.screens(controller: NavHostController) {
     }
     screen(ScreenTypes.goalsCalendar, controller) { _, navigator -> WeeklyGoalsCalendarDestination(navigator) }
     screen(ScreenTypes.record, controller) { _, _ -> RecordDestination() }
+
+    screen(ScreenTypes.account, controller) { _, navigator -> AccountDestination(navigator) }
 }
 
 /** Adds the screens of one [type]. Each one's ViewModels live as long as it's in the back stack. */

@@ -51,6 +51,7 @@ fun HomeDestination(navigator: Navigator) {
                     lastOpenedNote = viewModel::lastOpenedNote,
                     onOpen = navigator::open,
                     dictation = dictation.takeIf { it.available },
+                    offersAccount = ServiceLocator.provideAiMultiAccount(context) != null,
                 )
             }
         }
