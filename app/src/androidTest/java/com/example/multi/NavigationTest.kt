@@ -116,9 +116,6 @@ class NavigationTest {
         ActivityScenario.launch<MainActivity>(linkIntent(context, screen))
     }
 
-    /** Opens a link as the widget and the notifications do, while the app is open. */
-    private fun openLink(screen: Screen, startOver: Boolean = false) = context.startActivity(linkIntent(context, screen, startOver))
-
     private fun waitFor(node: SemanticsMatcher) = composeRule.waitUntil(TIMEOUT_MS) {
         try {
             composeRule.onAllNodes(node).fetchSemanticsNodes().isNotEmpty()
@@ -196,10 +193,9 @@ class NavigationTest {
         tapOnHome("Goals")
         waitFor(goals)
 
-        openLink(Screen.Note(note))
+        composeRule.openLink(Screen.Note(note))
         waitFor(editor)
-        openLink(Screen.Note(note)) // The same note again opens nothing more.
-        composeRule.waitForIdle()
+        composeRule.openLink(Screen.Note(note)) // The same note again opens nothing more.
         pressBack()
         waitFor(goals)
         pressBack()
@@ -216,7 +212,7 @@ class NavigationTest {
         composeRule.onNodeWithText("Add Event", useUnmergedTree = true).performClick()
         composeRule.onNode(hasText("Title") and hasSetTextAction()).performTextInput("Dentist")
 
-        openLink(Screen.Note(note))
+        composeRule.openLink(Screen.Note(note))
         waitFor(editor)
         pressBack()
         waitFor(hasText("Dentist"))
@@ -228,7 +224,7 @@ class NavigationTest {
         tapOnHome("Goals")
         waitFor(goals)
 
-        openLink(Screen.Events(), startOver = true)
+        context.startActivity(linkIntent(context, Screen.Events(), startOver = true))
         waitFor(events)
         pressBack()
         waitFor(home)
@@ -238,11 +234,10 @@ class NavigationTest {
     fun theRecordingsNotification_bringsBackThePageThatIsOpen() {
         openClosedAppOn(Screen.Notes)
         waitFor(notesList)
-        openLink(Screen.AudioNote)
+        composeRule.openLink(Screen.AudioNote)
         waitFor(hasText("Audio note"))
 
-        openLink(Screen.AudioNote)
-        composeRule.waitForIdle()
+        composeRule.openLink(Screen.AudioNote)
         pressBack()
         waitFor(notesList)
     }
