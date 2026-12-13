@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -120,9 +119,6 @@ class NavigationTest {
         ActivityScenario.launch<MainActivity>(linkIntent(context, screen))
     }
 
-    /** Opens a link as the widget and the notifications do, while the app is open. */
-    private fun openLink(screen: Screen, startOver: Boolean = false) = context.startActivity(linkIntent(context, screen, startOver))
-
     private fun waitFor(node: SemanticsMatcher) = composeRule.waitUntil(TIMEOUT_MS) {
         try {
             composeRule.onAllNodes(node).fetchSemanticsNodes().isNotEmpty()
@@ -134,18 +130,9 @@ class NavigationTest {
     /** Taps one of the buttons under the wheel, which names some of the same screens. */
     private fun tapOnHome(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).performClick()
 
-    private fun activity(): ComponentActivity {
-        var resumed: List<ComponentActivity> = emptyList()
-        instrumentation.runOnMainSync {
-            resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<ComponentActivity>()
-        }
-        return resumed.single()
-    }
-
     private fun pressBack() {
         composeRule.waitForIdle()
-        val activity = activity()
+        val activity = activityInFront()
         instrumentation.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
     }
 
@@ -200,10 +187,9 @@ class NavigationTest {
         tapOnHome("Goals")
         waitFor(goals)
 
-        openLink(Screen.Note(note))
+        composeRule.openLink(Screen.Note(note))
         waitFor(editor)
-        openLink(Screen.Note(note)) // The same note again opens nothing more.
-        composeRule.waitForIdle()
+        composeRule.openLink(Screen.Note(note)) // The same note again opens nothing more.
         pressBack()
         waitFor(goals)
         pressBack()
@@ -220,7 +206,7 @@ class NavigationTest {
         composeRule.onNodeWithText("Add Event", useUnmergedTree = true).performClick()
         composeRule.onNode(hasText("Title") and hasSetTextAction()).performTextInput("Dentist")
 
-        openLink(Screen.Note(note))
+        composeRule.openLink(Screen.Note(note))
         waitFor(editor)
         pressBack()
         waitFor(hasText("Dentist"))
@@ -232,7 +218,7 @@ class NavigationTest {
         tapOnHome("Goals")
         waitFor(goals)
 
-        openLink(Screen.Events(), startOver = true)
+        context.startActivity(linkIntent(context, Screen.Events(), startOver = true))
         waitFor(events)
         pressBack()
         waitFor(home)
@@ -242,11 +228,10 @@ class NavigationTest {
     fun theRecordingsNotification_bringsBackThePageThatIsOpen() {
         openClosedAppOn(Screen.Notes)
         waitFor(notesList)
-        openLink(Screen.AudioNote)
+        composeRule.openLink(Screen.AudioNote)
         waitFor(hasText("Audio note"))
 
-        openLink(Screen.AudioNote)
-        composeRule.waitForIdle()
+        composeRule.openLink(Screen.AudioNote)
         pressBack()
         waitFor(notesList)
     }
@@ -259,8 +244,8 @@ class NavigationTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
         waitFor(home)
-        assertNull(activity().intent.data)
-        assertNull(activity().intent.extras)
+        assertNull(activityInFront().intent.data)
+        assertNull(activityInFront().intent.extras)
     }
 
     // ---- Links from outside to a note that is open in an editor already (#799).
@@ -278,12 +263,6 @@ class NavigationTest {
         assertEquals(listOf(text), notes.getNotes().map { it.content })
     }
 
-    /** Opens a link and waits until its screen is the one in front. */
-    private fun openLinkOverTheScreenInFront(screen: Screen) {
-        openLink(screen)
-        composeRule.waitUntil(TIMEOUT_MS) { LastVisitedPreferences.getLastRoute(context) == screen.route }
-    }
-
     /** From the notes list, writes a new note that says [text], and leaves its editor open. */
     private fun writeNewNote(text: String): Long {
         openClosedAppOn(Screen.Notes)
@@ -299,7 +278,7 @@ class NavigationTest {
     fun aNewNoteThatTheWidgetOpensAgain_keepsWhatIsTypedInBothEditors() {
         val note = writeNewNote("Gamma")
 
-        openLinkOverTheScreenInFront(Screen.Note(note))
+        composeRule.openLink(Screen.Note(note))
         type(" delta")
         pressBack()
         type(" x")
@@ -314,9 +293,9 @@ class NavigationTest {
         val note = runBlocking { notes.insert(Note(content = "Gamma", cursor = 5)) }
         openClosedAppOn(Screen.Note(note))
         type(" one")
-        openLinkOverTheScreenInFront(Screen.AudioNote)
+        composeRule.openLink(Screen.AudioNote)
 
-        openLinkOverTheScreenInFront(Screen.Note(note))
+        composeRule.openLink(Screen.Note(note))
         type(" two")
         pressBack()
         waitFor(hasText("Audio note"))
@@ -332,8 +311,7 @@ class NavigationTest {
     fun aNoteDeletedInTheEditorTheWidgetOpened_isNotLeftOpenInTheFirstOne() {
         val note = writeNewNote("Gamma")
 
-        openLinkOverTheScreenInFront(Screen.Note(note))
-        composeRule.waitForIdle()
+        composeRule.openLink(Screen.Note(note))
         waitFor(hasText("Gamma")) // Delete does nothing before the editor has read the note.
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Delete").performClick()

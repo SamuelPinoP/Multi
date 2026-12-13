@@ -23,7 +23,6 @@ import com.example.multi.data.SpeechToText
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
-import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -130,9 +129,7 @@ class NoteEditorDictationTest {
             speak()
             speech.hear(SpeechEvent.Ready)
 
-            context.startActivity(linkIntent(context, Screen.Note(note)))
-            composeRule.waitUntil(TIMEOUT_MS) { LastVisitedPreferences.getLastRoute(context) == "note/$note" }
-            composeRule.waitForIdle()
+            composeRule.openLink(Screen.Note(note))
             speech.hear(SpeechEvent.Final("call Ana"))
             waitFor("Buy milk.")
             composeRule.onAllNodes(hasSetTextAction())[1].performTextInput(" Buy eggs.")
