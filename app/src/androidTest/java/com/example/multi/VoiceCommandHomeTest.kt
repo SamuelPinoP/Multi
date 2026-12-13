@@ -200,8 +200,4 @@ class VoiceCommandHomeTest {
             checkNotNull(session) { "Not listening" }.trySend(event)
         }
     }
-
-    private companion object {
-        const val TIMEOUT_MS = 5_000L
-    }
 }

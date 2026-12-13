@@ -197,6 +197,20 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **A note that the home-screen widget opens a second time no longer loses what
+  was typed** (#799). The editor that had the note open already kept its older
+  text and saved it over the newer one. An editor now reads its note again when
+  you come back to it and goes on from the newest text, or closes if the note
+  was deleted meanwhile. One that you left never saves over a newer note, also
+  when the keyboard still reports to it.
+* **CI no longer fails at random on five emulator tests.** Two pressed Back
+  before Android had handed the app the link they had just opened, and three
+  looked for a note or a recording before the app had read it, which happens now
+  and then on CI's slower emulator. They now wait for it, and tests open links
+  with `openLink()`, which waits until the app has the link. CI also runs the
+  emulator tests that a pull request adds or changes once with the app's
+  background work late, so one that doesn't wait fails every time, and then five
+  times, so one that fails only now and then fails on its own pull request.
 * **The audio note emulator test no longer fails at random** (#796). It left
   the editor with Espresso's Back, which waits for the app's window to have the
   focus and went to the keyboard while it was opening. It now uses the editor's

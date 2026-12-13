@@ -143,8 +143,10 @@ class AudioNoteTest {
             composeRule.waitUntil(TIMEOUT_MS) { recorder.stops == 1 }
             recorder.finish()
 
-            // The note opens in the editor, with its player above its words.
-            composeRule.waitUntil(TIMEOUT_MS) { shows { onAllNodesWithContentDescription("Play the recording") } }
+            // The note opens in the editor, with its player above its words. While the player opens the
+            // recording, it has the play button, but no position yet.
+            composeRule.waitUntil(TIMEOUT_MS) { shows { onAllNodesWithContentDescription("Position in the recording") } }
+            composeRule.onNodeWithContentDescription("Play the recording").assertIsDisplayed()
             composeRule.onNodeWithText("Buy milk and eggs").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Position in the recording")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 seconds of 3 seconds"))
@@ -321,9 +323,5 @@ class AudioNoteTest {
         override fun position(): Long = 0L
         override fun setOnCompletion(listener: () -> Unit) = Unit
         override fun release() = Unit
-    }
-
-    private companion object {
-        const val TIMEOUT_MS = 5_000L
     }
 }

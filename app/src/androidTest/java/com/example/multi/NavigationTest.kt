@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.activity.ComponentActivity
+import android.os.Handler
+import android.os.Looper
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -13,9 +16,11 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -35,8 +40,10 @@ import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -69,6 +76,9 @@ class NavigationTest {
     /** The notes list, with notes (its + button) or without them (the button in the middle). */
     private val notesList = hasContentDescription("New note") or hasText("New note")
     private val editor = hasText("Groceries") and hasSetTextAction()
+
+    /** The note in the notes list, which opens before it has read its notes. */
+    private val listed = hasText("Groceries") and !hasSetTextAction()
     private val goals = hasText("No goals yet")
     private val events = hasText("No events yet")
 
@@ -116,9 +126,6 @@ class NavigationTest {
         ActivityScenario.launch<MainActivity>(linkIntent(context, screen))
     }
 
-    /** Opens a link as the widget and the notifications do, while the app is open. */
-    private fun openLink(screen: Screen, startOver: Boolean = false) = context.startActivity(linkIntent(context, screen, startOver))
-
     private fun waitFor(node: SemanticsMatcher) = composeRule.waitUntil(TIMEOUT_MS) {
         try {
             composeRule.onAllNodes(node).fetchSemanticsNodes().isNotEmpty()
@@ -130,18 +137,9 @@ class NavigationTest {
     /** Taps one of the buttons under the wheel, which names some of the same screens. */
     private fun tapOnHome(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).performClick()
 
-    private fun activity(): ComponentActivity {
-        var resumed: List<ComponentActivity> = emptyList()
-        instrumentation.runOnMainSync {
-            resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<ComponentActivity>()
-        }
-        return resumed.single()
-    }
-
     private fun pressBack() {
         composeRule.waitForIdle()
-        val activity = activity()
+        val activity = activityInFront()
         instrumentation.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
     }
 
@@ -196,10 +194,9 @@ class NavigationTest {
         tapOnHome("Goals")
         waitFor(goals)
 
-        openLink(Screen.Note(note))
+        composeRule.openLink(Screen.Note(note))
         waitFor(editor)
-        openLink(Screen.Note(note)) // The same note again opens nothing more.
-        composeRule.waitForIdle()
+        composeRule.openLink(Screen.Note(note)) // The same note again opens nothing more.
         pressBack()
         waitFor(goals)
         pressBack()
@@ -216,7 +213,7 @@ class NavigationTest {
         composeRule.onNodeWithText("Add Event", useUnmergedTree = true).performClick()
         composeRule.onNode(hasText("Title") and hasSetTextAction()).performTextInput("Dentist")
 
-        openLink(Screen.Note(note))
+        composeRule.openLink(Screen.Note(note))
         waitFor(editor)
         pressBack()
         waitFor(hasText("Dentist"))
@@ -228,7 +225,7 @@ class NavigationTest {
         tapOnHome("Goals")
         waitFor(goals)
 
-        openLink(Screen.Events(), startOver = true)
+        context.startActivity(linkIntent(context, Screen.Events(), startOver = true))
         waitFor(events)
         pressBack()
         waitFor(home)
@@ -238,11 +235,10 @@ class NavigationTest {
     fun theRecordingsNotification_bringsBackThePageThatIsOpen() {
         openClosedAppOn(Screen.Notes)
         waitFor(notesList)
-        openLink(Screen.AudioNote)
+        composeRule.openLink(Screen.AudioNote)
         waitFor(hasText("Audio note"))
 
-        openLink(Screen.AudioNote)
-        composeRule.waitForIdle()
+        composeRule.openLink(Screen.AudioNote)
         pressBack()
         waitFor(notesList)
     }
@@ -255,8 +251,118 @@ class NavigationTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
         waitFor(home)
-        assertNull(activity().intent.data)
-        assertNull(activity().intent.extras)
+        assertNull(activityInFront().intent.data)
+        assertNull(activityInFront().intent.extras)
+    }
+
+    // ---- Links from outside to a note that is open in an editor already (#799).
+
+    /** Types [words] at the cursor of the note in front, once it is the only one drawn and shows its text. */
+    private fun type(words: String) {
+        composeRule.waitForIdle()
+        waitFor(hasSetTextAction())
+        composeRule.onAllNodes(hasSetTextAction())[1].performTextInput(words) // The first one is the title.
+    }
+
+    /** Waits until the only note says [text]. If it never does, fails with what it says. */
+    private fun assertSaved(text: String) = runBlocking {
+        withTimeoutOrNull(TIMEOUT_MS) { notes.observeNotes().first { it.singleOrNull()?.content == text } }
+        assertEquals(listOf(text), notes.getNotes().map { it.content })
+    }
+
+    /** From the notes list, writes a new note that says [text], and leaves its editor open. */
+    private fun writeNewNote(text: String): Long {
+        openClosedAppOn(Screen.Notes)
+        waitFor(hasText("New note"))
+        composeRule.onNodeWithText("New note").performClick()
+        waitFor(hasText("Start writing…"))
+        type(text)
+        assertSaved(text)
+        return runBlocking { notes.getNotes() }.single().id
+    }
+
+    @Test
+    fun aNewNoteThatTheWidgetOpensAgain_keepsWhatIsTypedInBothEditors() {
+        val note = writeNewNote("Gamma")
+
+        composeRule.openLink(Screen.Note(note))
+        type(" delta")
+        pressBack()
+        type(" x")
+        pressBack()
+        waitFor(notesList)
+
+        assertSaved("Gamma delta x")
+    }
+
+    @Test
+    fun aNoteUnderAnotherScreenThatTheWidgetOpensAgain_keepsWhatIsTypedInBothEditors() {
+        val note = runBlocking { notes.insert(Note(content = "Gamma", cursor = 5)) }
+        openClosedAppOn(Screen.Note(note))
+        type(" one")
+        composeRule.openLink(Screen.AudioNote)
+
+        composeRule.openLink(Screen.Note(note))
+        type(" two")
+        pressBack()
+        waitFor(hasText("Audio note"))
+        pressBack()
+        type(" three")
+        pressBack()
+        waitFor(home)
+
+        assertSaved("Gamma one two three")
+    }
+
+    @Test
+    fun aNoteDeletedInTheEditorTheWidgetOpened_isNotLeftOpenInTheFirstOne() {
+        val note = writeNewNote("Gamma")
+
+        composeRule.openLink(Screen.Note(note))
+        waitFor(hasText("Gamma")) // Delete does nothing before the editor has read the note.
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Delete").performClick()
+
+        waitFor(hasText("No notes yet"))
+    }
+
+    /** What a keyboard gets to talk to the text field that has the focus. */
+    private fun connectKeyboard(): InputConnection {
+        composeRule.waitForIdle()
+        val field = checkNotNull(activityInFront().currentFocus)
+        lateinit var connection: InputConnection
+        instrumentation.runOnMainSync { connection = checkNotNull(field.onCreateInputConnection(EditorInfo())) }
+        return connection
+    }
+
+    /**
+     * The editor stays drawn while the app is in the background. Nothing
+     * writes notes there yet, so the test does. A keyboard still tells the
+     * editor which word it underlines, sometimes late, so the test does that
+     * too, at the two worst moments.
+     */
+    @Test
+    fun aNoteThatChangesWhileItsEditorIsInTheBackground_isShownAsItIsNow() {
+        var onRead = {}
+        ServiceLocator.setNotesRepository(object : NotesRepository by notes {
+            override suspend fun getNote(id: Long): Note? = notes.getNote(id).also { onRead() }
+        })
+        val note = runBlocking { notes.insert(Note(content = "Gamma", cursor = 5)) }
+        val scenario = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Note(note)))
+        type(" one")
+        assertSaved("Gamma one")
+        val keyboard = connectKeyboard()
+
+        scenario.moveToState(Lifecycle.State.CREATED)
+        runBlocking { notes.update(checkNotNull(notes.getNote(note)).copy(content = "Gamma one two", cursor = 13)) }
+        instrumentation.runOnMainSync { keyboard.setComposingRegion(6, 9) }
+        // Once the editor has read the note again, and before it shows it.
+        onRead = { Handler(Looper.getMainLooper()).postAtFrontOfQueue { keyboard.setComposingRegion(0, 5) } }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        waitFor(hasText("Gamma one two") and hasSetTextAction())
+        type(" three")
+
+        assertSaved("Gamma one two three")
     }
 
     // ---- The home screen's quick actions.
@@ -276,7 +382,8 @@ class NavigationTest {
         waitFor(editor)
         pressBack()
         waitFor(notesList)
-        composeRule.onNodeWithText("Groceries").assertIsDisplayed()
+        waitFor(listed)
+        composeRule.onNode(listed).assertIsDisplayed()
         pressBack()
         waitFor(home)
     }
@@ -324,7 +431,8 @@ class NavigationTest {
         assertEquals(1, runBlocking { notes.getNotes() }.size)
         pressBack()
         waitFor(notesList)
-        composeRule.onNodeWithText("Groceries").assertIsDisplayed()
+        waitFor(listed)
+        composeRule.onNode(listed).assertIsDisplayed()
     }
 
     @Test
@@ -336,9 +444,5 @@ class NavigationTest {
         pressBack()
         waitFor(home)
         composeRule.waitUntil(TIMEOUT_MS) { LastVisitedPreferences.getLastRoute(context) == "home" }
-    }
-
-    private companion object {
-        const val TIMEOUT_MS = 10_000L // Long, because CI's emulator draws whole screens without a GPU.
     }
 }
