@@ -42,6 +42,13 @@ the focus, which an emulator doesn't promise, and a key press goes to the
 keyboard first while it's opening. For Back, call the activity's
 `onBackPressedDispatcher.onBackPressed()`, as `AudioNoteTest` does (#796).
 
+A test also waits for what it sets off before it goes on. CI's emulator is
+slower than yours, so a test that doesn't wait passes on your PC and fails on
+CI now and then. `waitForIdle()` waits only for Compose, not for Android to
+hand a link to the app: in an app that is open, open links with
+`composeRule.openLink(…)`, which waits for that too. Before you open a pull
+request, run new and changed tests five times in a row, as CI does.
+
 ### Lint baseline
 
 Pre-existing lint findings (deprecated APIs, etc.) are recorded in
@@ -64,7 +71,7 @@ every push to `master`. Each one shows up on its own on the pull request:
 | **Unit tests** | `testDebugUnitTest` | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was |
 | **Android Lint** | `lintDebug` | lint finds an error that isn't in the baseline |
 | **Build debug APK** | `assembleDebug` | the app doesn't build, or the database changed without its exported schema in `app/schemas/` (see [Room schema changes](#room-schema-changes)) |
-| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` on a fresh emulator | an instrumented test fails, for example because the app crashes at start |
+| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` on a fresh emulator. The test classes that a pull request adds or changes run five times first ([`ci_emulator_tests.sh`](.github/scripts/ci_emulator_tests.sh)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs |
 
 Each run's summary page lists the test results and any new lint findings, and
 links the debug APK so you can install a pull request's build on a phone.

@@ -92,6 +92,7 @@ Every issue is a ticket someone else could pick up without asking questions.
 ## Pull requests
 
 - Branch from `master` (`feature/…`, `fix/…`, `chore/…`), or work in your own worktree. Never commit to `master` directly.
+- Before you open a PR, look once at the last CI run on `master` (`gh run list --branch master --limit 1`). If it failed, your PR can fail the same way: fix the cause first.
 - When an AI agent finishes an issue, it opens a pull request without being asked and marks it ready for review as soon as it's done. It never merges a pull request or turns on auto-merge: merging is the owner's.
 - Give the PR a title that says what changes for the user, in plain words.
 - Fill in [`.github/pull_request_template.md`](.github/pull_request_template.md):
@@ -106,7 +107,7 @@ Every issue is a ticket someone else could pick up without asking questions.
 
 - JDK 21 and Android SDK 35 (see [CONTRIBUTING.md](CONTRIBUTING.md)). Android Studio ships a JDK 21 in its `jbr` folder: point `JAVA_HOME` at it if no other JDK 21 is installed.
 - On Windows the wrapper is `.\gradlew.bat`; elsewhere `./gradlew`.
-- CI runs `testDebugUnitTest`, `lintDebug`, `assembleDebug` and the emulator tests on every push and pull request ([CONTRIBUTING.md](CONTRIBUTING.md#continuous-integration)). Run the first three before you open or update a PR. On an emulator, run only the tests your change can affect, new ones included: CI runs all of them.
+- CI runs `testDebugUnitTest`, `lintDebug`, `assembleDebug` and the emulator tests on every push and pull request ([CONTRIBUTING.md](CONTRIBUTING.md#continuous-integration)). Run the first three before you open or update a PR. On an emulator, run only the tests your change can affect, new ones included: CI runs all of them. Run the emulator tests you add or change five times in a row, as CI does on the PR: one that fails now and then also fails other people's PRs.
 
 ## End of a session
 

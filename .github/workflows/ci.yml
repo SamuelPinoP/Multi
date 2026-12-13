@@ -138,7 +138,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # With the base branch, so the script below sees which tests changed.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -155,7 +158,8 @@ jobs:
         run: ./gradlew assembleDebug assembleDebugAndroidTest
       # A fresh Android 15 emulator (the app's target SDK) for every run, sized
       # like a phone. The tests in app/src/androidTest install the app and
-      # open it, the way a person would.
+      # open it, the way a person would. The ones that a pull request adds or
+      # changes run five times more, to catch a test that fails now and then.
       - name: Run the instrumented tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -166,7 +170,7 @@ jobs:
           cores: 4
           ram-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew connectedDebugAndroidTest
+          script: bash .github/scripts/ci_emulator_tests.sh
       - name: Summarize the results
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/ci_report.py tests --title "Emulator tests (Android 15)" app/build/outputs/androidTest-results/connected
