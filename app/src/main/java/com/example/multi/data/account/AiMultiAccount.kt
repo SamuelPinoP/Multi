@@ -1,6 +1,7 @@
 package com.example.multi.data.account
 
 import android.net.Uri
+import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -91,9 +92,9 @@ class OAuthAiMultiAccount(
         val endpoints = server.discover()
         val clientId = server.register(endpoints, CLIENT_NAME, redirectUri.toString(), SCOPE)
         val configuration = AuthorizationServiceConfiguration(
-            Uri.parse(endpoints.authorize),
-            Uri.parse(endpoints.token),
-            Uri.parse(endpoints.register),
+            endpoints.authorize.toUri(),
+            endpoints.token.toUri(),
+            endpoints.register.toUri(),
         )
         AuthorizationRequest.Builder(configuration, clientId, ResponseTypeValues.CODE, redirectUri)
             .setScope(SCOPE)

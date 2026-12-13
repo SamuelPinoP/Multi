@@ -1,7 +1,7 @@
 package com.example.multi.di
 
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import com.example.multi.BuildConfig
 import com.example.multi.ServiceRecordingForeground
 import com.example.multi.data.AlarmEventReminders
@@ -210,7 +210,7 @@ object ServiceLocator {
         server = AuthServer(BuildConfig.AI_MULTI_URL),
         store = EncryptedAccountStore(context, KeystoreTokenCipher()),
         // The scheme that AndroidManifest.xml gives AppAuth's RedirectUriReceiverActivity.
-        redirectUri = Uri.parse("${context.packageName}:/oauth2redirect"),
+        redirectUri = "${context.packageName}:/oauth2redirect".toUri(),
     )
 
     /**
