@@ -119,6 +119,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 * **`master` is protected** by the "Protect master" ruleset: changes arrive
   only through pull requests whose four checks passed, and force pushes and
   deleting the branch are blocked.
+* **CI no longer depends on Maven Central**, which turned away the runner that
+  built #740 (`429 Too Many Requests`). It asks Google's copy of it first, and
+  Gradle now also gets the Android that Robolectric runs the unit tests on,
+  which every run used to download from Maven Central without a second try.
 * The database no longer deletes everything when a migration is missing or an
   older build is installed over it: the app stops at start instead. Only
   databases older than version 15 still start over, as before.

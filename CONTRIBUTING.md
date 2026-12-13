@@ -42,6 +42,18 @@ the focus, which an emulator doesn't promise, and a key press goes to the
 keyboard first while it's opening. For Back, call the activity's
 `onBackPressedDispatcher.onBackPressed()`, as `AudioNoteTest` does (#796).
 
+### Lint baseline
+
+Pre-existing lint findings (deprecated APIs, etc.) are recorded in
+`app/lint-baseline.xml`. Lint fails the build only on **new** issues. When you
+knowingly clear an existing one, regenerate the baseline:
+
+```bash
+./gradlew updateLintBaseline
+```
+
+Do not add new entries to the baseline to silence your own code.
+
 ### Signing in to a local AI Multi
 
 Debug builds connect to the AI Multi on the PC that runs the emulator,
@@ -60,18 +72,6 @@ Logging in there ends on "This site can't be reached", because the development
 server sends the browser to `localhost`. The login worked: go back to Multi and
 tap Connect to AI Multi again.
 
-### Lint baseline
-
-Pre-existing lint findings (deprecated APIs, etc.) are recorded in
-`app/lint-baseline.xml`. Lint fails the build only on **new** issues. When you
-knowingly clear an existing one, regenerate the baseline:
-
-```bash
-./gradlew updateLintBaseline
-```
-
-Do not add new entries to the baseline to silence your own code.
-
 ## Continuous integration
 
 [`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and
@@ -89,6 +89,13 @@ links the debug APK so you can install a pull request's build on a phone.
 Failed tests and lint errors also appear next to their line in the pull
 request. Reports and the APK are kept for 14 days. CI runs on GitHub's
 runners, which are free for a public repository, and never uses Vercel.
+
+On CI, libraries come from Google's copy of Maven Central first
+([`settings.gradle.kts`](settings.gradle.kts)), because Maven Central now and
+then turns GitHub's shared runners away (`429 Too Many Requests`). The Android
+that Robolectric runs the unit tests on comes the same way, as the
+`robolectricAndroid` dependency, so nothing in CI downloads from Maven Central
+around Gradle and its cache.
 
 A ruleset on `master`, "Protect master", accepts changes only through pull
 requests, blocks force pushes and deleting the branch, and lets a pull request

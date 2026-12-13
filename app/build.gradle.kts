@@ -78,6 +78,18 @@ tasks.withType<Test>().configureEach {
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
+// The Android that Robolectric runs the unit tests on. Robolectric would download it from Maven Central by itself, in
+// every CI run and without a second try. Gradle gets it like any other library, so CI's cache keeps it.
+val robolectricAndroid: Configuration by configurations.creating
+
+class RobolectricAndroid(@get:Classpath val jar: FileCollection) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("-Drobolectric.dependency.dir=${jar.singleFile.parent}")
+}
+
+tasks.withType<Test>().configureEach {
+    jvmArgumentProviders.add(RobolectricAndroid(robolectricAndroid))
+}
+
 kapt {
     arguments {
         // Room writes each database version's schema to app/schemas/. The files
@@ -122,6 +134,7 @@ dependencies {
     testImplementation("androidx.test:core:1.5.0")
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("org.robolectric:robolectric:4.11.1")
+    robolectricAndroid(libs.robolectric.android)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

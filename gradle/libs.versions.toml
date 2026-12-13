@@ -3,6 +3,9 @@ agp = "8.10.1"
 kotlin = "2.0.21"
 coreKtx = "1.16.0"
 junit = "4.13.2"
+# Goes with Robolectric's version and with the sdk in robolectric.properties. After changing either, the unit tests
+# fail and name the file that they look for.
+robolectricAndroid = "14-robolectric-10818077-i4"
 junitVersion = "1.2.1"
 espressoCore = "3.6.1"
 lifecycleRuntimeKtx = "2.9.0"
@@ -22,6 +25,7 @@ appauth = "0.11.1"
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric-android = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroid" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
