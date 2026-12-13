@@ -149,7 +149,9 @@ class NoteEditorDictationTest {
             composeRule.onNodeWithContentDescription("More options").performClick()
             composeRule.onNodeWithText("Trash").performClick()
             waitFor("Clear trash")
-            composeRule.onNodeWithText("Old list", substring = true).performClick()
+            val trashed = hasText("Old list", substring = true)
+            composeRule.waitUntilAtLeastOneExists(trashed, TIMEOUT_MS) // The trash opens before it has read its notes.
+            composeRule.onNode(trashed).performClick()
             composeRule.waitUntilAtLeastOneExists(hasText("Old list") and isNotEnabled(), TIMEOUT_MS)
             composeRule.onNodeWithText("Old list").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Speak to type").assertDoesNotExist()
@@ -187,9 +189,5 @@ class NoteEditorDictationTest {
         fun hear(event: SpeechEvent) {
             checkNotNull(session) { "Not listening" }.trySend(event)
         }
-    }
-
-    private companion object {
-        const val TIMEOUT_MS = 5_000L
     }
 }

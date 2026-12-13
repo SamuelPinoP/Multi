@@ -76,6 +76,9 @@ class NavigationTest {
     /** The notes list, with notes (its + button) or without them (the button in the middle). */
     private val notesList = hasContentDescription("New note") or hasText("New note")
     private val editor = hasText("Groceries") and hasSetTextAction()
+
+    /** The note in the notes list, which opens before it has read its notes. */
+    private val listed = hasText("Groceries") and !hasSetTextAction()
     private val goals = hasText("No goals yet")
     private val events = hasText("No events yet")
 
@@ -379,7 +382,8 @@ class NavigationTest {
         waitFor(editor)
         pressBack()
         waitFor(notesList)
-        composeRule.onNodeWithText("Groceries").assertIsDisplayed()
+        waitFor(listed)
+        composeRule.onNode(listed).assertIsDisplayed()
         pressBack()
         waitFor(home)
     }
@@ -427,7 +431,8 @@ class NavigationTest {
         assertEquals(1, runBlocking { notes.getNotes() }.size)
         pressBack()
         waitFor(notesList)
-        composeRule.onNodeWithText("Groceries").assertIsDisplayed()
+        waitFor(listed)
+        composeRule.onNode(listed).assertIsDisplayed()
     }
 
     @Test
@@ -439,9 +444,5 @@ class NavigationTest {
         pressBack()
         waitFor(home)
         composeRule.waitUntil(TIMEOUT_MS) { LastVisitedPreferences.getLastRoute(context) == "home" }
-    }
-
-    private companion object {
-        const val TIMEOUT_MS = 10_000L // Long, because CI's emulator draws whole screens without a GPU.
     }
 }
