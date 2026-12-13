@@ -136,7 +136,7 @@ jobs:
   emulator:
     name: Emulator tests (Android 15)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       # With the base branch, so the script below sees which tests changed.
       - uses: actions/checkout@v7
@@ -159,7 +159,7 @@ jobs:
       # A fresh Android 15 emulator (the app's target SDK) for every run, sized
       # like a phone. The tests in app/src/androidTest install the app and
       # open it, the way a person would. The ones that a pull request adds or
-      # changes run five times more, to catch a test that fails now and then.
+      # changes run six times more, to catch a test that fails now and then.
       - name: Run the instrumented tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

@@ -107,7 +107,7 @@ Every issue is a ticket someone else could pick up without asking questions.
 
 - JDK 21 and Android SDK 35 (see [CONTRIBUTING.md](CONTRIBUTING.md)). Android Studio ships a JDK 21 in its `jbr` folder: point `JAVA_HOME` at it if no other JDK 21 is installed.
 - On Windows the wrapper is `.\gradlew.bat`; elsewhere `./gradlew`.
-- CI runs `testDebugUnitTest`, `lintDebug`, `assembleDebug` and the emulator tests on every push and pull request ([CONTRIBUTING.md](CONTRIBUTING.md#continuous-integration)). Run the first three before you open or update a PR. On an emulator, run only the tests your change can affect, new ones included: CI runs all of them. Run the emulator tests you add or change five times in a row, as CI does on the PR: one that fails now and then also fails other people's PRs.
+- CI runs `testDebugUnitTest`, `lintDebug`, `assembleDebug` and the emulator tests on every push and pull request ([CONTRIBUTING.md](CONTRIBUTING.md#continuous-integration)). Run the first three before you open or update a PR. On an emulator, run only the tests your change can affect, new ones included: CI runs all of them. Run the emulator tests you add or change as CI does on the PR, once with the app's background work late and then five times in a row ([how](CONTRIBUTING.md#building--testing-from-the-command-line)): one that fails now and then also fails other people's PRs.
 
 ## End of a session
 
