@@ -50,7 +50,8 @@ private val editorTurns = Mutex()
  * A note can be open in two editors at once: the widget opens it over the
  * screen in front, also when that screen, or one below it, is an editor that
  * has it already (#799). So an editor that the person comes back to reads its
- * note again, and goes on from what was saved in the other one.
+ * note again, and goes on from what was saved in the other one. Until then it
+ * never saves over a newer note, whatever the keyboard still tells it.
  *
  * @param turns lets one editor at a time read or write, in the order they
  *   asked, so an editor reads its note again after the other one's last save.
@@ -108,6 +109,9 @@ class NoteEditorViewModel(
 
     /** Whether the person left the screen and hasn't come back: the note is read again then, so it isn't [ready] before. */
     private var away = false
+
+    /** Whether the person left since the note was last read, so another editor may have changed it. */
+    private var mayBeOld = false
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
@@ -169,6 +173,7 @@ class NoteEditorViewModel(
     fun saveOnLeave() {
         if (readOnly) return
         away = true
+        mayBeOld = true
         write { save() }
     }
 
@@ -237,28 +242,38 @@ class NoteEditorViewModel(
     private suspend fun open(id: Long) {
         val saved = repository.getNote(id)
         if (saved != null) take(saved) else noteId = 0L
-        _ready.value = !away
+        onRead()
     }
 
     /**
-     * Takes the note as another editor saved it, with the cursor and the scroll
-     * position where that one left them. If none changed it, this editor goes
-     * on as it was. If the note is gone, it closes.
+     * Reads the note again. If another editor changed it, what this one has is
+     * older and isn't saved. Once the person is back, it takes the note as the
+     * other one saved it, with the cursor and the scroll position where that
+     * one left them, or closes if the note is gone. If none changed it, this
+     * editor goes on as it was.
      */
     private suspend fun readAgain() {
         if (noteId != 0L) {
             val saved = repository.getNote(noteId)
-            if (saved == null) {
-                _closed.value = true
-                return
-            }
-            if (saved.header != lastSaved?.header || saved.content != lastSaved?.content) {
-                take(saved)
+            if (saved == null || saved.header != lastSaved?.header || saved.content != lastSaved?.content) {
                 dirty = false
+                if (away) return
+                if (saved == null) {
+                    _closed.value = true
+                    return
+                }
+                take(saved)
                 _revision.value++
             }
         }
-        _ready.value = !away
+        onRead()
+    }
+
+    /** The note was read, so it can be shown and changed. If the person left meanwhile, it is read again first. */
+    private fun onRead() {
+        if (away) return
+        mayBeOld = false
+        _ready.value = true
     }
 
     /** Goes on from the note as it is [saved]. */
@@ -289,6 +304,7 @@ class NoteEditorViewModel(
     }
 
     private suspend fun save() {
+        if (dirty && mayBeOld) readAgain() // Leaves nothing to save if another editor changed the note.
         if (!dirty || movedToTrash || (noteId != 0L && lastSaved == null)) return
         dirty = false
         val note = currentNote()

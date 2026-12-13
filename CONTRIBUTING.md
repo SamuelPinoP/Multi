@@ -46,8 +46,14 @@ A test also waits for what it sets off before it goes on. CI's emulator is
 slower than yours, so a test that doesn't wait passes on your PC and fails on
 CI now and then. `waitForIdle()` waits only for Compose, not for Android to
 hand a link to the app: in an app that is open, open links with
-`composeRule.openLink(…)`, which waits for that too. Before you open a pull
-request, run new and changed tests five times in a row, as CI does.
+`composeRule.openLink(…)`, which waits for that too. The keyboard also tells a
+text field things on its own, such as which word it underlines, and sometimes
+late. Before you open a pull request, run new and changed tests five times in a
+row, as CI does.
+
+When a test fails only now and then, find out what came late and let the test do
+that itself at the worst moment, so it fails every time. Then fix the cause.
+`NavigationTest` does this with the keyboard (#804).
 
 ### Lint baseline
 

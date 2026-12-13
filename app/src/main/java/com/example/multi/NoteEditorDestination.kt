@@ -202,8 +202,10 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
 
             fun onTextTyped(value: TextFieldValue) {
                 val formatted = value.text.capitalizeSentences()
+                // The keyboard also reports which word it underlines, even after the person left: that changes nothing.
+                val changed = formatted != textState.value.text || value.selection.start != textState.value.selection.start
                 textState.value = value.copy(text = formatted)
-                viewModel.onContentChange(formatted, value.selection.start)
+                if (changed) viewModel.onContentChange(formatted, value.selection.start)
             }
 
             if (canDictate) {

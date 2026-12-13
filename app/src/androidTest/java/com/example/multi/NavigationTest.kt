@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -319,16 +323,38 @@ class NavigationTest {
         waitFor(hasText("No notes yet"))
     }
 
-    /** The editor stays drawn while the app is in the background. Nothing writes notes there yet, so the test does. */
+    /** What a keyboard gets to talk to the text field that has the focus. */
+    private fun connectKeyboard(): InputConnection {
+        composeRule.waitForIdle()
+        val field = checkNotNull(activityInFront().currentFocus)
+        lateinit var connection: InputConnection
+        instrumentation.runOnMainSync { connection = checkNotNull(field.onCreateInputConnection(EditorInfo())) }
+        return connection
+    }
+
+    /**
+     * The editor stays drawn while the app is in the background. Nothing
+     * writes notes there yet, so the test does. A keyboard still tells the
+     * editor which word it underlines, sometimes late, so the test does that
+     * too, at the two worst moments.
+     */
     @Test
     fun aNoteThatChangesWhileItsEditorIsInTheBackground_isShownAsItIsNow() {
+        var onRead = {}
+        ServiceLocator.setNotesRepository(object : NotesRepository by notes {
+            override suspend fun getNote(id: Long): Note? = notes.getNote(id).also { onRead() }
+        })
         val note = runBlocking { notes.insert(Note(content = "Gamma", cursor = 5)) }
         val scenario = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Note(note)))
         type(" one")
         assertSaved("Gamma one")
+        val keyboard = connectKeyboard()
 
         scenario.moveToState(Lifecycle.State.CREATED)
         runBlocking { notes.update(checkNotNull(notes.getNote(note)).copy(content = "Gamma one two", cursor = 13)) }
+        instrumentation.runOnMainSync { keyboard.setComposingRegion(6, 9) }
+        // Once the editor has read the note again, and before it shows it.
+        onRead = { Handler(Looper.getMainLooper()).postAtFrontOfQueue { keyboard.setComposingRegion(0, 5) } }
         scenario.moveToState(Lifecycle.State.RESUMED)
         waitFor(hasText("Gamma one two") and hasSetTextAction())
         type(" three")

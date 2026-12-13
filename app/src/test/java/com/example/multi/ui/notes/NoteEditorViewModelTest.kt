@@ -544,6 +544,69 @@ class NoteEditorViewModelTest {
         assertEquals("Milk", repository.currentNotes.single().content)
     }
 
+    /** An editor that isn't covered still has its text fields, and the keyboard can report back to them late. */
+    @Test
+    fun whatTheKeyboardReportsAfterThePersonLeft_isNeverSavedOverANewerNote() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList)
+        val first = openEditor(repository, argsFor(bookList))
+        first.onContentChange("Dune.", 5)
+        advanceUntilIdle()
+        first.saveOnLeave()
+        val second = openEditor(repository, argsFor(bookList))
+        second.onContentChange("Dune. Emma.", 11)
+        advanceUntilIdle()
+
+        first.onContentChange("Dune.", 5) // Only the word it underlines changed.
+        advanceUntilIdle()
+        assertEquals("Dune. Emma.", repository.currentNotes.single().content)
+
+        first.onContentChange("Dune. It", 8)
+        first.onReturn() // The change isn't saved yet.
+        advanceUntilIdle()
+
+        assertEquals("Dune. Emma.", repository.currentNotes.single().content)
+        assertEquals("Dune. Emma.", first.content)
+    }
+
+    @Test
+    fun whatTheKeyboardReportsAfterThePersonLeft_isSaved_whenTheNoteIsStillTheSame() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList)
+        val viewModel = openEditor(repository, argsFor(bookList))
+        viewModel.saveOnLeave()
+
+        viewModel.onContentChange("Dune. Emma.", 11)
+        advanceUntilIdle()
+        viewModel.onContentChange("Dune. Emma. It", 14)
+        viewModel.onReturn()
+        advanceUntilIdle()
+
+        assertEquals("Dune. Emma. It", repository.currentNotes.single().content)
+        assertEquals("Dune. Emma. It", viewModel.content)
+    }
+
+    @Test
+    fun comingBackToTheApp_withANoteThatCannotBeRead_readsItBeforeTheNextSave() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList)
+        val first = openEditor(repository, argsFor(bookList))
+        first.saveOnLeave()
+        openEditor(repository, argsFor(bookList)).onContentChange("Dune. Emma.", 11)
+        advanceUntilIdle()
+        repository.failReads = true
+        first.onReturn()
+        advanceUntilIdle()
+        assertEquals("disk unreadable", first.errorMessage.value)
+        repository.failReads = false
+
+        first.onContentChange("Dune. It", 8)
+        advanceUntilIdle()
+
+        assertEquals("Dune. Emma.", repository.currentNotes.single().content)
+        assertEquals("Dune. Emma.", first.content)
+        first.onContentChange("Dune. Emma. It", 14)
+        advanceUntilIdle()
+        assertEquals("Dune. Emma. It", repository.currentNotes.single().content)
+    }
+
     @Test
     fun comingBackToANoteDeletedInAnotherEditor_closes_andLeavesItInTheTrash() = runTest(dispatcher) {
         val repository = repositoryWith(groceries)

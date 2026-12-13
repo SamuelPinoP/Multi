@@ -134,6 +134,11 @@ saved there, with its cursor and scroll position; if not, it goes on as it was;
 and if the note is gone, it closes. The editors share one queue for their reads
 and writes, so the note is read after the other editor's last save.
 
+The keyboard can still report to an editor that the user left, for example which
+word it underlines. A report that changes neither the text nor the cursor isn't
+saved. And from when the user leaves until the editor has read its note again,
+each save looks at the saved note first, and never replaces a newer one.
+
 ### Events
 
 Events follow the same pattern. `EventsRepository` (`RoomEventsRepository`

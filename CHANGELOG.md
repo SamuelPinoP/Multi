@@ -201,7 +201,8 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   was typed** (#799). The editor that had the note open already kept its older
   text and saved it over the newer one. An editor now reads its note again when
   you come back to it and goes on from the newest text, or closes if the note
-  was deleted meanwhile.
+  was deleted meanwhile. One that you left never saves over a newer note, also
+  when the keyboard still reports to it.
 * **CI no longer fails at random on the navigation tests.** Two emulator tests
   from #739 pressed Back before Android had handed the app the link they had
   just opened, which happens now and then on CI's slower emulator. Tests now
