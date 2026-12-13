@@ -37,11 +37,20 @@ class MainActivity : ComponentActivity() {
         setContent { MultiApp(start = start, links = links.receiveAsFlow()) }
     }
 
+    // With AI Multi, the app only talks when it is opened and when it is left with something to send, never on a timer.
+
     override fun onStart() {
         super.onStart()
-        // Only when the app opens, never on a timer, and nothing goes out while the last token still works (#740).
+        // Nothing goes out for this one while the last token still works (#740).
         val account = ServiceLocator.provideAiMultiAccount(this) ?: return
         lifecycleScope.launch { account.refresh() }
+        ServiceLocator.provideAiMultiSync(this)?.onOpen()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Turning the phone makes the activity again, and the person is still here.
+        if (!isChangingConfigurations) ServiceLocator.provideAiMultiSync(this)?.onLeave()
     }
 
     override fun onNewIntent(intent: Intent) {

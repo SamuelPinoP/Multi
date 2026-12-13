@@ -14,8 +14,8 @@ import kotlinx.coroutines.withContext
  *
  * Like [NotesRepository], it hides Room from the rest of the app: callers work
  * with [Event] and [TrashedEvent] and never see an entity or a DAO, so the
- * ViewModels can be tested against a fake and sync can later be added here
- * without touching the screens. Reminders are not its job: see [EventReminders].
+ * ViewModels can be tested against a fake, and sync (#741) works without the
+ * screens knowing about it. Reminders are not its job: see [EventReminders].
  */
 interface EventsRepository {
 
@@ -28,8 +28,12 @@ interface EventsRepository {
     /** Inserts [event] and returns its new ID. */
     suspend fun insert(event: Event): Long
 
-    /** Saves changes to an existing [event]. */
-    suspend fun update(event: Event)
+    /**
+     * Saves what the person changed: [event] is the event as they have it now,
+     * and [from] as they opened it. What they left alone stays as it is saved,
+     * which may be newer if sync changed it meanwhile.
+     */
+    suspend fun update(event: Event, from: Event)
 
     /** Deletes [event] for good, without going through the trash. */
     suspend fun delete(event: Event)
@@ -97,11 +101,13 @@ class RoomEventsRepository(
         eventDao.insert(event.toEntity(uuid = newUuid(), updatedAt = now()))
     }
 
-    override suspend fun update(event: Event): Unit = withContext(ioDispatcher) {
+    override suspend fun update(event: Event, from: Event): Unit = withContext(ioDispatcher) {
         // Read and written in one transaction, so an event that is deleted meanwhile stays deleted.
         database.withTransaction {
             val saved = eventDao.getEvent(event.id) ?: return@withTransaction
-            eventDao.update(event.toEntity(uuid = saved.uuid, updatedAt = now()))
+            val edited = event.rebased(from = from, onto = saved.toModel())
+            val updatedAt = if (edited.syncsAs(saved.toModel())) saved.updatedAt else now()
+            eventDao.update(edited.toEntity(uuid = saved.uuid, updatedAt = updatedAt))
         }
     }
 

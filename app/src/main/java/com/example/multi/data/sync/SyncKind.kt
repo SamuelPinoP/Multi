@@ -1,0 +1,124 @@
+package com.example.multi.data.sync
+
+import com.example.multi.data.noteTextKey
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+/**
+ * An item's fields by the names AI Multi's API gives them: a text, a set of
+ * IDs, or null for an empty one. A field the phone doesn't have is missing.
+ */
+internal typealias Fields = Map<String, Any?>
+
+internal fun Fields.text(field: String): String = this[field] as? String ?: ""
+
+internal fun Fields.textOrNull(field: String): String? = text(field).ifEmpty { null }
+
+@Suppress("UNCHECKED_CAST")
+internal fun Fields.ids(field: String): Set<String> = this[field] as? Set<String> ?: emptySet()
+
+/**
+ * The kinds of item that sync, in the order they are sent, so a task never
+ * arrives before its project and its labels.
+ *
+ * @property key the kind's name in AI Multi's API and in `sync_items`.
+ * @property groups the fields that can change on both sides. The fields of a
+ *   group change together, so a merge takes them all from the same side. The
+ *   first one tells whether the group changed.
+ * @property hasTrash whether a deleted one goes to the trash, from which it can come back.
+ */
+internal enum class SyncKind(val key: String, val hasTrash: Boolean, val groups: List<List<String>>) {
+    PROJECT("project", hasTrash = false, listOf(listOf(NAME), listOf(DESCRIPTION), listOf(COLOR), listOf(STATUS), listOf(PRIORITY))),
+    LABEL("label", hasTrash = false, listOf(listOf(NAME), listOf(COLOR))),
+    TASK(
+        "task", hasTrash = true,
+        listOf(
+            listOf(TITLE), listOf(DESCRIPTION), listOf(STATUS, COMPLETED_AT), listOf(PRIORITY), listOf(DUE_DATE),
+            listOf(PROJECT_ID), listOf(LABEL_IDS),
+        ),
+    ),
+    NOTE("note", hasTrash = true, listOf(listOf(TITLE), listOf(CONTENT))),
+    EVENT(
+        "event", hasTrash = true,
+        listOf(
+            listOf(TITLE), listOf(DESCRIPTION), listOf(LOCATION), listOf(DATE), listOf(START_TIME), listOf(END_DATE),
+            listOf(REPEATS),
+        ),
+    ),
+    ;
+
+    /**
+     * Whether two versions of an item have the same [group], to a person. AI
+     * Multi trims every text, and the note editor changes more ([noteTextKey]).
+     */
+    fun same(group: List<String>, one: Fields, other: Fields): Boolean =
+        comparable(group.first(), one) == comparable(group.first(), other)
+
+    private fun comparable(field: String, fields: Fields): Any? = when (val value = fields[field]) {
+        is String -> when {
+            this == NOTE -> noteTextKey(value)
+            field == COLOR -> value.trim().lowercase(Locale.ROOT)
+            else -> value.trim()
+        }.ifEmpty { null }
+        is Set<*> -> value.ifEmpty { null }
+        else -> value
+    }
+
+    companion object {
+        fun of(key: String): SyncKind? = entries.find { it.key == key }
+    }
+}
+
+internal const val NAME = "name"
+internal const val TITLE = "title"
+internal const val DESCRIPTION = "description"
+internal const val CONTENT = "content"
+internal const val COLOR = "color"
+internal const val STATUS = "status"
+internal const val PRIORITY = "priority"
+internal const val CREATED_AT = "createdAt"
+internal const val COMPLETED_AT = "completedAt"
+internal const val DUE_DATE = "dueDate"
+internal const val PROJECT_ID = "projectId"
+internal const val LABEL_IDS = "labelIds"
+internal const val LOCATION = "location"
+internal const val DATE = "date"
+
+/**
+ * The time an event starts at on AI Multi, its last day when that is another
+ * one, and how it repeats. The phone only reads them: its events don't have them.
+ */
+internal const val START_TIME = "startTime"
+internal const val END_DATE = "endDate"
+internal const val REPEATS = "repeats"
+
+/** An item as one side had it once, which `sync_items` keeps as JSON. */
+internal data class ItemCopy(val fields: Fields, val deleted: Boolean) {
+
+    fun toJson(): String = fields.toJson().put(DELETED, deleted).toString()
+
+    companion object {
+        /** No field has this name. */
+        private const val DELETED = "deleted"
+
+        fun of(json: String): ItemCopy {
+            val saved = JSONObject(json)
+            return ItemCopy(saved.toFields() - DELETED, saved.optBoolean(DELETED))
+        }
+    }
+}
+
+internal fun Fields.toJson(): JSONObject = JSONObject().also { json ->
+    forEach { (field, value) ->
+        json.put(field, if (value is Set<*>) JSONArray(value) else value ?: JSONObject.NULL)
+    }
+}
+
+internal fun JSONObject.toFields(): Fields = keys().asSequence().associateWith { field ->
+    when (val value = get(field)) {
+        JSONObject.NULL -> null
+        is JSONArray -> (0 until value.length()).mapTo(LinkedHashSet()) { value.getString(it) }
+        else -> value.toString()
+    }
+}

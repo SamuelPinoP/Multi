@@ -11,6 +11,7 @@ import com.example.multi.cleanLabelName
 import com.example.multi.cleanProjectName
 import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
+import com.example.multi.data.rebased
 import com.example.multi.labelNameKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -80,15 +81,21 @@ class FakeTasksRepository(
         return id
     }
 
-    override suspend fun update(task: Task) {
+    override suspend fun update(task: Task, from: Task) {
         write()
         tasks.value = tasks.value.map { saved ->
             if (saved.id != task.id) {
                 saved
             } else {
-                organized(task).copy(createdAt = saved.createdAt, completedAt = completedAt(saved, task.status))
+                val edited = organized(task.rebased(from = from, onto = saved))
+                edited.copy(createdAt = saved.createdAt, completedAt = completedAt(saved, edited.status))
             }
         }
+    }
+
+    /** What sync does (#741): changes the task with this [id], without waiting for anyone. */
+    fun sync(id: Long, change: Task.() -> Task) {
+        tasks.value = tasks.value.map { if (it.id == id) it.change() else it }
     }
 
     override suspend fun setStatus(id: Long, status: TaskStatus) {

@@ -190,9 +190,12 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
                 }
             }
 
+            // Sync changed the note and that isn't drawn yet: a letter typed into the old text would bring all of it back.
+            fun isOld() = revision != viewModel.revision.value
+
             // Typed and spoken words both go through these.
             fun onHeaderTyped(value: TextFieldValue) {
-                if (value.text.lines().size <= 3) {
+                if (value.text.lines().size <= 3 && !isOld()) {
                     val formatted = value.text.capitalizeSentences()
                     val changed = formatted != headerState.value.text
                     headerState.value = value.copy(text = formatted)
@@ -201,6 +204,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
             }
 
             fun onTextTyped(value: TextFieldValue) {
+                if (isOld()) return
                 val formatted = value.text.capitalizeSentences()
                 // The keyboard also reports which word it underlines, even after the person left: that changes nothing.
                 val changed = formatted != textState.value.text || value.selection.start != textState.value.selection.start

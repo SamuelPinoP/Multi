@@ -150,7 +150,7 @@ fun TasksScreen(
             EmptyState(
                 icon = Icons.Outlined.TaskAlt,
                 title = "No tasks yet",
-                subtitle = "Add what you need to do, with a due date and a priority. Everything stays on this phone.",
+                subtitle = "Add what you need to do, with a due date and a priority.",
                 actionLabel = "New task",
                 onAction = onNewTask,
                 modifier = Modifier.align(Alignment.Center),

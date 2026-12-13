@@ -32,11 +32,22 @@ interface NotesRepository {
     /** The note with this [id] as it is saved, or null if there is none. */
     suspend fun getNote(id: Long): Note?
 
+    /** Emits the note with this [id] as it is saved, or null while there is none, and re-emits on every change. */
+    fun observeNote(id: Long): Flow<Note?>
+
     /** Inserts [note] and returns the generated row id. */
     suspend fun insert(note: Note): Long
 
-    /** Persists edits to an existing [note]. An audio note keeps its recording whatever [note] says. */
-    suspend fun update(note: Note)
+    /**
+     * Saves what an editor changed: [note] is the note as the person has it
+     * now, and [from] is how the editor last read or saved it. If sync changed
+     * the note meanwhile, what the person left alone stays as sync saved it,
+     * and a text that both changed isn't lost: it becomes a note of its own.
+     * An audio note keeps its recording whatever [note] says.
+     *
+     * @return the note as it is saved now, or null if it is gone.
+     */
+    suspend fun update(note: Note, from: Note): Note?
 
     /** Saves that note [id] was opened at [time], which puts it first in the list. */
     suspend fun markOpened(id: Long, time: Long)
@@ -121,20 +132,28 @@ class RoomNotesRepository(
         noteDao.getNote(id)?.toModel()
     }
 
+    override fun observeNote(id: Long): Flow<Note?> = noteDao.observeNote(id).map { it?.toModel() }
+
     override suspend fun insert(note: Note): Long = withContext(ioDispatcher) {
         noteDao.insert(note.toEntity(uuid = newUuid(), updatedAt = now()))
     }
 
-    override suspend fun update(note: Note): Unit = withContext(ioDispatcher) {
+    override suspend fun update(note: Note, from: Note): Note? = withContext(ioDispatcher) {
         // Read and written in one transaction, so a note that is deleted meanwhile stays deleted.
         database.withTransaction {
-            val saved = noteDao.getNote(note.id) ?: return@withTransaction
-            noteDao.update(note.toEntity(uuid = saved.uuid, updatedAt = now(), audioFile = saved.audioFile))
+            val saved = noteDao.getNote(note.id) ?: return@withTransaction null
+            val time = now()
+            val edit = note.rebased(from = from, onto = saved.toModel())
+            val updatedAt = if (edit.note.syncsAs(saved.toModel())) saved.updatedAt else time
+            val entity = edit.note.toEntity(uuid = saved.uuid, updatedAt = updatedAt, audioFile = saved.audioFile)
+            noteDao.update(entity)
+            edit.lostText?.let { noteDao.insert(edit.note.conflictCopy(it, time).toEntity(uuid = newUuid(), updatedAt = time)) }
+            entity.toModel()
         }
     }
 
     override suspend fun markOpened(id: Long, time: Long): Unit = withContext(ioDispatcher) {
-        noteDao.touch(id, time, updatedAt = now())
+        noteDao.markOpened(id, time)
     }
 
     override suspend fun delete(note: Note): Unit = withContext(ioDispatcher) {

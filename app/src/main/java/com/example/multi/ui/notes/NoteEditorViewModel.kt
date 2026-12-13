@@ -5,11 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.multi.Note
 import com.example.multi.data.NotesRepository
 import com.example.multi.util.capitalizeSentences
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -53,6 +57,11 @@ private val editorTurns = Mutex()
  * note again, and goes on from what was saved in the other one. Until then it
  * never saves over a newer note, whatever the keyboard still tells it.
  *
+ * Sync with AI Multi can change the note while it is open too (#741). What it
+ * changed shows at once, and an edit saves only what the person changed since,
+ * so neither undoes the other. A text that both changed stays as it is on
+ * screen, and the other one is kept as a note of its own.
+ *
  * @param turns lets one editor at a time read or write, in the order they
  *   asked, so an editor reads its note again after the other one's last save.
  *   All the app's editors share one.
@@ -80,9 +89,14 @@ class NoteEditorViewModel(
     var audioFile: String? = null
         private set
 
+    private val savedId = MutableStateFlow(args.noteId)
+
     /** The note's ID once it is saved: 0 while it is new, and again after it was emptied and deleted. */
-    var noteId: Long = args.noteId
-        private set
+    var noteId: Long
+        get() = savedId.value
+        private set(id) {
+            savedId.value = id
+        }
 
     /** The title as typed. */
     var header: String = args.header
@@ -135,7 +149,7 @@ class NoteEditorViewModel(
 
     private val _revision = MutableStateFlow(0)
 
-    /** Goes up when the note turns out to have changed in another editor: its title, text, cursor and scroll are new. */
+    /** Goes up when the note turns out to have changed elsewhere: its title, text, cursor and scroll are new. */
     val revision: StateFlow<Int> = _revision.asStateFlow()
 
     init {
@@ -148,6 +162,7 @@ class NoteEditorViewModel(
                 if (lastSaved != null) repository.markOpened(noteId, lastOpened)
             }
             write { save() }
+            viewModelScope.launch { watch() }
         }
     }
 
@@ -255,7 +270,7 @@ class NoteEditorViewModel(
     private suspend fun readAgain() {
         if (noteId != 0L) {
             val saved = repository.getNote(noteId)
-            if (saved == null || saved.header != lastSaved?.header || saved.content != lastSaved?.content) {
+            if (saved == null || !isAsLastSaved(saved)) {
                 dirty = false
                 if (away) return
                 if (saved == null) {
@@ -267,6 +282,55 @@ class NoteEditorViewModel(
             }
         }
         onRead()
+    }
+
+    /** Shows what sync changes in the note while it is open. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun watch() {
+        savedId.flatMapLatest { id -> if (id == 0L) emptyFlow() else repository.observeNote(id) }
+            .catch { } // The next save says what is wrong.
+            .collect { saved ->
+                // This editor's own saves come by here as well.
+                if (_ready.value && !isAsLastSaved(saved)) write { showNews() }
+            }
+    }
+
+    /**
+     * Shows the note as it is saved now, or closes if it is gone. Something
+     * typed that isn't saved yet goes first: its save brings both together. An
+     * editor that the person left reads its note once they are back.
+     */
+    private suspend fun showNews() {
+        val before = lastSaved
+        if (away || dirty || noteId == 0L || before == null) return
+        val saved = repository.getNote(noteId)
+        if (saved == null) _closed.value = true else goOnFrom(saved, mine = before, from = before)
+    }
+
+    private fun isAsLastSaved(saved: Note?) = saved?.header == lastSaved?.header && saved?.content == lastSaved?.content
+
+    /**
+     * Goes on from the note as it is [saved] now, when this editor last saved
+     * [mine], on top of [from]. What isn't as in [mine] is sync's: it shows,
+     * unless something was typed since, before anyone could see it. Then the
+     * next save brings both together.
+     */
+    private fun goOnFrom(saved: Note, mine: Note, from: Note) {
+        val newHeader = saved.header != mine.header
+        val newContent = saved.content != mine.content
+        if (dirty) {
+            lastSaved = saved.copy(
+                header = if (newHeader) from.header else saved.header,
+                content = if (newContent) from.content else saved.content,
+            )
+            return
+        }
+        lastSaved = saved
+        if (!newHeader && !newContent) return
+        if (newHeader) header = saved.header
+        if (newContent) content = saved.content
+        cursor = cursor.coerceIn(0, content.length)
+        _revision.value++
     }
 
     /** The note was read, so it can be shown and changed. If the person left meanwhile, it is read again first. */
@@ -305,7 +369,8 @@ class NoteEditorViewModel(
 
     private suspend fun save() {
         if (dirty && mayBeOld) readAgain() // Leaves nothing to save if another editor changed the note.
-        if (!dirty || movedToTrash || (noteId != 0L && lastSaved == null)) return
+        val from = lastSaved
+        if (!dirty || movedToTrash || (noteId != 0L && from == null)) return
         dirty = false
         val note = currentNote()
         try {
@@ -319,8 +384,12 @@ class NoteEditorViewModel(
                     header = note.header.trim().capitalizeSentences(),
                     content = note.content.trim().capitalizeSentences(),
                 )
-                if (noteId == 0L) noteId = repository.insert(formatted) else repository.update(formatted)
-                lastSaved = formatted
+                if (noteId == 0L || from == null) {
+                    noteId = repository.insert(formatted)
+                    lastSaved = formatted
+                } else {
+                    goOnFrom(repository.update(formatted, from) ?: formatted, mine = formatted, from = from)
+                }
             }
         } catch (e: Exception) {
             dirty = true // Tried again with the next change, or when leaving.

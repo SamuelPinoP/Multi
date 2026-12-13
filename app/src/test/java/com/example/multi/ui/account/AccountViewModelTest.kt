@@ -3,7 +3,9 @@ package com.example.multi.ui.account
 import android.net.Uri
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AuthProblem
+import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
+import com.example.multi.testutil.FakeAiMultiSync
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +37,7 @@ class AccountViewModelTest {
     ).build()
     private val allowed = SignInResult.Allowed(AuthorizationResponse.Builder(request).setAuthorizationCode("code").build())
     private val account = FakeAiMultiAccount(request)
+    private val sync = FakeAiMultiSync()
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -45,14 +48,14 @@ class AccountViewModelTest {
     @Test
     fun openingThePage_asksAiMultiWhetherThePhoneIsStillConnected() {
         account.onServer = AccountStatus.Disconnected
-        val viewModel = AccountViewModel(account)
+        val viewModel = AccountViewModel(account, sync)
         assertEquals(listOf(true), account.refreshes)
         assertEquals(AccountStatus.Disconnected, viewModel.uiState.value.status)
     }
 
     @Test
     fun connecting_opensThePageOnce_andEndsConnected() {
-        val viewModel = AccountViewModel(account)
+        val viewModel = AccountViewModel(account, sync)
         viewModel.connect()
         assertEquals(request, viewModel.uiState.value.signInRequest)
         viewModel.signInPageOpened()
@@ -67,9 +70,26 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun connecting_startsTheFirstSync_andThePageSaysHowItGoes() {
+        val viewModel = AccountViewModel(account, sync)
+        viewModel.connect()
+        account.problem = AuthProblem.Unreachable
+        viewModel.signInPageClosed(allowed)
+        assertTrue("Not while it isn't connected", sync.asked.isEmpty())
+
+        account.problem = null
+        viewModel.signInPageClosed(allowed)
+        assertEquals(listOf("connect"), sync.asked)
+
+        val done = SyncStatus(syncedAt = 5_000L, waiting = true)
+        sync.status.value = done
+        assertEquals(done, viewModel.uiState.value.sync)
+    }
+
+    @Test
     fun aSecondTapWhileConnecting_doesNothing() {
         account.gate = CompletableDeferred()
-        val viewModel = AccountViewModel(account)
+        val viewModel = AccountViewModel(account, sync)
         viewModel.connect()
         viewModel.connect()
         assertEquals(1, account.started)
@@ -78,14 +98,14 @@ class AccountViewModelTest {
     @Test
     fun theAnswerCounts_whenAndroidEndedTheAppMeanwhile() {
         // A new ViewModel, which never asked for the page.
-        val viewModel = AccountViewModel(account)
+        val viewModel = AccountViewModel(account, sync)
         viewModel.signInPageClosed(allowed)
         assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
     }
 
     @Test
     fun whatWentWrong_isTold_andTheButtonWorksAgain() {
-        val viewModel = AccountViewModel(account)
+        val viewModel = AccountViewModel(account, sync)
         mapOf(
             AuthProblem.Unreachable to AccountNotice.Unreachable,
             AuthProblem.Off to AccountNotice.Off,
@@ -119,7 +139,7 @@ class AccountViewModelTest {
     @Test
     fun signingOut_saysWhenAiMultiCouldNotBeTold() {
         account.onServer = AccountStatus.Connected(canWrite = true)
-        val viewModel = AccountViewModel(account)
+        val viewModel = AccountViewModel(account, sync)
         viewModel.signOut()
         assertEquals(AccountStatus.SignedOut, viewModel.uiState.value.status)
         assertNull(viewModel.uiState.value.notice)

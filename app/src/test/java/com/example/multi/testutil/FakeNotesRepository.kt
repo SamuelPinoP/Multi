@@ -3,6 +3,8 @@ package com.example.multi.testutil
 import com.example.multi.Note
 import com.example.multi.TrashedNote
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.conflictCopy
+import com.example.multi.data.rebased
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +84,8 @@ class FakeNotesRepository(
         return notes.value.firstOrNull { it.id == id }
     }
 
+    override fun observeNote(id: Long): Flow<Note?> = notes.map { notes -> notes.firstOrNull { it.id == id } }
+
     override suspend fun insert(note: Note): Long {
         write()
         val id = nextId++
@@ -89,10 +93,20 @@ class FakeNotesRepository(
         return id
     }
 
-    override suspend fun update(note: Note) {
+    override suspend fun update(note: Note, from: Note): Note? {
         write()
-        // Like Room: an audio note keeps its recording whatever the copy says.
-        notes.value = notes.value.map { if (it.id == note.id) note.copy(audioFile = it.audioFile) else it }
+        val saved = notes.value.firstOrNull { it.id == note.id } ?: return null
+        // Like Room: an audio note keeps its recording whatever the copy says, and a text that lost becomes a note.
+        val edit = note.rebased(from = from, onto = saved)
+        val updated = edit.note.copy(audioFile = saved.audioFile)
+        val copy = edit.lostText?.let { updated.conflictCopy(it, now()).copy(id = nextId++) }
+        notes.value = notes.value.map { if (it.id == note.id) updated else it } + listOfNotNull(copy)
+        return updated
+    }
+
+    /** What sync does (#741): changes the note with this [id], without waiting for anyone. */
+    fun sync(id: Long, change: Note.() -> Note) {
+        notes.value = notes.value.map { if (it.id == id) it.change() else it }
     }
 
     override suspend fun markOpened(id: Long, time: Long) {

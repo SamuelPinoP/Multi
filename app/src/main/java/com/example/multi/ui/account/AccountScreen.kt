@@ -1,6 +1,8 @@
 package com.example.multi.ui.account
 
+import android.content.Context
 import android.content.res.Configuration
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,17 +27,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.sync.RefusedItem
+import com.example.multi.data.sync.SyncProblem
+import com.example.multi.data.sync.SyncStatus
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.theme.MultiTheme
 
-/** The AI Multi page: whether this phone is connected, and the button that changes it. */
+/** The AI Multi page: whether this phone is connected, the button that changes it, and how sync is going. */
 @Composable
 fun AccountScreen(
     state: AccountUiState,
@@ -65,6 +72,7 @@ fun AccountScreen(
                             },
                             style = MultiTheme.typography.body,
                         )
+                        SyncLines(state.sync)
                         OutlinedButton(
                             onClick = onSignOut,
                             enabled = !state.isBusy,
@@ -98,12 +106,69 @@ fun AccountScreen(
                 }
             }
         }
-        Text(
-            text = "Your notes, tasks, events and goals still stay on this phone. Syncing them comes later.",
-            style = MultiTheme.typography.secondary,
-            color = colors.muted,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+        if (status is AccountStatus.Connected && state.sync.refused.isNotEmpty()) RefusedCard(state.sync.refused)
+        WhatSyncs(status, state.sync)
+    }
+}
+
+/** What syncs and when, what doesn't yet, and what never does. */
+@Composable
+private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
+    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            status !is AccountStatus.Connected -> Hint(
+                "Once connected, your notes, tasks, labels, projects and one-day events are the same here and on AI Multi. " +
+                    "What is on this phone already stays only here for now."
+            )
+            sync.problem == SyncProblem.Unavailable -> Unit
+            status.canWrite ->
+                Hint("Notes, tasks, labels, projects and one-day events sync when you open Multi, and when you leave it after a change.")
+            else -> Hint(
+                "Notes, tasks, labels, projects and one-day events come from AI Multi when you open Multi. " +
+                    "What you change here stays on this phone."
+            )
+        }
+        if (status is AccountStatus.Connected && sync.waiting) Hint("What was on this phone before you connected isn't on AI Multi yet.")
+        Hint("Weekly goals, reminders, attachments, recordings and repeating events stay on this phone.")
+    }
+}
+
+@Composable
+private fun Hint(text: String) = Text(text, style = MultiTheme.typography.secondary, color = MultiTheme.colors.muted)
+
+/** When the phone last synced, and what is going on or went wrong since. Nothing before the first sync. */
+@Composable
+private fun SyncLines(sync: SyncStatus) {
+    val colors = MultiTheme.colors
+    val problem = sync.problem
+    val synced = sync.syncedAt?.let { syncedText(LocalContext.current, it) }
+    Column(
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (synced != null) Hint(synced)
+        when {
+            sync.running -> Hint("Syncing…")
+            problem == SyncProblem.Unavailable -> Hint(problem.text())
+            problem != null -> Text(problem.text(), style = MultiTheme.typography.secondary, color = colors.danger)
+        }
+    }
+}
+
+/** What AI Multi can't have as it is here, each with the reason. */
+@Composable
+private fun RefusedCard(refused: List<RefusedItem>) {
+    MultiCard {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Only on this phone", style = MultiTheme.typography.cardTitle, modifier = Modifier.semantics { heading() })
+            Text("These aren't on AI Multi as they are here. Once you change one, Multi sends it again.", style = MultiTheme.typography.body)
+            refused.forEach { item ->
+                Column {
+                    Text(item.title.ifBlank { "Untitled" }, style = MultiTheme.typography.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Hint(item.reason)
+                }
+            }
+        }
     }
 }
 
@@ -140,6 +205,22 @@ private fun AccountNotice.text(address: String) = when (this) {
     AccountNotice.Cancelled -> "Not connected: you closed AI Multi's page or tapped Cancel."
     AccountNotice.StillListed ->
         "Signed out here, but AI Multi couldn't be told. Also disconnect Multi on AI Multi, in Integrations › Connected apps."
+}
+
+/** "Synced today at 14:05", or with the day when that was another one, as the phone writes times and days. */
+private fun syncedText(context: Context, time: Long): String {
+    val hour = DateUtils.formatDateTime(context, time, DateUtils.FORMAT_SHOW_TIME)
+    if (DateUtils.isToday(time)) return "Synced today at $hour."
+    return "Synced on ${DateUtils.formatDateTime(context, time, DateUtils.FORMAT_SHOW_DATE)} at $hour."
+}
+
+private fun SyncProblem.text() = when (this) {
+    SyncProblem.Unavailable -> "This AI Multi doesn't sync with the app yet. Your work stays on this phone."
+    SyncProblem.Unreachable -> "Couldn't reach AI Multi. Your changes are safe here and sync when you open Multi again."
+    SyncProblem.Busy -> "AI Multi is busy. Your changes are safe here and sync when you open Multi again."
+    SyncProblem.Unauthorized -> "AI Multi didn't accept this phone's connection. Sign out and connect again."
+    SyncProblem.OtherAccount, SyncProblem.Expired, SyncProblem.Failed ->
+        "Something went wrong while syncing. Your changes are safe here, and Multi tries again when you open it."
 }
 
 @Preview(name = "Light", showBackground = true, backgroundColor = 0xFFF6F8F7)

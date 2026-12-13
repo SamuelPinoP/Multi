@@ -33,6 +33,9 @@ import com.example.multi.data.account.AuthServer
 import com.example.multi.data.account.EncryptedAccountStore
 import com.example.multi.data.account.KeystoreTokenCipher
 import com.example.multi.data.account.OAuthAiMultiAccount
+import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.RoomAiMultiSync
+import com.example.multi.data.sync.SyncServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,8 +49,8 @@ import kotlinx.coroutines.SupervisorJob
  * (see [setNotesRepository], [setEventsRepository], [setEventReminders],
  * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences],
  * [setTasksRepository], [setSpeechToText], [setAudioFiles],
- * [setAudioRecorder], [setAudioPlayer] and [setAiMultiAccount]) let instrumentation tests
- * substitute fakes.
+ * [setAudioRecorder], [setAudioPlayer], [setAiMultiAccount] and [setAiMultiSync])
+ * let instrumentation tests substitute fakes.
  */
 object ServiceLocator {
 
@@ -104,6 +107,12 @@ object ServiceLocator {
 
     @Volatile
     private var aiMultiAccountInstance: AiMultiAccount? = null
+
+    @Volatile
+    private var aiMultiSyncOverride: AiMultiSync? = null
+
+    @Volatile
+    private var aiMultiSyncInstance: AiMultiSync? = null
 
     fun provideNotesRepository(context: Context): NotesRepository {
         notesRepositoryOverride?.let { return it }
@@ -214,6 +223,24 @@ object ServiceLocator {
     )
 
     /**
+     * Sync with AI Multi (#741), one for the whole app, since it goes on when the person leaves the app.
+     * Null in a build without AI Multi's address.
+     */
+    fun provideAiMultiSync(context: Context): AiMultiSync? {
+        aiMultiSyncOverride?.let { return it }
+        val account = provideAiMultiAccount(context) ?: return null
+        return aiMultiSyncInstance ?: synchronized(this) {
+            aiMultiSyncInstance ?: RoomAiMultiSync(
+                database = EventDatabase.getInstance(context.applicationContext),
+                account = account,
+                server = SyncServer(BuildConfig.AI_MULTI_URL),
+                reminders = provideEventReminders(context),
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            ).also { aiMultiSyncInstance = it }
+        }
+    }
+
+    /**
      * Test hook: force a specific repository implementation. Set [setAudioFiles]
      * with it: the notes list deletes the recordings that its notes don't keep.
      */
@@ -272,6 +299,11 @@ object ServiceLocator {
         aiMultiAccountOverride = account
     }
 
+    /** Test hook: replace sync with AI Multi, for example with a fake. */
+    fun setAiMultiSync(sync: AiMultiSync?) {
+        aiMultiSyncOverride = sync
+    }
+
     /** Test hook: drop cached singletons so each test starts clean. */
     fun reset() {
         notesRepositoryOverride = null
@@ -292,5 +324,7 @@ object ServiceLocator {
         audioPlayerOverride = null
         aiMultiAccountOverride = null
         aiMultiAccountInstance = null
+        aiMultiSyncOverride = null
+        aiMultiSyncInstance = null
     }
 }

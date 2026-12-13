@@ -192,6 +192,39 @@ class OAuthAiMultiAccountTest {
     }
 
     @Test
+    fun theAccessToken_isRenewedWhenItExpired_orWhenAiMultiRejectsIt() = runBlocking {
+        assertNull("Nobody signed in", account.accessToken())
+        signIn()
+        val first = account.accessToken()
+        assertEquals(store.read()!!.accessToken, first)
+        assertEquals("It still works", first, account.accessToken())
+
+        oneHourLater()
+        val second = account.accessToken()
+        assertNotEquals(first, second)
+
+        val third = account.accessToken(rejected = second)
+        assertNotEquals(second, third)
+        assertEquals("It was renewed since that one", third, account.accessToken(rejected = second))
+        assertEquals("The sign-in's and two more", 3, server.requestsTo("/api/oauth/token").size)
+    }
+
+    @Test
+    fun anAccessTokenThatCantBeRenewed_isAProblem_andNoneOnceTheConnectionEnded() {
+        signIn()
+        oneHourLater()
+        server.broken["/api/oauth/token"] = 503 to ""
+        assertEquals(AuthProblem.Unreachable, problemOf { account.accessToken() })
+        assertEquals(AccountStatus.Connected(canWrite = true), account.status.value)
+
+        server.broken.clear()
+        server.disconnectApps()
+        assertNull(runBlocking { account.accessToken() })
+        assertEquals(AccountStatus.Disconnected, account.status.value)
+        assertNull(store.read())
+    }
+
+    @Test
     fun signingOut_deletesTheTokens_andTellsAiMulti() {
         signIn()
         assertEquals(1, server.connectedApps)

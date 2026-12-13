@@ -1,0 +1,99 @@
+package com.example.multi.testutil
+
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.net.URLDecoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/** A web server on this computer, for tests that go over real HTTP. It answers one request at a time. */
+abstract class LocalServer : AutoCloseable {
+
+    class Request(val method: String, val path: String, val headers: Map<String, String>, val body: String) {
+        val form: Map<String, String> get() = parameters(body)
+    }
+
+    private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    val origin = "http://127.0.0.1:${socket.localPort}"
+
+    /** Every request so far. */
+    val requests = CopyOnWriteArrayList<Request>()
+
+    /** False answers 404 to everything, as AI Multi does while its switch is off. */
+    @Volatile
+    var isOn = true
+
+    /** A status and a body to answer a path with, instead of the real answer. */
+    val broken = ConcurrentHashMap<String, Pair<Int, String>>()
+
+    /** Whether the next answer gets lost on its way, after the server did what it was asked. */
+    @Volatile
+    var losesNextAnswer = false
+
+    init {
+        thread(isDaemon = true) {
+            while (!socket.isClosed) {
+                val connection = try {
+                    socket.accept()
+                } catch (e: SocketException) {
+                    break
+                }
+                thread(isDaemon = true) { connection.use(::serve) }
+            }
+        }
+    }
+
+    override fun close() = socket.close()
+
+    fun requestsTo(path: String) = requests.filter { it.path == path }
+
+    /** A status and a body. */
+    protected abstract fun answer(request: Request): Pair<Int, String>
+
+    private fun serve(connection: Socket) {
+        val input = connection.getInputStream().buffered()
+        val (method, path) = (input.readLine() ?: return).split(" ")
+        val headers = generateSequence { input.readLine()?.ifEmpty { null } }
+            .associate { it.substringBefore(":").lowercase() to it.substringAfter(":").trim() }
+        val body = ByteArray(headers["content-length"]?.toInt() ?: 0)
+        var read = 0
+        while (read < body.size) read += input.read(body, read, body.size - read).also { check(it > 0) }
+        val request = Request(method, path, headers, body.decodeToString())
+        requests += request
+        val (status, answer) = synchronized(this) {
+            broken[path] ?: if (isOn) answer(request) else 404 to "<html>Not found</html>"
+        }
+        if (losesNextAnswer) {
+            losesNextAnswer = false
+            return
+        }
+        val bytes = answer.toByteArray()
+        connection.getOutputStream().run {
+            write("HTTP/1.1 $status Status\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            write(bytes)
+            flush()
+        }
+    }
+
+    private fun InputStream.readLine(): String? {
+        val line = StringBuilder()
+        while (true) {
+            when (val byte = read()) {
+                -1 -> return null
+                '\n'.code -> return line.toString().removeSuffix("\r")
+                else -> line.append(byte.toChar())
+            }
+        }
+    }
+
+    protected companion object {
+        fun parameters(query: String): Map<String, String> =
+            query.split("&").filter { it.isNotEmpty() }.associate {
+                URLDecoder.decode(it.substringBefore("="), "UTF-8") to URLDecoder.decode(it.substringAfter("="), "UTF-8")
+            }
+    }
+}

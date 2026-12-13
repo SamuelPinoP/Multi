@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -193,6 +194,18 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate21To22_addsEmptySyncTables_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 21).use { db -> insertRows(db, version21Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 22, true, EventDatabase.MIGRATION_21_22).use { db ->
+            assertRowsUnchanged(db, version21Rows)
+            for (table in listOf("sync_items", "sync_state")) {
+                assertEquals(table, emptyList<List<Any?>>(), db.query("SELECT * FROM $table").toRows())
+            }
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -227,6 +240,7 @@ class EventDatabaseMigrationTest {
                 assertTrue(database.taskDao().observeTasks().first().isEmpty())
                 assertTrue(database.labelDao().observeLabels().first().isEmpty())
                 assertTrue(database.projectDao().observeProjects().first().isEmpty())
+                assertNull(database.syncDao().getState())
             }
         } finally {
             database.close()
@@ -460,6 +474,15 @@ class EventDatabaseMigrationTest {
                 "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d17", "updatedAt" to 1_700_000_950_000L,
                 "deletedAt" to null, "purged" to 0L, "projectUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d15",
             ),
+        )
+
+    /** Version 21's rows: version 20's, with no recording, and an audio note with one. */
+    private val version21Rows = version20Rows.map { row -> if (row.table == "notes") row.with("audioFile" to null) else row } +
+        Row(
+            "notes", "id" to 10L, "header" to "", "content" to "Call the plumber on Monday.",
+            "created" to 1_700_001_000_000L, "lastOpened" to 1_700_001_000_000L, "scroll" to 0L, "cursor" to 0L,
+            "attachmentUri" to null, "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d18", "updatedAt" to 1_700_001_000_000L,
+            "deletedAt" to null, "purged" to 0L, "audioFile" to "3d2f6c1a-8b7e-4f5d-9a0b-1c2d3e4f5a6b.m4a",
         )
 
     private fun insertRows(db: SupportSQLiteDatabase, rows: List<Row>) {

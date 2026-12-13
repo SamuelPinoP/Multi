@@ -399,9 +399,9 @@ private fun EventsScreen(
             EventDialog(
                 initial = editingEvent,
                 onDismiss = { editingEventId = null },
-                onSave = { title, desc, date, addr ->
+                onSave = { opened, title, desc, date, addr ->
                     editingEventId = null
-                    onEdit(editingEvent, title, desc, date, addr)
+                    onEdit(opened, title, desc, date, addr)
                 },
                 onDelete = {
                     editingEventId = null

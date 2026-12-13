@@ -10,7 +10,7 @@ import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 
 /** An [AiMultiAccount] that does what the test says, with no server. */
-class FakeAiMultiAccount(private val request: AuthorizationRequest) : AiMultiAccount {
+class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : AiMultiAccount {
 
     override val address = "ai-multi.example"
     override val status = MutableStateFlow<AccountStatus?>(null)
@@ -26,6 +26,10 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest) : AiMultiAcc
 
     var canTellServer = true
 
+    /** The access token, and the one that takes its place once AI Multi rejects it. */
+    var accessToken: String? = "token"
+    var nextAccessToken: String? = null
+
     var started = 0
     val finished = mutableListOf<AuthorizationResponse>()
     val refreshes = mutableListOf<Boolean>()
@@ -34,7 +38,7 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest) : AiMultiAcc
         started++
         gate?.await()
         fail()
-        return request
+        return checkNotNull(request)
     }
 
     override suspend fun finishSignIn(response: AuthorizationResponse) {
@@ -46,6 +50,12 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest) : AiMultiAcc
     override suspend fun refresh(force: Boolean) {
         refreshes += force
         status.value = onServer
+    }
+
+    override suspend fun accessToken(rejected: String?): String? {
+        fail()
+        if (rejected != null && rejected == accessToken) accessToken = nextAccessToken
+        return accessToken.takeIf { status.value is AccountStatus.Connected }
     }
 
     override suspend fun signOut(): Boolean {

@@ -1,49 +1,23 @@
 package com.example.multi.testutil
 
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.SocketException
-import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Base64
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.concurrent.thread
 
 /**
  * AI Multi's OAuth server on this computer, for tests: the same addresses,
  * answers and checks as its `src/lib/mcp/oauth-server.ts`, over real HTTP.
  * [allow] stands for that button on its sign-in page.
  */
-class FakeAuthorizationServer : AutoCloseable {
-
-    class Request(val method: String, val path: String, val body: String) {
-        val form: Map<String, String> get() = parameters(body)
-    }
+class FakeAuthorizationServer : LocalServer() {
 
     private class Code(val clientId: String, val redirectUri: String, val challenge: String, val scope: String, var used: Boolean = false)
 
     private class Grant(val clientId: String, var refreshToken: String, val scope: String)
 
-    private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
-    val origin = "http://127.0.0.1:${socket.localPort}"
-
-    /** Every request so far. */
-    val requests = CopyOnWriteArrayList<Request>()
-
-    /** False answers 404 to everything, as AI Multi does while its switch is off. */
-    @Volatile
-    var isOn = true
-
     /** Who the metadata says it's from. */
     @Volatile
     var issuer = origin
-
-    /** A status and a body to answer a path with, instead of the real answer. */
-    val broken = ConcurrentHashMap<String, Pair<Int, String>>()
 
     private val clients = mutableMapOf<String, String>()
     private val codes = mutableMapOf<String, Code>()
@@ -51,23 +25,6 @@ class FakeAuthorizationServer : AutoCloseable {
     private var made = 0
 
     val connectedApps: Int @Synchronized get() = grants.size
-
-    init {
-        thread(isDaemon = true) {
-            while (!socket.isClosed) {
-                val connection = try {
-                    socket.accept()
-                } catch (e: SocketException) {
-                    break
-                }
-                thread(isDaemon = true) { connection.use(::serve) }
-            }
-        }
-    }
-
-    override fun close() = socket.close()
-
-    fun requestsTo(path: String) = requests.filter { it.path == path }
 
     /** The person clicks Allow on the page at [url]. Returns the address their browser goes back to. */
     @Synchronized
@@ -94,36 +51,8 @@ class FakeAuthorizationServer : AutoCloseable {
     @Synchronized
     fun expireCodes() = codes.clear()
 
-    private fun serve(connection: Socket) {
-        val reader = connection.getInputStream().bufferedReader()
-        val (method, path) = (reader.readLine() ?: return).split(" ")
-        val length = generateSequence { reader.readLine()?.ifEmpty { null } }
-            .firstOrNullAfterReadingAll { it.startsWith("Content-Length:", ignoreCase = true) }
-            ?.substringAfter(":")?.trim()?.toInt() ?: 0
-        val request = Request(method, path, reader.read(length))
-        requests += request
-        val (status, body) = synchronized(this) { answer(request) }
-        val bytes = body.toByteArray()
-        connection.getOutputStream().run {
-            write("HTTP/1.1 $status Status\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
-            write(bytes)
-            flush()
-        }
-    }
-
-    private fun Sequence<String>.firstOrNullAfterReadingAll(matches: (String) -> Boolean) = toList().firstOrNull(matches)
-
-    private fun BufferedReader.read(length: Int): String {
-        val characters = CharArray(length)
-        var read = 0
-        while (read < length) read += read(characters, read, length - read).also { check(it > 0) }
-        return String(characters)
-    }
-
-    private fun answer(request: Request): Pair<Int, String> {
-        broken[request.path]?.let { return it }
-        if (!isOn) return 404 to "<html>Not found</html>"
-        return when ("${request.method} ${request.path}") {
+    override fun answer(request: Request): Pair<Int, String> =
+        when ("${request.method} ${request.path}") {
             "GET /.well-known/oauth-authorization-server" -> 200 to JSONObject()
                 .put("issuer", issuer)
                 .put("authorization_endpoint", "$origin/oauth/authorize")
@@ -139,7 +68,6 @@ class FakeAuthorizationServer : AutoCloseable {
             }
             else -> 404 to "<html>Not found</html>"
         }
-    }
 
     private fun register(app: JSONObject): Pair<Int, String> {
         if (app.optString("token_endpoint_auth_method") != "none") return refuse("invalid_client_metadata")
@@ -188,11 +116,4 @@ class FakeAuthorizationServer : AutoCloseable {
 
     private fun challenge(verifier: String) = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
-
-    private companion object {
-        fun parameters(query: String): Map<String, String> =
-            query.split("&").filter { it.isNotEmpty() }.associate {
-                URLDecoder.decode(it.substringBefore("="), "UTF-8") to URLDecoder.decode(it.substringAfter("="), "UTF-8")
-            }
-    }
 }

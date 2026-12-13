@@ -1,0 +1,30 @@
+package com.example.multi.testutil
+
+import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.SyncStatus
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** Sync for tests: it only notes what asked for one. */
+class FakeAiMultiSync : AiMultiSync {
+
+    override val status = MutableStateFlow(SyncStatus())
+
+    /** What asked for a sync, in order: "open", "leave", "connect" or "sync". */
+    val asked = mutableListOf<String>()
+
+    override fun onOpen() {
+        asked += "open"
+    }
+
+    override fun onLeave() {
+        asked += "leave"
+    }
+
+    override fun onConnect() {
+        asked += "connect"
+    }
+
+    override suspend fun sync() {
+        asked += "sync"
+    }
+}

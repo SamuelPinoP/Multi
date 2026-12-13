@@ -183,26 +183,72 @@ class RoomNotesRepositoryTest {
 
     @Test
     fun update_savesTheEdits_withTheCursorAndScrollPositions() = runBlocking {
-        val id = repository.insert(Note(header = "draft", content = "a", created = 1, lastOpened = 1))
+        val draft = Note(header = "draft", content = "a", created = 1, lastOpened = 1)
+        val id = repository.insert(draft)
         val edited = Note(
             id = id, header = "Final", content = "Done.", created = 1, lastOpened = 2,
             scroll = 120, cursor = 4, attachmentUri = "content://docs/1",
         )
 
-        repository.update(edited)
+        assertEquals(edited, repository.update(edited, from = draft))
 
         assertEquals(listOf(edited), repository.getNotes())
     }
 
     @Test
+    fun update_keepsWhatSyncSavedMeanwhile_whereThePersonChangedNothing() = runBlocking {
+        val id = repository.insert(Note(header = "List", content = "milk. eggs", created = 1, lastOpened = 1))
+        val opened = repository.getNote(id)!!
+        repository.update(opened.copy(content = "milk. eggs. bread"), from = opened) // As sync writes it.
+
+        // The editor starts sentences with a capital, which isn't a change the person made.
+        val saved = repository.update(opened.copy(header = "Groceries", content = "Milk. Eggs", cursor = 3), from = opened)!!
+
+        assertEquals("Groceries" to "milk. eggs. bread", saved.header to saved.content)
+        assertEquals(3, saved.cursor)
+        assertEquals(listOf(saved), repository.getNotes())
+    }
+
+    @Test
+    fun update_ofATextThatSyncChangedToo_keepsTheOtherOneAsANoteOfItsOwn_rightUnderIt() = runBlocking {
+        val id = repository.insert(Note(header = "List", content = "Milk.", created = 1, lastOpened = 100))
+        repository.insert(Note(header = "Older", content = "x", created = 1, lastOpened = 90))
+        val opened = repository.getNote(id)!!
+        repository.update(opened.copy(content = "Milk. From AI Multi."), from = opened)
+
+        val saved = repository.update(opened.copy(content = "Milk. From the editor."), from = opened)!!
+
+        assertEquals(
+            listOf("List" to "Milk. From the editor.", "List (conflict copy)" to "Milk. From AI Multi.", "Older" to "x"),
+            repository.getNotes().map { it.header to it.content },
+        )
+
+        // Nothing of the other text is lost here: it's all in the new one.
+        repository.update(saved.copy(content = "Milk. From the editor. Eggs."), from = saved)
+        repository.update(saved.copy(content = "Milk. From the editor. Eggs. Bread."), from = saved)
+        assertEquals(3, repository.getNotes().size)
+    }
+
+    @Test
+    fun observeNote_emitsTheNoteAsItIsSaved_andNullOnceItIsDeleted() = runBlocking {
+        val id = repository.insert(Note(header = "List", content = "Milk.", created = 1, lastOpened = 1))
+        assertEquals("Milk.", repository.observeNote(id).first()!!.content)
+
+        repository.moveToTrash(repository.getNotes())
+
+        assertNull(repository.observeNote(id).first())
+    }
+
+    @Test
     fun update_andMarkOpened_leaveANoteInTheTrashAsItIs() = runBlocking {
         val id = repository.insert(Note(header = "trashed", content = "x", created = 1, lastOpened = 1))
-        repository.moveToTrash(listOf(repository.getNotes().single()))
+        val opened = repository.getNotes().single()
+        repository.moveToTrash(listOf(opened))
         val inTrash = trash()
         clock = 2_000_000L
 
         // As an editor that is still open on the note saves it.
-        repository.update(Note(id = id, header = "trashed", content = "edited", created = 1, lastOpened = 1))
+        assertNull(repository.update(opened.copy(content = "edited"), from = opened))
         repository.markOpened(id, time = 5)
 
         assertEquals(inTrash, trash())
@@ -353,18 +399,21 @@ class RoomNotesRepositoryTest {
     }
 
     @Test
-    fun update_andMarkOpened_keepTheUuid_andSetUpdatedAt() = runBlocking {
+    fun update_keepsTheUuid_andSetsUpdatedAt_butOpeningANoteOrReadingOnIsNoChange() = runBlocking {
         val id = repository.insert(Note(header = "draft", content = "a", created = 1, lastOpened = 1))
         val uuid = saved(id).uuid
 
         clock = 2_000_000L
         // As the editor saves a note: a new Note with only the saved one's ID.
-        repository.update(Note(id = id, header = "Final", content = "Done.", created = 1, lastOpened = 1))
+        repository.update(Note(id = id, header = "Final", content = "Done.", created = 1, lastOpened = 1), from = repository.getNote(id)!!)
         assertEquals(uuid to 2_000_000L, saved(id).let { it.uuid to it.updatedAt })
 
+        // Sync keeps the later of two changes (#741), and these stay on the phone.
         clock = 3_000_000L
         repository.markOpened(id, time = 5)
-        assertEquals(uuid to 3_000_000L, saved(id).let { it.uuid to it.updatedAt })
+        val opened = repository.getNote(id)!!
+        repository.update(opened.copy(cursor = 4, scroll = 20), from = opened)
+        assertEquals(listOf(uuid, 2_000_000L, 5L, 4, 20), saved(id).let { listOf(it.uuid, it.updatedAt, it.lastOpened, it.cursor, it.scroll) })
     }
 
     @Test
@@ -419,7 +468,7 @@ class RoomNotesRepositoryTest {
         assertEquals(recording, repository.getNote(id)!!.audioFile)
 
         // Copies of the note that don't have the recording, as an editor opened without it saves them.
-        repository.update(Note(id = id, header = "Memo", content = "Edited", created = 1, lastOpened = 1))
+        repository.update(Note(id = id, header = "Memo", content = "Edited", created = 1, lastOpened = 1), from = repository.getNote(id)!!)
         assertEquals("Edited" to recording, repository.getNote(id)!!.let { it.content to it.audioFile })
         repository.moveToTrash(listOf(Note(id = id, header = "Memo", content = "Edited", created = 1, lastOpened = 1)))
         assertEquals(recording, trash().single().audioFile)

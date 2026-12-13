@@ -103,7 +103,8 @@ class RoomTasksRepositoryTest {
             Task(
                 id = id, title = "Pay the gas bill", description = "", status = TaskStatus.TODO,
                 priority = TaskPriority.LOW, dueDate = null, createdAt = 7,
-            )
+            ),
+            from = bills,
         )
 
         assertEquals(
@@ -112,6 +113,24 @@ class RoomTasksRepositoryTest {
         )
         assertEquals(uuid, saved(id)["uuid"])
         assertEquals(2_000_000L, saved(id)["updatedAt"])
+    }
+
+    @Test
+    fun update_keepsWhatSyncSavedMeanwhile_whereThePersonChangedNothing() = runBlocking {
+        val id = repository.insert(bills)
+        val opened = repository.getTask(id)!!
+        clock = 2_000_000L
+        // As sync writes it: done on AI Multi, with another title.
+        repository.update(opened.copy(title = "From AI Multi", status = TaskStatus.DONE), from = opened)
+        clock = 3_000_000L
+
+        repository.update(opened.copy(description = "Edited", priority = TaskPriority.LOW), from = opened)
+
+        val saved = repository.getTask(id)!!
+        assertEquals("From AI Multi" to "Edited", saved.title to saved.description)
+        assertEquals(TaskStatus.DONE to TaskPriority.LOW, saved.status to saved.priority)
+        assertEquals("It was done when AI Multi said so", 2_000_000L, saved.completedAt)
+        assertEquals(opened.dueDate, saved.dueDate)
     }
 
     @Test
@@ -127,7 +146,7 @@ class RoomTasksRepositoryTest {
         // Done again, or edited while done: it was still completed when it was first done.
         clock = 3_000_000L
         repository.setStatus(id, TaskStatus.DONE)
-        repository.update(repository.getTask(id)!!.copy(title = "Paid the electricity bill"))
+        repository.update(repository.getTask(id)!!.copy(title = "Paid the electricity bill"), from = bills)
 
         assertEquals(2_000_000L, repository.getTask(id)!!.completedAt)
         assertEquals(3_000_000L, saved(id)["updatedAt"])
@@ -140,7 +159,7 @@ class RoomTasksRepositoryTest {
         clock = 2_000_000L
 
         repository.setStatus(fromList, TaskStatus.TODO)
-        repository.update(repository.getTask(fromEditor)!!.copy(status = TaskStatus.IN_PROGRESS))
+        repository.getTask(fromEditor)!!.let { repository.update(it.copy(status = TaskStatus.IN_PROGRESS), from = it) }
 
         assertEquals(TaskStatus.TODO to null, repository.getTask(fromList)!!.let { it.status to it.completedAt })
         assertEquals(TaskStatus.IN_PROGRESS to null, repository.getTask(fromEditor)!!.let { it.status to it.completedAt })
@@ -151,7 +170,7 @@ class RoomTasksRepositoryTest {
         val id = repository.insert(bills)
         clock = 2_000_000L
 
-        repository.update(bills.copy(id = id, status = TaskStatus.DONE))
+        repository.update(bills.copy(id = id, status = TaskStatus.DONE), from = bills)
 
         assertEquals(2_000_000L, repository.getTask(id)!!.completedAt)
     }
@@ -183,7 +202,7 @@ class RoomTasksRepositoryTest {
         clock = 3_000_000L
 
         // As an editor or a row tap that was still open when the task went to the trash.
-        repository.update(bills.copy(id = id, title = "Edited"))
+        repository.update(bills.copy(id = id, title = "Edited"), from = bills)
         repository.setStatus(id, TaskStatus.DONE)
         repository.moveToTrash(id)
 
@@ -243,7 +262,7 @@ class RoomTasksRepositoryTest {
         clock += day
 
         repository.restore(id)
-        repository.update(bills.copy(id = id))
+        repository.update(bills.copy(id = id), from = bills)
         repository.setStatus(id, TaskStatus.DONE)
         repository.purgeExpiredTrash()
 

@@ -495,9 +495,9 @@ private fun KizCalendarScreen(
             EventDialog(
                 initial = event,
                 onDismiss = { editingEventId = null },
-                onSave = { title, desc, date, addr ->
+                onSave = { opened, title, desc, date, addr ->
                     editingEventId = null
-                    onEdit(event, title, desc, date, addr)
+                    onEdit(opened, title, desc, date, addr)
                 },
                 onDelete = {
                     editingEventId = null

@@ -109,7 +109,7 @@ fun ProjectsScreen(
             EmptyState(
                 icon = Icons.Outlined.Folder,
                 title = "No projects yet",
-                subtitle = "A project gathers the tasks of one goal, like a move or a trip. Everything stays on this phone.",
+                subtitle = "A project gathers the tasks of one goal, like a move or a trip.",
                 actionLabel = "New project",
                 onAction = onNewProject,
                 modifier = Modifier.align(Alignment.Center),
