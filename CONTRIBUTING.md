@@ -42,6 +42,32 @@ the focus, which an emulator doesn't promise, and a key press goes to the
 keyboard first while it's opening. For Back, call the activity's
 `onBackPressedDispatcher.onBackPressed()`, as `AudioNoteTest` does (#796).
 
+A test also waits for what it sets off before it goes on. CI's emulator is
+slower than yours, so a test that doesn't wait passes on your PC and fails on
+CI now and then. `waitForIdle()` waits only for Compose:
+
+- A screen opens before it has read the database or a file, so wait for the note
+  itself, not only for the screen it's on.
+- Android hands a link to an app that is open a moment later: open links with
+  `composeRule.openLink(…)`, which waits for that.
+- The keyboard tells a text field things on its own, such as which word it
+  underlines, and sometimes late.
+
+Before you open a pull request, run new and changed tests as CI does: once with
+[`SlowBackgroundWork`](app/src/androidTest/java/com/example/multi/SlowBackgroundWork.kt),
+which makes the database and the files late, so a test that doesn't wait for
+them fails every time, and then five times in a row without it:
+
+```bash
+./gradlew connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.multi.NavigationTest \
+  -Pandroid.testInstrumentationRunnerArguments.listener=com.example.multi.SlowBackgroundWork
+```
+
+When a test still fails only now and then, find out what came late and let the
+test do that itself at the worst moment, so it fails every time. Then fix the
+cause. `NavigationTest` does this with the keyboard (#804).
+
 ### Lint baseline
 
 Pre-existing lint findings (deprecated APIs, etc.) are recorded in
@@ -82,7 +108,7 @@ every push to `master`. Each one shows up on its own on the pull request:
 | **Unit tests** | `testDebugUnitTest` | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was |
 | **Android Lint** | `lintDebug` | lint finds an error that isn't in the baseline |
 | **Build debug APK** | `assembleDebug` | the app doesn't build, or the database changed without its exported schema in `app/schemas/` (see [Room schema changes](#room-schema-changes)) |
-| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` on a fresh emulator | an instrumented test fails, for example because the app crashes at start |
+| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` on a fresh emulator. The test classes that a pull request adds or changes run first, once with the app's background work late and then five times ([`ci_emulator_tests.sh`](.github/scripts/ci_emulator_tests.sh)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs |
 
 Each run's summary page lists the test results and any new lint findings, and
 links the debug APK so you can install a pull request's build on a phone.

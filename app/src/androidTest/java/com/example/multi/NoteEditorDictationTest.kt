@@ -3,12 +3,14 @@ package com.example.multi
 import android.Manifest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -117,6 +119,26 @@ class NoteEditorDictationTest {
         }
     }
 
+    /** The widget opens the note again before the recognizer has said what it heard in the first editor (#799). */
+    @Test
+    fun theWordsGoInAfterWhatWasTypedInAnotherEditorOfTheNote() {
+        openNewNote().use { scenario ->
+            composeRule.onAllNodes(hasSetTextAction())[1].performTextInput("Buy milk.")
+            composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNotes() }.isNotEmpty() }
+            val note = runBlocking { notes.getNotes() }.single().id
+            speak()
+            speech.hear(SpeechEvent.Ready)
+
+            composeRule.openLink(Screen.Note(note))
+            speech.hear(SpeechEvent.Final("call Ana"))
+            waitFor("Buy milk.")
+            composeRule.onAllNodes(hasSetTextAction())[1].performTextInput(" Buy eggs.")
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+            waitFor("Buy milk. Buy eggs. Call Ana")
+        }
+    }
+
     @Test
     fun aNoteInTheTrash_hasNoMicrophone() {
         runBlocking {
@@ -127,7 +149,9 @@ class NoteEditorDictationTest {
             composeRule.onNodeWithContentDescription("More options").performClick()
             composeRule.onNodeWithText("Trash").performClick()
             waitFor("Clear trash")
-            composeRule.onNodeWithText("Old list", substring = true).performClick()
+            val trashed = hasText("Old list", substring = true)
+            composeRule.waitUntilAtLeastOneExists(trashed, TIMEOUT_MS) // The trash opens before it has read its notes.
+            composeRule.onNode(trashed).performClick()
             composeRule.waitUntilAtLeastOneExists(hasText("Old list") and isNotEnabled(), TIMEOUT_MS)
             composeRule.onNodeWithText("Old list").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Speak to type").assertDoesNotExist()
@@ -165,9 +189,5 @@ class NoteEditorDictationTest {
         fun hear(event: SpeechEvent) {
             checkNotNull(session) { "Not listening" }.trySend(event)
         }
-    }
-
-    private companion object {
-        const val TIMEOUT_MS = 5_000L
     }
 }

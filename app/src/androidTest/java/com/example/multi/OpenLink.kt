@@ -11,7 +11,12 @@ import org.junit.Assert.assertTrue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-private const val TIMEOUT_MS = 10_000L
+/**
+ * How long a test waits for something before it fails. A wait ends as soon as
+ * that is there, so this is far longer than it should take: CI's emulator draws
+ * whole screens without a GPU, and [SlowBackgroundWork] slows the app on purpose.
+ */
+internal const val TIMEOUT_MS = 20_000L
 
 /**
  * Opens a link as the widget and the notifications do while the app is open,
