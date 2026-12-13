@@ -30,6 +30,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 * **Emulator tests in CI.** Every pull request installs the app on a fresh
   Android 15 emulator and runs the instrumented tests, starting with
   `AppLaunchTest`: a fresh install opens on the home screen.
+* **Sign in to AI Multi** (#740). The cloud on the home screen opens a page that
+  connects the phone to the person's AI Multi account, on AI Multi's own sign-in
+  page, so Multi never sees the password. It shows whether the phone may change
+  their work or only see it, signs out, and says when AI Multi ended the
+  connection. Nothing on the phone is sent yet: syncing is #741. Debug builds
+  connect to a local AI Multi, and release builds don't offer it until they
+  have an address. Adds AppAuth and the internet permission.
 * **Tasks** (#734), shaped like AI Multi's and kept on the phone, ready for
   sync: a title, a description, a due date, a priority (Urgent, High, Medium,
   Low or none) and a status (To do, In progress or Done). The home screen's new
@@ -112,6 +119,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 * **`master` is protected** by the "Protect master" ruleset: changes arrive
   only through pull requests whose four checks passed, and force pushes and
   deleting the branch are blocked.
+* **CI no longer depends on Maven Central**, which turned away the runner that
+  built #740 (`429 Too Many Requests`). It asks Google's copy of it first, and
+  Gradle now also gets the Android that Robolectric runs the unit tests on,
+  which every run used to download from Maven Central without a second try.
 * The database no longer deletes everything when a migration is missing or an
   older build is installed over it: the app stops at start instead. Only
   databases older than version 15 still start over, as before.

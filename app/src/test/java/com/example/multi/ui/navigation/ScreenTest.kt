@@ -40,7 +40,7 @@ class ScreenTest {
     fun everyScreenWithoutArguments_opens() {
         listOf(
             Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.AudioNote, Screen.Projects, Screen.EventTrash,
-            Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.GoalsCalendar, Screen.Record,
+            Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.GoalsCalendar, Screen.Record, Screen.Account,
             Screen.Tasks(), Screen.Events(), Screen.WeeklyGoals(), Screen.NewNote(),
         ).forEach(::assertOpens)
     }

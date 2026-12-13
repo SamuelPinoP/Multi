@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug builds sign in to a local AI Multi over http (#740). Release builds only use https. -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+
+</manifest>

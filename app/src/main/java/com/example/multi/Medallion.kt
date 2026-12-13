@@ -21,6 +21,9 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Note
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -672,6 +675,7 @@ fun MedallionScreen(
     lastOpenedNote: suspend () -> Note?,
     onOpen: (Screen) -> Unit,
     dictation: Dictation? = null,
+    offersAccount: Boolean = false,
 ) {
     val context = LocalContext.current
     Surface(
@@ -704,6 +708,19 @@ fun MedallionScreen(
                     }
                 }
                 // On top of the medallion.
+                if (offersAccount) {
+                    MultiTheme(darkTheme = ThemePreferences.isDarkTheme(context)) {
+                        // Until the menu's Settings (#758) has it.
+                        IconButton(
+                            onClick = { onOpen(Screen.Account) },
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp),
+                        ) {
+                            Icon(Icons.Outlined.Cloud, contentDescription = "AI Multi account", tint = MultiTheme.colors.muted)
+                        }
+                    }
+                }
                 if (dictation != null) {
                     MultiTheme(darkTheme = ThemePreferences.isDarkTheme(context)) {
                         // Say "Create an event on Saturday", and its editor opens filled in (#738).

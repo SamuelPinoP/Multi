@@ -26,8 +26,8 @@ Each fact has one home: rules here, guides in the docs below, plans and decision
 
 AI Multi runs on Vercel's Hobby plan, which allows 4 hours of function CPU in any 30 days. On 2026-12-05 it had used 3 h 16 min, and going over takes the live demo offline.
 
-- Phase 1, the current work, uses no Vercel at all: everything runs on the phone.
-- Phase 2, connecting to AI Multi, starts only when the owner says so.
+- Phase 1 uses no Vercel at all: everything runs on the phone.
+- Phase 2, connecting to AI Multi, is open: the owner gave the go on 2026-12-12. It may raise AI Multi's Vercel usage a little, and each issue estimates by how much.
 - Never test against AI Multi's production site or its Vercel previews, and never sign in or create data there. Run AI Multi on your PC instead; the Android emulator reaches the PC's `127.0.0.1` at `10.0.2.2`.
 - The app never checks the server on a timer. It syncs when it opens and when a Firebase Cloud Messaging push says something changed, and it asks only for what changed since its last sync.
 - Server work for the app (its API, sign-in and push) is opened as issues in AI Multi's repository, following its AGENTS.md, and built in AI Multi's own sessions, not here.

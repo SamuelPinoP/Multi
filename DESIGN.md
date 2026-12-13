@@ -13,7 +13,7 @@ This file is the spec.
 - **One product on two screens.** Things have the same words, colors and places as on AI Multi, so Phase 2's sync maps one to one.
 - **One accent.** Teal marks what you can act on and what is selected. Red, amber and green carry meaning (overdue, soon, done) and are never decoration. The medallion's element colors are not kept.
 - **Nothing is lost.** The app reopens where you left it, and every box keeps what you typed (see [Rules](#rules)).
-- **Everything stays on the phone** in Phase 1. Nothing talks to AI Multi until Phase 2 ([#766](https://github.com/SamuelPinoP/Multi/issues/766)).
+- **Everything stays on the phone** in Phase 1. In Phase 2 a person can sign in to AI Multi ([#740](https://github.com/SamuelPinoP/Multi/issues/740)), which sends nothing they wrote: that waits for sync ([#741](https://github.com/SamuelPinoP/Multi/issues/741)) and the chat ([#766](https://github.com/SamuelPinoP/Multi/issues/766)).
 - **Within reach of a thumb.** The tabs, the + and the AI bar sit at the bottom. The top bar holds only the menu and search.
 
 ## Screens
@@ -204,6 +204,7 @@ Motion uses the tokens in `Motion.kt`.
 | **Recording page** (`AudioNotePage`) | Audio notes ([#737](https://github.com/SamuelPinoP/Multi/issues/737)), opened by the notes list's microphone button. Under the top bar: a status line in the card title style ("Recording" or "Listening" in `accent` after a 10 dp `accent` dot, or "Starting…" and "Saving…" in `muted`), the time in the `stat` style at 48 / 56 (`ink` while it records, `muted` otherwise), and the words in a `raised` box with a `line` border and 16 dp corners that fills the space, with "Your words show here as you speak." in `muted` until words come. At the bottom, Record or Stop is a 72 dp `accent` circle with its label under it, and Discard a 56 dp `sunken` circle beside Stop, which asks first; a `muted` line says the recording goes on with the screen off. Before it records, a phone older than Android 13 shows a segmented control, "Keep audio" or "Text only", with a line on what each keeps, and a problem shows in a `raised` box with a crossed-out microphone in a `sunken` circle. |
 | **Player** (`AudioPlayerCard`) | An audio note's player in the editor, between its chips and its title: a `surface` card with a `line` border and 16 dp corners, at least 64 dp tall. A 40 dp `accent` circle with play or pause in a 48 dp target, then a slider (`accent` on `sunken`) with the time played and the length under it in the `numbers` style, in `muted`. A recording that isn't on the phone, or can't be played, says so in its place. |
 | **New audio note** | In the notes list, a 40 dp `raised` circle with an `accent` microphone, above the +, on phones with a microphone; it hides while notes are selected. An audio note's row shows a neutral chip with a microphone, "Audio", in place of the word count. |
+| **AI Multi page** | Signing in to AI Multi ([#740](https://github.com/SamuelPinoP/Multi/issues/740)). One card with a 24 dp cloud icon, the state in the card title style and AI Multi's address under it in `muted`; what that means, in one or two lines; and one full-width button, 48 dp tall. Signed out: "Use your AI Multi account" and Connect to AI Multi, the primary button. Connected: "Connected to AI Multi", what Multi may do, and Sign out, outlined. Ended from AI Multi: "AI Multi disconnected this phone", with its icon in `warning`, and Connect to AI Multi. What went wrong shows under the button in `danger`; closing the sign-in page isn't an error, so that line is `muted`. AI Multi's own sign-in page opens in a Custom Tab. |
 
 ## Where today's screens go
 
@@ -214,6 +215,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `HomeDestination`: the medallion home and its quick actions | The Home tab. The quick actions become the + and the AI bar. | #758, #760 |
 | `TasksDestination`, opened by the home screen's Tasks button | The Tasks tab. The + and the AI bar open New task. | #758 |
 | `ProjectsDestination`, opened by the task list's folder button | Projects, in the menu | #758 |
+| `AccountDestination`, opened by the home screen's cloud button | Settings › AI Multi, in the menu | #758 |
 | `NotesDestination` | The Notes tab. The widget's list button opens it. | #762 |
 | `NoteEditorDestination` | The note editor, a page over the Notes tab. The widget's note opens it. | #762 |
 | `AudioNoteDestination`, opened by the notes list's microphone button | Audio note, a page over the Notes tab | #762 |

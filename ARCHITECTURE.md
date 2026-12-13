@@ -346,6 +346,55 @@ deletes the file once the note is deleted for good: Delete forever, Empty
 trash, the 30-day purge, or deleting without the trash. An audio note whose
 title and text were emptied stays, with its recording.
 
+### AI Multi account
+
+Signing in to AI Multi (#740) uses its OAuth 2.1 server, so the app gets tokens
+and never sees the password. `AiMultiAccount` (`OAuthAiMultiAccount` in the
+app, `FakeAiMultiAccount` in tests) owns the connection, and `AccountViewModel`
+the page, `AccountDestination`, which the home screen's cloud button opens
+until the menu (#758).
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant M as Multi
+    participant B as Custom Tab
+    participant A as AI Multi
+    P->>M: Connect to AI Multi
+    M->>A: read its metadata, register the app
+    M->>B: open the sign-in page (PKCE challenge, state)
+    P->>B: log in, Allow
+    B->>M: <app ID>:/oauth2redirect?code&state
+    M->>A: trade the code and the PKCE secret
+    A->>M: access token (an hour) and refresh token
+```
+
+* **AppAuth** (`net.openid:appauth`) makes the PKCE secret and the `state`,
+  opens the page in a Custom Tab through `SignInPage`, and checks the `state`
+  of the answer. The answer has everything the next step needs, so it works
+  even if Android ended the app while the page was open.
+* **`AuthServer`** makes the other requests itself. It takes addresses from AI
+  Multi's metadata only if they are at the address the build names, and it
+  never sends a request twice.
+* **A refresh token works once.** AI Multi ends the connection when one comes
+  back a second time, so `OAuthAiMultiAccount` is one per app, makes one change
+  at a time, and finishes it even if its screen closes.
+* **When it talks to AI Multi:** when the person connects, signs out or opens
+  the page, and when the app opens with an expired token. Never on a timer, and
+  never with a token that still works. If AI Multi says the connection has
+  ended, the tokens are deleted and the page says so; any other failure leaves
+  the connection as it was.
+* **`EncryptedAccountStore`** keeps the tokens in SharedPreferences, encrypted
+  with an AES-256 key that Android Keystore makes and never gives out
+  (`KeystoreTokenCipher`). The file stays out of backups, and nothing about a
+  token is ever logged.
+* **The address is the build's** (`AI_MULTI_URL` in `app/build.gradle.kts`):
+  debug builds use a local AI Multi, and may use http only with it. Release
+  builds have none until the owner decides, so `provideAiMultiAccount()` is
+  null and the app doesn't offer to connect.
+* The redirect's scheme is the app's ID, from the manifest and
+  `Context.packageName`, so it follows the ID when #745 changes it.
+
 ### Home screen
 
 `HomeDestination` gets `HomeViewModel`, which reads the Notes, Events and Weekly

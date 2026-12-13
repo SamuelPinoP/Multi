@@ -1,6 +1,8 @@
 package com.example.multi.di
 
 import android.content.Context
+import androidx.core.net.toUri
+import com.example.multi.BuildConfig
 import com.example.multi.ServiceRecordingForeground
 import com.example.multi.data.AlarmEventReminders
 import com.example.multi.data.AndroidAudioRecorder
@@ -26,6 +28,11 @@ import com.example.multi.data.SpeechToText
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
+import com.example.multi.data.account.AiMultiAccount
+import com.example.multi.data.account.AuthServer
+import com.example.multi.data.account.EncryptedAccountStore
+import com.example.multi.data.account.KeystoreTokenCipher
+import com.example.multi.data.account.OAuthAiMultiAccount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,7 +46,7 @@ import kotlinx.coroutines.SupervisorJob
  * (see [setNotesRepository], [setEventsRepository], [setEventReminders],
  * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences],
  * [setTasksRepository], [setSpeechToText], [setAudioFiles],
- * [setAudioRecorder] and [setAudioPlayer]) let instrumentation tests
+ * [setAudioRecorder], [setAudioPlayer] and [setAiMultiAccount]) let instrumentation tests
  * substitute fakes.
  */
 object ServiceLocator {
@@ -91,6 +98,12 @@ object ServiceLocator {
 
     @Volatile
     private var audioPlayerOverride: (() -> AudioPlayer)? = null
+
+    @Volatile
+    private var aiMultiAccountOverride: AiMultiAccount? = null
+
+    @Volatile
+    private var aiMultiAccountInstance: AiMultiAccount? = null
 
     fun provideNotesRepository(context: Context): NotesRepository {
         notesRepositoryOverride?.let { return it }
@@ -182,6 +195,25 @@ object ServiceLocator {
         SharedAudioNotePreferences(context.applicationContext)
 
     /**
+     * The person's AI Multi account (#740), one for the whole app, since its refresh token works once.
+     * Null in a build without AI Multi's address, which then doesn't offer to connect.
+     */
+    fun provideAiMultiAccount(context: Context): AiMultiAccount? {
+        aiMultiAccountOverride?.let { return it }
+        if (BuildConfig.AI_MULTI_URL.isEmpty()) return null
+        return aiMultiAccountInstance ?: synchronized(this) {
+            aiMultiAccountInstance ?: createAiMultiAccount(context.applicationContext).also { aiMultiAccountInstance = it }
+        }
+    }
+
+    private fun createAiMultiAccount(context: Context) = OAuthAiMultiAccount(
+        server = AuthServer(BuildConfig.AI_MULTI_URL),
+        store = EncryptedAccountStore(context, KeystoreTokenCipher()),
+        // The scheme that AndroidManifest.xml gives AppAuth's RedirectUriReceiverActivity.
+        redirectUri = "${context.packageName}:/oauth2redirect".toUri(),
+    )
+
+    /**
      * Test hook: force a specific repository implementation. Set [setAudioFiles]
      * with it: the notes list deletes the recordings that its notes don't keep.
      */
@@ -235,6 +267,11 @@ object ServiceLocator {
         audioPlayerOverride = player
     }
 
+    /** Test hook: replace the AI Multi account, for example with a fake. */
+    fun setAiMultiAccount(account: AiMultiAccount?) {
+        aiMultiAccountOverride = account
+    }
+
     /** Test hook: drop cached singletons so each test starts clean. */
     fun reset() {
         notesRepositoryOverride = null
@@ -253,5 +290,7 @@ object ServiceLocator {
         audioRecorderOverride = null
         audioNoteRecorderInstance = null
         audioPlayerOverride = null
+        aiMultiAccountOverride = null
+        aiMultiAccountInstance = null
     }
 }

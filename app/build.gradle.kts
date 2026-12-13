@@ -20,7 +20,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // A local AI Multi: 10.0.2.2 is the PC, seen from the Android emulator (#740).
+            buildConfigField("String", "AI_MULTI_URL", "\"http://10.0.2.2:3000\"")
+        }
         release {
+            // No AI Multi yet: the app then doesn't offer to connect. The owner decides the address (#740).
+            buildConfigField("String", "AI_MULTI_URL", "\"\"")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -38,6 +44,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     lint {
         // Pre-existing lint debt (deprecated APIs, missing content descriptions,
@@ -71,6 +78,18 @@ tasks.withType<Test>().configureEach {
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
+// The Android that Robolectric runs the unit tests on. Robolectric would download it from Maven Central by itself, in
+// every CI run and without a second try. Gradle gets it like any other library, so CI's cache keeps it.
+val robolectricAndroid: Configuration by configurations.creating
+
+class RobolectricAndroid(@get:Classpath val jar: FileCollection) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("-Drobolectric.dependency.dir=${jar.singleFile.parent}")
+}
+
+tasks.withType<Test>().configureEach {
+    jvmArgumentProviders.add(RobolectricAndroid(robolectricAndroid))
+}
+
 kapt {
     arguments {
         // Room writes each database version's schema to app/schemas/. The files
@@ -102,6 +121,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     kapt(libs.androidx.room.compiler)
+    implementation(libs.appauth)
     implementation(libs.apache.poi)
     implementation(libs.kizitonwose.calendar.compose)
     implementation(libs.lottie.compose)
@@ -114,6 +134,7 @@ dependencies {
     testImplementation("androidx.test:core:1.5.0")
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("org.robolectric:robolectric:4.11.1")
+    robolectricAndroid(libs.robolectric.android)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

@@ -114,6 +114,11 @@ sealed interface Screen {
     data object Record : Screen {
         override val route = "record"
     }
+
+    /** Signing in to AI Multi, and out (#740). */
+    data object Account : Screen {
+        override val route = "account"
+    }
 }
 
 private const val NOTE_ID = "noteId"
@@ -227,10 +232,11 @@ internal object ScreenTypes {
     val weeklyGoals = ScreenType("goals", listOf(optionalId(GOAL_ID))) { Screen.WeeklyGoals(it.idOrNull(GOAL_ID)) }
     val goalsCalendar = ScreenType("goals-calendar") { Screen.GoalsCalendar }
     val record = ScreenType("record") { Screen.Record }
+    val account = ScreenType("account") { Screen.Account }
 
     val all = listOf(
         home, notes, noteTrash, note, newNote, trashedNote, audioNote, tasks, projects, events,
-        eventTrash, calendarMenu, calendar, eventsCalendar, weeklyGoals, goalsCalendar, record,
+        eventTrash, calendarMenu, calendar, eventsCalendar, weeklyGoals, goalsCalendar, record, account,
     )
 }
 

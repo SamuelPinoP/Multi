@@ -80,6 +80,24 @@ knowingly clear an existing one, regenerate the baseline:
 
 Do not add new entries to the baseline to silence your own code.
 
+### Signing in to a local AI Multi
+
+Debug builds connect to the AI Multi on the PC that runs the emulator,
+`http://10.0.2.2:3000`. Never use AI Multi's production site or its previews.
+
+1. In a clone of [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management),
+   follow its README to run it with a local database, with `MCP_ENABLED="true"`
+   and a `MCP_TOKEN_SECRET` in `.env`, and without `APP_BASE_URL`.
+2. Add `allowedDevOrigins: ["10.0.2.2"]` to its `next.config.ts`, without
+   committing it. Otherwise its pages open on the emulator without their
+   scripts.
+3. Run `npm run dev`, then in Multi tap the cloud on the home screen and
+   Connect to AI Multi.
+
+Logging in there ends on "This site can't be reached", because the development
+server sends the browser to `localhost`. The login worked: go back to Multi and
+tap Connect to AI Multi again.
+
 ## Continuous integration
 
 [`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and
@@ -97,6 +115,13 @@ links the debug APK so you can install a pull request's build on a phone.
 Failed tests and lint errors also appear next to their line in the pull
 request. Reports and the APK are kept for 14 days. CI runs on GitHub's
 runners, which are free for a public repository, and never uses Vercel.
+
+On CI, libraries come from Google's copy of Maven Central first
+([`settings.gradle.kts`](settings.gradle.kts)), because Maven Central now and
+then turns GitHub's shared runners away (`429 Too Many Requests`). The Android
+that Robolectric runs the unit tests on comes the same way, as the
+`robolectricAndroid` dependency, so nothing in CI downloads from Maven Central
+around Gradle and its cache.
 
 A ruleset on `master`, "Protect master", accepts changes only through pull
 requests, blocks force pushes and deleting the branch, and lets a pull request
