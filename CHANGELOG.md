@@ -233,6 +233,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **The release build works** (#810). It stopped at one of the pictures behind
+  the home screen's wheel, a JPEG named `.png`. Debug builds, the only ones CI
+  makes, take such a picture as it is, so nobody noticed. The picture is now
+  named `.jpg` and looks the same, and `PictureFormatTest` checks that every
+  picture is what its ending says.
 * **A note that the home-screen widget opens a second time no longer loses what
   was typed** (#799). The editor that had the note open already kept its older
   text and saved it over the newer one. An editor now reads its note again when
