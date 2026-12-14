@@ -121,10 +121,17 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
                     "What is on this phone already stays only here for now."
             )
             sync.problem == SyncProblem.Unavailable -> Unit
-            status.canWrite ->
-                Hint("Notes, tasks, labels, projects and one-day events sync when you open Multi, and when you leave it after a change.")
+            status.canWrite -> Hint(
+                if (sync.push) {
+                    "Notes, tasks, labels, projects and one-day events sync when you open Multi, when you leave it after a change, " +
+                        "and when something changes on AI Multi."
+                } else {
+                    "Notes, tasks, labels, projects and one-day events sync when you open Multi, and when you leave it after a change."
+                }
+            )
             else -> Hint(
-                "Notes, tasks, labels, projects and one-day events come from AI Multi when you open Multi. " +
+                "Notes, tasks, labels, projects and one-day events come from AI Multi when you open Multi" +
+                    (if (sync.push) ", and when something changes there. " else ". ") +
                     "What you change here stays on this phone."
             )
         }

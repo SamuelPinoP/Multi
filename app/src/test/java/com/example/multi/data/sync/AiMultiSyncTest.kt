@@ -10,6 +10,8 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.testutil.FakeSyncServer
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -627,6 +629,7 @@ class AiMultiSyncTest {
 
         assertEquals(0, server.requests.size)
         assertEquals(SyncStatus(), phone.status())
+        assertFalse("Firebase doesn't get to know the phone either", "register" in phone.firebase.asked)
     }
 
     @Test
@@ -943,5 +946,120 @@ class AiMultiSyncTest {
         phone.sync.onConnect()
         phone.settle()
         assertEquals(1, server.syncs.size)
+    }
+
+    // AI Multi's push messages (#742).
+
+    @Test
+    fun connecting_tellsAiMultiWhereToSendMessages_withoutWaitingForFirebase() = runBlocking {
+        server.put("note", "n1", "title" to "Groceries", "content" to "Milk")
+        phone.sync.onConnect()
+        phone.settle()
+        assertEquals(listOf("register"), phone.firebase.asked)
+        assertEquals("Milk", phone.note("Groceries").content)
+        assertFalse(server.syncs.single().has("push"))
+        assertFalse(phone.status().push)
+
+        phone.sync.onPushAddress("phone-1")
+        phone.settle()
+
+        assertEquals(2, server.syncs.size)
+        assertEquals("phone-1", server.syncs.last().getString("push"))
+        assertTrue(phone.status().push)
+    }
+
+    @Test
+    fun theNextRunOfTheApp_takesNoMoreRequests_unlessTheAddressChanged() = runBlocking {
+        phone.sync.onPushAddress("phone-1")
+        phone.settle()
+        server.requests.clear()
+        phone.firebase.asked.clear()
+
+        val nextRun = phone.newSync()
+        nextRun.sync()
+        assertEquals(listOf("register"), phone.firebase.asked)
+        nextRun.onPushAddress("phone-1") // Firebase says the same as before.
+        nextRun.sync()
+        phone.settle()
+        assertEquals(listOf("phone-1", "phone-1"), server.syncs.map { it.getString("push") })
+        assertEquals("Once in each run", listOf("register"), phone.firebase.asked)
+
+        nextRun.onPushAddress("phone-1, renewed")
+        phone.settle()
+        assertEquals(3, server.syncs.size)
+        assertEquals("phone-1, renewed", server.pushAddress)
+    }
+
+    @Test
+    fun anAiMultiThatSendsNoMessagesYet_isntSaidTo() = runBlocking {
+        server.sendsMessages = false
+
+        phone.sync.onPushAddress("phone-1")
+        phone.settle()
+
+        assertNull(phone.problem())
+        assertFalse(phone.status().push)
+    }
+
+    @Test
+    fun severalMessagesInARow_leadToOneSync() = runBlocking {
+        phone.sync.sync()
+        for (word in listOf("Milk", "Milk. Eggs")) {
+            server.requests.clear()
+            server.put("note", "n1", "title" to "Groceries", "content" to word)
+            val sent = List(5) { phone.now() }
+
+            if (word == "Milk") sent.forEach { phone.sync.onChanged(it) } else sent.map { launch { phone.sync.onChanged(it) } }.joinAll()
+
+            assertEquals(1, server.syncs.size)
+            assertEquals(word, phone.note("Groceries").content)
+        }
+    }
+
+    @Test
+    fun aMessageAboutWhatThePhoneHasAlready_startsNoSync() = runBlocking {
+        server.put("note", "n1", "title" to "Groceries", "content" to "Milk")
+        val sent = phone.now()
+        phone.sync.sync() // The person opened the app before the message came.
+
+        phone.sync.onChanged(sent)
+        assertEquals(1, server.syncs.size)
+
+        var sentMeanwhile = 0L
+        server.whileAnswering = { sentMeanwhile = phone.now() }
+        phone.sync.onChanged(phone.now())
+        assertEquals(2, server.syncs.size)
+        phone.sync.onChanged(sentMeanwhile)
+        assertEquals("AI Multi was answering already, so that may not have been in it", 3, server.syncs.size)
+
+        phone.sync.onChanged(0) // Firebase doesn't say when.
+        assertEquals(4, server.syncs.size)
+    }
+
+    @Test
+    fun signingOut_endsTheMessages_untilThePhoneIsConnectedAgain() = runBlocking {
+        phone.sync.onPushAddress("phone-1")
+        phone.settle()
+
+        phone.account.status.value = AccountStatus.SignedOut
+        phone.sync.onSignOut()
+        phone.settle()
+        assertEquals(listOf("unregister"), phone.firebase.asked)
+        assertNull(phone.firebase.address)
+        assertFalse(phone.status().push)
+
+        phone.firebase.asked.clear()
+        phone.sync.onPushAddress("phone-1") // Firebase was still at it.
+        phone.settle()
+        phone.sync.onChanged(phone.now()) // The phone was offline when it signed out, so Firebase didn't hear of it.
+        assertEquals(listOf("unregister", "unregister"), phone.firebase.asked)
+        assertNull(phone.firebase.address)
+        assertEquals(1, server.requests.size)
+
+        phone.account.status.value = AccountStatus.Connected(canWrite = true)
+        phone.sync.onConnect()
+        phone.settle()
+        assertEquals("register", phone.firebase.asked.last())
+        assertFalse("It may be another person's account now", server.syncs.last().has("push"))
     }
 }

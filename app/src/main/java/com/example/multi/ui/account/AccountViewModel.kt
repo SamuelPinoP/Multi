@@ -83,7 +83,9 @@ class AccountViewModel(private val account: AiMultiAccount, private val sync: Ai
     }
 
     fun signOut() = work {
-        if (!account.signOut()) page.update { it.copy(notice = AccountNotice.StillListed) }
+        val isTold = account.signOut()
+        sync.onSignOut()
+        if (!isTold) page.update { it.copy(notice = AccountNotice.StillListed) }
     }
 
     /** Runs [block] unless something is already going on, and says what went wrong. With [stayBusy], it isn't over yet. */

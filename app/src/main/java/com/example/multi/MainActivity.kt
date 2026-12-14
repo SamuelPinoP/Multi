@@ -37,7 +37,8 @@ class MainActivity : ComponentActivity() {
         setContent { MultiApp(start = start, links = links.receiveAsFlow()) }
     }
 
-    // With AI Multi, the app only talks when it is opened and when it is left with something to send, never on a timer.
+    // With AI Multi, the app only talks when it is opened, when it is left with something to send, and when a push message
+    // says that something changed there (PushMessageService), never on a timer.
 
     override fun onStart() {
         super.onStart()

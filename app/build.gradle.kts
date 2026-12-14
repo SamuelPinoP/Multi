@@ -1,8 +1,11 @@
+import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     id("org.jetbrains.kotlin.kapt")
+    alias(libs.plugins.google.services)
 }
 
 android {
@@ -90,6 +93,12 @@ tasks.withType<Test>().configureEach {
     jvmArgumentProviders.add(RobolectricAndroid(robolectricAndroid))
 }
 
+// Firebase's settings, google-services.json, aren't in the repository (CONTRIBUTING.md, "Push messages"). Without them
+// the app builds and works just the same, only without push messages.
+googleServices {
+    missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE
+}
+
 kapt {
     arguments {
         // Room writes each database version's schema to app/schemas/. The files
@@ -122,6 +131,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     kapt(libs.androidx.room.compiler)
     implementation(libs.appauth)
+    implementation(libs.firebase.messaging)
     implementation(libs.apache.poi)
     implementation(libs.kizitonwose.calendar.compose)
     implementation(libs.lottie.compose)

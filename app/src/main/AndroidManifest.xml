@@ -12,7 +12,8 @@
     <!-- An audio note goes on recording with the screen off, with a notification (#737). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- Signing in to AI Multi (#740). Nothing else in the app uses the network. -->
+    <!-- AI Multi: signing in (#740), sync (#741) and its push messages (#742), for which Firebase's library adds two more
+         permissions. Nothing else in the app uses the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Multi works without a microphone: its button is hidden then. -->
@@ -103,6 +104,25 @@
                 <data android:scheme="${applicationId}" />
             </intent-filter>
         </activity>
+        <!-- Gets AI Multi's push messages (#742). Firebase knows this phone by its installation ID, and only from when the
+             app registers it, which sync does once the phone is connected. Messages never become notifications, so Google
+             Play services doesn't get to show any as Multi. -->
+        <service
+            android:name=".PushMessageService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="firebase_messaging_notification_delegation_enabled"
+            android:value="false" />
         <!-- Keeps an audio note recording with the screen off, and shows its notification (#737). -->
         <service
             android:name=".AudioNoteService"

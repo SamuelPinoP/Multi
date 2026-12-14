@@ -9,7 +9,7 @@ class FakeAiMultiSync : AiMultiSync {
 
     override val status = MutableStateFlow(SyncStatus())
 
-    /** What asked for a sync, in order: "open", "leave", "connect" or "sync". */
+    /** What asked for a sync, in order: "open", "leave", "connect", "sign out", "address <it>", "changed at <when>" or "sync". */
     val asked = mutableListOf<String>()
 
     override fun onOpen() {
@@ -22,6 +22,18 @@ class FakeAiMultiSync : AiMultiSync {
 
     override fun onConnect() {
         asked += "connect"
+    }
+
+    override fun onSignOut() {
+        asked += "sign out"
+    }
+
+    override fun onPushAddress(address: String) {
+        asked += "address $address"
+    }
+
+    override suspend fun onChanged(sentAt: Long) {
+        asked += "changed at $sentAt"
     }
 
     override suspend fun sync() {
