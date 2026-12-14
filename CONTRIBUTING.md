@@ -102,6 +102,36 @@ Sync starts as soon as the phone is connected. Until AI Multi has its half
 (SamuelPinoP/AI-Multi-Task-Management#688), the AI Multi page says "This AI
 Multi doesn't sync with the app yet" and nothing leaves the phone.
 
+### Push messages
+
+AI Multi tells the phone that something changed through Firebase Cloud
+Messaging. That needs Firebase's settings for the app, `google-services.json`,
+which isn't in the repository. Without it, as on CI, everything builds and
+works the same, and the phone just gets no push messages. To get them in your
+own builds:
+
+1. Make a project in the [Firebase console](https://console.firebase.google.com).
+   It's free and works without Google Analytics.
+2. Add an Android app to it, with `com.example.multi` as the package name.
+3. Download its `google-services.json` into `app/`. Git ignores it: never
+   commit it.
+4. Build again, and use an emulator with Google Play services.
+
+Gradle keeps the settings in the `build` folders: if you take the file away
+later, run `./gradlew clean` too.
+
+AI Multi sends the messages with a key of the same Firebase project, so a phone
+only gets them from an AI Multi that has it
+(SamuelPinoP/AI-Multi-Task-Management#689). You can also hand one to a debug
+build yourself, with or without the settings. If the app is connected to AI
+Multi, it syncs two seconds later:
+
+```bash
+adb shell run-as com.example.multi am broadcast --user 0 \
+  -n com.example.multi/com.google.firebase.iid.FirebaseInstanceIdReceiver \
+  -a com.google.android.c2dm.intent.RECEIVE --es type changed
+```
+
 ## Continuous integration
 
 [`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and

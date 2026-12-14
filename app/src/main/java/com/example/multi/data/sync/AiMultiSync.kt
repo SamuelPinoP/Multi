@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -33,6 +34,7 @@ import java.time.ZoneId
  * @property problem why the last one didn't finish, or null if it did.
  * @property refused what AI Multi can't have as it is here, with the reason. It stays on the phone.
  * @property waiting whether something was on the phone before it was connected, and isn't on AI Multi yet (#743).
+ * @property push whether AI Multi tells the phone when something changes there, so that it syncs then too (#742).
  */
 data class SyncStatus(
     val running: Boolean = false,
@@ -40,6 +42,7 @@ data class SyncStatus(
     val problem: SyncProblem? = null,
     val refused: List<RefusedItem> = emptyList(),
     val waiting: Boolean = false,
+    val push: Boolean = false,
 )
 
 /**
@@ -62,12 +65,25 @@ interface AiMultiSync {
     /** The person connected the phone. */
     fun onConnect()
 
+    /** The person signed out. AI Multi's messages stop coming. */
+    fun onSignOut()
+
+    /** Firebase says where AI Multi can send this phone's messages. AI Multi hears of a new [address] at once. */
+    fun onPushAddress(address: String)
+
+    /**
+     * AI Multi says that something changed there, in a message that Firebase
+     * got at [sentAt], or 0 if it doesn't say when. Syncs unless the phone has
+     * synced since, and returns once that's over.
+     */
+    suspend fun onChanged(sentAt: Long)
+
     /** Syncs now, once the sync under way is over if there is one. */
     suspend fun sync()
 }
 
 /**
- * [AiMultiSync] with the database and AI Multi's [server].
+ * [AiMultiSync] with the database, AI Multi's [server] and its [messages].
  *
  * A sync is one request that says what changed on the phone and answers with
  * what changed on AI Multi, and more requests only while either side has more.
@@ -77,15 +93,18 @@ interface AiMultiSync {
  * from there.
  *
  * @param scope outlives the screens, so leaving the app doesn't stop a sync.
+ * @param messagePause how long a message waits for the ones right behind it, so they all lead to one sync.
  */
 internal class RoomAiMultiSync(
     private val database: EventDatabase,
     private val account: AiMultiAccount,
     private val server: SyncServer,
+    private val messages: PushMessages,
     private val reminders: EventReminders,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
+    private val messagePause: Long = 2_000L,
 ) : AiMultiSync {
 
     private data class Progress(val running: Boolean = false, val problem: SyncProblem? = null)
@@ -105,9 +124,20 @@ internal class RoomAiMultiSync(
     /** Whether the app is on screen. */
     private var visiting = false
 
+    /** Whether Firebase has answered, in this run of the app, that it brings messages to this phone. */
+    @Volatile
+    private var isRegistered = false
+
+    /** Whether AI Multi sends any. */
+    private val push = MutableStateFlow(false)
+
+    /** Up to when the phone has everything that changed on AI Multi, by AI Multi's clock. */
+    @Volatile
+    private var upToDateAt = 0L
+
     override val status: Flow<SyncStatus> =
-        combine(progress, dao.observeState(), dao.observeRefused(), dao.observeWaiting()) { progress, state, refused, waiting ->
-            SyncStatus(progress.running, state?.syncedAt, progress.problem, refused, waiting)
+        combine(progress, dao.observeState(), dao.observeRefused(), dao.observeWaiting(), push) { progress, state, refused, waiting, push ->
+            SyncStatus(progress.running, state?.syncedAt, progress.problem, refused, waiting, push)
         }
 
     override fun onOpen() {
@@ -125,7 +155,30 @@ internal class RoomAiMultiSync(
         scope.launch { sync() }
     }
 
+    // Without a connection, all that a sync does is end the messages.
+    override fun onSignOut() {
+        scope.launch { sync() }
+    }
+
+    override fun onPushAddress(address: String) {
+        isRegistered = true
+        if (address == messages.address) return
+        messages.address = address
+        scope.launch { sync() }
+    }
+
+    override suspend fun onChanged(sentAt: Long) {
+        if (!isNews(sentAt)) return
+        scope.launch {
+            delay(messagePause)
+            lock.withLock { run(unless = { !isNews(sentAt) }) }
+        }.join()
+    }
+
     override suspend fun sync() = lock.withLock { run(unless = { false }) }
+
+    /** A message is about changes from before it was sent, so the phone may have synced them by now. */
+    private fun isNews(sentAt: Long): Boolean = sentAt == 0L || sentAt > upToDateAt
 
     // Both ask the account first: without a connection, the database isn't even opened.
 
@@ -144,7 +197,8 @@ internal class RoomAiMultiSync(
         val problem = try {
             if (unless()) return@withContext
             // Null without a connection, and then there is nothing to say about sync either.
-            val token = accessToken() ?: return@withContext
+            val token = accessToken() ?: return@withContext endMessages()
+            if (!isRegistered) messages.register()
             progress.value = Progress(running = true)
             exchangeEverything(token)
             null
@@ -159,6 +213,14 @@ internal class RoomAiMultiSync(
             SyncProblem.Failed
         }
         progress.value = Progress(problem = problem)
+    }
+
+    /** Each time that a phone without a connection would sync, in case it was offline when it signed out. */
+    private fun endMessages() {
+        isRegistered = false
+        messages.address = null
+        push.value = false
+        messages.unregister()
     }
 
     private suspend fun accessToken(rejected: String? = null): String? = try {
@@ -187,7 +249,7 @@ internal class RoomAiMultiSync(
             if (!more && outgoing.isEmpty()) break
             val askedAt = now()
             val answer = try {
-                server.sync(token, state?.account, state?.cursor, outgoing.map { it.change })
+                server.sync(token, state?.account, state?.cursor, outgoing.map { it.change }, messages.address)
             } catch (e: SyncException) {
                 when {
                     e.problem == SyncProblem.Unauthorized && !renewed -> {
@@ -202,10 +264,14 @@ internal class RoomAiMultiSync(
                 }
                 continue
             }
+            val answeredAt = now()
             // The phone's clock may be wrong, and the later of two changes has to be found.
-            val clockBehind = answer.time?.let { it - (askedAt + now()) / 2 } ?: 0L
+            val clockBehind = answer.time?.let { it - (askedAt + answeredAt) / 2 } ?: 0L
             save(answer, outgoing, clockBehind)
+            push.value = answer.push
             more = answer.more
+            // What changed while AI Multi was answering may not be in the answer.
+            if (!more) upToDateAt = answer.time?.let { it - (answeredAt - askedAt).coerceAtLeast(0) } ?: 0L
             if (more && answer.cursor == state?.cursor) throw SyncException(SyncProblem.Failed, "The cursor doesn't move")
         }
         dao.finish(now())

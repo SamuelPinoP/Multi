@@ -35,6 +35,12 @@ class FakeSyncServer : LocalServer() {
     /** Why AI Multi can't have an item of a kind with these fields, or null if it can. */
     var refusal: (kind: String, fields: Map<String, Any?>) -> String? = { _, _ -> null }
 
+    /** Where AI Multi sends the phone's messages: the last address that the phone told it. */
+    var pushAddress: String? = null
+
+    /** Whether this AI Multi can send messages at all. */
+    var sendsMessages = true
+
     /** Runs while a request is under way, once AI Multi has done what it asks. */
     var whileAnswering: () -> Unit = {}
 
@@ -125,6 +131,7 @@ class FakeSyncServer : LocalServer() {
         val (cursor, given) = if (asked.isNull("cursor")) listOf(0, changes) else asked.getString("cursor").split("@").map { it.toInt() }
         if (given < oldestCursor) return 410 to error("cursor_expired")
 
+        if (asked.has("push")) pushAddress = asked.getString("push")
         val before = changes
         val results = asked.getJSONArray("changes").objects().map(::apply)
         // What the phone has just sent isn't news to it, but what that changed in other items is.
@@ -140,6 +147,7 @@ class FakeSyncServer : LocalServer() {
             .put("items", JSONArray(page.sortedBy { KINDS.indexOf(it.kind) }.map { it.toJson() }))
             .put("cursor", "${if (more) page.last().changed else changes}@$changes")
             .put("more", more)
+            .put("push", sendsMessages && pushAddress != null)
             .toString()
     }
 

@@ -102,6 +102,7 @@ internal enum class Outcome(val key: String) {
  * @property items what changed there since the cursor that was sent, without what the phone just sent itself.
  * @property cursor where to go on from next time.
  * @property more whether there is more to read right away.
+ * @property push whether AI Multi tells this phone when something changes there.
  */
 internal class SyncAnswer(
     val account: String,
@@ -110,6 +111,7 @@ internal class SyncAnswer(
     val items: List<ServerItem>,
     val cursor: String,
     val more: Boolean,
+    val push: Boolean,
 )
 
 /**
@@ -122,12 +124,16 @@ internal class SyncServer(private val origin: String) {
 
     private val address = URL(origin).authority
 
-    /** @throws SyncException when AI Multi doesn't answer with what it has. */
-    fun sync(accessToken: String, account: String?, cursor: String?, changes: List<Change>): SyncAnswer {
+    /**
+     * @param push where AI Multi can send this phone's messages, or null if it gets none.
+     * @throws SyncException when AI Multi doesn't answer with what it has.
+     */
+    fun sync(accessToken: String, account: String?, cursor: String?, changes: List<Change>, push: String?): SyncAnswer {
         val request = JSONObject()
             .put("account", account ?: JSONObject.NULL)
             .put("cursor", cursor ?: JSONObject.NULL)
             .put("changes", JSONArray(changes.map { it.toJson() }))
+            .putOpt("push", push)
         val answer = try {
             askAiMulti(origin + PATH, "application/json", request.toString(), accessToken, READ_TIMEOUT_MS)
         } catch (e: IOException) {
@@ -160,6 +166,7 @@ internal class SyncServer(private val origin: String) {
         items = objects("items").mapNotNull { it.toItem() },
         cursor = getString("cursor"),
         more = optBoolean("more"),
+        push = optBoolean("push"),
     )
 
     /** Null for a kind or an outcome that this version of the app doesn't know. */

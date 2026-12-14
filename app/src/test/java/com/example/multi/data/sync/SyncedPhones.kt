@@ -16,6 +16,7 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAudioFiles
 import com.example.multi.testutil.FakeEventReminders
+import com.example.multi.testutil.FakePushMessages
 import com.example.multi.testutil.FakeSyncServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +63,7 @@ internal class SyncedPhone(private val origin: String, val now: () -> Long) {
     val events = RoomEventsRepository(db, Dispatchers.Unconfined, now)
     val account = FakeAiMultiAccount().apply { status.value = AccountStatus.Connected(canWrite = true) }
     val reminders = FakeEventReminders()
+    val firebase = FakePushMessages()
     private val background = Job()
     val sync = newSync()
 
@@ -70,12 +72,14 @@ internal class SyncedPhone(private val origin: String, val now: () -> Long) {
         database = db,
         account = account,
         server = SyncServer(origin),
+        messages = firebase,
         reminders = reminders,
         scope = CoroutineScope(Dispatchers.Unconfined + background),
         now = now,
+        messagePause = 100L,
     )
 
-    /** Waits until what [AiMultiSync.onOpen], [AiMultiSync.onLeave] and [AiMultiSync.onConnect] started is over. */
+    /** Waits until what [AiMultiSync.onOpen], [AiMultiSync.onLeave] and the like started is over. */
     suspend fun settle() = background.children.forEach { it.join() }
 
     suspend fun status(): SyncStatus = sync.status.first()

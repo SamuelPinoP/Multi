@@ -53,6 +53,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   It starts once AI Multi has its half
   (SamuelPinoP/AI-Multi-Task-Management#688).
   Database version 22 adds two tables for it and changes nothing else.
+* **Push messages from AI Multi** (#742). When something changes on AI Multi, a
+  connected phone gets word of it through Firebase Cloud Messaging and syncs,
+  also while the app is closed. The message has nothing in it that anyone wrote
+  and never shows as a notification, and several in a row lead to one sync. A
+  phone that isn't connected asks nothing of Firebase. It starts once AI Multi
+  has its half (SamuelPinoP/AI-Multi-Task-Management#689). Adds Firebase Cloud
+  Messaging and two permissions that people aren't asked about: seeing whether
+  there is a network, and receiving Firebase's messages. Builds without
+  Firebase's settings work as before, without push messages.
 * **Tasks** (#734), shaped like AI Multi's and kept on the phone, ready for
   sync: a title, a description, a due date, a priority (Urgent, High, Medium,
   Low or none) and a status (To do, In progress or Done). The home screen's new

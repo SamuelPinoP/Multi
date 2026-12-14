@@ -408,7 +408,8 @@ the screens, and only at these moments:
 * **The person leaves it:** from `onStop()`, and only if the phone has
   something that AI Multi doesn't.
 * **The person connects the phone.**
-* **AI Multi says something changed there** (#742), through `sync()`.
+* **AI Multi says something changed there,** in a
+  [push message](#push-messages) (#742).
 
 It never runs on a timer, and a sync that fails isn't tried again: what it
 didn't get done waits for the next one.
@@ -513,7 +514,8 @@ in tests. The request:
   "cursor": "the cursor of the last answer, or null to read everything",
   "changes": [
     {"kind": "task", "id": "…", "version": "7", "deletedAt": null, "fields": {"title": "Call Ana"}}
-  ]
+  ],
+  "push": "the phone's address for push messages, left out if it has none"
 }
 ```
 
@@ -530,7 +532,8 @@ changes and about 1 MB. The answer:
     {"kind": "note", "id": "…", "version": "3", "updatedAt": "…", "deletedAt": null, "fields": {"title": "…", "content": "…"}}
   ],
   "cursor": "…",
-  "more": false
+  "more": false,
+  "push": true
 }
 ```
 
@@ -560,11 +563,66 @@ changes and about 1 MB. The answer:
   the person can't see it any more, or when a task became a subtask.
 * **An item changed when anything here about it did**, also because its label
   or project was deleted.
+* **`push` goes with every request**, so telling AI Multi the phone's address
+  takes none of its own. AI Multi keeps the address with the connection, in
+  place of the one before, and takes it away from any other connection, since
+  the person may have signed in with another account. A request without one
+  changes nothing. The answer says true if AI Multi sends
+  [push messages](#push-messages) there, and the AI Multi page then says that
+  the phone also syncs when something changes on AI Multi.
 * **Other answers:** 401 gets a new access token once, 404 means that this AI
   Multi doesn't sync, 409 that the token is another account's, and 410 that the
   cursor is too old, so the phone reads everything again and drops what AI
   Multi no longer has. A cursor's age counts from the answer that gave it.
   After any other failure everything waits for the next sync.
+
+#### Push messages
+
+When something changes on AI Multi, it tells the person's other phones through
+Firebase Cloud Messaging, and they sync (#742). AI Multi's side is
+SamuelPinoP/AI-Multi-Task-Management#689.
+
+```mermaid
+sequenceDiagram
+    participant M as Multi
+    participant F as Firebase
+    participant A as AI Multi
+    M->>F: register this phone
+    F->>M: its address
+    M->>A: the address, in each sync
+    Note over A: something changes on the web or another phone
+    A->>F: "changed", to that address
+    F->>M: PushMessageService.onMessageReceived()
+    M->>A: sync
+```
+
+* **A message says that something changed, never what**, so nothing that the
+  person wrote goes through Google, and it never becomes a notification.
+  The phone does nothing with a `type` it doesn't know. To Firebase, it is:
+
+  ```json
+  {"message": {"fid": "<the address>", "data": {"type": "changed"}, "android": {"collapse_key": "changed"}}}
+  ```
+
+  With the collapse key, a phone that was off gets one message, not all that it
+  missed.
+* **The address is the phone's Firebase installation ID**, which replaced
+  Firebase's registration tokens in 2026. `PushMessages` (`FirebasePushMessages`
+  in the app, `FakePushMessages` in tests) keeps it between runs of the app, so
+  every request has it and sync never waits for Firebase. The first sync of each
+  run asks Firebase again, and one more request tells AI Multi when the address
+  is new. Until a phone is connected, Firebase isn't asked anything.
+* **Several messages in a row lead to one sync.** The first one waits two
+  seconds for the others. After that, a message from before the last sync has
+  nothing new, also when the person opened the app before it came:
+  `AiMultiSync.onChanged()` compares when Firebase got it with the `time` of AI
+  Multi's answer.
+* **Signing out ends the messages.** AI Multi forgets the address together with
+  the connection, and the phone tells Firebase. If it was offline, it does that
+  when the app opens next, or when the next message comes.
+* **Push is optional.** A phone without Google Play services, and a build
+  without Firebase's settings ([how to get
+  them](CONTRIBUTING.md#push-messages)), sync at the other moments.
 
 ### Saving what is open on screen
 
@@ -695,8 +753,9 @@ screens, receivers and the widget all go through a repository.
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
-| `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, and when a sync runs |
+| `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
 | `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
+| `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, other messages start none, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | what the widget, the notifications and the home screen's quick actions open, and where Back goes from there; a screen still being as it was after a link opened another one over it; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |

@@ -143,6 +143,7 @@ class AccountViewModelTest {
         viewModel.signOut()
         assertEquals(AccountStatus.SignedOut, viewModel.uiState.value.status)
         assertNull(viewModel.uiState.value.notice)
+        assertEquals("AI Multi's messages have to stop", listOf("sign out"), sync.asked)
 
         account.canTellServer = false
         viewModel.signOut()

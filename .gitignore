@@ -18,3 +18,5 @@ android-commandlinetools.zip
 # Ignore IDE and Kotlin related directories
 .idea/
 .kotlin/
+# Firebase's settings for this PC (#742): CONTRIBUTING.md, "Push messages"
+google-services.json

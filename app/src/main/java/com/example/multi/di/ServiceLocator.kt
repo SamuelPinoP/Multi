@@ -34,6 +34,7 @@ import com.example.multi.data.account.EncryptedAccountStore
 import com.example.multi.data.account.KeystoreTokenCipher
 import com.example.multi.data.account.OAuthAiMultiAccount
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.FirebasePushMessages
 import com.example.multi.data.sync.RoomAiMultiSync
 import com.example.multi.data.sync.SyncServer
 import kotlinx.coroutines.CoroutineScope
@@ -234,6 +235,7 @@ object ServiceLocator {
                 database = EventDatabase.getInstance(context.applicationContext),
                 account = account,
                 server = SyncServer(BuildConfig.AI_MULTI_URL),
+                messages = FirebasePushMessages(context.applicationContext),
                 reminders = provideEventReminders(context),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             ).also { aiMultiSyncInstance = it }
