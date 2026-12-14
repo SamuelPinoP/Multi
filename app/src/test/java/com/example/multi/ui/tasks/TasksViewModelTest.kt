@@ -619,4 +619,52 @@ class TasksViewModelTest {
         repository.failWrites = true
         assertEquals("Couldn't create the project", viewModel.createProject("Boat").exceptionOrNull()?.message)
     }
+
+    // Sync with AI Multi changes a task while its sheet is open or closed with something typed (#741).
+
+    @Test
+    fun saving_changesOnlyWhatWasEdited_soWhatSyncBroughtMeanwhileStays() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1, due = today)))
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openTask(repository.currentTasks.single())
+
+        repository.sync(1) { copy(title = "From AI Multi", dueDate = today.plusDays(1)) }
+        advanceUntilIdle()
+        viewModel.updateDraft(viewModel.state.editor!!.copy(description = "Edited"))
+        viewModel.saveEditor()
+        advanceUntilIdle()
+
+        val saved = repository.currentTasks.single()
+        assertEquals(Triple("From AI Multi", "Edited", today.plusDays(1)), Triple(saved.title, saved.description, saved.dueDate))
+    }
+
+    @Test
+    fun aSheetClosedWithoutSaving_opensAgainWithItsEdits_onTheTaskAsItIsNow() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1, due = today)))
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openTask(repository.currentTasks.single())
+        advanceUntilIdle()
+        viewModel.updateDraft(viewModel.state.editor!!.copy(description = "Edited"))
+        viewModel.closeEditor()
+
+        repository.sync(1) { copy(title = "From AI Multi") }
+        viewModel.openTask(repository.currentTasks.single())
+        advanceUntilIdle()
+
+        assertEquals(TaskDraft(1, "From AI Multi", "Edited", dueDate = today), viewModel.state.editor)
+    }
+
+    @Test
+    fun discardingASheetWithNothingTyped_saysNothing_evenIfSyncChangedTheTask() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1)))
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openTask(repository.currentTasks.single())
+
+        repository.sync(1) { copy(title = "From AI Multi") }
+        advanceUntilIdle()
+        viewModel.discardEditor()
+        advanceUntilIdle()
+
+        assertNull(viewModel.state.message)
+    }
 }

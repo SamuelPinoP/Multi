@@ -46,12 +46,15 @@ interface TasksRepository {
     suspend fun insert(task: Task): Long
 
     /**
-     * Saves the edits to [task]: its title, description, status, priority, due
-     * date, project and labels, which it keeps as [insert] does. A task deleted
-     * meanwhile stays deleted. See [setStatus] for what its status does to when
-     * it was completed.
+     * Saves what the person changed of a task's title, description, status,
+     * priority, due date, project and labels: [task] is the task as they have
+     * it now, and [from] as they opened it. What they left alone stays as it is
+     * saved, which may be newer if sync changed it meanwhile. It keeps its
+     * project and labels as [insert] does, and a task deleted meanwhile stays
+     * deleted. See [setStatus] for what its status does to when it was
+     * completed.
      */
-    suspend fun update(task: Task)
+    suspend fun update(task: Task, from: Task)
 
     /**
      * Gives the task [id] this [status]. A task becomes completed now when its
@@ -186,22 +189,23 @@ class RoomTasksRepository(
         }
     }
 
-    override suspend fun update(task: Task): Unit = withContext(ioDispatcher) {
+    override suspend fun update(task: Task, from: Task): Unit = withContext(ioDispatcher) {
         // Read and written in one transaction, so a task that is deleted meanwhile stays deleted.
         database.withTransaction {
             val saved = taskDao.getTask(task.id) ?: return@withTransaction
+            val edited = task.rebased(from = from, onto = saved.toModel(taskDao.getLabelUuids(saved.uuid)))
             val time = now()
-            val projectUuid = projectInUse(task.projectUuid)
+            val projectUuid = projectInUse(edited.projectUuid)
             taskDao.update(
-                task.toEntity(
+                edited.toEntity(
                     uuid = saved.uuid,
                     createdAt = saved.createdAt,
-                    completedAt = completedAt(saved, task.status, time),
+                    completedAt = completedAt(saved, edited.status, time),
                     updatedAt = time,
                     projectUuid = projectUuid,
                 )
             )
-            setLabels(saved.uuid, projectUuid, task.labelUuids)
+            setLabels(saved.uuid, projectUuid, edited.labelUuids)
         }
     }
 

@@ -159,7 +159,7 @@ class RoomTaskLabelsAndProjectsTest {
         assertEquals(setOf(personal.uuid), repository.getTask(id)!!.labelUuids)
 
         // Moved into a project, it takes that project's labels and drops its personal ones, as on AI Multi.
-        repository.update(repository.getTask(id)!!.copy(projectUuid = work.uuid, labelUuids = both))
+        repository.getTask(id)!!.let { repository.update(it.copy(projectUuid = work.uuid, labelUuids = both), from = it) }
         assertEquals(work.uuid to setOf(workLabel.uuid), repository.getTask(id)!!.let { it.projectUuid to it.labelUuids })
         assertEquals(
             listOf(
@@ -167,6 +167,18 @@ class RoomTaskLabelsAndProjectsTest {
             ),
             repository.observeTasks().first(),
         )
+    }
+
+    @Test
+    fun labelsThatSyncAddedMeanwhile_stay_whenThePersonChangesTheOthers() = runBlocking {
+        val (bills, errand, urgent) = listOf("Bills", "Errand", "Urgent").map { repository.createLabel(it, projectUuid = null).uuid }
+        val id = repository.insert(Task(title = "Call the bank", labelUuids = setOf(bills)))
+        val opened = repository.getTask(id)!!
+        repository.update(opened.copy(labelUuids = setOf(bills, urgent)), from = opened) // As sync writes it.
+
+        repository.update(opened.copy(labelUuids = setOf(errand)), from = opened)
+
+        assertEquals(setOf(errand, urgent), repository.getTask(id)!!.labelUuids)
     }
 
     @Test
@@ -185,7 +197,7 @@ class RoomTaskLabelsAndProjectsTest {
         val id = repository.insert(Task(title = "Fix the sink", projectUuid = home.uuid))
         val lost = repository.insert(Task(title = "Nowhere", projectUuid = "no-such-project"))
 
-        repository.update(repository.getTask(id)!!.copy(projectUuid = work.uuid))
+        repository.getTask(id)!!.let { repository.update(it.copy(projectUuid = work.uuid), from = it) }
 
         assertEquals(work.uuid, repository.getTask(id)!!.projectUuid)
         assertNull(repository.getTask(lost)!!.projectUuid)

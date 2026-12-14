@@ -375,7 +375,8 @@ sequenceDiagram
   even if Android ended the app while the page was open.
 * **`AuthServer`** makes the other requests itself. It takes addresses from AI
   Multi's metadata only if they are at the address the build names, and it
-  never sends a request twice.
+  never sends a request twice. `askAiMulti()` is the plain HTTP under it and
+  under sync.
 * **A refresh token works once.** AI Multi ends the connection when one comes
   back a second time, so `OAuthAiMultiAccount` is one per app, makes one change
   at a time, and finishes it even if its screen closes.
@@ -383,7 +384,7 @@ sequenceDiagram
   the page, and when the app opens with an expired token. Never on a timer, and
   never with a token that still works. If AI Multi says the connection has
   ended, the tokens are deleted and the page says so; any other failure leaves
-  the connection as it was.
+  the connection as it was. [Sync](#sync-with-ai-multi) has its own moments.
 * **`EncryptedAccountStore`** keeps the tokens in SharedPreferences, encrypted
   with an AES-256 key that Android Keystore makes and never gives out
   (`KeystoreTokenCipher`). The file stays out of backups, and nothing about a
@@ -394,6 +395,185 @@ sequenceDiagram
   null and the app doesn't offer to connect.
 * The redirect's scheme is the app's ID, from the manifest and
   `Context.packageName`, so it follows the ID when #745 changes it.
+
+### Sync with AI Multi
+
+`AiMultiSync` (`RoomAiMultiSync` in the app, `FakeAiMultiSync` in tests) keeps
+the phone's notes, tasks, labels, projects and one-day events the same as AI
+Multi's while the phone is connected (#741). One sync runs at a time, outside
+the screens, and only at these moments:
+
+* **The app opens:** once per visit, from `MainActivity.onStart()`, unless a
+  sync finished in the last 15 seconds.
+* **The person leaves it:** from `onStop()`, and only if the phone has
+  something that AI Multi doesn't.
+* **The person connects the phone.**
+* **AI Multi says something changed there** (#742), through `sync()`.
+
+It never runs on a timer, and a sync that fails isn't tried again: what it
+didn't get done waits for the next one.
+
+```mermaid
+sequenceDiagram
+    participant D as events.db
+    participant M as Multi
+    participant A as AI Multi
+    M->>D: what changed since the last sync? Mark it as sent
+    M->>A: those changes and the cursor
+    A->>M: what became of each change, what changed there, the next cursor
+    M->>D: save it all and the cursor in one transaction
+    Note over M,A: again only while either side has more
+```
+
+When nothing changed, a sync is this one request.
+
+* **The repositories don't know about sync.** What it knows is in two tables of
+  its own, which migration 21 → 22 added. `sync_items` has AI Multi's version
+  of each item, a copy of the item as AI Multi last had it, what the phone sent
+  and hasn't heard back about, and the item's `updatedAt` when there was
+  nothing to send: a row with another `updatedAt` may have something.
+  `sync_state` has the account, the cursor and when a sync last finished.
+* **Only changes move.** `SyncKind.changes()` compares the item with its copy
+  and sends the fields that differ. A note that was only opened has none.
+* **Nothing is lost if the app ends at any moment.** An item counts as sent
+  once AI Multi says that it has it, and the cursor moves in the transaction
+  that saves what came before it. A change that was never answered goes out
+  again just as it was, before anything newer, so AI Multi's answer tells the
+  phone's own change from someone else's.
+* **A tombstone goes** once AI Multi has the delete, or if it never had the
+  item. Every other tombstone stays until then.
+* **The first answer comes before the first change.** It says which account
+  this is. What is on the phone at that moment isn't sent: it waits for the
+  first upload (#743), except a project or a label that a task made later
+  needs. The same happens when the phone is connected to another account.
+  Connecting the same one again goes on from where sync was.
+* **Reminders follow.** An event that AI Multi changed has its reminder set
+  again, and one that it deleted has its reminder cancelled.
+
+#### What maps to what
+
+An item has the same ID on both sides: the phone's `uuid` is AI Multi's `id`,
+whichever side made it.
+
+| AI Multi | Multi |
+| --- | --- |
+| Project: name, description, color, status, priority | The same |
+| Label: name, color, project | The same, with the project's uuid |
+| Task: title, description, status, done at, priority, due date, project, labels | The same |
+| Note: title, text | `header`, `content` |
+| Event: title, description, location | `title`, `description`, `address` |
+| Event: the day of `startTime` | `date` |
+| Event: its time, with `hasStartTime` | Read and left as it is, not shown yet (#769) |
+
+Some things have no match, so they stay where they were made, and sync never
+clears them:
+
+* **On the phone:** weekly goals, reminders, attachment links, recordings,
+  where a note was read to, events without a day, and events that repeat
+  ("Every Monday").
+* **On AI Multi:** events that last for days or repeat, subtasks, and what else
+  its tasks, notes and events have, such as an assignee or an end time.
+
+An event that is already on both sides stays on both when one of them makes it
+repeat, and keeps its day on the other. Deleting an item for good on the phone
+leaves it in AI Multi's trash, for as long as AI Multi keeps it there.
+
+An item over 1 MB, such as a note with a whole book in it, also stays where it
+was made: Android reads at most 2 MB of a row, and `sync_items` can have the
+item twice. The AI Multi page says so.
+
+#### When both sides changed
+
+`SyncKind.merge()` compares both sides with the copy they last had in common,
+field by field, so two changes only meet when they are about the same thing:
+
+| What happened | What both sides get |
+| --- | --- |
+| Different fields changed | Both changes |
+| The same field changed | The later change |
+| A note's text changed on both | The later text, and the other one as a new note, "<title> (conflict copy)", unless the later text has all of it |
+| A task's labels changed on both | What either side added, without what either took away |
+| One side deleted it, the other changed it | The item, with its changes |
+| One side deleted a label or a project | The delete: they have no trash to come back from |
+| Both made a label with the same name | AI Multi's label, on the phone's tasks too |
+
+Later means by AI Multi's clock: each answer says what time it is there, so a
+phone whose clock is wrong doesn't win or lose because of it.
+
+#### The API
+
+`SyncServer` is the phone's side of `POST /api/mobile/sync`, with the access
+token as a bearer token. AI Multi's side is
+SamuelPinoP/AI-Multi-Task-Management#688, and `FakeSyncServer` stands in for it
+in tests. The request:
+
+```json
+{
+  "account": "the account ID of the last answer, or null",
+  "cursor": "the cursor of the last answer, or null to read everything",
+  "changes": [
+    {"kind": "task", "id": "…", "version": "7", "deletedAt": null, "fields": {"title": "Call Ana"}}
+  ]
+}
+```
+
+`version` is the one the change was made to, or null for a new item. `fields`
+has what changed, or everything for a new item. A request has at most 100
+changes and about 1 MB. The answer:
+
+```json
+{
+  "account": "…",
+  "time": "2026-12-13T18:00:00.000Z",
+  "results": [{"kind": "task", "id": "…", "status": "saved", "version": "8"}],
+  "items": [
+    {"kind": "note", "id": "…", "version": "3", "updatedAt": "…", "deletedAt": null, "fields": {"title": "…", "content": "…"}}
+  ],
+  "cursor": "…",
+  "more": false
+}
+```
+
+* **Fields by kind.** Times are UTC, days are `yyyy-MM-dd`, and an empty field
+  is null.
+  * `project`: `name`, `description`, `color`, `status`, `priority`, `createdAt`
+  * `label`: `name`, `color`, `projectId`, `createdAt`
+  * `task`: `title`, `description`, `status`, `completedAt`, `priority`,
+    `dueDate`, `projectId`, `labelIds`, `createdAt`
+  * `note`: `title`, `content`, `createdAt`
+  * `event`: `title`, `description`, `location`, `date`, and three that the
+    phone only reads: `startTime` (`HH:mm`), `endDate` (its last day, when that
+    is another one) and `repeats` (`NONE` when it doesn't)
+* **A change is saved only if its `version` is the item's current one.** Its
+  `status` is one of these:
+
+  | `status` | When | What comes with it |
+  | --- | --- | --- |
+  | `saved` | AI Multi has the change now | The new `version`, and in `fields` only what it saved differently, such as a task without a label that it doesn't have |
+  | `conflict` | The item has another version | The `item` as it is there |
+  | `gone` | AI Multi doesn't have the item, and the change doesn't make it: it has a `version` or a `deletedAt` | |
+  | `refused` | AI Multi can't have the item like this | A `reason` for the person to read, and the `item` that has the name when a label's is taken |
+
+* **`items` is what changed there after `cursor`**, in pages while `more` is
+  true. An item may come twice but is never left out, and what the phone just
+  sent needn't come back. `fields` is null when the item is gone for good, when
+  the person can't see it any more, or when a task became a subtask.
+* **An item changed when anything here about it did**, also because its label
+  or project was deleted.
+* **Other answers:** 401 gets a new access token once, 404 means that this AI
+  Multi doesn't sync, 409 that the token is another account's, and 410 that the
+  cursor is too old, so the phone reads everything again and drops what AI
+  Multi no longer has. A cursor's age counts from the answer that gave it.
+  After any other failure everything waits for the next sync.
+
+### Saving what is open on screen
+
+Sync can change an item while the person has it open. So an edit is what the
+person changed since the item was opened, and `update(item, from)` puts that on
+top of the item as it is saved now, as a rebase does (`data/Edits.kt`). A field
+they didn't touch keeps what sync brought. The note editor also watches its
+note: it shows what sync brings at once, and when both wrote in the text, the
+one on screen stays and the other becomes a conflict copy.
 
 ### Home screen
 
@@ -416,11 +596,14 @@ changed:
   reminder request codes and the widget use; `uuid` is the ID that syncs. A
   note or an event keeps its uuid in the trash and when it comes back, and each
   day a goal was done keeps its goal's uuid in `daily_completions.goalUuid`.
-* `updatedAt` is when the row last changed, in UTC epoch milliseconds.
+* `updatedAt` is when the row last changed, in UTC epoch milliseconds. Of two
+  changes to the same thing, sync keeps the later.
 
-Only the Room repositories write them, with their injected clock: a new row
-gets a new uuid, every write sets `updatedAt`, and a row's uuid is read back
-from the database, never taken from a model. Only labels and projects carry
+Only the Room repositories write them, with their injected clock, and sync with
+AI Multi's uuid and time: a new row gets a new uuid, every change sets
+`updatedAt`, and a row's uuid is read back from the database, never taken from a
+model. What stays on the phone is no change: where a note was read to, when it
+was opened, and an event's reminder. Only labels and projects carry
 their uuid in their models, because tasks refer to them by it.
 Migration 16 → 17 gave every existing row a uuid, and an `updatedAt` from the
 best time it had: when a note was last opened, when a trashed note or event was
@@ -453,8 +636,9 @@ while its editor saves stays in the trash. Migration 17 → 18 moved
 `trashed_notes` and `trashed_events` into `notes` and `events`, with their
 uuids and the time each was deleted, and dropped them. Migration 18 → 19 added
 the `tasks` table, which has these columns from the start, and 19 → 20 the
-`labels` and `projects` tables, which have them too, and `tasks.projectUuid`. Tombstones stay
-until sync (#741) has sent them to AI Multi.
+`labels` and `projects` tables, which have them too, and `tasks.projectUuid`.
+[Sync](#sync-with-ai-multi) removes a tombstone once AI Multi has the delete. On
+a phone that isn't connected they stay.
 
 ### Wiring — `ServiceLocator`
 
@@ -463,32 +647,32 @@ more build cost than value; the service locator still gives a single wiring
 point, and `setNotesRepository()`, `setEventsRepository()`,
 `setEventReminders()`, `setWeeklyGoalsRepository()`,
 `setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
-`setAudioFiles()`, `setAudioRecorder()` and `setAudioPlayer()` seams for
-instrumentation tests. It is the only
-code that opens the database (`EventDatabase.getInstance()`): screens,
-receivers and the widget all go through a repository.
+`setAudioFiles()`, `setAudioRecorder()`, `setAudioPlayer()`,
+`setAiMultiAccount()` and `setAiMultiSync()` seams for instrumentation tests. It
+is the only code that opens the database (`EventDatabase.getInstance()`):
+screens, receivers and the widget all go through a repository.
 
 ## Testing strategy
 
 | Test | Type | What it proves |
 | --- | --- | --- |
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge |
-| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open |
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
-| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, and the recordings notes keep |
+| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, and an edit put on top of what sync saved meanwhile |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note, the purge at start |
-| `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, a restored event's reminder, saving new events, error messages |
-| `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write |
+| `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, a restored event's reminder, saving new events, an edit that keeps what sync changed meanwhile, error messages |
+| `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write, and an edit put on top of what sync saved meanwhile |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
 | `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
 | `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, a year either side of today; adding a goal; error messages |
-| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a spoken task opening its sheet filled in and saved only on Create task, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected |
+| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a spoken task opening its sheet filled in and saved only on Create task, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected, and an open sheet that keeps what sync changed |
 | `ProjectsViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the projects by status with their open tasks, creating a project in the next palette color, a name needed to save, renaming, recoloring, completing and archiving, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, error messages |
 | `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, what TalkBack reads for a row with its project and labels, what the filters match and say, the label groups and the projects by status |
 | `LabelsAndProjectsTest` | pure JVM | AI Multi's rules for label and project names, which names are the same label, and which palette color comes next |
-| `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the 30-day purge into tombstones that nothing shows or brings back |
+| `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the 30-day purge into tombstones that nothing shows or brings back, and an edit put on top of what sync saved meanwhile |
 | `RoomTaskLabelsAndProjectsTest` | Robolectric + in-memory Room | labels in their scope with a uuid and the next palette color, names cleaned, unique in a scope ignoring case and free again once deleted, at most 100 per scope, a task given only the labels in use in its scope and at most one project in use, project and labels kept through the trash, deleting a label taking it off every task and marking them changed, projects saved, renamed, recolored, completed and archived |
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
@@ -509,9 +693,13 @@ receivers and the widget all go through a repository.
 | `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; letting every recognizer go |
 | `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; letting the player go when the editor closes |
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
+| `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, and when a sync runs |
+| `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
+| `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
-| `NavigationTest` | instrumented, on an Android 15 emulator in CI | what the widget, the notifications and the home screen's quick actions open, and where Back goes from there; a screen still being as it was after a link opened another one over it; an editor that Android brings back; and a note open in two editors keeping what is typed in both, or closing once it's deleted |
+| `NavigationTest` | instrumented, on an Android 15 emulator in CI | what the widget, the notifications and the home screen's quick actions open, and where Back goes from there; a screen still being as it was after a link opened another one over it; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the new-event form filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |

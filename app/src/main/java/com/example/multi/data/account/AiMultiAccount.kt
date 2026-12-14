@@ -55,6 +55,15 @@ interface AiMultiAccount {
     suspend fun refresh(force: Boolean = false)
 
     /**
+     * An access token for AI Multi's API, a new one if the last has expired or
+     * AI Multi just [rejected] it. Null when the phone isn't connected, or AI
+     * Multi has ended the connection.
+     *
+     * @throws AuthServerException when it needs a new one and can't get it now.
+     */
+    suspend fun accessToken(rejected: String? = null): String?
+
+    /**
      * Deletes the tokens, then tells AI Multi.
      *
      * @return false if AI Multi couldn't be told, so it still lists the app.
@@ -103,7 +112,7 @@ class OAuthAiMultiAccount(
             .build()
     }
 
-    override suspend fun finishSignIn(response: AuthorizationResponse) = change {
+    override suspend fun finishSignIn(response: AuthorizationResponse): Unit = change {
         val exchange = response.createTokenExchangeRequest()
         val tokens = server.token(exchange.configuration.tokenEndpoint.toString(), exchange.clientId, exchange.requestParameters)
         save(exchange.clientId, exchange.configuration.tokenEndpoint.toString(), tokens)
@@ -111,20 +120,34 @@ class OAuthAiMultiAccount(
 
     override suspend fun refresh(force: Boolean) = change {
         val account = load() ?: return@change
-        if (!force && now() < account.expiresAt - EXPIRY_MARGIN_MS) return@change
+        if (!force && account.works()) return@change
         try {
-            val tokens = server.token(
-                account.tokenEndpoint,
-                account.clientId,
-                mapOf("grant_type" to "refresh_token", "refresh_token" to account.refreshToken),
-            )
-            save(account.clientId, account.tokenEndpoint, tokens, account)
+            renew(account)
         } catch (e: AuthServerException) {
-            if (e.problem == AuthProblem.Ended) {
-                store.disconnect()
-                _status.value = AccountStatus.Disconnected
-            }
+            // Not now. The connection stays as it was.
         }
+    }
+
+    override suspend fun accessToken(rejected: String?): String? = change {
+        val account = load() ?: return@change null
+        if (account.works() && account.accessToken != rejected) account.accessToken else renew(account)?.accessToken
+    }
+
+    private fun SavedAccount.works() = now() < expiresAt - EXPIRY_MARGIN_MS
+
+    /** Trades the refresh token for new tokens. Null if AI Multi has ended the connection, which forgets it here too. */
+    private fun renew(account: SavedAccount): SavedAccount? = try {
+        val tokens = server.token(
+            account.tokenEndpoint,
+            account.clientId,
+            mapOf("grant_type" to "refresh_token", "refresh_token" to account.refreshToken),
+        )
+        save(account.clientId, account.tokenEndpoint, tokens, account)
+    } catch (e: AuthServerException) {
+        if (e.problem != AuthProblem.Ended) throw e
+        store.disconnect()
+        _status.value = AccountStatus.Disconnected
+        null
     }
 
     override suspend fun signOut(): Boolean = change {
@@ -154,7 +177,7 @@ class OAuthAiMultiAccount(
         return account
     }
 
-    private fun save(clientId: String, tokenEndpoint: String, tokens: Tokens, before: SavedAccount? = null) {
+    private fun save(clientId: String, tokenEndpoint: String, tokens: Tokens, before: SavedAccount? = null): SavedAccount {
         val account = SavedAccount(
             clientId = clientId,
             tokenEndpoint = tokenEndpoint,
@@ -165,6 +188,7 @@ class OAuthAiMultiAccount(
         )
         store.write(account)
         _status.value = account.status()
+        return account
     }
 
     private fun SavedAccount.status() = AccountStatus.Connected(canWrite = "write" in scope.split(" "))

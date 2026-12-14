@@ -122,6 +122,18 @@ class EventsViewModelTest {
     }
 
     @Test
+    fun edit_savesOnlyWhatChangedSinceTheDialogOpened_soWhatSyncBroughtMeanwhileStays() = runTest(dispatcher) {
+        // Sync moved the event to another day while its dialog was open.
+        val events = FakeEventsRepository(listOf(event(1).copy(date = "2026-12-24")))
+        val viewModel = subscribedViewModel(events)
+
+        viewModel.edit(event(1), "Dentist", "About 1", "2026-12-11", "Street 1")
+        advanceUntilIdle()
+
+        assertEquals("Dentist" to "2026-12-24", events.currentEvents.single().let { it.title to it.date })
+    }
+
+    @Test
     fun edit_savesTheNewDetails_andLeavesTheReminderAlone() = runTest(dispatcher) {
         val events = FakeEventsRepository(listOf(event(1, hour = 9, minute = 30)))
         val viewModel = subscribedViewModel(events)

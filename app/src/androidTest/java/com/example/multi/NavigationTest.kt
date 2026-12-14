@@ -336,10 +336,10 @@ class NavigationTest {
     }
 
     /**
-     * The editor stays drawn while the app is in the background. Nothing
-     * writes notes there yet, so the test does. A keyboard still tells the
-     * editor which word it underlines, sometimes late, so the test does that
-     * too, at the two worst moments.
+     * The editor stays drawn while the app is in the background, where sync
+     * can change its note (#741). A keyboard still tells the editor which word
+     * it underlines, sometimes late, so the test does that too, at the two
+     * worst moments.
      */
     @Test
     fun aNoteThatChangesWhileItsEditorIsInTheBackground_isShownAsItIsNow() {
@@ -354,7 +354,7 @@ class NavigationTest {
         val keyboard = connectKeyboard()
 
         scenario.moveToState(Lifecycle.State.CREATED)
-        runBlocking { notes.update(checkNotNull(notes.getNote(note)).copy(content = "Gamma one two", cursor = 13)) }
+        changeNote(note) { copy(content = "Gamma one two", cursor = 13) }
         instrumentation.runOnMainSync { keyboard.setComposingRegion(6, 9) }
         // Once the editor has read the note again, and before it shows it.
         onRead = { Handler(Looper.getMainLooper()).postAtFrontOfQueue { keyboard.setComposingRegion(0, 5) } }
@@ -363,6 +363,27 @@ class NavigationTest {
         type(" three")
 
         assertSaved("Gamma one two three")
+    }
+
+    /** Changes the note [id] as sync does it (#741), without the editor. */
+    private fun changeNote(id: Long, change: Note.() -> Note) = runBlocking {
+        val saved = checkNotNull(notes.getNote(id))
+        notes.update(saved.change(), from = saved)
+    }
+
+    @Test
+    fun aNoteThatSyncChangesWhileItIsOpen_showsItAtOnce_andTypingGoesOnWhereItWas() {
+        val note = runBlocking { notes.insert(Note(content = "Gamma", cursor = 5)) }
+        openClosedAppOn(Screen.Note(note))
+        type(" one")
+        assertSaved("Gamma one")
+
+        changeNote(note) { copy(header = "Letters", content = "Gamma one two") }
+        waitFor(hasText("Gamma one two") and hasSetTextAction())
+        waitFor(hasText("Letters") and hasSetTextAction())
+        type(" and a half")
+
+        assertSaved("Gamma one and a half two")
     }
 
     // ---- The home screen's quick actions.

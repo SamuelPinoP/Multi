@@ -34,9 +34,25 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   connects the phone to the person's AI Multi account, on AI Multi's own sign-in
   page, so Multi never sees the password. It shows whether the phone may change
   their work or only see it, signs out, and says when AI Multi ended the
-  connection. Nothing on the phone is sent yet: syncing is #741. Debug builds
-  connect to a local AI Multi, and release builds don't offer it until they
-  have an address. Adds AppAuth and the internet permission.
+  connection. Debug builds connect to a local AI Multi, and release builds
+  don't offer it until they have an address. Adds AppAuth and the internet
+  permission.
+* **Sync with AI Multi** (#741). While the phone is connected, notes, tasks,
+  labels, projects and one-day events are the same on the phone and on AI
+  Multi. The app syncs when it opens and when the person leaves it after a
+  change, never on a timer, and sends and fetches only what changed, in one
+  request. Without a connection, changes wait for the next time. When both sides
+  changed the same item, changes to different fields are all kept, the later
+  change to the same field wins, a note's text that lost is kept as a note of
+  its own, "(conflict copy)", and an edit beats a delete. Deletes sync too, and
+  the rows that were only kept for that go once AI Multi has them. An editor
+  that is open while sync runs saves only what the person changed. The AI Multi
+  page says when the phone last synced, what went wrong and what AI Multi
+  can't have as it is. Weekly goals, reminders, attachments, recordings, repeating
+  events and what was on the phone before it was connected (#743) stay there.
+  It starts once AI Multi has its half
+  (SamuelPinoP/AI-Multi-Task-Management#688).
+  Database version 22 adds two tables for it and changes nothing else.
 * **Tasks** (#734), shaped like AI Multi's and kept on the phone, ready for
   sync: a title, a description, a due date, a priority (Urgent, High, Medium,
   Low or none) and a status (To do, In progress or Done). The home screen's new

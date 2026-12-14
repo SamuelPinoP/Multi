@@ -2,7 +2,7 @@
 
 Rules for everyone who works in this repository, people and AI coding agents alike. `CLAUDE.md` loads this file for Claude Code; other agents read it directly.
 
-Multi is becoming the Android app for [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management), a Next.js and PostgreSQL web app on Vercel's free plan. Today the app works on its own and keeps everything on the phone.
+Multi is becoming the Android app for [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management), a Next.js and PostgreSQL web app on Vercel's free plan. The app works on its own, and syncs with AI Multi once a person connects it.
 
 ## Start here
 
@@ -29,7 +29,7 @@ AI Multi runs on Vercel's Hobby plan, which allows 4 hours of function CPU in an
 - Phase 1 uses no Vercel at all: everything runs on the phone.
 - Phase 2, connecting to AI Multi, is open: the owner gave the go on 2026-12-12. It may raise AI Multi's Vercel usage a little, and each issue estimates by how much.
 - Never test against AI Multi's production site or its Vercel previews, and never sign in or create data there. Run AI Multi on your PC instead; the Android emulator reaches the PC's `127.0.0.1` at `10.0.2.2`.
-- The app never checks the server on a timer. It syncs when it opens and when a Firebase Cloud Messaging push says something changed, and it asks only for what changed since its last sync.
+- The app never checks the server on a timer. It syncs when it opens, when the person leaves it with something to send, and when a Firebase Cloud Messaging push says something changed, and it asks only for what changed since its last sync.
 - Server work for the app (its API, sign-in and push) is opened as issues in AI Multi's repository, following its AGENTS.md, and built in AI Multi's own sessions, not here.
 - Voice requests go through AI Multi's assistant: no second chatbot and no AI keys in the app.
 

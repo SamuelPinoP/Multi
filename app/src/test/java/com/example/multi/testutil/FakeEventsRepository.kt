@@ -3,6 +3,7 @@ package com.example.multi.testutil
 import com.example.multi.Event
 import com.example.multi.TrashedEvent
 import com.example.multi.data.EventsRepository
+import com.example.multi.data.rebased
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,9 +62,9 @@ class FakeEventsRepository(
         return id
     }
 
-    override suspend fun update(event: Event) {
+    override suspend fun update(event: Event, from: Event) {
         checkWrite()
-        events.value = events.value.map { if (it.id == event.id) event else it }
+        events.value = events.value.map { if (it.id == event.id) event.rebased(from = from, onto = it) else it }
     }
 
     override suspend fun delete(event: Event) {

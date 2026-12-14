@@ -1,0 +1,472 @@
+package com.example.multi.data.sync
+
+import android.util.Log
+import androidx.room.withTransaction
+import com.example.multi.Event
+import com.example.multi.data.EventDatabase
+import com.example.multi.data.EventReminders
+import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.account.AiMultiAccount
+import com.example.multi.data.account.AuthProblem
+import com.example.multi.data.account.AuthServerException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/**
+ * How sync with AI Multi is going.
+ *
+ * @property running whether a sync is under way.
+ * @property syncedAt when one last finished, or null if none has.
+ * @property problem why the last one didn't finish, or null if it did.
+ * @property refused what AI Multi can't have as it is here, with the reason. It stays on the phone.
+ * @property waiting whether something was on the phone before it was connected, and isn't on AI Multi yet (#743).
+ */
+data class SyncStatus(
+    val running: Boolean = false,
+    val syncedAt: Long? = null,
+    val problem: SyncProblem? = null,
+    val refused: List<RefusedItem> = emptyList(),
+    val waiting: Boolean = false,
+)
+
+/**
+ * Keeps the phone's notes, tasks, labels, projects and one-day events the same
+ * as AI Multi's (#741), while the phone is connected. It never runs on a timer:
+ * it runs when the person opens the app, when they leave it with something to
+ * send, right after they connect, and when AI Multi says something changed
+ * there (#742).
+ */
+interface AiMultiSync {
+
+    val status: Flow<SyncStatus>
+
+    /** The app is on screen. Syncs once for each visit, however often the screen is made again. */
+    fun onOpen()
+
+    /** The app went off screen. Syncs if the phone has something that AI Multi doesn't. */
+    fun onLeave()
+
+    /** The person connected the phone. */
+    fun onConnect()
+
+    /** Syncs now, once the sync under way is over if there is one. */
+    suspend fun sync()
+}
+
+/**
+ * [AiMultiSync] with the database and AI Multi's [server].
+ *
+ * A sync is one request that says what changed on the phone and answers with
+ * what changed on AI Multi, and more requests only while either side has more.
+ * Each answer is saved in one transaction together with the cursor it leads
+ * to, and an item stays marked as unsent until AI Multi has said that it has
+ * it, so nothing is lost if the app ends at any moment: the next sync goes on
+ * from there.
+ *
+ * @param scope outlives the screens, so leaving the app doesn't stop a sync.
+ */
+internal class RoomAiMultiSync(
+    private val database: EventDatabase,
+    private val account: AiMultiAccount,
+    private val server: SyncServer,
+    private val reminders: EventReminders,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val now: () -> Long = System::currentTimeMillis,
+) : AiMultiSync {
+
+    private data class Progress(val running: Boolean = false, val problem: SyncProblem? = null)
+
+    /**
+     * A [change] on its way to AI Multi, and its row's `updatedAt` when it was
+     * read, or null for an older change that went out again.
+     */
+    private class Outgoing(val change: Change, val rowUpdatedAt: Long?)
+
+    private val dao = database.syncDao()
+
+    /** One sync at a time. */
+    private val lock = Mutex()
+    private val progress = MutableStateFlow(Progress())
+
+    /** Whether the app is on screen. */
+    private var visiting = false
+
+    override val status: Flow<SyncStatus> =
+        combine(progress, dao.observeState(), dao.observeRefused(), dao.observeWaiting()) { progress, state, refused, waiting ->
+            SyncStatus(progress.running, state?.syncedAt, progress.problem, refused, waiting)
+        }
+
+    override fun onOpen() {
+        if (visiting) return
+        visiting = true
+        scope.launch { lock.withLock { run(unless = ::justSynced) } }
+    }
+
+    override fun onLeave() {
+        visiting = false
+        scope.launch { lock.withLock { run(unless = { !hasSomethingToSend() }) } }
+    }
+
+    override fun onConnect() {
+        scope.launch { sync() }
+    }
+
+    override suspend fun sync() = lock.withLock { run(unless = { false }) }
+
+    // Both ask the account first: without a connection, the database isn't even opened.
+
+    /** Whether a sync has just finished, such as the one on leaving, when the person was only away for a moment. */
+    private suspend fun justSynced(): Boolean {
+        if (account.status.value !is AccountStatus.Connected) return false
+        val syncedAt = dao.getState()?.syncedAt ?: return false
+        return now() - syncedAt in 0 until A_MOMENT_MS
+    }
+
+    private suspend fun hasSomethingToSend(): Boolean = canSend() && dao.getState() != null && findChanges(emptyMap()).isNotEmpty()
+
+    private fun canSend(): Boolean = (account.status.value as? AccountStatus.Connected)?.canWrite == true
+
+    private suspend fun run(unless: suspend () -> Boolean) = withContext(io) {
+        val problem = try {
+            if (unless()) return@withContext
+            // Null without a connection, and then there is nothing to say about sync either.
+            val token = accessToken() ?: return@withContext
+            progress.value = Progress(running = true)
+            exchangeEverything(token)
+            null
+        } catch (e: CancellationException) {
+            progress.value = Progress()
+            throw e
+        } catch (e: SyncException) {
+            e.problem
+        } catch (e: Exception) {
+            // Not its message, which could have what the person wrote in it.
+            Log.e(TAG, "Sync failed: ${e.javaClass.name}")
+            SyncProblem.Failed
+        }
+        progress.value = Progress(problem = problem)
+    }
+
+    private suspend fun accessToken(rejected: String? = null): String? = try {
+        account.accessToken(rejected)
+    } catch (e: AuthServerException) {
+        val problem = when (e.problem) {
+            AuthProblem.Unreachable -> SyncProblem.Unreachable
+            AuthProblem.Off -> SyncProblem.Unavailable
+            AuthProblem.Busy -> SyncProblem.Busy
+            AuthProblem.Ended, AuthProblem.Failed -> SyncProblem.Failed
+        }
+        throw SyncException(problem, "No access token", e)
+    }
+
+    /** Sends and reads until neither side has more. */
+    private suspend fun exchangeEverything(firstToken: String) {
+        var token = firstToken
+        var renewed = false
+        var startedOver = false
+        var more = true
+        val timesSent = mutableMapOf<String, Int>()
+        for (request in 1..MAX_REQUESTS) {
+            val state = dao.getState()
+            // Nothing goes out before AI Multi has said which account this is.
+            val outgoing = if (state != null && canSend()) takeChanges(timesSent) else emptyList()
+            if (!more && outgoing.isEmpty()) break
+            val askedAt = now()
+            val answer = try {
+                server.sync(token, state?.account, state?.cursor, outgoing.map { it.change })
+            } catch (e: SyncException) {
+                when {
+                    e.problem == SyncProblem.Unauthorized && !renewed -> {
+                        renewed = true
+                        token = accessToken(rejected = token) ?: return
+                    }
+                    e.problem in setOf(SyncProblem.OtherAccount, SyncProblem.Expired) && state != null && !startedOver -> {
+                        startedOver = true
+                        startOver(state, e.problem)
+                    }
+                    else -> throw e
+                }
+                continue
+            }
+            // The phone's clock may be wrong, and the later of two changes has to be found.
+            val clockBehind = answer.time?.let { it - (askedAt + now()) / 2 } ?: 0L
+            save(answer, outgoing, clockBehind)
+            more = answer.more
+            if (more && answer.cursor == state?.cursor) throw SyncException(SyncProblem.Failed, "The cursor doesn't move")
+        }
+        dao.finish(now())
+    }
+
+    /**
+     * Another account has nothing to do with what the phone synced before, so
+     * nothing of that goes to it: it all waits, as what was on the phone before
+     * it was connected does. An expired cursor only means reading everything
+     * again.
+     */
+    private suspend fun startOver(state: SyncStateEntity, reason: SyncProblem) = database.withTransaction {
+        if (reason == SyncProblem.OtherAccount) {
+            dao.clearItems()
+            dao.clearState()
+        } else {
+            dao.saveState(state.copy(cursor = null, full = true))
+            dao.forgetWhatWasSeen()
+        }
+    }
+
+    /** The changes for the next request, kept as sent until AI Multi answers. */
+    private suspend fun takeChanges(timesSent: MutableMap<String, Int>): List<Outgoing> = database.withTransaction {
+        findChanges(timesSent).onEach { outgoing ->
+            val change = outgoing.change
+            timesSent.merge(change.kind.key + change.uuid, 1, Int::plus)
+            val known = dao.getItem(change.kind.key, change.uuid) ?: SyncItemEntity(change.kind.key, change.uuid)
+            dao.saveItem(known.copy(sent = ItemCopy(change.fields, deleted = change.deletedAt != null).toJson()))
+        }
+    }
+
+    /**
+     * What the phone has that AI Multi doesn't, as much as fits in one request.
+     * A change that was sent and never answered goes out again just as it was,
+     * before anything the person did since: if AI Multi has it already, it says
+     * so, and doesn't take the phone's own change for someone else's.
+     *
+     * On the way this removes the tombstones that AI Multi doesn't need, and
+     * notes which rows have nothing to send after all, such as a title that
+     * was changed and changed back.
+     */
+    private suspend fun findChanges(timesSent: Map<String, Int>): List<Outgoing> = database.withTransaction {
+        val items = PhoneItems(database)
+        dao.stopWaitingForLabelsInUse()
+        dao.stopWaitingForProjectsInUse()
+        val found = mutableListOf<Outgoing>()
+        var size = 0
+        for (kind in SyncKind.entries) {
+            for (item in items.unsent(kind)) {
+                val known = dao.getItem(kind.key, item.uuid)
+                val copy = known?.copy?.let(ItemCopy::of)
+                val unanswered = known?.sent?.let(ItemCopy::of)
+                if (item.purged && unanswered == null && (copy == null || copy.deleted)) {
+                    remove(items, kind, item.uuid)
+                    continue
+                }
+                val fields = unanswered?.fields ?: kind.changes(copy, item.fields)
+                val deleted = unanswered?.deleted ?: item.deleted
+                if (unanswered == null) {
+                    // What was deleted before AI Multi had it only goes there if it comes back.
+                    if (if (item.deleted) copy == null else !item.canBeSent(isNew = copy == null)) continue
+                    if (copy != null && fields.isEmpty() && item.deleted == copy.deleted) {
+                        dao.saveItem(known.copy(rowUpdatedAt = item.updatedAt, problem = null))
+                        continue
+                    }
+                }
+                if ((timesSent[kind.key + item.uuid] ?: 0) >= MAX_TIMES_SENT) continue
+                val deletedAt = if (deleted) item.deletedAt ?: item.updatedAt else null
+                val change = Change(kind, item.uuid, known?.version, deletedAt, fields)
+                val changeSize = change.toJson().size()
+                if (changeSize > MAX_SIZE) {
+                    dao.saveItem((known ?: SyncItemEntity(kind.key, item.uuid)).copy(rowUpdatedAt = item.updatedAt, problem = TOO_LONG))
+                    continue
+                }
+                size += changeSize
+                if (found.size == MAX_CHANGES || size > MAX_SIZE) return@withTransaction found
+                found += Outgoing(change, item.updatedAt.takeIf { unanswered == null })
+            }
+        }
+        found
+    }
+
+    private suspend fun save(answer: SyncAnswer, outgoing: List<Outgoing>, clockBehind: Long) {
+        val items = PhoneItems(database)
+        database.withTransaction {
+            val state = dao.getState()
+            if (state == null) dao.makeEverythingWait()
+            val sent = outgoing.associateBy { it.change.kind to it.change.uuid }
+            for (result in answer.results) {
+                sent[result.kind to result.uuid]?.let { saveResult(items, it, result, clockBehind) }
+            }
+            for (item in answer.items) take(items, item, clockBehind)
+            val full = state?.full == true
+            if (full && !answer.more) dao.getUnseen().forEach { gone(items, checkNotNull(SyncKind.of(it.kind)), it.uuid, deletedAt = null) }
+            dao.saveState(SyncStateEntity(account = answer.account, cursor = answer.cursor, syncedAt = state?.syncedAt, full = full && answer.more))
+        }
+        items.changedEvents.forEach { (old, new) -> moveReminder(old, new) }
+    }
+
+    private suspend fun saveResult(items: PhoneItems, outgoing: Outgoing, result: ChangeResult, clockBehind: Long) {
+        val change = outgoing.change
+        val kind = change.kind
+        // Null when a label of AI Multi's took its place.
+        val known = dao.getItem(kind.key, change.uuid) ?: return
+        val copy = known.copy?.let(ItemCopy::of)
+        // The same as it was when it was sent, unless it changed since.
+        val answered = known.copy(sent = null, rowUpdatedAt = outgoing.rowUpdatedAt, seen = true, problem = null)
+        when (result.outcome) {
+            Outcome.Saved -> {
+                val phone = items.get(kind, change.uuid)
+                if (change.deletedAt != null && phone?.purged != false) {
+                    remove(items, kind, change.uuid)
+                } else {
+                    val saved = ItemCopy(copy?.fields.orEmpty() + change.fields + result.fields, deleted = change.deletedAt != null)
+                    dao.saveItem(answered.copy(version = result.version, copy = saved.toJson()))
+                }
+            }
+            Outcome.Conflict -> result.item?.let { item ->
+                if (item.isTooLong()) dao.saveItem(answered.copy(problem = TOO_LONG)) else take(items, item, clockBehind)
+            }
+            Outcome.Gone -> gone(items, kind, change.uuid, deletedAt = null)
+            Outcome.Refused -> {
+                val takenBy = result.item
+                if (takenBy == null) {
+                    dao.saveItem(answered.copy(problem = result.reason ?: "AI Multi didn't say why."))
+                } else {
+                    take(items, takenBy, clockBehind)
+                    // A label that AI Multi has keeps the name it has there.
+                    if (copy != null) {
+                        val time = now()
+                        items.save(kind, change.uuid, copy.fields, deletedAt = null, updatedAt = time)
+                        dao.saveItem(answered.copy(rowUpdatedAt = time))
+                    }
+                }
+            }
+        }
+    }
+
+    /** Saves what AI Multi says about an item: merges it with what the phone did to the item since the last sync. */
+    private suspend fun take(items: PhoneItems, item: ServerItem, clockBehind: Long) {
+        val kind = item.kind
+        val fields = item.fields ?: return gone(items, kind, item.uuid, item.deletedAt)
+        val known = dao.getItem(kind.key, item.uuid)
+        if (known?.version == item.version) {
+            if (!known.seen) dao.saveItem(known.copy(seen = true))
+            return
+        }
+        if (item.isTooLong()) {
+            if (known != null) dao.saveItem(known.copy(seen = true, problem = TOO_LONG))
+            return
+        }
+        val copy = ItemCopy(fields, deleted = item.deletedAt != null)
+        if (kind == SyncKind.LABEL && !copy.deleted) replaceLabelsNamedLike(items, item.uuid, fields)
+        val entity = SyncItemEntity(kind.key, item.uuid, version = item.version, copy = copy.toJson(), seen = true)
+        val phone = items.get(kind, item.uuid)
+        if (phone == null) {
+            if (copy.deleted || !items.canShow(kind, fields)) return
+            items.save(kind, item.uuid, fields, deletedAt = null, updatedAt = item.updatedAt)
+            dao.saveItem(entity.copy(rowUpdatedAt = item.updatedAt))
+            return
+        }
+
+        val merged = kind.merge(
+            copy = known?.copy?.let(ItemCopy::of),
+            sent = known?.sent?.let(ItemCopy::of),
+            phone = Side(phone.fields, phone.deleted, changedAt = phone.updatedAt + clockBehind),
+            server = Side(fields, copy.deleted, changedAt = item.updatedAt),
+        )
+        if (merged.deleted && !merged.unsent && (phone.purged || !kind.hasTrash)) return remove(items, kind, item.uuid)
+        val changed = merged.deleted != phone.deleted ||
+            kind.groups.flatten().any { it in phone.fields && merged.fields[it] != phone.fields[it] }
+        val updatedAt = if (merged.unsent || !changed) phone.updatedAt else item.updatedAt
+        if (changed) {
+            val deletedAt = if (merged.deleted) phone.deletedAt ?: item.deletedAt else null
+            items.save(kind, item.uuid, merged.fields, deletedAt, updatedAt)
+        }
+        dao.saveItem(entity.copy(rowUpdatedAt = updatedAt.takeUnless { merged.unsent }))
+        merged.lostText?.let { items.keepLostText(item.uuid, it, now()) }
+    }
+
+    /**
+     * AI Multi doesn't have the item any more. It goes to the phone's trash,
+     * or away if it has none. If it changed on the phone since AI Multi last
+     * had it, it goes back to AI Multi as a new one.
+     */
+    private suspend fun gone(items: PhoneItems, kind: SyncKind, uuid: String, deletedAt: Long?) {
+        val phone = items.get(kind, uuid)
+        if (phone == null || phone.purged || !kind.hasTrash) return remove(items, kind, uuid)
+        val copy = dao.getItem(kind.key, uuid)?.copy?.let(ItemCopy::of)
+        val unchanged = copy != null && !copy.deleted && kind.changes(copy, phone.fields).isEmpty()
+        if (!phone.deleted && !unchanged) return dao.saveItem(SyncItemEntity(kind.key, uuid, seen = true))
+        if (!phone.deleted) items.save(kind, uuid, checkNotNull(copy).fields + phone.fields, deletedAt ?: now(), phone.updatedAt)
+        dao.forgetItem(kind.key, uuid)
+    }
+
+    /** Removes an item that neither side has any more, and a project's labels with it, as AI Multi does. */
+    private suspend fun remove(items: PhoneItems, kind: SyncKind, uuid: String) {
+        when (kind) {
+            SyncKind.PROJECT -> {
+                database.labelDao().getLabelsInScope(uuid).forEach { remove(items, SyncKind.LABEL, it.uuid) }
+                dao.getTasksInProject(uuid).forEach { editCopy(it) { fields -> fields + (PROJECT_ID to null) } }
+            }
+            SyncKind.LABEL ->
+                dao.getTasksWithLabel(uuid).forEach { editCopy(it) { fields -> fields + (LABEL_IDS to fields.ids(LABEL_IDS) - uuid) } }
+            else -> Unit
+        }
+        items.remove(kind, uuid)
+        dao.forgetItem(kind.key, uuid)
+    }
+
+    /** A task that loses its project or a label on both sides didn't change. */
+    private suspend fun editCopy(taskUuid: String, edit: (Fields) -> Fields) {
+        val known = dao.getItem(SyncKind.TASK.key, taskUuid) ?: return
+        val copy = known.copy?.let(ItemCopy::of) ?: return
+        dao.saveItem(known.copy(copy = copy.copy(fields = edit(copy.fields)).toJson()))
+    }
+
+    /** A label's name is unique in its scope, so AI Multi's label takes the place of one that was made on the phone. */
+    private suspend fun replaceLabelsNamedLike(items: PhoneItems, uuid: String, label: Fields) {
+        for (twin in items.labelsNamedLike(uuid, label)) {
+            if (dao.getItem(SyncKind.LABEL.key, twin)?.version != null) continue
+            items.replaceLabel(from = twin, to = uuid, time = now())
+            dao.forgetItem(SyncKind.LABEL.key, twin)
+        }
+    }
+
+    /** Sets the reminder of an event that changed again, which stays on the phone, unless its time has passed. */
+    private fun moveReminder(old: Event?, new: Event?) {
+        if (old != null && old.hasValidNotificationTime()) reminders.cancel(old)
+        if (new != null && new.hasValidNotificationTime() && !new.isPast()) reminders.schedule(new)
+    }
+
+    private fun Event.isPast(): Boolean {
+        val day = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return false
+        val time = LocalTime.of(checkNotNull(notificationHour), checkNotNull(notificationMinute))
+        return day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() <= now()
+    }
+
+    private fun ServerItem.isTooLong(): Boolean = fields != null && fields.toJson().size() > MAX_SIZE
+
+    /** In bytes, as it is sent and kept. */
+    private fun JSONObject.size(): Int = toString().toByteArray().size
+
+    private companion object {
+        const val TAG = "AiMultiSync"
+
+        /** Coming back this soon after a sync goes on with the same visit. */
+        const val A_MOMENT_MS = 15_000L
+
+        /**
+         * One request's worth, well under the 4.5 MB that Vercel takes. An item with more bytes than that doesn't
+         * sync: Android reads at most 2 MB of a row, and `sync_items` can have the item twice.
+         */
+        const val MAX_CHANGES = 100
+        const val MAX_SIZE = 1_000_000
+        const val TOO_LONG = "It's too long to sync."
+
+        /** How often one sync sends an item that keeps changing on either side. The next sync goes on. */
+        const val MAX_TIMES_SENT = 3
+
+        /** Far more than any account needs: a sync ends, whatever AI Multi answers. */
+        const val MAX_REQUESTS = 1_000
+    }
+}

@@ -32,6 +32,9 @@ import com.example.multi.TrashedNote
 import com.example.multi.TrashedEvent
 import com.example.multi.WeeklyGoal
 import com.example.multi.WeeklyGoalRecord
+import com.example.multi.data.sync.SyncDao
+import com.example.multi.data.sync.SyncItemEntity
+import com.example.multi.data.sync.SyncStateEntity
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.util.UUID
@@ -40,18 +43,22 @@ import java.util.UUID
  * Every table has two more columns, so that sync with AI Multi can match items
  * across devices and ask only for what changed:
  *
- * - `uuid`: a random UUID v4 that the row keeps for good, even through the
- *   trash and back. The `Long` `id` stays the local primary key, which intents,
- *   reminders and the widget use; `uuid` is the ID that syncs.
- * - `updatedAt`: when the row last changed, in UTC epoch milliseconds.
+ * - `uuid`: the ID that the row keeps for good, even through the trash and
+ *   back, and that syncs: a random UUID v4 for what is made on the phone, and
+ *   AI Multi's own ID for what comes from there. The `Long` `id` stays the
+ *   local primary key, which intents, reminders and the widget use.
+ * - `updatedAt`: when the row last changed, in UTC epoch milliseconds. Of two
+ *   changes to the same thing, sync keeps the later.
  *
- * Only the repositories write them: a new row gets [newUuid] and the
- * repository's clock, every write sets `updatedAt` again, and a row's uuid is
- * always read back from the database, never taken from a model.
+ * Only the repositories and sync write them: a new row gets [newUuid] and the
+ * repository's clock, every change sets `updatedAt` again, and a row's uuid is
+ * always read back from the database, never taken from a model. What stays on
+ * the phone is no change: where a note was read to, when it was opened, and an
+ * event's reminder.
  *
- * Notes, events, tasks, goals, past weeks, labels and projects are never
- * removed, so that a delete can sync too. Two more columns say what was
- * deleted:
+ * Deleting a note, event, task, goal, past week, label or project doesn't
+ * remove its row, so that the delete can sync too. Two more columns say what
+ * was deleted:
  *
  * - `deletedAt`: null while the row is in use, and when it was deleted once it
  *   is. A deleted note, event or task is in the trash, from which it can come
@@ -60,7 +67,8 @@ import java.util.UUID
  *   "Empty trash", the 30-day purge, or deleting it without the trash. The row
  *   is then a tombstone: it keeps its `uuid` and `deletedAt`, its `updatedAt`
  *   is when it became one, its text, attachment link and recording are
- *   cleared, and nothing shows it.
+ *   cleared, and nothing shows it. Sync removes it once AI Multi knows about
+ *   the delete, or if AI Multi never had the item.
  *
  * So every list, count and reminder reads only rows that aren't deleted
  * ([NOT_DELETED]), the trash reads [IN_TRASH], and every write checks where
@@ -72,6 +80,8 @@ import java.util.UUID
  * labels with the task. So its rows have no uuid of their own (AI Multi's
  * `TaskLabel` has none either) and are removed when a task loses a label.
  * Tasks refer to their project and labels by uuid, the IDs that sync.
+ *
+ * What sync itself remembers is in tables of its own: see `SyncTables.kt`.
  */
 
 /** A new random UUID v4, in lowercase, for a new row's `uuid`. */
@@ -341,8 +351,12 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id AND $NOT_DELETED")
     suspend fun getNote(id: Long): NoteEntity?
 
-    @Query("UPDATE notes SET lastOpened = :time, updatedAt = :updatedAt WHERE id = :id AND $NOT_DELETED")
-    suspend fun touch(id: Long, time: Long, updatedAt: Long)
+    @Query("SELECT * FROM notes WHERE id = :id AND $NOT_DELETED")
+    fun observeNote(id: Long): Flow<NoteEntity?>
+
+    /** Leaves `updatedAt`: opening a note isn't a change to it. */
+    @Query("UPDATE notes SET lastOpened = :time WHERE id = :id AND $NOT_DELETED")
+    suspend fun markOpened(id: Long, time: Long)
 
     @Insert
     suspend fun insert(note: NoteEntity): Long
@@ -501,6 +515,8 @@ interface ProjectDao {
         LabelEntity::class,
         TaskLabelEntity::class,
         ProjectEntity::class,
+        SyncItemEntity::class,
+        SyncStateEntity::class,
     ],
     version = EventDatabase.LATEST_VERSION
 )
@@ -513,6 +529,7 @@ abstract class EventDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun labelDao(): LabelDao
     abstract fun projectDao(): ProjectDao
+    abstract fun syncDao(): SyncDao
 
     companion object {
         /**
@@ -520,7 +537,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 21
+        const val LATEST_VERSION = 22
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -594,9 +611,28 @@ abstract class EventDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 22 adds what sync with AI Multi remembers (#741):
+         * `sync_items` and `sync_state`, both empty. It changes nothing else.
+         */
+        internal val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sync_items` (`kind` TEXT NOT NULL, `uuid` TEXT NOT NULL, `version` TEXT, " +
+                        "`copy` TEXT, `sent` TEXT, `rowUpdatedAt` INTEGER, `waiting` INTEGER NOT NULL DEFAULT 0, " +
+                        "`seen` INTEGER NOT NULL DEFAULT 0, `problem` TEXT, PRIMARY KEY(`kind`, `uuid`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sync_state` (`id` INTEGER NOT NULL, `account` TEXT NOT NULL, `cursor` TEXT, " +
+                        "`syncedAt` INTEGER, `full` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))"
+                )
+            }
+        }
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
-        internal val ALL_MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+        internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
+        )
 
         fun getInstance(context: Context): EventDatabase {
             return INSTANCE ?: synchronized(this) {

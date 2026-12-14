@@ -4,7 +4,6 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
@@ -98,35 +97,13 @@ class AuthServer(private val origin: String) {
 
     /** GETs [url], or POSTs [body] to it, and returns the answer's body. */
     private fun request(url: String, contentType: String? = null, body: String? = null): String {
-        val status: Int
-        val answer: String
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
-            // A redirect would carry the tokens somewhere else.
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.setRequestProperty("Accept", "application/json")
-            if (body != null) {
-                val bytes = body.toByteArray()
-                connection.requestMethod = "POST"
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", contentType)
-                // Streamed, so Android never sends it a second time by itself: a refresh token works once.
-                connection.setFixedLengthStreamingMode(bytes.size)
-                connection.outputStream.use { it.write(bytes) }
-            }
-            status = connection.responseCode
-            val stream = if (status < 400) connection.inputStream else connection.errorStream
-            answer = stream?.use { it.readBytes().decodeToString() }.orEmpty()
+        val answer = try {
+            askAiMulti(url, contentType, body)
         } catch (e: IOException) {
             throw AuthServerException(AuthProblem.Unreachable, "No answer from $address", e)
-        } finally {
-            connection.disconnect()
         }
-        if (status in 200..299) return answer
-        throw refusal(status, answer)
+        if (answer.isOk) return answer.body
+        throw refusal(answer.status, answer.body)
     }
 
     private fun refusal(status: Int, answer: String): AuthServerException {
@@ -160,7 +137,5 @@ class AuthServer(private val origin: String) {
 
     private companion object {
         const val FORM = "application/x-www-form-urlencoded"
-        const val CONNECT_TIMEOUT_MS = 10_000
-        const val READ_TIMEOUT_MS = 15_000
     }
 }

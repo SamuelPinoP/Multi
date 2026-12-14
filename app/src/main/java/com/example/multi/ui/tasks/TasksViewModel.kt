@@ -11,6 +11,7 @@ import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
+import com.example.multi.data.rebased
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -145,6 +146,10 @@ data class TasksUiState(
  * each task's apart, so it comes back when that sheet opens again while the
  * screen is open. Only Discard throws it away, and its Undo brings it back.
  *
+ * Sync can change a task while its sheet is open or keeps something typed.
+ * Saving the sheet saves only what was edited in it, and opening it again
+ * shows the rest as it is now.
+ *
  * @param clock injected, so tests choose the day.
  */
 class TasksViewModel(
@@ -158,6 +163,9 @@ class TasksViewModel(
 
     /** What was typed in sheets closed without saving: the new task's under null, each task's under its ID. */
     private val keptDrafts = mutableMapOf<Long?, TaskDraft>()
+
+    /** Each task whose sheet was opened, by ID, as it was then. */
+    private val opened = mutableMapOf<Long, Task>()
 
     private fun <T> Flow<List<T>>.orNone(error: String) = catch {
         message.value = TasksMessage.Error(error)
@@ -232,7 +240,14 @@ class TasksViewModel(
 
     /** Opens the sheet for [task], with the edits typed before if it was closed without saving. */
     fun openTask(task: Task) {
-        editor.value = keptDrafts[task.id] ?: TaskDraft.of(task)
+        val kept = keptDrafts[task.id]
+        val before = opened[task.id]
+        opened[task.id] = task
+        editor.value = when {
+            kept == null || before == null -> TaskDraft.of(task)
+            before == task -> kept
+            else -> TaskDraft.of(kept.toTask().rebased(from = before, onto = task))
+        }
     }
 
     /** Something was typed or picked in the open sheet. */
@@ -252,16 +267,10 @@ class TasksViewModel(
         val draft = editor.value ?: return
         keptDrafts.remove(draft.taskId)
         editor.value = null
-        if (draft != savedDraft(draft.taskId)) message.value = TasksMessage.DraftDiscarded(draft)
+        // With nothing typed in it, a sheet is empty for a new task, or the task as it was opened.
+        val untouched = draft.taskId?.let { TaskDraft.of(opened.getValue(it)) } ?: emptyNewTask()
+        if (draft != untouched) message.value = TasksMessage.DraftDiscarded(draft)
     }
-
-    /** How [taskId]'s sheet opens with nothing typed in it: empty for a new task, or the task as saved. */
-    private fun savedDraft(taskId: Long?): TaskDraft? =
-        if (taskId == null) {
-            emptyNewTask()
-        } else {
-            uiState.value.tasks.find { it.id == taskId }?.let(TaskDraft::of)
-        }
 
     /** Saves the open sheet, as a new task or as the task's edits, and closes it. */
     fun saveEditor() {
@@ -270,7 +279,8 @@ class TasksViewModel(
         editor.value = null
         viewModelScope.launch {
             runCatching {
-                if (draft.isNew) repository.insert(draft.toTask()) else repository.update(draft.toTask())
+                val task = draft.toTask()
+                if (draft.isNew) repository.insert(task) else repository.update(task, from = opened.getValue(task.id))
             }.onFailure {
                 // Nothing typed is lost: the sheet opens again with it.
                 keptDrafts[draft.taskId] = draft

@@ -98,6 +98,10 @@ Logging in there ends on "This site can't be reached", because the development
 server sends the browser to `localhost`. The login worked: go back to Multi and
 tap Connect to AI Multi again.
 
+Sync starts as soon as the phone is connected. Until AI Multi has its half
+(SamuelPinoP/AI-Multi-Task-Management#688), the AI Multi page says "This AI
+Multi doesn't sync with the app yet" and nothing leaves the phone.
+
 ## Continuous integration
 
 [`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and
@@ -150,7 +154,13 @@ can delete its rows, it also gets `deletedAt` and `purged`, and its repository
 marks rows deleted instead of removing them: see
 [Deletes that sync](ARCHITECTURE.md#deletes-that-sync-deletedat-and-purged).
 A table that is part of another's rows, such as `task_labels`, gets none of
-these: writing it sets its owner's `updatedAt` instead.
+these: writing it sets its owner's `updatedAt` instead. Sync's own tables,
+`sync_items` and `sync_state`, get none either.
+
+A new column of a note, task, event, label or project stays on the phone, and
+sync leaves it as it is. If AI Multi has it too, map it in `SyncKind` and
+`PhoneItems`, and add it to AI Multi's API first: see
+[Sync with AI Multi](ARCHITECTURE.md#sync-with-ai-multi).
 
 There is no destructive fallback: a missing migration stops the app at start
 instead of deleting data. Only databases older than version 15, from before

@@ -69,7 +69,10 @@ class EventTrashViewModel(
     fun restore(event: TrashedEvent) = launchCatching {
         val restored = repository.restore(event)
         if (restored != null && restored.hasValidNotificationTime() && !reminders.schedule(restored)) {
-            repository.update(restored.copy(notificationHour = null, notificationMinute = null, notificationEnabled = false))
+            repository.update(
+                restored.copy(notificationHour = null, notificationMinute = null, notificationEnabled = false),
+                from = restored,
+            )
         }
         message.value = EventTrashMessage.Restored
     }

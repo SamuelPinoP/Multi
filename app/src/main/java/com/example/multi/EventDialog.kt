@@ -43,13 +43,19 @@ import com.example.multi.ui.components.optionButtonColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-/** Dialog used for editing existing events without notification support. */
+/**
+ * Dialog used for editing existing events without notification support.
+ *
+ * @param onSave gets the event as it was when the dialog opened, and its title, description, date and address now.
+ */
 fun EventDialog(
     initial: Event,
     onDismiss: () -> Unit,
-    onSave: (String, String, String?, String?) -> Unit,
+    onSave: (Event, String, String, String?, String?) -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
+    // Sync can change the event while the dialog is open, and then only what the person changed is saved.
+    val opened = remember { initial }
     var title by rememberSaveable { mutableStateOf(initial.title) }
     var description by rememberSaveable { mutableStateOf(initial.description) }
     var address by rememberSaveable { mutableStateOf(initial.address ?: "") }
@@ -119,7 +125,7 @@ fun EventDialog(
                     } else {
                         selectedDate
                     }
-                    onSave(title, description, finalDate, address.ifBlank { null })
+                    onSave(opened, title, description, finalDate, address.ifBlank { null })
                 },
                 enabled = title.isNotBlank(),
             ) { Text("Save") }

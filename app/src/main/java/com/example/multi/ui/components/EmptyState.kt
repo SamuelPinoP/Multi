@@ -88,7 +88,7 @@ private fun EmptyStatePreview() {
         EmptyState(
             icon = Icons.Outlined.Description,
             title = "No notes yet",
-            subtitle = "Capture a thought, a list, or a whole draft. Everything you write here stays on your device.",
+            subtitle = "Capture a thought, a list, or a whole draft.",
             actionLabel = "New note",
             onAction = {},
         )

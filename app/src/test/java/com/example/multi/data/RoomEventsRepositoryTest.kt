@@ -90,11 +90,24 @@ class RoomEventsRepositoryTest {
     fun update_savesTheChanges() = runBlocking {
         val id = repository.insert(event("Dentist"))
 
-        repository.update(event("Doctor", reminderHour = 9).copy(id = id))
+        repository.update(event("Doctor", reminderHour = 9).copy(id = id), from = event("Dentist"))
 
         val saved = repository.getEvents().single()
         assertEquals("Doctor", saved.title)
         assertEquals("09:30", saved.getFormattedNotificationTime())
+    }
+
+    @Test
+    fun update_keepsWhatSyncSavedMeanwhile_whereThePersonChangedNothing() = runBlocking {
+        repository.insert(event("Dentist", reminderHour = 9))
+        val opened = repository.getEvents().single()
+        repository.update(opened.copy(date = "2026-12-24", address = "1 Main Street"), from = opened) // As sync writes it.
+
+        repository.update(opened.copy(title = "Doctor"), from = opened)
+
+        val saved = repository.getEvents().single()
+        assertEquals("Doctor" to "2026-12-24", saved.title to saved.date)
+        assertEquals("1 Main Street" to "09:30", saved.address to saved.getFormattedNotificationTime())
     }
 
     @Test
@@ -104,7 +117,7 @@ class RoomEventsRepositoryTest {
         val inTrash = trash()
         clock += day
 
-        repository.update(event("Doctor", reminderHour = 9).copy(id = id))
+        repository.update(event("Doctor", reminderHour = 9).copy(id = id), from = event("Dentist"))
 
         assertEquals(inTrash, trash())
         assertTrue(repository.getEvents().isEmpty())
@@ -249,14 +262,20 @@ class RoomEventsRepositoryTest {
     }
 
     @Test
-    fun update_keepsTheUuid_andSetsUpdatedAt() = runBlocking {
+    fun update_keepsTheUuid_andSetsUpdatedAt_butAReminderIsNoChangeThatSyncs() = runBlocking {
         val id = repository.insert(event("Dentist"))
         val uuid = saved(id).uuid
         clock += day
 
-        repository.update(event("Doctor", reminderHour = 9).copy(id = id))
+        repository.update(event("Doctor", reminderHour = 9).copy(id = id), from = event("Dentist"))
 
         assertEquals(uuid to clock, saved(id).let { it.uuid to it.updatedAt })
+
+        val edited = clock
+        clock += day
+        val doctor = repository.getEvents().single()
+        repository.update(doctor.copy(notificationHour = 10), from = doctor)
+        assertEquals(edited to 10, saved(id).let { it.updatedAt to it.notificationHour })
     }
 
     @Test

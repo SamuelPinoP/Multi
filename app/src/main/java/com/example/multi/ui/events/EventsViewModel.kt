@@ -86,11 +86,12 @@ class EventsViewModel(
             initialValue = EventsUiState(),
         )
 
-    /** Saves the details changed in the event dialog. The reminder is left as it was. */
+    /** Saves the details changed in the event dialog, which opened with [event]. The reminder is left as it was. */
     fun edit(event: Event, title: String, description: String, date: String?, address: String?) =
         launchCatching {
             eventsRepository.update(
-                event.copy(title = title, description = description, date = date, address = address)
+                event.copy(title = title, description = description, date = date, address = address),
+                from = event,
             )
         }
 
@@ -103,7 +104,8 @@ class EventsViewModel(
     fun removeNotification(event: Event) = launchCatching {
         reminders.cancel(event)
         eventsRepository.update(
-            event.copy(notificationHour = null, notificationMinute = null, notificationEnabled = false)
+            event.copy(notificationHour = null, notificationMinute = null, notificationEnabled = false),
+            from = event,
         )
         message.value = EventsMessage.NotificationRemoved
     }
@@ -117,7 +119,7 @@ class EventsViewModel(
         val hadReminder = event.getFormattedNotificationTime() != null
         val updated = event.copy(notificationHour = hour, notificationMinute = minute, notificationEnabled = true)
         message.value = if (reminders.schedule(updated)) {
-            eventsRepository.update(updated)
+            eventsRepository.update(updated, from = event)
             if (hadReminder) EventsMessage.NotificationUpdated else EventsMessage.NotificationScheduled
         } else {
             EventsMessage.NotificationFailed

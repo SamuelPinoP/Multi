@@ -705,4 +705,116 @@ class NoteEditorViewModelTest {
         assertTrue(first.ready.value)
         assertEquals("Milk", first.content)
     }
+
+    // Sync with AI Multi changes the note while it is open (#741).
+
+    @Test
+    fun whatSyncChanges_showsWhileTheNoteIsOpen_andStays() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        repository.sync(7) { copy(header = "Shopping", content = "Milk. Eggs. Bread.") }
+        advanceUntilIdle()
+
+        assertEquals("Shopping" to "Milk. Eggs. Bread.", viewModel.header to viewModel.content)
+        assertEquals(1, viewModel.revision.value)
+        assertEquals("The cursor stays where it was", 3, viewModel.cursor)
+
+        viewModel.onContentChange("Milk. Eggs. Bread. Tea.", 23)
+        advanceUntilIdle()
+        assertEquals("Shopping" to "Milk. Eggs. Bread. Tea.", repository.currentNotes.single().let { it.header to it.content })
+        assertEquals("Its own saves aren't news", 1, viewModel.revision.value)
+    }
+
+    @Test
+    fun aTitleTypedWhileSyncChangesTheText_isSavedWithIt() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        viewModel.onHeaderChange("Groceries for Sunday ")
+        repository.sync(7) { copy(content = "Milk. Eggs. Bread.") }
+        advanceUntilIdle()
+
+        assertEquals("Groceries for Sunday" to "Milk. Eggs. Bread.", repository.currentNotes.single().let { it.header to it.content })
+        assertEquals("As typed, so the next word can follow", "Groceries for Sunday ", viewModel.header)
+        assertEquals("Milk. Eggs. Bread.", viewModel.content)
+    }
+
+    @Test
+    fun aTextTypedWhileSyncChangesItToo_staysOnScreen_andSyncsIsKeptAsANoteOfItsOwn() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        viewModel.onContentChange("Milk. Eggs. Tea.", 16)
+        repository.sync(7) { copy(content = "Milk. Eggs. Bread.") }
+        advanceUntilIdle()
+
+        assertEquals("Milk. Eggs. Tea.", viewModel.content)
+        assertEquals(0, viewModel.revision.value)
+        assertEquals(
+            listOf("Groceries" to "Milk. Eggs. Tea.", "Groceries (conflict copy)" to "Milk. Eggs. Bread."),
+            repository.currentNotes.map { it.header to it.content },
+        )
+    }
+
+    @Test
+    fun aTextTypedWhileASaveFindsSyncsText_losesNeither() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        viewModel.onHeaderChange("Shopping")
+        repository.sync(7) { copy(content = "Milk. Eggs. Bread.") }
+        runCurrent() // The title's save is under way.
+        viewModel.onContentChange("Milk. Eggs. Tea.", 16)
+        advanceUntilIdle()
+
+        assertEquals("Shopping" to "Milk. Eggs. Tea.", viewModel.header to viewModel.content)
+        assertEquals(
+            listOf("Shopping" to "Milk. Eggs. Tea.", "Shopping (conflict copy)" to "Milk. Eggs. Bread."),
+            repository.currentNotes.map { it.header to it.content },
+        )
+    }
+
+    @Test
+    fun aNoteThatSyncDeletes_closesItsEditor() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        repository.moveToTrash(repository.currentNotes)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.closed.value)
+    }
+
+    @Test
+    fun whatSyncChangesWhileThePersonIsAway_showsOnceTheyAreBack() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+        viewModel.saveOnLeave()
+        advanceUntilIdle()
+
+        repository.sync(7) { copy(content = "Milk. Eggs. Bread.") }
+        advanceUntilIdle()
+        assertEquals("Milk. eggs", viewModel.content)
+        viewModel.onReturn()
+        advanceUntilIdle()
+
+        assertEquals("Milk. Eggs. Bread.", viewModel.content)
+        assertEquals(1, viewModel.revision.value)
+    }
+
+    @Test
+    fun aNoteEmptiedAndWrittenAgain_isNotTakenForDeleted() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries.copy(header = ""))
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        viewModel.onContentChange("", 0)
+        advanceUntilIdle()
+        assertTrue(repository.currentNotes.isEmpty())
+        viewModel.onContentChange("Tea", 3)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.closed.value)
+        assertEquals("Tea", repository.currentNotes.single().content)
+    }
 }
