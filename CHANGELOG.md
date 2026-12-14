@@ -127,6 +127,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   When the sentence doesn't say what to make, Multi asks. It understands
   English and Spanish ("Crea un evento el sábado 12, viaje de campamento"),
   in the phone's language; the app's own screens stay in English.
+* **Multi opens on the screen you left** (#756), also after it's swiped away,
+  the system closes it, Force stop or a phone restart. Back goes to the home
+  screen, then out of the app. The note editor opens on the same note, or on
+  the notes list if the note was deleted. A form for something new opens its
+  list, until Multi keeps what was typed there (#757). The widget and the
+  reminders still open what they point to, but opening Multi from Recents no
+  longer opens the last one's screen again. After a crash, Multi opens on the
+  home screen.
 
 ### Changed
 * **One activity instead of 15** (#739). `MainActivity` hosts every screen in a

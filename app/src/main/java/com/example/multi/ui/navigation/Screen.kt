@@ -144,7 +144,7 @@ private fun filled(path: String, vararg arguments: Pair<String, Any?>): String {
  * its typed [arguments], and how to [read] the screen back from them.
  */
 internal class ScreenType(
-    path: String,
+    private val path: String,
     val arguments: List<NamedNavArgument> = emptyList(),
     val read: (Bundle) -> Screen,
 ) {
@@ -152,6 +152,22 @@ internal class ScreenType(
         .filter { "{${it.name}}" !in path }
         .joinToString(separator = "&") { "${it.name}={${it.name}}" }
         .let { if (it.isEmpty()) "" else "?$it" }
+
+    /** The screen of this kind at [route], which is a path without arguments after it, or null if it isn't one. */
+    fun at(route: String): Screen? {
+        val names = path.split('/')
+        val values = route.split('/')
+        if (names.size != values.size) return null
+        val found = Bundle()
+        names.zip(values).forEach { (name, value) ->
+            when {
+                // What a path has in it is an ID.
+                name.startsWith('{') -> found.putLong(name.trim('{', '}'), value.toLongOrNull() ?: return null)
+                name != value -> return null
+            }
+        }
+        return read(found)
+    }
 }
 
 private fun id(name: String) = navArgument(name) { type = NavType.LongType }
@@ -239,6 +255,12 @@ internal object ScreenTypes {
         eventTrash, calendarMenu, calendar, eventsCalendar, weeklyGoals, goalsCalendar, record, account,
     )
 }
+
+/**
+ * The screen at [route], a [Screen.route] without what comes after its `?`, or
+ * null when the app has no such screen, as after an update that took it away.
+ */
+internal fun screenAt(route: String): Screen? = ScreenTypes.all.firstNotNullOfOrNull { it.at(route) }
 
 /** The screen this entry of the back stack shows. */
 internal fun NavBackStackEntry.screen(): Screen {

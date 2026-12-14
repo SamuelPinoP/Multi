@@ -1,0 +1,192 @@
+package com.example.multi.ui.navigation
+
+import com.example.multi.Note
+import com.example.multi.Task
+import com.example.multi.TrashedEvent
+import com.example.multi.TrashedNote
+import com.example.multi.data.EventsRepository
+import com.example.multi.data.NotesRepository
+import com.example.multi.data.TasksRepository
+import com.example.multi.testutil.FakeEventsRepository
+import com.example.multi.testutil.FakeNotesRepository
+import com.example.multi.testutil.FakeTasksRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * The screen the app opens on (#756), and the trash it empties then. Coroutines
+ * start at once here, as they do on the phone's main thread, so a screen that
+ * is there without waiting is there for the app's first frame.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class MainViewModelTest {
+
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val day = 24L * 60 * 60 * 1000
+    private val now = 100 * day
+
+    private val groceries = Note(id = 5, header = "Groceries", content = "Milk", created = 1, lastOpened = 2)
+    private val oldNote = TrashedNote(id = 6, header = "Old", content = "", created = 1, deleted = now - day)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun open(
+        lastRoute: String?,
+        link: Screen? = null,
+        notes: NotesRepository = FakeNotesRepository(listOf(groceries), listOf(oldNote), now = { now }),
+        events: EventsRepository = FakeEventsRepository(),
+        tasks: TasksRepository = FakeTasksRepository(),
+        isMakingAudioNote: Boolean = false,
+        offersAccount: Boolean = true,
+    ) = MainViewModel(link, lastRoute, notes, events, tasks, { isMakingAudioNote }, offersAccount)
+
+    @Test
+    fun theFirstTime_opensHome() {
+        assertEquals(Screen.Home, open(lastRoute = null).firstScreen.value)
+    }
+
+    @Test
+    fun theScreenThePersonLeft_opensAgain_withoutWaiting() {
+        listOf(
+            Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.Tasks(), Screen.Projects, Screen.Events(), Screen.EventTrash,
+            Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.WeeklyGoals(), Screen.GoalsCalendar,
+            Screen.Record, Screen.Account,
+        ).forEach { assertEquals(it, open(lastRoute = it.route).firstScreen.value) }
+    }
+
+    @Test
+    fun aScreenThatNoLongerExists_opensHome() {
+        listOf("", "statistics", "note", "note/", "note/five", "note/5/6", "notes/5").forEach {
+            assertEquals(it, Screen.Home, open(lastRoute = it).firstScreen.value)
+        }
+        assertEquals(Screen.Home, open(lastRoute = "account", offersAccount = false).firstScreen.value)
+    }
+
+    @Test
+    fun aNote_opensAgain_onceThePhoneHasFoundIt() = runTest(dispatcher) {
+        val viewModel = open(lastRoute = "note/5")
+        assertNull(viewModel.firstScreen.value)
+
+        advanceUntilIdle()
+
+        assertEquals(Screen.Note(5), viewModel.firstScreen.value)
+    }
+
+    @Test
+    fun aNoteThatWasDeleted_opensTheNotesList() = runTest(dispatcher) {
+        val gone = open(lastRoute = "note/4")
+        val inTheTrash = open(lastRoute = "note/6")
+        advanceUntilIdle()
+
+        assertEquals(Screen.Notes, gone.firstScreen.value)
+        assertEquals(Screen.Notes, inTheTrash.firstScreen.value)
+    }
+
+    @Test
+    fun aNoteInTheTrash_opensAgain_orTheTrashOnceItIsGone() = runTest(dispatcher) {
+        val there = open(lastRoute = "trashed-note/6")
+        val broughtBack = open(lastRoute = "trashed-note/5")
+        advanceUntilIdle()
+
+        assertEquals(Screen.TrashedNote(6), there.firstScreen.value)
+        assertEquals(Screen.NoteTrash, broughtBack.firstScreen.value)
+    }
+
+    @Test
+    fun aScreenThatMakesSomethingNew_opensItsList() {
+        assertEquals(Screen.Notes, open(lastRoute = "new-note").firstScreen.value)
+        assertEquals(Screen.Notes, open(lastRoute = "audio-note").firstScreen.value)
+    }
+
+    @Test
+    fun aRecordingThatWentOnWithoutItsPage_opensItsPage() {
+        assertEquals(Screen.AudioNote, open(lastRoute = "audio-note", isMakingAudioNote = true).firstScreen.value)
+        assertEquals(Screen.Notes, open(lastRoute = "new-note", isMakingAudioNote = true).firstScreen.value)
+    }
+
+    @Test
+    fun aLink_opensItsScreen_notTheOneThePersonLeft() {
+        assertEquals(Screen.Events(), open(lastRoute = "notes", link = Screen.Events()).firstScreen.value)
+        assertEquals(Screen.Note(9), open(lastRoute = "note/5", link = Screen.Note(9)).firstScreen.value)
+    }
+
+    @Test
+    fun notesThatCannotBeRead_openHome() = runTest(dispatcher) {
+        val notes = FakeNotesRepository(listOf(groceries), listOf(oldNote)).apply {
+            failReads = true
+            failObserve = true
+        }
+        val note = open(lastRoute = "note/5", notes = notes)
+        val trashed = open(lastRoute = "trashed-note/6", notes = notes)
+        advanceUntilIdle()
+
+        assertEquals(Screen.Home, note.firstScreen.value)
+        assertEquals(Screen.Home, trashed.firstScreen.value)
+    }
+
+    @Test
+    fun opening_dropsWhatHasBeenInTheNotesEventsAndTasksTrashForOver30Days() = runTest(dispatcher) {
+        val notes = FakeNotesRepository(
+            initialTrash = listOf(
+                TrashedNote(id = 1, header = "old", content = "", created = 0, deleted = now - 31 * day),
+                TrashedNote(id = 2, header = "recent", content = "", created = 0, deleted = now - day),
+            ),
+            now = { now },
+        )
+        val events = FakeEventsRepository(
+            initialTrash = listOf(
+                TrashedEvent(id = 1, title = "old", description = "", date = null, deleted = now - 31 * day),
+                TrashedEvent(id = 2, title = "recent", description = "", date = null, deleted = now - day),
+            ),
+            now = { now },
+        )
+
+        var time = now - 31 * day
+        val tasks = FakeTasksRepository(listOf(Task(id = 1, title = "old"), Task(id = 2, title = "recent")), now = { time })
+        tasks.moveToTrash(1)
+        time = now - day
+        tasks.moveToTrash(2)
+        time = now
+
+        // Whatever screen the app opens on.
+        open(lastRoute = "goals", notes = notes, events = events, tasks = tasks)
+        advanceUntilIdle()
+
+        assertEquals(listOf(2L), notes.currentTrash.map { it.id })
+        assertEquals(listOf(2L), events.currentTrash.map { it.id })
+        assertEquals(listOf(2L), tasks.currentTrash.map { it.task.id })
+    }
+
+    @Test
+    fun theFirstScreen_doesNotWaitForTheTrash() = runTest(dispatcher) {
+        val slow = object : NotesRepository by FakeNotesRepository(listOf(groceries)) {
+            override suspend fun purgeExpiredTrash(retentionMillis: Long) = awaitCancellation()
+        }
+        val viewModel = open(lastRoute = "note/5", notes = slow)
+        advanceUntilIdle()
+
+        assertEquals(Screen.Note(5), viewModel.firstScreen.value)
+    }
+}

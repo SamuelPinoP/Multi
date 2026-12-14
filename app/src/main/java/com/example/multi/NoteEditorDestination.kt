@@ -140,6 +140,15 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
         viewModel.closed.first { it }
         navigator.back()
     }
+    LaunchedEffect(viewModel, navigator) {
+        viewModel.gone.first { it }
+        navigator.startOver(Screen.Notes)
+    }
+    LaunchedEffect(viewModel, navigator) {
+        // The app reopens on a new note as well, once it's saved. That can be after the person left the app, so this
+        // collects in the background too.
+        if (!readOnly) viewModel.savedId.collect { id -> if (id != 0L) navigator.becomes(Screen.Note(id)) }
+    }
     SegmentPage(
         title = "Note",
         onBack = { goBack() },
@@ -404,7 +413,8 @@ private fun noteEditorFactory(screen: Screen, repository: NotesRepository): View
         val state = createSavedStateHandle()
         val restoredNoteId = state.get<Bundle>(STATE_NOTE_ID)?.getLong(STATE_NOTE_ID)
         val args = when {
-            restoredNoteId != null -> NoteEditorArgs(noteId = restoredNoteId, trashed = screen is Screen.TrashedNote)
+            restoredNoteId != null ->
+                NoteEditorArgs(noteId = restoredNoteId, trashed = screen is Screen.TrashedNote, broughtBack = true)
             screen is Screen.Note -> NoteEditorArgs(noteId = screen.id)
             screen is Screen.TrashedNote -> NoteEditorArgs(noteId = screen.id, trashed = true)
             screen is Screen.NewNote -> NoteEditorArgs(header = screen.title, content = screen.text, cursor = screen.text.length)

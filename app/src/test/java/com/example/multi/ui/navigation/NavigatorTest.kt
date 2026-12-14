@@ -22,8 +22,11 @@ class NavigatorTest {
         }
     }
 
+    /** The screens kept for the app to reopen on. */
+    private val kept = mutableListOf<Screen>()
+
     /** The navigator of the screen in front, as that screen has it. */
-    private fun front() = Navigator(controller, checkNotNull(controller.currentBackStackEntry))
+    private fun front() = Navigator(controller, checkNotNull(controller.currentBackStackEntry), keep = { kept += it })
 
     private val inFront: Screen? get() = controller.currentBackStackEntry?.screen()
     private val below: Screen? get() = controller.previousBackStackEntry?.screen()
@@ -57,6 +60,41 @@ class NavigatorTest {
 
         assertEquals(Screen.Note(5), inFront)
         assertEquals(Screen.Notes, below)
+    }
+
+    @Test
+    fun startingOver_leavesOnlyTheHomeScreenBelow() {
+        front().open(Screen.Notes)
+        front().open(Screen.Note(5))
+        val note = front()
+        note.startOver(Screen.Notes)
+
+        assertEquals(Screen.Notes, inFront)
+        assertEquals(Screen.Home, below)
+
+        front().open(Screen.Note(6))
+        note.startOver(Screen.Notes) // It isn't in front any more.
+        assertEquals(Screen.Note(6), inFront)
+    }
+
+    @Test
+    fun aNewNoteThatIsSaved_isWhatTheAppReopensOn_andItsEditorStays() {
+        front().open(Screen.NewNote())
+        front().becomes(Screen.Note(5))
+
+        assertEquals(listOf(Screen.Note(5)), kept)
+        assertEquals(Screen.NewNote(), inFront)
+    }
+
+    @Test
+    fun aNewNoteThatIsSavedOnceThePersonWentBack_isNotWhatTheAppReopensOn() {
+        front().open(Screen.Notes)
+        front().open(Screen.NewNote())
+        val editor = front()
+        editor.back()
+        editor.becomes(Screen.Note(5))
+
+        assertEquals(emptyList<Screen>(), kept)
     }
 
     @Test

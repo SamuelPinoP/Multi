@@ -159,6 +159,25 @@ class AudioNoteRecorderTest {
     }
 
     @Test
+    fun aNoteIsBeingMade_fromRecordUntilItIsSaved() = runTest {
+        val audio = audioNotes()
+        assertFalse(audio.isMakingNote)
+
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        assertTrue(audio.isMakingNote)
+
+        recorder.startMicrophone()
+        audio.stop()
+        assertTrue(audio.isMakingNote)
+
+        recorder.finish()
+        advanceUntilIdle()
+        assertTrue(audio.state.value is AudioNoteState.Saved)
+        assertFalse(audio.isMakingNote)
+    }
+
+    @Test
     fun keepingOnlyTheAudio_recordsWithoutWords_andSavesANoteWithNoText() = runTest {
         val audio = audioNotes(recorder = recorder)
 

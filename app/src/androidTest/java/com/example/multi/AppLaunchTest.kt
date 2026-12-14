@@ -4,8 +4,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.multi.util.LastVisitedPreferences
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 
 /**
@@ -17,7 +20,13 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AppLaunchTest {
 
-    @get:Rule
+    /** Makes the install fresh again before the app opens: the tests before this one left it on other screens (#756). */
+    @get:Rule(order = 0)
+    val freshInstall = object : ExternalResource() {
+        override fun before() = LastVisitedPreferences.forget(InstrumentationRegistry.getInstrumentation().targetContext)
+    }
+
+    @get:Rule(order = 1)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test

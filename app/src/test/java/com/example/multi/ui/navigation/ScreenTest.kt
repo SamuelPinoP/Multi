@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.multi.ui.tasks.TaskDraft
 import com.example.multi.ui.voice.EventPrefill
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -43,6 +44,25 @@ class ScreenTest {
             Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.GoalsCalendar, Screen.Record, Screen.Account,
             Screen.Tasks(), Screen.Events(), Screen.WeeklyGoals(), Screen.NewNote(),
         ).forEach(::assertOpens)
+    }
+
+    /** What the app reopens on is saved as a route (#756), so each screen's route has to lead back to it. */
+    @Test
+    fun aRoute_namesItsScreen() {
+        val screens = listOf(
+            Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.Note(5), Screen.NewNote(), Screen.TrashedNote(6),
+            Screen.AudioNote, Screen.Tasks(), Screen.Projects, Screen.Events(), Screen.EventTrash, Screen.CalendarMenu,
+            Screen.Calendar, Screen.EventsCalendar, Screen.WeeklyGoals(), Screen.GoalsCalendar, Screen.Record, Screen.Account,
+        )
+        assertEquals(screens, screens.map { screenAt(it.route) })
+        assertEquals("A screen is missing here", ScreenTypes.all.size, screens.size)
+    }
+
+    @Test
+    fun aRouteOfNoScreen_namesNone() {
+        listOf("", "statistics", "note", "note/", "note/five", "note/5/6", "notes/5", "note/{noteId}").forEach {
+            assertNull(it, screenAt(it))
+        }
     }
 
     @Test

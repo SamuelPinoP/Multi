@@ -23,13 +23,11 @@ import com.example.multi.ui.voice.DictationViewModel
 @Composable
 fun HomeDestination(navigator: Navigator) {
     val context = LocalContext.current
-    // Also drops what has been in the notes, events and tasks trash for over 30 days.
     val viewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.factory(
             notesRepository = ServiceLocator.provideNotesRepository(context),
             eventsRepository = ServiceLocator.provideEventsRepository(context),
             weeklyGoalsRepository = ServiceLocator.provideWeeklyGoalsRepository(context),
-            tasksRepository = ServiceLocator.provideTasksRepository(context),
         ),
     )
     // Spoken requests, such as "Create an event on Saturday the 12th" (#738).

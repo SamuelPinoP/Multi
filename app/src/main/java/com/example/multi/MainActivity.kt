@@ -2,39 +2,89 @@ package com.example.multi
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.core.view.isEmpty
+import androidx.core.view.isNotEmpty
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.MainViewModel
 import com.example.multi.ui.navigation.MultiApp
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkedScreen
+import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /**
  * The app's only activity. It hosts [MultiApp], whose navigation graph has
- * every screen, and hands it the screens that the widget and the notifications
- * ask for ([com.example.multi.ui.navigation.linkIntent]).
+ * every screen, and hands it the screen to open on, which [MainViewModel]
+ * chooses, and the ones that the widget and the notifications ask for while the
+ * app is open ([com.example.multi.ui.navigation.linkIntent]).
  */
 class MainActivity : ComponentActivity() {
 
     /** Screens asked for while the app is open. */
     private val links = Channel<Screen>(Channel.UNLIMITED)
 
+    private val viewModel: MainViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                val context = applicationContext
+                // From Recents, Android opens the app with its last link again, which may be an old reminder's.
+                val isFromRecents = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+                MainViewModel(
+                    link = if (isFromRecents) null else linkedScreen(intent.data),
+                    lastRoute = LastVisitedPreferences.getLastRoute(context),
+                    notesRepository = ServiceLocator.provideNotesRepository(context),
+                    eventsRepository = ServiceLocator.provideEventsRepository(context),
+                    tasksRepository = ServiceLocator.provideTasksRepository(context),
+                    isMakingAudioNote = { ServiceLocator.provideAudioNoteRecorder(context).isMakingNote },
+                    offersAccount = ServiceLocator.provideAiMultiAccount(context) != null,
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LastVisitedPreferences.forgetOnCrash(this)
         scheduleDailyActivityReminder(this)
         enableEdgeToEdge()
-        val link = linkedScreen(intent.data)
         // The navigation library opens any screen, with any arguments, that the activity's intent
-        // names, and other apps can send this activity an intent: it only sees the links above.
-        intent = Intent(intent).replaceExtras(null as Bundle?).apply { if (link == null) data = null }
-        // Once: an activity that Android brings back has its screens saved.
-        val start = if (savedInstanceState == null) link else null
-        setContent { MultiApp(start = start, links = links.receiveAsFlow()) }
+        // names, and other apps can send this activity an intent: it only sees the app's own links.
+        intent = Intent(intent).replaceExtras(null as Bundle?).apply { if (linkedScreen(data) == null) data = null }
+        lifecycleScope.launch {
+            val first = viewModel.firstScreen.filterNotNull().first()
+            setContent { MultiApp(first = first, links = links.receiveAsFlow()) }
+        }
+        drawOnceThereIsAScreen()
+    }
+
+    /**
+     * Holds the first frame until the first screen is there, so Android's start
+     * screen stays instead of an empty page. Only a note takes a moment, while
+     * the phone looks whether it still has it.
+     */
+    private fun drawOnceThereIsAScreen() {
+        val content = findViewById<ViewGroup>(android.R.id.content)
+        if (content.isNotEmpty()) return
+        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (content.isEmpty()) return false
+                content.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
     }
 
     // With AI Multi, the app only talks when it is opened, when it is left with something to send, and when a push message
