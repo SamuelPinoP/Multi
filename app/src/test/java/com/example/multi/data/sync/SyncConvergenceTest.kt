@@ -23,9 +23,11 @@ import kotlin.random.Random
 
 /**
  * Two phones and AI Multi all change the same things in any order, and sync
- * now and then, sometimes without hearing back. The tests in [AiMultiSyncTest]
- * check the cases someone thought of; this one looks for the others. Each run
- * is a seed, so a failure can be played again.
+ * now and then, sometimes without hearing back. Both phones had something on
+ * them before they were connected, and at some point their people let it go up.
+ * The tests in [AiMultiSyncTest] and [FirstUploadTest] check the cases someone
+ * thought of; this one looks for the others. Each run is a seed, so a failure
+ * can be played again.
  */
 @RunWith(RobolectricTestRunner::class)
 class SyncConvergenceTest {
@@ -34,7 +36,7 @@ class SyncConvergenceTest {
     fun whateverHappens_everyoneEndsUpWithTheSame() {
         for (seed in SEEDS) Story(seed).use { story ->
             runBlocking {
-                story.connect()
+                story.connect(before = story::onPhone)
                 repeat(STEPS) { story.anything() }
                 story.quiet()
                 val onAiMulti = story.aiMulti()
@@ -52,7 +54,7 @@ class SyncConvergenceTest {
     fun whateverPeopleWriteInTheirNotes_isKeptSomewhere() {
         for (seed in SEEDS) Story(seed).use { story ->
             runBlocking {
-                story.connect()
+                story.connect(before = story::write)
                 repeat(STEPS) { story.writeOrSync() }
                 story.quiet()
                 val texts = story.server.inUse("note").map { it["content"].toString() }
@@ -89,22 +91,39 @@ class SyncConvergenceTest {
                 happened = true
             }
             // The app may have been closed since, so sync knows only what the database kept.
-            phone.newSync().sync()
+            val sync = phone.newSync()
+            if (random.nextInt(UPLOAD_ODDS) == 0) {
+                sync.onUpload()
+                phone.settle()
+            } else {
+                sync.sync()
+            }
             server.losesNextAnswer = false
             server.whileAnswering = {}
         }
 
-        /** The first sync. What is on a phone before it waits for #743. */
-        suspend fun connect() = phones.forEach { it.sync.sync() }
+        /** The first sync. What [before] does to a phone waits for the first upload. */
+        suspend fun connect(before: suspend (SyncedPhone) -> Unit) = phones.forEach { phone ->
+            repeat(STEPS_BEFORE) {
+                synced.later(1_000)
+                before(phone)
+            }
+            phone.sync.sync()
+        }
 
-        /** Nobody changes anything any more, and everyone hears about everything. */
-        suspend fun quiet() = repeat(3) { phones.forEach { it.sync.sync() } }
+        /** Nobody changes anything any more, everything went up, and everyone hears about everything. */
+        suspend fun quiet() {
+            phones.forEach { it.upload() }
+            repeat(3) { phones.forEach { it.sync.sync() } }
+        }
 
         suspend fun writeOrSync() {
             synced.later(1_000)
             val who = random.nextInt(5)
             if (who < 2) sync(phones[who]) { write(who + 2) } else write(who)
         }
+
+        suspend fun write(phone: SyncedPhone) = write(phones.indexOf(phone) + 2)
 
         private suspend fun write(who: Int) {
             val word = word().also { written += it }
@@ -161,7 +180,7 @@ class SyncConvergenceTest {
             }
         }
 
-        private suspend fun onPhone(phone: SyncedPhone) {
+        suspend fun onPhone(phone: SyncedPhone) {
             when (random.nextInt(12)) {
                 0 -> phone.notes.insert(Note(header = name(), content = word()))
                 1 -> phone.notes.getNotes().any()?.let { phone.edit(it) { copy(content = word()) } }
@@ -226,8 +245,12 @@ class SyncConvergenceTest {
 
     private companion object {
         const val STEPS = 60
+        const val STEPS_BEFORE = 15
 
-        /** As many as run in a few seconds. Raise it to look for rarer stories: 400 passed when this was written. */
+        /** A person says yes to the first upload in one of this many syncs. */
+        const val UPLOAD_ODDS = 10
+
+        /** As many as run in a few seconds. Raise it to look for rarer stories: 800 passed with the first upload (#743). */
         val SEEDS = 1..30
 
         val SHOWN = SyncKind.entries.associateWith { kind -> (kind.groups.flatten() - setOf(COMPLETED_AT, START_TIME, END_DATE, REPEATS)) }

@@ -26,6 +26,9 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
 
     var canTellServer = true
 
+    /** Holds [accessToken] until it completes, as getting a new one does. */
+    var tokenGate: CompletableDeferred<Unit>? = null
+
     /** The access token, and the one that takes its place once AI Multi rejects it. */
     var accessToken: String? = "token"
     var nextAccessToken: String? = null
@@ -53,6 +56,7 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
     }
 
     override suspend fun accessToken(rejected: String?): String? {
+        tokenGate?.await()
         fail()
         if (rejected != null && rejected == accessToken) accessToken = nextAccessToken
         return accessToken.takeIf { status.value is AccountStatus.Connected }

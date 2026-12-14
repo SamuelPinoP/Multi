@@ -82,6 +82,12 @@ internal class SyncedPhone(private val origin: String, val now: () -> Long) {
     /** Waits until what [AiMultiSync.onOpen], [AiMultiSync.onLeave] and the like started is over. */
     suspend fun settle() = background.children.forEach { it.join() }
 
+    /** The person lets what was on the phone before it was connected go up, or tries again. */
+    suspend fun upload() {
+        sync.onUpload()
+        settle()
+    }
+
     suspend fun status(): SyncStatus = sync.status.first()
     suspend fun problem(): SyncProblem? = status().problem
 

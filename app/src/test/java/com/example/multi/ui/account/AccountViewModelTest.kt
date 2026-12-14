@@ -3,6 +3,8 @@ package com.example.multi.ui.account
 import android.net.Uri
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AuthProblem
+import com.example.multi.data.sync.FirstUpload
+import com.example.multi.data.sync.ItemCounts
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiSync
@@ -70,7 +72,7 @@ class AccountViewModelTest {
     }
 
     @Test
-    fun connecting_startsTheFirstSync_andThePageSaysHowItGoes() {
+    fun connecting_startsTheFirstSync_andThePageSaysHowItGoes_andUploads() {
         val viewModel = AccountViewModel(account, sync)
         viewModel.connect()
         account.problem = AuthProblem.Unreachable
@@ -81,9 +83,12 @@ class AccountViewModelTest {
         viewModel.signInPageClosed(allowed)
         assertEquals(listOf("connect"), sync.asked)
 
-        val done = SyncStatus(syncedAt = 5_000L, waiting = true)
+        val done = SyncStatus(syncedAt = 5_000L, firstUpload = FirstUpload.Offered(ItemCounts(notes = 2)))
         sync.status.value = done
         assertEquals(done, viewModel.uiState.value.sync)
+
+        viewModel.upload()
+        assertEquals(listOf("connect", "upload"), sync.asked)
     }
 
     @Test

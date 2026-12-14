@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -33,7 +34,7 @@ import java.time.ZoneId
  * @property syncedAt when one last finished, or null if none has.
  * @property problem why the last one didn't finish, or null if it did.
  * @property refused what AI Multi can't have as it is here, with the reason. It stays on the phone.
- * @property waiting whether something was on the phone before it was connected, and isn't on AI Multi yet (#743).
+ * @property firstUpload what was on the phone before it was connected, or null when there is nothing to say about it.
  * @property push whether AI Multi tells the phone when something changes there, so that it syncs then too (#742).
  */
 data class SyncStatus(
@@ -41,16 +42,29 @@ data class SyncStatus(
     val syncedAt: Long? = null,
     val problem: SyncProblem? = null,
     val refused: List<RefusedItem> = emptyList(),
-    val waiting: Boolean = false,
+    val firstUpload: FirstUpload? = null,
     val push: Boolean = false,
 )
+
+/** What was on the phone before it was connected, which goes to AI Multi once and only if the person says yes (#743). */
+sealed interface FirstUpload {
+
+    /** [items] are only on the phone, and wait for the person's yes. */
+    data class Offered(val items: ItemCounts) : FirstUpload
+
+    /** The person said yes, and [left] aren't on AI Multi yet, of [total]. Every sync goes on with them. */
+    data class Started(val left: ItemCounts, val total: Int) : FirstUpload
+
+    /** It ended in this run of the app. AI Multi has it all, but for what is [SyncStatus.refused]. */
+    data object Done : FirstUpload
+}
 
 /**
  * Keeps the phone's notes, tasks, labels, projects and one-day events the same
  * as AI Multi's (#741), while the phone is connected. It never runs on a timer:
  * it runs when the person opens the app, when they leave it with something to
- * send, right after they connect, and when AI Multi says something changed
- * there (#742).
+ * send, right after they connect, when they let what was on the phone before
+ * go up (#743), and when AI Multi says something changed there (#742).
  */
 interface AiMultiSync {
 
@@ -64,6 +78,9 @@ interface AiMultiSync {
 
     /** The person connected the phone. */
     fun onConnect()
+
+    /** The person lets what was on the phone before it was connected go to AI Multi (#743), or tries again. */
+    fun onUpload()
 
     /** The person signed out. AI Multi's messages stop coming. */
     fun onSignOut()
@@ -131,19 +148,31 @@ internal class RoomAiMultiSync(
     /** Whether AI Multi sends any. */
     private val push = MutableStateFlow(false)
 
+    /** How many items the first upload started with, as far as this run of the app knows, or 0 without one. */
+    private val firstUploadTotal = MutableStateFlow(0)
+
     /** Up to when the phone has everything that changed on AI Multi, by AI Multi's clock. */
     @Volatile
     private var upToDateAt = 0L
 
+    private val firstUpload: Flow<FirstUpload?> = combine(dao.observeFirstUpload(), firstUploadTotal) { (waiting, counts), total ->
+        when {
+            waiting == WAITING -> FirstUpload.Offered(counts)
+            waiting == GOING_UP -> FirstUpload.Started(counts, maxOf(total, counts.total))
+            total > 0 -> FirstUpload.Done
+            else -> null
+        }
+    }
+
     override val status: Flow<SyncStatus> =
-        combine(progress, dao.observeState(), dao.observeRefused(), dao.observeWaiting(), push) { progress, state, refused, waiting, push ->
-            SyncStatus(progress.running, state?.syncedAt, progress.problem, refused, waiting, push)
+        combine(progress, dao.observeState(), dao.observeRefused(), firstUpload, push) { progress, state, refused, firstUpload, push ->
+            SyncStatus(progress.running, state?.syncedAt, progress.problem, refused, firstUpload, push)
         }
 
     override fun onOpen() {
         if (visiting) return
         visiting = true
-        scope.launch { lock.withLock { run(unless = ::justSynced) } }
+        scope.launch { lock.withLock { run(unless = { justSynced() && !hasSomethingToSend() }) } }
     }
 
     override fun onLeave() {
@@ -153,6 +182,15 @@ internal class RoomAiMultiSync(
 
     override fun onConnect() {
         scope.launch { sync() }
+    }
+
+    override fun onUpload() {
+        // Right away, also when it has to wait for another sync or for a new access token.
+        progress.value = Progress(running = true)
+        scope.launch {
+            dao.startFirstUpload()
+            sync()
+        }
     }
 
     // Without a connection, all that a sync does is end the messages.
@@ -197,7 +235,7 @@ internal class RoomAiMultiSync(
         val problem = try {
             if (unless()) return@withContext
             // Null without a connection, and then there is nothing to say about sync either.
-            val token = accessToken() ?: return@withContext endMessages()
+            val token = accessToken() ?: return@withContext forgetConnection()
             if (!isRegistered) messages.register()
             progress.value = Progress(running = true)
             exchangeEverything(token)
@@ -216,7 +254,9 @@ internal class RoomAiMultiSync(
     }
 
     /** Each time that a phone without a connection would sync, in case it was offline when it signed out. */
-    private fun endMessages() {
+    private fun forgetConnection() {
+        progress.value = Progress()
+        firstUploadTotal.value = 0
         isRegistered = false
         messages.address = null
         push.value = false
@@ -285,6 +325,8 @@ internal class RoomAiMultiSync(
      */
     private suspend fun startOver(state: SyncStateEntity, reason: SyncProblem) = database.withTransaction {
         if (reason == SyncProblem.OtherAccount) {
+            // The yes to the first upload was for the other account too.
+            firstUploadTotal.value = 0
             dao.clearItems()
             dao.clearState()
         } else {
@@ -295,6 +337,8 @@ internal class RoomAiMultiSync(
 
     /** The changes for the next request, kept as sent until AI Multi answers. */
     private suspend fun takeChanges(timesSent: MutableMap<String, Int>): List<Outgoing> = database.withTransaction {
+        val firstUpload = dao.getFirstUpload()
+        if (firstUpload.waiting == GOING_UP) firstUploadTotal.update { maxOf(it, firstUpload.counts.total) }
         findChanges(timesSent).onEach { outgoing ->
             val change = outgoing.change
             timesSent.merge(change.kind.key + change.uuid, 1, Int::plus)
@@ -320,30 +364,43 @@ internal class RoomAiMultiSync(
         val found = mutableListOf<Outgoing>()
         var size = 0
         for (kind in SyncKind.entries) {
-            for (item in items.unsent(kind)) {
-                val known = dao.getItem(kind.key, item.uuid)
+            // One at a time: the first upload can have more text than fits in memory.
+            for (uuid in items.unsent(kind)) {
+                val item = items.get(kind, uuid) ?: continue
+                val known = dao.getItem(kind.key, uuid)
                 val copy = known?.copy?.let(ItemCopy::of)
                 val unanswered = known?.sent?.let(ItemCopy::of)
                 if (item.purged && unanswered == null && (copy == null || copy.deleted)) {
-                    remove(items, kind, item.uuid)
+                    remove(items, kind, uuid)
                     continue
                 }
                 val fields = unanswered?.fields ?: kind.changes(copy, item.fields)
                 val deleted = unanswered?.deleted ?: item.deleted
                 if (unanswered == null) {
-                    // What was deleted before AI Multi had it only goes there if it comes back.
-                    if (if (item.deleted) copy == null else !item.canBeSent(isNew = copy == null)) continue
+                    val isInFirstUpload = known?.waiting == GOING_UP
+                    val canGo = when {
+                        !item.deleted -> item.canBeSent(isNew = copy == null)
+                        // What was deleted before AI Multi had it only goes there if it comes back, or with the first upload.
+                        copy == null -> isInFirstUpload && item.canBeSent(isNew = true)
+                        else -> true
+                    }
+                    if (!canGo) {
+                        // It goes once it can, like anything that is made now.
+                        if (isInFirstUpload) dao.saveItem(known.copy(waiting = 0))
+                        continue
+                    }
                     if (copy != null && fields.isEmpty() && item.deleted == copy.deleted) {
                         dao.saveItem(known.copy(rowUpdatedAt = item.updatedAt, problem = null))
                         continue
                     }
                 }
-                if ((timesSent[kind.key + item.uuid] ?: 0) >= MAX_TIMES_SENT) continue
+                if ((timesSent[kind.key + uuid] ?: 0) >= MAX_TIMES_SENT) continue
                 val deletedAt = if (deleted) item.deletedAt ?: item.updatedAt else null
-                val change = Change(kind, item.uuid, known?.version, deletedAt, fields)
+                val change = Change(kind, uuid, known?.version, deletedAt, fields)
                 val changeSize = change.toJson().size()
                 if (changeSize > MAX_SIZE) {
-                    dao.saveItem((known ?: SyncItemEntity(kind.key, item.uuid)).copy(rowUpdatedAt = item.updatedAt, problem = TOO_LONG))
+                    val unsent = known ?: SyncItemEntity(kind.key, uuid)
+                    dao.saveItem(unsent.copy(rowUpdatedAt = item.updatedAt, waiting = 0, problem = TOO_LONG))
                     continue
                 }
                 size += changeSize
@@ -378,7 +435,7 @@ internal class RoomAiMultiSync(
         val known = dao.getItem(kind.key, change.uuid) ?: return
         val copy = known.copy?.let(ItemCopy::of)
         // The same as it was when it was sent, unless it changed since.
-        val answered = known.copy(sent = null, rowUpdatedAt = outgoing.rowUpdatedAt, seen = true, problem = null)
+        val answered = known.copy(sent = null, rowUpdatedAt = outgoing.rowUpdatedAt, waiting = 0, seen = true, problem = null)
         when (result.outcome) {
             Outcome.Saved -> {
                 val phone = items.get(kind, change.uuid)
@@ -399,11 +456,14 @@ internal class RoomAiMultiSync(
                     dao.saveItem(answered.copy(problem = result.reason ?: "AI Multi didn't say why."))
                 } else {
                     take(items, takenBy, clockBehind)
-                    // A label that AI Multi has keeps the name it has there.
                     if (copy != null) {
+                        // A label that AI Multi has keeps the name it has there.
                         val time = now()
                         items.save(kind, change.uuid, copy.fields, deletedAt = null, updatedAt = time)
                         dao.saveItem(answered.copy(rowUpdatedAt = time))
+                    } else if (items.get(kind, change.uuid) != null) {
+                        // It isn't called that any more, so it goes out again as it is now.
+                        dao.saveItem(known.copy(sent = null))
                     }
                 }
             }
@@ -455,14 +515,18 @@ internal class RoomAiMultiSync(
     /**
      * AI Multi doesn't have the item any more. It goes to the phone's trash,
      * or away if it has none. If it changed on the phone since AI Multi last
-     * had it, it goes back to AI Multi as a new one.
+     * had it, it goes back to AI Multi as a new one, or waits with the first
+     * upload if it was doing that.
      */
     private suspend fun gone(items: PhoneItems, kind: SyncKind, uuid: String, deletedAt: Long?) {
         val phone = items.get(kind, uuid)
         if (phone == null || phone.purged || !kind.hasTrash) return remove(items, kind, uuid)
-        val copy = dao.getItem(kind.key, uuid)?.copy?.let(ItemCopy::of)
+        val known = dao.getItem(kind.key, uuid)
+        val copy = known?.copy?.let(ItemCopy::of)
         val unchanged = copy != null && !copy.deleted && kind.changes(copy, phone.fields).isEmpty()
-        if (!phone.deleted && !unchanged) return dao.saveItem(SyncItemEntity(kind.key, uuid, seen = true))
+        if (!phone.deleted && !unchanged) {
+            return dao.saveItem(SyncItemEntity(kind.key, uuid, waiting = known?.waiting ?: 0, seen = true))
+        }
         if (!phone.deleted) items.save(kind, uuid, checkNotNull(copy).fields + phone.fields, deletedAt ?: now(), phone.updatedAt)
         dao.forgetItem(kind.key, uuid)
     }
