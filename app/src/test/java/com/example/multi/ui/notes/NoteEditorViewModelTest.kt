@@ -66,7 +66,7 @@ class NoteEditorViewModelTest {
      * note ID that [before] left in the saved state.
      */
     private fun TestScope.bringBack(repository: NotesRepository, before: NoteEditorViewModel): NoteEditorViewModel =
-        openEditor(repository, NoteEditorArgs(noteId = before.noteId))
+        openEditor(repository, NoteEditorArgs(noteId = before.noteId, broughtBack = true))
 
     /** What happens when another screen opens over this one, such as a note's from the widget. */
     private fun NoteEditorViewModel.cover() {
@@ -424,15 +424,32 @@ class NoteEditorViewModelTest {
     }
 
     @Test
-    fun anEditorBroughtBackToANoteThatIsGone_opensEmpty_andSavesNothing() = runTest(dispatcher) {
+    fun openingANoteThatIsGone_startsEmpty_andSavesNothing() = runTest(dispatcher) {
         val repository = FakeNotesRepository()
 
-        val after = openEditor(repository, argsFor(bookList))
-        after.saveOnLeave()
+        val editor = openEditor(repository, argsFor(bookList))
+        editor.saveOnLeave()
         advanceUntilIdle()
 
-        assertEquals(0L, after.noteId)
-        assertEquals("", after.content)
+        assertEquals(0L, editor.noteId)
+        assertEquals("", editor.content)
+        assertFalse(editor.gone.value)
+        assertTrue(repository.currentNotes.isEmpty())
+    }
+
+    /** Sync can delete a note while the app is closed (#742). */
+    @Test
+    fun anEditorBroughtBackToANoteDeletedMeanwhile_saysItIsGone_andSavesNothing() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList)
+        val before = openEditor(repository, argsFor(bookList))
+        repository.delete(bookList)
+
+        val after = bringBack(repository, before)
+
+        assertTrue(after.gone.value)
+        assertFalse(after.ready.value)
+        after.saveOnLeave()
+        advanceUntilIdle()
         assertTrue(repository.currentNotes.isEmpty())
     }
 

@@ -95,6 +95,9 @@ class AudioNoteRecorder(
     private val _state = MutableStateFlow<AudioNoteState>(AudioNoteState.Idle)
     val state: StateFlow<AudioNoteState> = _state.asStateFlow()
 
+    /** Whether a note records or saves now. */
+    val isMakingNote: Boolean get() = _state.value.let { it is AudioNoteState.Recording || it is AudioNoteState.Saving }
+
     /**
      * The ways this phone can make an audio note: both at once from Android
      * 13, or the recording or the text on older phones; none without a
@@ -115,8 +118,7 @@ class AudioNoteRecorder(
 
     /** Starts a new note in [mode]. Nothing happens while another one records or saves. */
     fun start(mode: RecordingMode) {
-        val current = _state.value
-        if (current is AudioNoteState.Recording || current is AudioNoteState.Saving) return
+        if (isMakingNote) return
         stopRequested = false
         _state.value = AudioNoteState.Recording(mode)
         foreground.start()

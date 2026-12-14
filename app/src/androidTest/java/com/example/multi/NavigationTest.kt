@@ -55,9 +55,10 @@ import java.io.File
 
 /**
  * The app's screens in its one activity (#739): each link from outside the
- * app, with the app closed and open, the home screen's quick actions, and
- * where Back goes from each. Everything is kept in memory and in the test's own
- * folder, not in the phone's database or among its recordings.
+ * app, with the app closed and open, the home screen's quick actions, the
+ * screen that the app opens on again (#756), and where Back goes from each.
+ * Everything is kept in memory and in the test's own folder, not in the phone's
+ * database or among its recordings.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -87,6 +88,7 @@ class NavigationTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
+        LastVisitedPreferences.forget(context)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "navigation-test"))
         notes = RoomNotesRepository(database, recordings)
@@ -456,14 +458,138 @@ class NavigationTest {
         composeRule.onNode(listed).assertIsDisplayed()
     }
 
+    // ---- Opening the app again, on the screen the person left (#756).
+
+    /** Closes the app for good, as swiping it away from Recents does: Android doesn't keep its screens. */
+    private fun closeApp() {
+        composeRule.waitForIdle()
+        val activity = activityInFront()
+        instrumentation.runOnMainSync { activity.finishAndRemoveTask() }
+        composeRule.waitUntil(TIMEOUT_MS) { activity.isDestroyed }
+    }
+
+    private fun reopenApp(): ActivityScenario<MainActivity> = ActivityScenario.launch(MainActivity::class.java)
+
     @Test
-    fun theLastScreen_isKept() {
+    fun theNotesList_opensAgain_andBackGoesHome_andThenOutOfTheApp() {
+        saveNote()
+        openApp()
+        composeRule.openLink(Screen.Notes)
+        waitFor(listed)
+        closeApp()
+
+        val app = reopenApp()
+        waitFor(listed)
+        pressBack()
+        waitFor(home)
+        pressBack()
+        composeRule.waitUntil(TIMEOUT_MS) { app.state != Lifecycle.State.RESUMED }
+
+        // Left on the home screen, it opens there.
+        reopenApp()
+        waitFor(home)
+    }
+
+    @Test
+    fun theNoteInTheEditor_opensAgain_andBackGoesHome() {
+        openClosedAppOn(Screen.Note(saveNote()))
+        waitFor(editor)
+        closeApp()
+
+        reopenApp()
+        waitFor(editor)
+        pressBack()
+        waitFor(home)
+    }
+
+    @Test
+    fun aNoteDeletedWhileTheAppIsClosed_opensTheNotesListInstead() {
         val note = saveNote()
         openClosedAppOn(Screen.Note(note))
         waitFor(editor)
-        composeRule.waitUntil(TIMEOUT_MS) { LastVisitedPreferences.getLastRoute(context) == "note/$note" }
+        closeApp()
+        runBlocking { notes.moveToTrash(listOf(checkNotNull(notes.getNote(note)))) }
+
+        reopenApp()
+        waitFor(hasText("No notes yet"))
         pressBack()
         waitFor(home)
-        composeRule.waitUntil(TIMEOUT_MS) { LastVisitedPreferences.getLastRoute(context) == "home" }
+    }
+
+    @Test
+    fun anEditorThatAndroidBringsBack_toANoteDeletedMeanwhile_opensTheNotesListInstead() {
+        val note = saveNote()
+        val app = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Note(note)))
+        waitFor(editor)
+
+        // Android ended the app, so only its saved state is left, and sync deleted the note before the person came back.
+        app.onActivity { it.viewModelStore.clear() }
+        runBlocking { notes.moveToTrash(listOf(checkNotNull(notes.getNote(note)))) }
+        app.recreate()
+
+        waitFor(hasText("No notes yet"))
+        pressBack()
+        waitFor(home)
+    }
+
+    @Test
+    fun aNewNoteThatWasTyped_opensAgain_andAnEmptyOneOpensTheNotesList() {
+        writeNewNote("Gamma")
+        closeApp()
+
+        reopenApp()
+        waitFor(hasText("Gamma") and hasSetTextAction())
+        pressBack()
+        composeRule.openLink(Screen.Notes)
+        waitFor(notesList)
+        composeRule.onNodeWithContentDescription("New note").performClick()
+        waitFor(hasText("Start writing…"))
+        closeApp()
+
+        reopenApp()
+        waitFor(notesList)
+    }
+
+    @Test
+    fun aLink_opensItsScreen_notTheOneTheAppWasLeftOn() {
+        openClosedAppOn(Screen.Notes)
+        waitFor(notesList)
+        closeApp()
+
+        openClosedAppOn(Screen.Events())
+        waitFor(events)
+        pressBack()
+        waitFor(home)
+    }
+
+    /** Android opens an app from Recents with the link that opened it last, however old. */
+    @Test
+    fun fromRecents_theScreenThePersonLeftOpens_notTheLinkThatOpenedTheAppLast() {
+        val link = linkIntent(context, Screen.Events())
+        ActivityScenario.launch<MainActivity>(link)
+        waitFor(events)
+        composeRule.openLink(Screen.Notes)
+        waitFor(notesList)
+        closeApp()
+
+        ActivityScenario.launch<MainActivity>(Intent(link).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+        waitFor(notesList)
+        pressBack()
+        waitFor(home)
+    }
+
+    @Test
+    fun anActivityMadeAgain_staysOnTheScreenInFront_notTheOneTheAppOpenedOn() {
+        openClosedAppOn(Screen.Notes)
+        waitFor(notesList)
+        closeApp()
+        val app = reopenApp()
+        waitFor(notesList)
+        pressBack()
+        waitFor(home)
+
+        app.recreate()
+        waitFor(home)
+        composeRule.onNode(home).assertIsDisplayed()
     }
 }

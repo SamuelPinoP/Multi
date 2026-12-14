@@ -52,7 +52,7 @@ open — stays local to the composable via `remember`.
 
 `MainActivity` is the app's only activity (#739). It hosts `MultiApp`
 (`ui/navigation/`), one Compose Navigation graph that starts on the home
-screen.
+screen, with the screen to open on over it.
 
 * **`Screen`** names every screen with its typed arguments, such as
   `Screen.Note(id)`, and turns them into the route the graph uses. An argument
@@ -75,8 +75,15 @@ screen.
   apps can send `MainActivity` an intent too, so `linkedScreen()` accepts only
   the screens that the app itself links to, and `MainActivity` drops everything
   else before the navigation library reads it.
-* `LastVisitedPreferences` keeps the route of the screen the person left, for
-  the app to reopen on (#756).
+* **The app reopens on the screen the person left** (#756).
+  `LastVisitedPreferences` keeps the route of the screen in front, and
+  `MainViewModel` chooses the first screen: the one a link asks for, or else
+  the kept one. When that one has nothing to show any more, as a deleted note
+  or a form for something new, its list opens instead, and a route that no
+  screen has opens Home. An app that Android brings back keeps its own back
+  stack. After a crash the app opens on Home, so a screen that crashes can't
+  lock the person out. Once the screen is chosen, `MainViewModel` drops what
+  has been in the notes, events and tasks trash for over 30 days.
 
 To add a screen, add it to `Screen` and `ScreenTypes`, and its destination to
 `MultiApp`. `ScreenTest` fails while one is missing.
@@ -124,7 +131,8 @@ The editor gets only a note's ID. `NoteEditorViewModel` reads the note from
 `NotesRepository`, which has every edit, and the editor shows it once it has
 it. When Android ends the app's process while the editor is in the background,
 the ID is in the destination's saved state, also for a note that was new, so
-the same note is read again when the user comes back.
+the same note is read again when the user comes back. If the note is gone by
+then, the notes list opens instead.
 
 A note can be open in two editors at once: the widget opens it over the screen
 in front, also when an editor that has the note already is there or below
@@ -170,14 +178,15 @@ order and the week whose goals were all done) goes through
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
 | `WeeklyGoalsViewModel` | `WeeklyGoalsDestination` | the goals and the new week, marking days done or missed, the confetti and the "Week Completed!" dialog, the mindset cards, the descriptions and the cards' order |
-| `RecordViewModel` | `RecordDestination` | the past weeks, newest first, and deleting them |
+| `RecordViewModel` | `RecordDestination` | the new week, the past weeks, newest first, and deleting them |
 
 The new week is plain code: `rollOverWeek()` in `data/WeekRollover.kt` takes the
 goals and today's date and returns the past weeks to save and the goals to
 start over. `closeFinishedWeeks()` runs it in one transaction before the list
-shows, and `WeeklyGoalsViewModel` takes a `Clock`, so tests choose the day. The
-midnight "Daily Activities" reminder in `NotificationReceiver` reads the goals
-through the repository too.
+shows, on Weekly Goals and on Record, as the app can open on either. Both
+ViewModels take a `Clock`, so tests choose the day. The midnight "Daily
+Activities" reminder in `NotificationReceiver` reads the goals through the
+repository too.
 
 ### Calendars
 
@@ -665,9 +674,8 @@ one on screen stays and the other becomes a conflict copy.
 Goals repositories for the medallion: the number of notes, the events today and
 this week, Monday to Sunday (`summarizeEvents()`), and this week's goal days
 done (`summarizeGoals()`). The home screen's Notes button opens the last opened
-note (`lastOpenedNote()`), and when the app starts, `HomeViewModel` drops what
-has been in the notes, events and tasks trash for over 30 days.
-`LastNoteWidget` opens the last opened note through `NotesRepository` as well.
+note (`lastOpenedNote()`), and `LastNoteWidget` opens it through
+`NotesRepository` as well.
 
 ### IDs that sync: `uuid` and `updatedAt`
 
@@ -741,10 +749,10 @@ screens, receivers and the widget all go through a repository.
 | Test | Type | What it proves |
 | --- | --- | --- |
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge |
-| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open |
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, and an edit put on top of what sync saved meanwhile |
-| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note, the purge at start |
+| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note |
 | `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, a restored event's reminder, saving new events, an edit that keeps what sync changed meanwhile, error messages |
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write, and an edit put on top of what sync saved meanwhile |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
@@ -765,14 +773,15 @@ screens, receivers and the widget all go through a repository.
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
 | `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
 | `VoiceCommandScreensTest` | Robolectric | which editor a spoken request opens, and what it starts with there |
-| `ScreenTest` | Robolectric | every screen has a destination, and its route gives back the same arguments, text with slashes, accents and question marks included |
-| `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, and a link to the screen in front opens nothing more |
+| `ScreenTest` | Robolectric | every screen has a destination, and its route gives back the same arguments, text with slashes, accents and question marks included; a kept route gives back its screen, and anything else gives none |
+| `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, starting over from Home, what the app reopens on once a new note is saved, and a link to the screen in front opens nothing more |
+| `MainViewModelTest` | Robolectric | the screen the app opens on: Home with nothing kept or an unknown route, the screen the person left, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; then the 30-day purge of every trash |
 | `AppLinksTest` | Robolectric | each link leads back to its screen, two links are never the same pending intent, and only the screens the app links to are accepted |
-| `LastScreenPreferencesTest` | Robolectric | the last route is kept without what was typed, and the last calendar survives the update from the old activities |
+| `LastScreenPreferencesTest` | Robolectric | the last route is kept without what was typed, and forgotten when the app crashes, and the last calendar survives the update from the old activities |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
 | `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; Android's error codes |
 | `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, and a name that isn't a recording's never reaching a file |
-| `AudioNoteRecorderTest` | pure JVM + `kotlinx-coroutines-test` | the ways to make a note on each kind of phone; a recording's time and words and the note saved with them; words that stop while the recording goes on; Discard, a problem, a recording too short and a note that can't be saved leaving no file; text only listening again after each pause; and the recordings no note keeps deleted before anything records |
+| `AudioNoteRecorderTest` | pure JVM + `kotlinx-coroutines-test` | the ways to make a note on each kind of phone; a recording's time and words and the note saved with them; words that stop while the recording goes on; Discard, a problem, a recording too short and a note that can't be saved leaving no file; text only listening again after each pause; whether a note is being made; and the recordings no note keeps deleted before anything records |
 | `AudioNoteViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the choice on older phones, remembered; recording the chosen way; the time each second while recording; a note saved with no page open not shown again, a recording still going shown by a new page; what each problem says |
 | `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; letting every recognizer go |
 | `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; letting the player go when the editor closes |
@@ -788,7 +797,7 @@ screens, receivers and the widget all go through a repository.
 | `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look |
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
-| `NavigationTest` | instrumented, on an Android 15 emulator in CI | what the widget, the notifications and the home screen's quick actions open, and where Back goes from there; a screen still being as it was after a link opened another one over it; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |
+| `NavigationTest` | instrumented, on an Android 15 emulator in CI | the app reopening on the screen it was left on, a note that is deleted or was just typed included, also from Recents, and Back going Home and then out; what the widget, the notifications and the home screen's quick actions open, and where Back goes from there; a screen still being as it was after a link opened another one over it; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the new-event form filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |

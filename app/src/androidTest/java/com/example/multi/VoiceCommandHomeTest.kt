@@ -23,6 +23,7 @@ import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.SpeechEvent
 import com.example.multi.data.SpeechToText
 import com.example.multi.di.ServiceLocator
+import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -66,6 +67,7 @@ class VoiceCommandHomeTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
+        LastVisitedPreferences.forget(context) // So the app opens on the home screen.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         tasks = RoomTasksRepository(database)
         events = RoomEventsRepository(database)

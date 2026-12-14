@@ -11,6 +11,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavBackStackEntry
@@ -44,21 +46,24 @@ import kotlinx.coroutines.flow.Flow
  * The whole app: every [Screen], in one navigation graph that starts on the
  * home screen.
  *
- * @param start the screen the app was opened on from outside ([linkIntent]),
- *   with the home screen below it, so Back goes there.
+ * @param first the screen to open on ([MainViewModel.firstScreen]), with the
+ *   home screen below it, so Back goes there. An app that Android brings back,
+ *   or whose activity it makes again, still has its screens and stays on them.
  * @param links the screens asked for from outside while the app is open.
  */
 @Composable
-fun MultiApp(start: Screen?, links: Flow<Screen>) {
+fun MultiApp(first: Screen, links: Flow<Screen>) {
     val context = LocalContext.current
     val controller = rememberNavController()
+    // Saved with the controller's screens, as false: only an app that has none yet opens the first one.
+    val isNew = rememberSaveable(saver = Saver<Boolean, Boolean>(save = { false }, restore = { it })) { true }
     val viewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
     val graph = remember(controller) {
         controller.createGraph(startDestination = ScreenTypes.home.pattern) { screens(controller) }.also { graph ->
-            // Set here, before NavHost does it, so the app's first frame is already the start screen.
+            // Set here, before NavHost does it, so the app's first frame is already the first screen.
             controller.setViewModelStore(viewModelStoreOwner.viewModelStore)
             controller.graph = graph
-            start?.let { controller.openLink(it) }
+            if (isNew) controller.openLink(first)
         }
     }
     LaunchedEffect(controller) {
@@ -112,9 +117,10 @@ private fun NavGraphBuilder.screen(
     content: @Composable (Screen, Navigator) -> Unit,
 ) {
     composable(route = type.pattern, arguments = type.arguments) { entry ->
+        val context = LocalContext.current
         content(
             remember(entry) { entry.screen() },
-            remember(controller, entry) { Navigator(controller, entry) },
+            remember(controller, entry) { Navigator(controller, entry) { LastVisitedPreferences.setLastVisited(context, it) } },
         )
     }
 }

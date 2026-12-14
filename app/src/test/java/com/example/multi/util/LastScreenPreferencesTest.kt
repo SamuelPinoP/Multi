@@ -3,8 +3,10 @@ package com.example.multi.util
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.ui.navigation.Screen
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -14,6 +16,10 @@ import org.robolectric.RobolectricTestRunner
 class LastScreenPreferencesTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+    private val crashHandler = Thread.getDefaultUncaughtExceptionHandler()
+
+    @After
+    fun tearDown() = Thread.setDefaultUncaughtExceptionHandler(crashHandler)
 
     private fun saveCalendarAsBefore739(activity: String) =
         context.getSharedPreferences("last_calendar_activity", Context.MODE_PRIVATE)
@@ -50,5 +56,23 @@ class LastScreenPreferencesTest {
 
         LastVisitedPreferences.setLastVisited(context, Screen.NewNote("Private", "words"))
         assertEquals("new-note", LastVisitedPreferences.getLastRoute(context))
+    }
+
+    /** Or a screen that can't open would crash the app at every start. */
+    @Test
+    fun afterACrash_theLastScreenIsForgotten_andTheAppEndsAsBefore() {
+        val ended = mutableListOf<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, exception -> ended += exception }
+        LastVisitedPreferences.forgetOnCrash(context)
+        val handler = Thread.getDefaultUncaughtExceptionHandler()
+        LastVisitedPreferences.forgetOnCrash(context) // The activity starts more than once.
+        assertSame(handler, Thread.getDefaultUncaughtExceptionHandler())
+        LastVisitedPreferences.setLastVisited(context, Screen.Notes)
+
+        val crash = IllegalStateException("boom")
+        Thread.getDefaultUncaughtExceptionHandler()?.uncaughtException(Thread.currentThread(), crash)
+
+        assertNull(LastVisitedPreferences.getLastRoute(context))
+        assertEquals(listOf<Throwable>(crash), ended)
     }
 }

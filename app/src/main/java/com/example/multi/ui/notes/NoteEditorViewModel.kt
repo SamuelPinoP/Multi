@@ -25,6 +25,8 @@ data class NoteEditorArgs(
     val noteId: Long = 0L,
     /** Whether the note is in the trash: it's shown, never saved. */
     val trashed: Boolean = false,
+    /** Whether Android ended the app and brought this editor back. The note can be [NoteEditorViewModel.gone] by then. */
+    val broughtBack: Boolean = false,
     /** A new note's title, text and cursor. */
     val header: String = "",
     val content: String = "",
@@ -74,6 +76,7 @@ class NoteEditorViewModel(
 ) : ViewModel() {
 
     val readOnly: Boolean = args.trashed
+    private val broughtBack = args.broughtBack
 
     /** When the note was created. */
     var created: Long = now()
@@ -89,13 +92,16 @@ class NoteEditorViewModel(
     var audioFile: String? = null
         private set
 
-    private val savedId = MutableStateFlow(args.noteId)
+    private val _savedId = MutableStateFlow(args.noteId)
 
     /** The note's ID once it is saved: 0 while it is new, and again after it was emptied and deleted. */
+    val savedId: StateFlow<Long> = _savedId.asStateFlow()
+
+    /** [savedId] now. */
     var noteId: Long
-        get() = savedId.value
+        get() = _savedId.value
         private set(id) {
-            savedId.value = id
+            _savedId.value = id
         }
 
     /** The title as typed. */
@@ -137,6 +143,11 @@ class NoteEditorViewModel(
      * or a trashed one is gone from the trash, so the screen closes.
      */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
+
+    private val _gone = MutableStateFlow(false)
+
+    /** True if the note was deleted before Android brought this editor back to it, so the notes list opens instead. */
+    val gone: StateFlow<Boolean> = _gone.asStateFlow()
 
     private val _ready = MutableStateFlow(args.noteId == 0L)
 
@@ -252,11 +263,18 @@ class NoteEditorViewModel(
 
     /**
      * Takes the note with this [id] as the repository has it. If it's gone,
-     * the editor starts empty, as a new note.
+     * the editor starts empty, as a new note, or is [gone] if it was brought back.
      */
     private suspend fun open(id: Long) {
         val saved = repository.getNote(id)
-        if (saved != null) take(saved) else noteId = 0L
+        when {
+            saved != null -> take(saved)
+            broughtBack -> {
+                _gone.value = true
+                return
+            }
+            else -> noteId = 0L
+        }
         onRead()
     }
 

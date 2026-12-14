@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.di.ServiceLocator
+import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -58,6 +59,7 @@ class SyncVisitsTest {
                 instrumentation.targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS,
             )
         }
+        LastVisitedPreferences.forget(instrumentation.targetContext)
         ServiceLocator.setAiMultiSync(sync)
     }
 
