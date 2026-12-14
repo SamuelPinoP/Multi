@@ -690,16 +690,9 @@
 
     <issue
         id="IconLocation"
-        message="Found bitmap drawable `res/drawable/red_tile_9.png` in densityless folder">
+        message="Found bitmap drawable `res/drawable/red_tile_9.jpg` in densityless folder">
         <location
-            file="src/main/res/drawable/red_tile_9.png"/>
-    </issue>
-
-    <issue
-        id="IconExtension"
-        message="Misleading file extension; named `.png` but the file format is `JPEG`">
-        <location
-            file="src/main/res/drawable/red_tile_9.png"/>
+            file="src/main/res/drawable/red_tile_9.jpg"/>
     </issue>
 
     <issue
