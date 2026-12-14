@@ -43,8 +43,8 @@ data class AccountUiState(
 /**
  * Owns the AI Multi page (#740): signing in, in three steps (the request, AI
  * Multi's own page in the browser, and its answer), which starts the first
- * sync (#741), and signing out. Opening the page checks that AI Multi hasn't
- * ended the connection.
+ * sync (#741), uploading what was on the phone before (#743), and signing out.
+ * Opening the page checks that AI Multi hasn't ended the connection.
  */
 class AccountViewModel(private val account: AiMultiAccount, private val sync: AiMultiSync) : ViewModel() {
 
@@ -81,6 +81,9 @@ class AccountViewModel(private val account: AiMultiAccount, private val sync: Ai
             SignInResult.Failed -> page.update { it.copy(isBusy = false, notice = AccountNotice.Failed) }
         }
     }
+
+    /** Lets what was on the phone before it was connected go to AI Multi, or tries again (#743). */
+    fun upload() = sync.onUpload()
 
     fun signOut() = work {
         val isTold = account.signOut()

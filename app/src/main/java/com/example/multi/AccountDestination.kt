@@ -46,6 +46,7 @@ fun AccountDestination(navigator: Navigator) {
             state = uiState,
             onConnect = viewModel::connect,
             onSignOut = viewModel::signOut,
+            onUpload = viewModel::upload,
         )
     }
 }

@@ -404,10 +404,11 @@ Multi's while the phone is connected (#741). One sync runs at a time, outside
 the screens, and only at these moments:
 
 * **The app opens:** once per visit, from `MainActivity.onStart()`, unless a
-  sync finished in the last 15 seconds.
+  sync finished in the last 15 seconds and there is nothing to send.
 * **The person leaves it:** from `onStop()`, and only if the phone has
   something that AI Multi doesn't.
-* **The person connects the phone.**
+* **The person connects the phone,** or starts the
+  [first upload](#the-first-upload) (#743).
 * **AI Multi says something changed there,** in a
   [push message](#push-messages) (#742).
 
@@ -445,11 +446,34 @@ When nothing changed, a sync is this one request.
   item. Every other tombstone stays until then.
 * **The first answer comes before the first change.** It says which account
   this is. What is on the phone at that moment isn't sent: it waits for the
-  first upload (#743), except a project or a label that a task made later
-  needs. The same happens when the phone is connected to another account.
-  Connecting the same one again goes on from where sync was.
+  [first upload](#the-first-upload), except a project or a label that a task
+  made later needs. The same happens when the phone is connected to another
+  account. Connecting the same one again goes on from where sync was.
 * **Reminders follow.** An event that AI Multi changed has its reminder set
   again, and one that it deleted has its reminder cancelled.
+
+#### The first upload
+
+What was on the phone before it was connected goes to AI Multi once, and only
+after the person says yes on the AI Multi page (#743).
+
+* **The page says what would go.** `SyncStatus.firstUpload` counts the notes,
+  events, tasks, projects and labels that wait, and how many of them are in the
+  trash. What [can't go](#what-maps-to-what), such as an event without a day,
+  isn't counted.
+* **An upload is an ordinary sync.** `sync_items.waiting` is 1 for an item that
+  waits, 2 once the person said yes, and 0 again once AI Multi has the item or
+  refuses it. Sync passes over the items that wait and sends the others as new
+  ones, 100 at a time. So an upload that stops goes on with the next sync, also
+  in another run of the app, and one that runs twice adds nothing.
+* **Nothing on AI Multi is written over.** New items go beside what is there.
+  An item that AI Multi has already, or a label with a name that it has, is
+  merged like in any other sync.
+* **The trash goes to AI Multi's trash,** each item with the time it was
+  deleted, so it can come back on either side. After the first upload, what is
+  deleted before AI Multi has it isn't sent.
+* **The yes counts for one account.** With another one, everything waits again
+  and the page asks again.
 
 #### What maps to what
 
@@ -520,8 +544,10 @@ in tests. The request:
 ```
 
 `version` is the one the change was made to, or null for a new item. `fields`
-has what changed, or everything for a new item. A request has at most 100
-changes and about 1 MB. The answer:
+has what changed, or everything for a new item. A new task, note or event with
+a `deletedAt` was in the phone's trash: AI Multi makes it in its own trash,
+deleted at that time. A request has at most 100 changes and about 1 MB. The
+answer:
 
 ```json
 {
@@ -554,7 +580,7 @@ changes and about 1 MB. The answer:
   | --- | --- | --- |
   | `saved` | AI Multi has the change now | The new `version`, and in `fields` only what it saved differently, such as a task without a label that it doesn't have |
   | `conflict` | The item has another version | The `item` as it is there |
-  | `gone` | AI Multi doesn't have the item, and the change doesn't make it: it has a `version` or a `deletedAt` | |
+  | `gone` | AI Multi doesn't have the item, and the change doesn't make it: it has a `version`, or it deletes a project or a label | |
   | `refused` | AI Multi can't have the item like this | A `reason` for the person to read, and the `item` that has the name when a label's is taken |
 
 * **`items` is what changed there after `cursor`**, in pages while `more` is
@@ -754,9 +780,12 @@ screens, receivers and the widget all go through a repository.
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
 | `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
-| `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
+| `FirstUploadTest` | the same | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
+| `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, other messages start none, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
+| `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |
+| `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look |
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | what the widget, the notifications and the home screen's quick actions open, and where Back goes from there; a screen still being as it was after a link opened another one over it; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |

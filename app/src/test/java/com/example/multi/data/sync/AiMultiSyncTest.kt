@@ -82,7 +82,7 @@ class AiMultiSyncTest {
         assertFalse(dentist.notificationEnabled)
 
         assertEquals("Only one note is on AI Multi", listOf("n1"), server.inUse("note").map { it.id })
-        assertTrue("What was on the phone waits for the first upload (#743)", phone.status().waiting)
+        assertEquals("The other one waits", FirstUpload.Offered(ItemCounts(notes = 1)), phone.status().firstUpload)
         assertEquals(1, server.syncs.size)
     }
 
@@ -447,6 +447,23 @@ class AiMultiSyncTest {
     }
 
     @Test
+    fun aLabelWhoseNameWasTaken_andThatHasAnotherNow_goesWithThatOne() = runBlocking {
+        phone.sync.sync()
+        server.put("label", "l1", "name" to "Bills")
+        val bills = phone.tasks.createLabel("bills", null)
+        server.losesNextAnswer = true
+        phone.sync.sync()
+        phone.tasks.renameLabel(bills.uuid, "Taxes")
+
+        phone.sync.sync()
+
+        assertEquals(setOf("Bills", "Taxes"), server.inUse("label").map { it["name"] }.toSet())
+        assertEquals(setOf("Bills", "Taxes"), phone.tasks.observeLabels().first().map { it.name }.toSet())
+        phone.sync.sync()
+        assertEquals(0, changesIn(server.syncs.last()))
+    }
+
+    @Test
     fun aLabelRenamedToANameAiMultiHasAlready_keepsItsName() = runBlocking {
         server.put("label", "l1", "name" to "Bills")
         phone.sync.sync()
@@ -661,7 +678,7 @@ class AiMultiSyncTest {
         assertNull(phone.problem())
         assertEquals(setOf("Groceries", "Ideas", "Theirs"), phone.notes.getNotes().map { it.header }.toSet())
         assertEquals(listOf("Theirs"), server.inUse("note").map { it["title"] })
-        assertTrue(phone.status().waiting)
+        assertEquals(FirstUpload.Offered(ItemCounts(notes = 2)), phone.status().firstUpload)
 
         phone.notes.insert(Note(header = "New", content = "!"))
         phone.sync.sync()

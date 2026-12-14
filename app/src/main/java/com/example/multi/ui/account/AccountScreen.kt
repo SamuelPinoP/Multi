@@ -36,18 +36,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.RefusedItem
 import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.theme.MultiTheme
 
-/** The AI Multi page: whether this phone is connected, the button that changes it, and how sync is going. */
+/**
+ * The AI Multi page: whether this phone is connected, the button that changes
+ * it, how sync is going, and uploading what was on the phone before.
+ */
 @Composable
 fun AccountScreen(
     state: AccountUiState,
     onConnect: () -> Unit,
     onSignOut: () -> Unit,
+    onUpload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val status = state.status ?: return
@@ -106,7 +111,14 @@ fun AccountScreen(
                 }
             }
         }
-        if (status is AccountStatus.Connected && state.sync.refused.isNotEmpty()) RefusedCard(state.sync.refused)
+        if (status is AccountStatus.Connected) {
+            val sync = state.sync
+            // Until a sync has finished, AI Multi may turn out to have some of it already.
+            if (status.canWrite && sync.syncedAt != null && sync.firstUpload != null) {
+                UploadCard(sync.firstUpload, isSyncing = sync.running, hasRefused = sync.refused.isNotEmpty(), onUpload = onUpload)
+            }
+            if (sync.refused.isNotEmpty()) RefusedCard(sync.refused)
+        }
         WhatSyncs(status, state.sync)
     }
 }
@@ -118,7 +130,7 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
         when {
             status !is AccountStatus.Connected -> Hint(
                 "Once connected, your notes, tasks, labels, projects and one-day events are the same here and on AI Multi. " +
-                    "What is on this phone already stays only here for now."
+                    "Multi asks before it uploads what is on this phone already."
             )
             sync.problem == SyncProblem.Unavailable -> Unit
             status.canWrite -> Hint(
@@ -135,13 +147,15 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
                     "What you change here stays on this phone."
             )
         }
-        if (status is AccountStatus.Connected && sync.waiting) Hint("What was on this phone before you connected isn't on AI Multi yet.")
-        Hint("Weekly goals, reminders, attachments, recordings and repeating events stay on this phone.")
+        if (status is AccountStatus.Connected && !status.canWrite && sync.firstUpload != null) {
+            Hint("What was on this phone before you connected isn't on AI Multi yet.")
+        }
+        Hint("Weekly goals, reminders, attachments, recordings, and events that repeat or have no day stay on this phone.")
     }
 }
 
 @Composable
-private fun Hint(text: String) = Text(text, style = MultiTheme.typography.secondary, color = MultiTheme.colors.muted)
+internal fun Hint(text: String) = Text(text, style = MultiTheme.typography.secondary, color = MultiTheme.colors.muted)
 
 /** When the phone last synced, and what is going on or went wrong since. Nothing before the first sync. */
 @Composable
@@ -155,7 +169,8 @@ private fun SyncLines(sync: SyncStatus) {
     ) {
         if (synced != null) Hint(synced)
         when {
-            sync.running -> Hint("Syncing…")
+            // The card under this one says how far an upload is.
+            sync.running -> if (sync.firstUpload !is FirstUpload.Started) Hint("Syncing…")
             problem == SyncProblem.Unavailable -> Hint(problem.text())
             problem != null -> Text(problem.text(), style = MultiTheme.typography.secondary, color = colors.danger)
         }
@@ -191,15 +206,20 @@ private fun Heading(icon: ImageVector, tint: Color, title: String, address: Stri
 }
 
 @Composable
-private fun ConnectButton(isBusy: Boolean, onConnect: () -> Unit) {
+private fun ConnectButton(isBusy: Boolean, onConnect: () -> Unit) =
+    WideButton(if (isBusy) "Connecting…" else "Connect to AI Multi", onConnect, enabled = !isBusy)
+
+/** The page's primary button. */
+@Composable
+internal fun WideButton(text: String, onClick: () -> Unit, enabled: Boolean = true) {
     Button(
-        onClick = onConnect,
-        enabled = !isBusy,
+        onClick = onClick,
+        enabled = enabled,
         shape = MaterialTheme.shapes.small,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp),
-    ) { Text(if (isBusy) "Connecting…" else "Connect to AI Multi") }
+    ) { Text(text) }
 }
 
 private fun AccountNotice.text(address: String) = when (this) {
@@ -235,6 +255,6 @@ private fun SyncProblem.text() = when (this) {
 @Composable
 private fun AccountScreenPreview() {
     MultiTheme {
-        AccountScreen(AccountUiState("ai-multi.example", AccountStatus.SignedOut, notice = AccountNotice.Cancelled), {}, {})
+        AccountScreen(AccountUiState("ai-multi.example", AccountStatus.SignedOut, notice = AccountNotice.Cancelled), {}, {}, {})
     }
 }

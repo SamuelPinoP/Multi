@@ -60,13 +60,13 @@ internal class PhoneItems(private val database: EventDatabase) {
     /** The events that [save] changed, as they were and as they are now, or null where there is none in use. */
     val changedEvents = mutableListOf<Pair<Event?, Event?>>()
 
-    /** The items of one [kind] that may have something to send, and tombstones AI Multi may not need. */
-    suspend fun unsent(kind: SyncKind): List<PhoneItem> = when (kind) {
-        SyncKind.PROJECT -> dao.getUnsentProjects().map { it.toItem() }
-        SyncKind.LABEL -> dao.getUnsentLabels().map { it.toItem() }
-        SyncKind.TASK -> dao.getUnsentTasks().map { it.toItem() }
-        SyncKind.NOTE -> dao.getUnsentNotes().map { it.toItem() }
-        SyncKind.EVENT -> dao.getUnsentEvents().map { it.toItem() }
+    /** The items of one [kind] that may have something to send, the oldest change first, and tombstones AI Multi may not need. */
+    suspend fun unsent(kind: SyncKind): List<String> = when (kind) {
+        SyncKind.PROJECT -> dao.getUnsentProjects()
+        SyncKind.LABEL -> dao.getUnsentLabels()
+        SyncKind.TASK -> dao.getUnsentTasks()
+        SyncKind.NOTE -> dao.getUnsentNotes()
+        SyncKind.EVENT -> dao.getUnsentEvents()
     }
 
     suspend fun get(kind: SyncKind, uuid: String): PhoneItem? = when (kind) {

@@ -2,6 +2,7 @@ package com.example.multi.data.sync
 
 import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -35,13 +36,22 @@ data class SyncItemEntity(
     val sent: String? = null,
     /** The item's `updatedAt` when the phone last had nothing to send, or null when it has something. */
     val rowUpdatedAt: Long? = null,
-    /** Whether the item was on the phone before it was connected: it stays there until the first upload (#743). */
-    @ColumnInfo(defaultValue = "0") val waiting: Boolean = false,
+    /**
+     * 0, but for an item that was on the phone before it was connected and isn't on AI Multi yet (#743): that is
+     * [WAITING], and [GOING_UP] once the person has said yes.
+     */
+    @ColumnInfo(defaultValue = "0") val waiting: Int = 0,
     /** Whether the full sync under way has had the item from AI Multi. See [SyncStateEntity.full]. */
     @ColumnInfo(defaultValue = "0") val seen: Boolean = false,
     /** Why AI Multi doesn't have the item as it is on the phone, for the person to read: in its own words if it refused it. */
     val problem: String? = null,
 )
+
+/** The item stays on the phone until the person lets it go up. */
+internal const val WAITING = 1
+
+/** The person let the item go up, so it is sent like any other new one, also from the trash. */
+internal const val GOING_UP = 2
 
 /** How far sync has come. The table has this one row, and none before the first sync. */
 @Entity(tableName = "sync_state")
@@ -60,14 +70,51 @@ data class SyncStateEntity(
 /** An item that AI Multi can't have as it is on the phone, for the person to read: its [title] and the [reason]. */
 data class RefusedItem(val title: String, val reason: String)
 
+/** How many items there are of each kind that syncs, and how many of them all are [inTrash]. */
+data class ItemCounts(
+    val notes: Int = 0,
+    val events: Int = 0,
+    val tasks: Int = 0,
+    val projects: Int = 0,
+    val labels: Int = 0,
+    val inTrash: Int = 0,
+) {
+    val total: Int get() = notes + events + tasks + projects + labels
+}
+
+/** What can go to AI Multi with the first upload and isn't there yet. [waiting] is [SyncItemEntity]'s, or 0 when there is nothing. */
+data class FirstUploadItems(val waiting: Int, @Embedded val counts: ItemCounts)
+
 /** Finds the items of a table that may have something to send, and tombstones that only the phone knows about. */
 private const val MAY_BE_UNSENT = "LEFT JOIN sync_items AS sync ON sync.uuid = item.uuid AND sync.kind = "
-private const val IS_UNSENT = "WHERE sync.rowUpdatedAt IS NOT item.updatedAt AND (sync.waiting IS NOT 1 OR item.purged = 1) " +
+private const val IS_UNSENT = "WHERE sync.rowUpdatedAt IS NOT item.updatedAt AND (sync.waiting IS NOT $WAITING OR item.purged = 1) " +
     "ORDER BY item.updatedAt, item.id"
 
 /** The sync rows of tasks that aren't waiting, or of tasks that have none yet. */
 private const val SYNCING_TASKS = "tasks LEFT JOIN sync_items AS sync ON sync.kind = 'task' AND sync.uuid = tasks.uuid " +
-    "WHERE sync.waiting IS NOT 1"
+    "WHERE sync.waiting IS NOT $WAITING"
+
+/** What a text without any words may have in it. */
+private const val BLANKS = "' ' || char(9, 10, 13, 160)"
+
+/**
+ * Finds the items that were on the phone before it was connected, without the
+ * ones that AI Multi can't have: the same as [PhoneItem.canBeSent] for a new
+ * item, so that the page doesn't promise more than goes up.
+ */
+private const val FIRST_UPLOAD = "FROM sync_items AS sync JOIN (" +
+    "SELECT 'project' AS kind, uuid, deletedAt, purged FROM projects UNION ALL " +
+    "SELECT 'label', uuid, deletedAt, purged FROM labels UNION ALL " +
+    "SELECT 'task', uuid, deletedAt, purged FROM tasks UNION ALL " +
+    "SELECT 'event', uuid, deletedAt, purged FROM events WHERE date LIKE '____-__-__' UNION ALL " +
+    "SELECT 'note', uuid, deletedAt, purged FROM notes WHERE TRIM(header, $BLANKS) <> '' OR TRIM(content, $BLANKS) <> ''" +
+    ") AS item ON item.kind = sync.kind AND item.uuid = sync.uuid WHERE sync.waiting <> 0 AND item.purged = 0"
+
+/** [FirstUploadItems], in one row. */
+private const val COUNT_FIRST_UPLOAD = "SELECT COALESCE(MIN(sync.waiting), 0) AS waiting, " +
+    "COUNT(CASE sync.kind WHEN 'note' THEN 1 END) AS notes, COUNT(CASE sync.kind WHEN 'event' THEN 1 END) AS events, " +
+    "COUNT(CASE sync.kind WHEN 'task' THEN 1 END) AS tasks, COUNT(CASE sync.kind WHEN 'project' THEN 1 END) AS projects, " +
+    "COUNT(CASE sync.kind WHEN 'label' THEN 1 END) AS labels, COUNT(item.deletedAt) AS inTrash $FIRST_UPLOAD"
 
 @Dao
 interface SyncDao {
@@ -102,25 +149,35 @@ interface SyncDao {
     /** Everything that is on the phone now waits for the first upload (#743). */
     @Query(
         "INSERT OR IGNORE INTO sync_items (kind, uuid, waiting) " +
-            "SELECT 'project', uuid, 1 FROM projects UNION ALL SELECT 'label', uuid, 1 FROM labels UNION ALL " +
-            "SELECT 'task', uuid, 1 FROM tasks UNION ALL SELECT 'note', uuid, 1 FROM notes UNION ALL " +
-            "SELECT 'event', uuid, 1 FROM events"
+            "SELECT 'project', uuid, $WAITING FROM projects UNION ALL SELECT 'label', uuid, $WAITING FROM labels UNION ALL " +
+            "SELECT 'task', uuid, $WAITING FROM tasks UNION ALL SELECT 'note', uuid, $WAITING FROM notes UNION ALL " +
+            "SELECT 'event', uuid, $WAITING FROM events"
     )
     suspend fun makeEverythingWait()
 
+    /** Everything that waits goes up with the next sync. */
+    @Query("UPDATE sync_items SET waiting = $GOING_UP WHERE waiting = $WAITING")
+    suspend fun startFirstUpload()
+
+    @Query(COUNT_FIRST_UPLOAD)
+    suspend fun getFirstUpload(): FirstUploadItems
+
+    @Query(COUNT_FIRST_UPLOAD)
+    fun observeFirstUpload(): Flow<FirstUploadItems>
+
     /** Labels stop waiting once a task that syncs has them. */
     @Query(
-        "UPDATE sync_items SET waiting = 0 WHERE kind = 'label' AND waiting = 1 AND uuid IN " +
+        "UPDATE sync_items SET waiting = 0 WHERE kind = 'label' AND waiting = $WAITING AND uuid IN " +
             "(SELECT labelUuid FROM task_labels WHERE taskUuid IN (SELECT tasks.uuid FROM $SYNCING_TASKS))"
     )
     suspend fun stopWaitingForLabelsInUse()
 
     /** Projects stop waiting once a task or a label that syncs is in them. */
     @Query(
-        "UPDATE sync_items SET waiting = 0 WHERE kind = 'project' AND waiting = 1 AND (" +
+        "UPDATE sync_items SET waiting = 0 WHERE kind = 'project' AND waiting = $WAITING AND (" +
             "uuid IN (SELECT tasks.projectUuid FROM $SYNCING_TASKS) OR " +
             "uuid IN (SELECT labels.projectUuid FROM labels LEFT JOIN sync_items AS sync " +
-            "ON sync.kind = 'label' AND sync.uuid = labels.uuid WHERE sync.waiting IS NOT 1))"
+            "ON sync.kind = 'label' AND sync.uuid = labels.uuid WHERE sync.waiting IS NOT $WAITING))"
     )
     suspend fun stopWaitingForProjectsInUse()
 
@@ -132,42 +189,36 @@ interface SyncDao {
     @Query("SELECT * FROM sync_items WHERE version IS NOT NULL AND seen = 0")
     suspend fun getUnseen(): List<SyncItemEntity>
 
-    /** Whether anything in use was on the phone before it was connected, and isn't on AI Multi yet. */
-    @Query(
-        "SELECT EXISTS (SELECT 1 FROM sync_items WHERE waiting = 1 AND (" +
-            "uuid IN (SELECT uuid FROM notes WHERE deletedAt IS NULL) OR uuid IN (SELECT uuid FROM tasks WHERE deletedAt IS NULL) OR " +
-            "uuid IN (SELECT uuid FROM events WHERE deletedAt IS NULL) OR uuid IN (SELECT uuid FROM labels WHERE deletedAt IS NULL) OR " +
-            "uuid IN (SELECT uuid FROM projects WHERE deletedAt IS NULL)))"
-    )
-    fun observeWaiting(): Flow<Boolean>
-
-    /** What AI Multi can't have, without what is deleted here and was never there. A note without a title has its first words. */
+    /**
+     * What AI Multi can't have, without what was deleted here since and was never there. A note without a title has its
+     * first words.
+     */
     @Query(
         "SELECT SUBSTR(item.title, 1, 100) AS title, sync.problem AS reason FROM sync_items AS sync JOIN (" +
-            "SELECT 'project' AS kind, uuid, name AS title, deletedAt FROM projects UNION ALL " +
-            "SELECT 'label', uuid, name, deletedAt FROM labels UNION ALL " +
-            "SELECT 'task', uuid, title, deletedAt FROM tasks UNION ALL " +
-            "SELECT 'event', uuid, title, deletedAt FROM events UNION ALL " +
-            "SELECT 'note', uuid, CASE WHEN header = '' THEN content ELSE header END, deletedAt FROM notes" +
-            ") AS item ON item.kind = sync.kind AND item.uuid = sync.uuid " +
-            "WHERE sync.problem IS NOT NULL AND (item.deletedAt IS NULL OR sync.version IS NOT NULL) ORDER BY item.title"
+            "SELECT 'project' AS kind, uuid, name AS title, updatedAt, deletedAt FROM projects UNION ALL " +
+            "SELECT 'label', uuid, name, updatedAt, deletedAt FROM labels UNION ALL " +
+            "SELECT 'task', uuid, title, updatedAt, deletedAt FROM tasks UNION ALL " +
+            "SELECT 'event', uuid, title, updatedAt, deletedAt FROM events UNION ALL " +
+            "SELECT 'note', uuid, CASE WHEN header = '' THEN content ELSE header END, updatedAt, deletedAt FROM notes" +
+            ") AS item ON item.kind = sync.kind AND item.uuid = sync.uuid WHERE sync.problem IS NOT NULL AND " +
+            "(item.deletedAt IS NULL OR sync.version IS NOT NULL OR sync.rowUpdatedAt = item.updatedAt) ORDER BY item.title"
     )
     fun observeRefused(): Flow<List<RefusedItem>>
 
-    @Query("SELECT item.* FROM projects AS item $MAY_BE_UNSENT 'project' $IS_UNSENT")
-    suspend fun getUnsentProjects(): List<ProjectEntity>
+    @Query("SELECT item.uuid FROM projects AS item $MAY_BE_UNSENT 'project' $IS_UNSENT")
+    suspend fun getUnsentProjects(): List<String>
 
-    @Query("SELECT item.* FROM labels AS item $MAY_BE_UNSENT 'label' $IS_UNSENT")
-    suspend fun getUnsentLabels(): List<LabelEntity>
+    @Query("SELECT item.uuid FROM labels AS item $MAY_BE_UNSENT 'label' $IS_UNSENT")
+    suspend fun getUnsentLabels(): List<String>
 
-    @Query("SELECT item.* FROM tasks AS item $MAY_BE_UNSENT 'task' $IS_UNSENT")
-    suspend fun getUnsentTasks(): List<TaskEntity>
+    @Query("SELECT item.uuid FROM tasks AS item $MAY_BE_UNSENT 'task' $IS_UNSENT")
+    suspend fun getUnsentTasks(): List<String>
 
-    @Query("SELECT item.* FROM notes AS item $MAY_BE_UNSENT 'note' $IS_UNSENT")
-    suspend fun getUnsentNotes(): List<NoteEntity>
+    @Query("SELECT item.uuid FROM notes AS item $MAY_BE_UNSENT 'note' $IS_UNSENT")
+    suspend fun getUnsentNotes(): List<String>
 
-    @Query("SELECT item.* FROM events AS item $MAY_BE_UNSENT 'event' $IS_UNSENT")
-    suspend fun getUnsentEvents(): List<EventEntity>
+    @Query("SELECT item.uuid FROM events AS item $MAY_BE_UNSENT 'event' $IS_UNSENT")
+    suspend fun getUnsentEvents(): List<String>
 
     // The rows below are read whether they are in use, in the trash or tombstones.
 

@@ -42,6 +42,7 @@ class SyncVisitsTest {
         }
 
         override fun onConnect() = Unit
+        override fun onUpload() = Unit
         override fun onSignOut() = Unit
         override fun onPushAddress(address: String) = Unit
         override suspend fun onChanged(sentAt: Long) = Unit

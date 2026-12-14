@@ -48,11 +48,19 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   the rows that were only kept for that go once AI Multi has them. An editor
   that is open while sync runs saves only what the person changed. The AI Multi
   page says when the phone last synced, what went wrong and what AI Multi
-  can't have as it is. Weekly goals, reminders, attachments, recordings, repeating
-  events and what was on the phone before it was connected (#743) stay there.
-  It starts once AI Multi has its half
+  can't have as it is. Weekly goals, reminders, attachments, recordings and
+  repeating events stay on the phone. It starts once AI Multi has its half
   (SamuelPinoP/AI-Multi-Task-Management#688).
   Database version 22 adds two tables for it and changes nothing else.
+* **The first upload to AI Multi** (#743). After connecting, the AI Multi page
+  says what was on the phone before, such as "212 notes, 40 events and 18
+  tasks", and asks before it uploads it. Nothing that's on AI Multi already
+  changes, and what's in the phone's trash goes to AI Multi's trash with the
+  time it was deleted. The page shows how far the upload is. If it stops, the
+  page says what's left, with a Try again button, and the upload goes on when
+  Multi opens again, without making anything twice. With another account, Multi
+  asks again. Adds no database version. It starts once AI Multi has its half
+  (SamuelPinoP/AI-Multi-Task-Management#688).
 * **Push messages from AI Multi** (#742). When something changes on AI Multi, a
   connected phone gets word of it through Firebase Cloud Messaging and syncs,
   also while the app is closed. The message has nothing in it that anyone wrote

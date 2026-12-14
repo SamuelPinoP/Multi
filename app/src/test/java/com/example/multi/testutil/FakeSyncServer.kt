@@ -164,7 +164,8 @@ class FakeSyncServer : LocalServer() {
         val result = JSONObject().put("kind", kind).put("id", id)
 
         if (item == null) {
-            if (version != null || deletedAt != null) return result.put("status", "gone")
+            // What is new can be in the trash already, if its kind has one.
+            if (version != null || (deletedAt != null && kind in WITHOUT_TRASH)) return result.put("status", "gone")
         } else if (version != item.version.toString()) {
             return result.put("status", "conflict").put("item", item.toJson())
         }
@@ -182,7 +183,7 @@ class FakeSyncServer : LocalServer() {
         }
         refusal(kind, merged)?.let { return result.put("status", "refused").put("reason", it) }
 
-        if (deletedAt != null && kind in setOf("label", "project")) {
+        if (deletedAt != null && kind in WITHOUT_TRASH) {
             purge(kind, id)
             return result.put("status", "saved").put("version", "gone")
         }
@@ -216,6 +217,7 @@ class FakeSyncServer : LocalServer() {
 
     private companion object {
         val KINDS = listOf("project", "label", "task", "note", "event")
+        val WITHOUT_TRASH = setOf("project", "label")
 
         /** Every field of each kind, as AI Multi starts it. */
         val EMPTY: Map<String, Map<String, Any?>> = mapOf(
