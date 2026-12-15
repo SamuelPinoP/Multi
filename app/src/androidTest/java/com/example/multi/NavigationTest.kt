@@ -672,6 +672,7 @@ class NavigationTest {
         waitFor(noNotes)
         tapPlus()
         composeRule.onNode(hasText("Task title") and hasSetTextAction()).performTextInput("Call the bank")
+        composeRule.waitForTheKeyboard()
 
         app.recreate()
         waitFor(hasText("Call the bank") and hasSetTextAction())
@@ -708,6 +709,7 @@ class NavigationTest {
         composeRule.onNodeWithText("Title").performClick()
         composeRule.onAllNodes(hasSetTextAction())[0].performTextInput("Groceries")
         composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNotes() }.singleOrNull()?.header == "Groceries" }
+        composeRule.waitForTheKeyboard()
 
         scenario.recreate()
         waitFor(editor)
@@ -723,7 +725,7 @@ class NavigationTest {
 
     /** Closes the app for good, as swiping it away from Recents does: Android doesn't keep its screens. */
     private fun closeApp() {
-        composeRule.waitForIdle()
+        composeRule.waitForTheKeyboard()
         val activity = activityInFront()
         instrumentation.runOnMainSync { activity.finishAndRemoveTask() }
         composeRule.waitUntil(TIMEOUT_MS) { activity.isDestroyed }
@@ -816,6 +818,7 @@ class NavigationTest {
         val note = saveNote()
         val app = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Note(note)))
         waitFor(editor)
+        composeRule.waitForTheKeyboard()
 
         // Android ended the app, so only its saved state is left, and sync deleted the note before the person came back.
         app.onActivity { it.viewModelStore.clear() }

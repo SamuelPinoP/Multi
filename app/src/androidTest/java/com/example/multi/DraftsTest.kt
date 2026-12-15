@@ -123,7 +123,7 @@ class DraftsTest {
 
     /** Closes the app for good, as swiping it away from Recents does: Android keeps none of its screens or their state. */
     private fun closeApp() {
-        composeRule.waitForIdle()
+        composeRule.waitForTheKeyboard()
         val activity = activityInFront()
         instrumentation.runOnMainSync { activity.finishAndRemoveTask() }
         composeRule.waitUntil(TIMEOUT_MS) { activity.isDestroyed }
