@@ -77,6 +77,19 @@ import org.burnoutcrew.reorderable.detectReorderAfterLongPress
 import org.burnoutcrew.reorderable.rememberReorderableLazyListState
 import org.burnoutcrew.reorderable.reorderable
 import com.example.multi.ui.components.optionButtonColors
+import com.example.multi.ui.drafts.DraftsViewModel
+import com.example.multi.ui.drafts.KeepDraft
+import com.example.multi.ui.goals.GOAL_FREQUENCY
+import com.example.multi.ui.goals.GOAL_NAME
+import com.example.multi.ui.goals.NEW_GOAL_BOX
+import com.example.multi.ui.goals.NEW_MINDSET_BOX
+import com.example.multi.ui.goals.descriptionBox
+import com.example.multi.ui.goals.descriptionGoalOf
+import com.example.multi.ui.goals.goalBox
+import com.example.multi.ui.goals.goalFields
+import com.example.multi.ui.goals.goalIdOf
+import com.example.multi.ui.goals.mindsetBox
+import com.example.multi.ui.goals.mindsetTextOf
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 
@@ -90,11 +103,15 @@ fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator) {
             ServiceLocator.provideWeeklyGoalsPreferences(context),
         ),
     )
+    val drafts: DraftsViewModel = viewModel(
+        factory = DraftsViewModel.factory(ServiceLocator.provideDraftStore(context), Screen.WeeklyGoals().route),
+    )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     SegmentPage(title = "Weekly Goals", onBack = navigator::back) {
         WeeklyGoalsScreen(
             uiState = uiState,
             viewModel = viewModel,
+            drafts = drafts,
             highlightGoalId = screen.goalId,
             onOpen = navigator::open,
         )
@@ -144,6 +161,9 @@ private data class SelectedDay(val goalId: Long, val dayIndex: Int) : Serializab
 /** The goal dialog's goal ID when it adds a goal. */
 private const val NEW_GOAL_ID = 0L
 
+/** The field of the mindset's and the description's drafts. */
+private const val TEXT = "text"
+
 private fun WeeklyGoalsMessage.text(): String = when (this) {
     WeeklyGoalsMessage.GoalCompleted -> "Goal completed!"
     WeeklyGoalsMessage.MindsetSaved -> "Mindset saved"
@@ -154,32 +174,58 @@ private fun WeeklyGoalsMessage.text(): String = when (this) {
 
 /**
  * Renders [uiState] and hands what the person does to [viewModel]. Only which
- * dialog is open, the confetti and a drag in progress live here.
+ * dialog is open, the confetti and a drag in progress live here; [drafts] keeps
+ * what is typed in the dialogs until it's saved (#757).
  */
 @Composable
 private fun WeeklyGoalsScreen(
     uiState: WeeklyGoalsUiState,
     viewModel: WeeklyGoalsViewModel,
+    drafts: DraftsViewModel,
     highlightGoalId: Long?,
     onOpen: (Screen) -> Unit,
 ) {
     val goals = uiState.goals
+    // What the screen was asked to show comes first; or else the box that was open when the person left it.
+    val leftOpen = drafts.leftOpen.takeIf { highlightGoalId == null }
     // Saveable, as in every screen's dialogs: what is typed stays when a link opens another screen over this one.
-    var editingGoalId by rememberSaveable { mutableStateOf<Long?>(null) } // NEW_GOAL_ID adds a goal
+    var editingGoalId by rememberSaveable { mutableStateOf(if (leftOpen == NEW_GOAL_BOX) NEW_GOAL_ID else null) } // NEW_GOAL_ID adds a goal
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedDay by rememberSaveable { mutableStateOf<SelectedDay?>(null) }
     var showConfetti by remember { mutableStateOf(false) }
-    var mindsetDialog by rememberSaveable { mutableStateOf<MindsetDialogState?>(null) }
+    var mindsetDialog by rememberSaveable {
+        mutableStateOf(if (leftOpen == NEW_MINDSET_BOX) MindsetDialogState(mindsetId = null, text = "") else null)
+    }
     var descriptionDialog by rememberSaveable { mutableStateOf<DescriptionDialogState?>(null) }
-    var pendingOpenGoalId by rememberSaveable { mutableStateOf(highlightGoalId) }
+    var pendingOpenGoalId by rememberSaveable { mutableStateOf(highlightGoalId ?: leftOpen?.let(::goalIdOf)) }
+    // A mindset's or a description's box that was left open, until the cards have loaded.
+    var pendingBox by rememberSaveable {
+        mutableStateOf(leftOpen?.takeIf { mindsetTextOf(it) != null || descriptionGoalOf(it) != null })
+    }
 
     // Open the goal the screen was asked to show, once the goals have loaded.
     LaunchedEffect(uiState.isLoading, pendingOpenGoalId) {
         val id = pendingOpenGoalId
         if (id != null && !uiState.isLoading) {
-            if (goals.any { it.id == id }) editingGoalId = id
+            if (goals.any { it.id == id }) editingGoalId = id else drafts.closed(goalBox(id))
             pendingOpenGoalId = null
+        }
+    }
+    // Open the mindset or the description that was open, once the cards have loaded, if it's still there.
+    LaunchedEffect(uiState.isLoading, pendingBox) {
+        val box = pendingBox
+        if (box != null && !uiState.isLoading) {
+            val mindset = mindsetTextOf(box)?.let { text -> uiState.mindsets.firstOrNull { it.text == text } }
+            val goal = descriptionGoalOf(box)?.let { id ->
+                uiState.cards.filterIsInstance<WeeklyGoalsCard.GoalCard>().firstOrNull { it.goal.id == id }
+            }
+            when {
+                mindset != null -> mindsetDialog = MindsetDialogState(mindset.id, mindset.text)
+                goal != null -> descriptionDialog = DescriptionDialogState(goal.goal.id, goal.description)
+                else -> drafts.closed(box)
+            }
+            pendingBox = null
         }
     }
 
@@ -566,7 +612,9 @@ private fun WeeklyGoalsScreen(
         // Mindset Dialog
         mindsetDialog?.let { dialog ->
             MindsetInputDialog(
+                box = if (dialog.mindsetId == null) NEW_MINDSET_BOX else mindsetBox(dialog.text),
                 initial = dialog.text,
+                drafts = drafts,
                 onDismiss = { mindsetDialog = null },
                 onSave = { newText ->
                     val id = dialog.mindsetId
@@ -579,7 +627,9 @@ private fun WeeklyGoalsScreen(
         // Goal Description Dialog
         descriptionDialog?.let { dialog ->
             GoalDescriptionDialog(
+                box = descriptionBox(dialog.goalId),
                 initial = dialog.text,
+                drafts = drafts,
                 onDismiss = { descriptionDialog = null },
                 onSave = { newText ->
                     viewModel.saveDescription(dialog.goalId, newText)
@@ -595,7 +645,9 @@ private fun WeeklyGoalsScreen(
                 if (id == NEW_GOAL_ID) WeeklyGoal(header = "", frequency = 3) else goals.firstOrNull { it.id == id }
             if (initialForDialog != null) {
                 WeeklyGoalDialog(
+                    box = if (id == NEW_GOAL_ID) NEW_GOAL_BOX else goalBox(id),
                     initial = initialForDialog,
+                    drafts = drafts,
                     onDismiss = { editingGoalId = null },
                     onSave = { header, freq ->
                         if (id == NEW_GOAL_ID) viewModel.addGoal(header, freq) else viewModel.editGoal(id, header, freq)
@@ -761,22 +813,39 @@ private fun WeeklyGoalsScreen(
     }
 }
 
+/**
+ * Adds a goal or changes one. What is typed in it stays in [drafts] under [box]
+ * until it's saved, cancelled or the goal is deleted (#757).
+ */
 @Composable
 private fun WeeklyGoalDialog(
+    box: String,
     initial: WeeklyGoal,
+    drafts: DraftsViewModel,
     onDismiss: () -> Unit,
     onSave: (String, Int) -> Unit,
     onDelete: (() -> Unit)? = null,
     onProgress: (() -> Unit)? = null
 ) {
-    var header by rememberSaveable { mutableStateOf(initial.header) }
-    var frequency by rememberSaveable { mutableStateOf<Int?>(initial.frequency) }
+    val saved = remember { goalFields(initial.header, initial.frequency) }
+    val opening = remember { drafts.opening(box, saved) }
+    var header by rememberSaveable { mutableStateOf(opening.getValue(GOAL_NAME)) }
+    var frequency by rememberSaveable { mutableStateOf(opening.getValue(GOAL_FREQUENCY).toIntOrNull()?.takeIf { it in 1..7 }) }
+    KeepDraft(drafts, box, saved) { goalFields(header, frequency) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            drafts.closed(box)
+            onDismiss()
+        },
         confirmButton = {
             Button(
-                onClick = { frequency?.let { onSave(header, it) } },
+                onClick = {
+                    frequency?.let {
+                        drafts.done(box)
+                        onSave(header, it)
+                    }
+                },
                 enabled = header.isNotBlank() && frequency != null
             ) { Text("Save") }
         },
@@ -793,9 +862,19 @@ private fun WeeklyGoalDialog(
                     ) { Text("Progress") }
                 }
                 onDelete?.let { del ->
-                    TextButton(onClick = del) { Text("Delete") }
+                    TextButton(
+                        onClick = {
+                            drafts.done(box)
+                            del()
+                        }
+                    ) { Text("Delete") }
                 }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(
+                    onClick = {
+                        drafts.done(box)
+                        onDismiss()
+                    }
+                ) { Text("Cancel") }
             }
         },
         title = { Text("Customize your Weekly Routine!") },
@@ -951,16 +1030,24 @@ private fun EdgeCelebrationOverlay(modifier: Modifier = Modifier) {
 }
 
 // ---------- Mindset input dialog ----------
+/** Adds a mindset or changes one. What is typed stays in [drafts] under [box] until it's saved or cancelled (#757). */
 @Composable
 private fun MindsetInputDialog(
+    box: String,
     initial: String,
+    drafts: DraftsViewModel,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
-    var text by rememberSaveable { mutableStateOf(initial) }
+    val saved = remember { mapOf(TEXT to initial) }
+    var text by rememberSaveable { mutableStateOf(drafts.opening(box, saved).getValue(TEXT)) }
+    KeepDraft(drafts, box, saved) { mapOf(TEXT to text) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            drafts.closed(box)
+            onDismiss()
+        },
         title = { Text("Edit Mindset") },
         text = {
             OutlinedTextField(
@@ -976,25 +1063,41 @@ private fun MindsetInputDialog(
         confirmButton = {
             TextButton(
                 enabled = text.isNotBlank(),
-                onClick = { onSave(text.trim()) }
+                onClick = {
+                    drafts.done(box)
+                    onSave(text.trim())
+                }
             ) { Text("Save") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = {
+                    drafts.done(box)
+                    onDismiss()
+                }
+            ) { Text("Cancel") }
         }
     )
 }
 
 // ---------- Goal description dialog ----------
+/** Changes a goal's description. What is typed stays in [drafts] under [box] until it's saved or cancelled (#757). */
 @Composable
 private fun GoalDescriptionDialog(
+    box: String,
     initial: String,
+    drafts: DraftsViewModel,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
-    var text by rememberSaveable { mutableStateOf(initial) }
+    val saved = remember { mapOf(TEXT to initial) }
+    var text by rememberSaveable { mutableStateOf(drafts.opening(box, saved).getValue(TEXT)) }
+    KeepDraft(drafts, box, saved) { mapOf(TEXT to text) }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            drafts.closed(box)
+            onDismiss()
+        },
         title = { Text("Edit Goal Description") },
         text = {
             OutlinedTextField(
@@ -1010,11 +1113,19 @@ private fun GoalDescriptionDialog(
         confirmButton = {
             TextButton(
                 enabled = text.isNotBlank(),
-                onClick = { onSave(text.trim()) }
+                onClick = {
+                    drafts.done(box)
+                    onSave(text.trim())
+                }
             ) { Text("Save") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = {
+                    drafts.done(box)
+                    onDismiss()
+                }
+            ) { Text("Cancel") }
         }
     )
 }

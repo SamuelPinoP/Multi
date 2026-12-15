@@ -1,7 +1,9 @@
 package com.example.multi
 
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.drafts.DraftsViewModel
 import com.example.multi.ui.events.CreateEventViewModel
+import com.example.multi.ui.events.NEW_EVENT_BOX
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CutCornerShape
@@ -49,7 +51,11 @@ fun CalendarMenuDestination(navigator: Navigator) {
         factory = CreateEventViewModel.factory(
             ServiceLocator.provideEventsRepository(context),
             ServiceLocator.provideEventReminders(context),
+            ServiceLocator.provideDraftStore(context),
         ),
+    )
+    val drafts: DraftsViewModel = viewModel(
+        factory = DraftsViewModel.factory(ServiceLocator.provideDraftStore(context), Screen.CalendarMenu.route),
     )
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu)
@@ -69,17 +75,18 @@ fun CalendarMenuDestination(navigator: Navigator) {
                 ),
             contentAlignment = Alignment.Center
         ) {
-            CalendarMenuScreen(createEventViewModel, onOpen = navigator::open)
+            CalendarMenuScreen(createEventViewModel, drafts, onOpen = navigator::open)
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel, onOpen: (Screen) -> Unit) {
+fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel, drafts: DraftsViewModel, onOpen: (Screen) -> Unit) {
     var showPicker by rememberSaveable { mutableStateOf(false) }
     val pickerState = rememberDatePickerState()
-    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    // The new-event form opens again if it was open when the person left (#757).
+    var showCreateDialog by rememberSaveable { mutableStateOf(drafts.leftOpen == NEW_EVENT_BOX) }
     var createDate by rememberSaveable { mutableStateOf<String?>(null) }
 
     if (showPicker) {
@@ -167,6 +174,7 @@ fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel, onOpen: (Scre
     if (showCreateDialog) {
         CreateEventDialog(
             viewModel = createEventViewModel,
+            drafts = drafts,
             onDismiss = { showCreateDialog = false },
             onCreated = { _: Event -> showCreateDialog = false },
             initialDate = createDate

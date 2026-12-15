@@ -83,7 +83,9 @@ screen, with the screen to open on over it.
   screen has opens Home. An app that Android brings back keeps its own back
   stack. After a crash the app opens on Home, so a screen that crashes can't
   lock the person out. Once the screen is chosen, `MainViewModel` drops what
-  has been in the notes, events and tasks trash for over 30 days.
+  has been in the notes, events and tasks trash for over 30 days. The screen
+  then opens the box that was open on it again, with what was typed there
+  ([Drafts](#drafts)).
 
 To add a screen, add it to `Screen` and `ScreenTypes`, and its destination to
 `MultiApp`. `ScreenTest` fails while one is missing.
@@ -668,6 +670,34 @@ they didn't touch keeps what sync brought. The note editor also watches its
 note: it shows what sync brings at once, and when both wrote in the text, the
 one on screen stays and the other becomes a conflict copy.
 
+### Drafts
+
+A box that doesn't save as the person types keeps what they typed until it's
+saved or discarded (#757), as on AI Multi: through another app, Multi being
+swiped away and a restart of the phone. `DraftStore` (`SharedDraftStore` in
+the app, `FakeDraftStore` in tests) keeps each box's fields under the box's
+name: `event:new`, `event:<id>`, `goal:new`, `goal:<id>`,
+`goal-description:<id>`, `mindset:new` and `mindset:edit:<text>`, as mindsets
+have no lasting ID. It also keeps which box each screen had open, by the
+screen's route. Each change is written at once, with SharedPreferences'
+`apply()`. A draft or an open box untouched for 7 days is dropped, as on AI
+Multi: the old ones all together the first time the store is read.
+
+Each screen gets a `DraftsViewModel` for its route. A dialog opens with what
+its box kept on top of what is saved (`opening()`), and `KeepDraft` hands it
+every change. Only the fields that differ from what is saved are kept, so what
+sync changes meanwhile shows under them, as in [Saving what is open on
+screen](#saving-what-is-open-on-screen). Save, Cancel and Delete drop the
+draft (`done()`), and so does `CreateEventViewModel` once the new event is
+saved, even if its dialog closed meanwhile. Back and a tap outside close the
+box and keep the draft (`closed()`). When the app reopens on a screen (#756),
+the screen opens the box it had open once what the box edits has loaded, or
+forgets it if that is gone. The Events list and the calendars share the
+new-event form's box. A spoken request starts that form over with what was
+said, while the home screen's wheel, which says nothing, opens the draft. The
+task and project sheets still keep their drafts only while the app runs
+(#816).
+
 ### Home screen
 
 `HomeDestination` gets `HomeViewModel`, which reads the Notes, Events and Weekly
@@ -740,7 +770,8 @@ point, and `setNotesRepository()`, `setEventsRepository()`,
 `setEventReminders()`, `setWeeklyGoalsRepository()`,
 `setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
 `setAudioFiles()`, `setAudioRecorder()`, `setAudioPlayer()`,
-`setAiMultiAccount()` and `setAiMultiSync()` seams for instrumentation tests. It
+`setAiMultiAccount()`, `setAiMultiSync()` and `setDraftStore()` seams for
+instrumentation tests. It
 is the only code that opens the database (`EventDatabase.getInstance()`):
 screens, receivers and the widget all go through a repository.
 
@@ -753,7 +784,8 @@ screens, receivers and the widget all go through a repository.
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, and an edit put on top of what sync saved meanwhile |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note |
-| `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, a restored event's reminder, saving new events, an edit that keeps what sync changed meanwhile, error messages |
+| `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, a restored event's reminder, saving new events, a saved event dropping its form's draft and one not saved keeping it, an edit that keeps what sync changed meanwhile, error messages |
+| `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event forms and the goal dialog back from what their box keeps, what can't be read left empty, the date that weekdays make, an event's dialog as the event is saved, a spoken request filling in the new-event form and starting it over while the home screen's wheel opens its draft, and which item each box edits |
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write, and an edit put on top of what sync saved meanwhile |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
 | `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
@@ -768,6 +800,8 @@ screens, receivers and the widget all go through a repository.
 | `RoomTaskLabelsAndProjectsTest` | Robolectric + in-memory Room | labels in their scope with a uuid and the next palette color, names cleaned, unique in a scope ignoring case and free again once deleted, at most 100 per scope, a task given only the labels in use in its scope and at most one project in use, project and labels kept through the trash, deleting a label taking it off every task and marking them changed, projects saved, renamed, recolored, completed and archived |
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
+| `SharedDraftStoreTest` | Robolectric, on a fixed clock | a draft kept for its box until it's dropped, also for the app started again; new fields in place of the old ones, a deleted text kept as empty, and nothing kept as no draft; a draft and an open box kept for 7 days from their last change, reading not counting as one, then dropped; the box open on each screen; and the first use dropping every old or unreadable entry and leaving the rest |
+| `DraftsViewModelTest` | pure JVM | a box opening on what is saved with what was typed on top, only what the person changed kept, the box open on the screen and the one left open when the screen opened, closing keeping what was typed, and Save, Cancel or Delete dropping it |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
@@ -800,6 +834,7 @@ screens, receivers and the widget all go through a repository.
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | the app reopening on the screen it was left on, a note that is deleted or was just typed included, also from Recents, and Back going Home and then out; what the widget, the notifications and the home screen's quick actions open, and where Back goes from there; a screen still being as it was after a link opened another one over it; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the new-event form filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
+| `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its form open; Cancel and Create leaving the next form empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

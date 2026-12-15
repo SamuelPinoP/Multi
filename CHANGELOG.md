@@ -131,10 +131,18 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   the system closes it, Force stop or a phone restart. Back goes to the home
   screen, then out of the app. The note editor opens on the same note, or on
   the notes list if the note was deleted. A form for something new opens its
-  list, until Multi keeps what was typed there (#757). The widget and the
-  reminders still open what they point to, but opening Multi from Recents no
-  longer opens the last one's screen again. After a crash, Multi opens on the
-  home screen.
+  list. The widget and the reminders still open what they point to, but
+  opening Multi from Recents no longer opens the last one's screen again.
+  After a crash, Multi opens on the home screen.
+* **What you type is kept until you save it** (#757). The new-event form, an
+  event's dialog, and the goal, mindset and description dialogs of Weekly
+  Goals keep what was typed when they close with Back or a tap outside, when
+  another app comes in front, and when Multi is swiped away or the phone
+  restarts. A dialog that was open when Multi closed opens again with its
+  text. Save, Cancel and Delete clear it, and a draft untouched for 7 days is
+  dropped, as on AI Multi. What sync changes in an event meanwhile shows under
+  what was typed. The task and project sheets keep theirs only while Multi
+  runs, for now (#816).
 
 ### Changed
 * **One activity instead of 15** (#739). `MainActivity` hosts every screen in a

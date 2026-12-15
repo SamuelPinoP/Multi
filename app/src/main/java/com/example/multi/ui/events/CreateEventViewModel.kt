@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.multi.Event
+import com.example.multi.data.DraftStore
 import com.example.multi.data.EventReminders
 import com.example.multi.data.EventsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,12 +33,15 @@ data class CreateEventUiState(
 
 /**
  * Saves the events made in `CreateEventDialog`, which the Events list and the
- * calendar screens share. Each of those activities holds one; the dialog keeps
- * the form's text and reports what to save.
+ * calendar screens share. Each of those screens holds one; the dialog keeps
+ * the form's text and reports what to save. Once an event is saved, the form's
+ * draft goes from [drafts], also when the dialog closed meanwhile, so the form
+ * doesn't offer it again.
  */
 class CreateEventViewModel(
     private val repository: EventsRepository,
     private val reminders: EventReminders,
+    private val drafts: DraftStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CreateEventUiState())
@@ -79,6 +83,7 @@ class CreateEventViewModel(
         }
         val saved = event.copy(id = repository.insert(event))
         if (!withReminder || reminders.schedule(saved)) {
+            drafts.drop(NEW_EVENT_BOX)
             return CreateEventResult.Created(saved)
         }
         reminders.cancel(saved)
@@ -88,14 +93,14 @@ class CreateEventViewModel(
 
     companion object {
         /** Factory so a screen can hand in the dependencies from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(repository: EventsRepository, reminders: EventReminders): ViewModelProvider.Factory =
+        fun factory(repository: EventsRepository, reminders: EventReminders, drafts: DraftStore): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(CreateEventViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return CreateEventViewModel(repository, reminders) as T
+                    return CreateEventViewModel(repository, reminders, drafts) as T
                 }
             }
     }
