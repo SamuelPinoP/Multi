@@ -16,11 +16,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import java.time.Clock
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -106,15 +106,25 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun lastOpenedNote_isTheFirstNote_orNoneWithoutNotes() = runTest(dispatcher) {
-        // The repository lists the most recently opened note first.
-        val withNotes = HomeViewModel(
-            FakeNotesRepository(listOf(note(2), note(1))), FakeEventsRepository(), FakeWeeklyGoalsRepository(), clock,
-        )
-        val withoutNotes = HomeViewModel(FakeNotesRepository(), FakeEventsRepository(), FakeWeeklyGoalsRepository(), clock)
+    fun greeting_followsTheTimeOfDay() {
+        assertEquals("Good evening", greeting(LocalTime.of(4, 59)))
+        assertEquals("Good morning", greeting(LocalTime.of(5, 0)))
+        assertEquals("Good morning", greeting(LocalTime.of(11, 59)))
+        assertEquals("Good afternoon", greeting(LocalTime.NOON))
+        assertEquals("Good afternoon", greeting(LocalTime.of(17, 59)))
+        assertEquals("Good evening", greeting(LocalTime.of(18, 0)))
+        assertEquals("Good evening", greeting(LocalTime.MIDNIGHT))
+    }
 
-        assertEquals(note(2), withNotes.lastOpenedNote())
-        assertNull(withoutNotes.lastOpenedNote())
+    @Test
+    fun homesLines_sayWhatEachSectionHolds() {
+        assertEquals("No events this week", eventsLine(EventsSummary()))
+        assertEquals("0 today · 3 this week", eventsLine(EventsSummary(todayCount = 0, weekCount = 3)))
+        assertEquals("No goals this week", goalsLine(GoalsSummary()))
+        assertEquals("4 of 4 days done this week", goalsLine(GoalsSummary(completed = 6, total = 4)))
+        assertEquals("No notes yet", notesLine(0))
+        assertEquals("1 note", notesLine(1))
+        assertEquals("12 notes", notesLine(12))
     }
 
     @Test

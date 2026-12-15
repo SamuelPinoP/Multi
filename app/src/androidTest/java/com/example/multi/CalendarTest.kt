@@ -2,10 +2,10 @@ package com.example.multi
 
 import android.Manifest
 import android.os.Build
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
@@ -24,6 +24,8 @@ import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import org.junit.After
 import org.junit.Before
@@ -53,12 +55,19 @@ class CalendarTest {
     /** The month itself, the only part of a calendar's screen that scrolls sideways. */
     private val month = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
 
+    /** Home's greeting: "Good morning", "Good afternoon" or "Good evening". */
+    private val home = hasText("Good ", substring = true)
+
+    /** The Calendar tab at the bottom of the screen. */
+    private val calendarTab = hasText("Calendar") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
     @Before
     fun setUp() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         LastVisitedPreferences.forget(context)
+        LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu) // So the Calendar tab opens its page.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "calendar-test"))
         ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings))
@@ -95,8 +104,8 @@ class CalendarTest {
     private fun swipeThrough(calendar: String) {
         val thisMonth = YearMonth.now()
         ActivityScenario.launch(MainActivity::class.java)
-        waitFor(hasContentDescription("Multi wheel"))
-        composeRule.onNode(hasText("Calendar") and hasClickAction()).performClick()
+        waitFor(home)
+        composeRule.onNode(calendarTab).performClick()
         waitFor(hasText(calendar) and hasClickAction())
         composeRule.onNode(hasText(calendar) and hasClickAction()).performClick()
         waitFor(hasText(title(thisMonth)))

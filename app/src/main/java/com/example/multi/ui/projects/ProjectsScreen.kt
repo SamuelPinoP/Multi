@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Folder
@@ -83,6 +85,7 @@ fun ProjectsScreen(
     onUndo: (ProjectsMessage) -> Unit,
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = MultiTheme.colors
     val snackbarHostState = remember { SnackbarHostState() }
@@ -116,6 +119,7 @@ fun ProjectsScreen(
             )
         } else if (!state.isLoading) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 // Ends with room for the New project button, so it never covers the last row.
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = MultiTheme.spacing.fabClearance),

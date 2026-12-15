@@ -1,5 +1,6 @@
 package com.example.multi.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -8,13 +9,40 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -35,102 +63,283 @@ import com.example.multi.NoteTrashDestination
 import com.example.multi.NotesDestination
 import com.example.multi.ProjectsDestination
 import com.example.multi.RecordDestination
+import com.example.multi.SettingsDestination
 import com.example.multi.TasksDestination
+import com.example.multi.ThemeChoice
+import com.example.multi.TrashDestination
 import com.example.multi.WeeklyGoalsCalendarDestination
 import com.example.multi.WeeklyGoalsDestination
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.tasks.TaskSheetHost
+import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.ui.theme.MultiMotion
+import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.voice.DictationViewModel
+import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 
 /**
- * The whole app: every [Screen], in one navigation graph that starts on the
- * home screen.
+ * The whole app (#758): every [Screen], in one navigation graph that starts on
+ * Home, inside the shell that every screen shares. The tabs at the bottom open
+ * Home, Tasks, Calendar and Notes, each with the screens it had ([Sections]);
+ * the + between them opens New task over the screen in front; and ☰ in a
+ * section's first screen slides in the menu, which reaches every section.
+ * The theme is the person's choice in Settings or the menu, or the phone's.
  *
- * @param first the screen to open on ([MainViewModel.firstScreen]), with the
- *   home screen below it, so Back goes there. An app that Android brings back,
+ * @param first the screen to open on ([MainViewModel.firstScreen]), in its
+ *   section, over Home, so Back goes there. An app that Android brings back,
  *   or whose activity it makes again, still has its screens and stays on them.
- * @param links the screens asked for from outside while the app is open.
+ * @param links the screens asked for from outside while the app is open,
+ *   each of which opens in its own section.
  */
 @Composable
-fun MultiApp(first: Screen, links: Flow<Screen>) {
+fun MultiApp(first: FirstScreen, links: Flow<Screen>) {
     val context = LocalContext.current
+    val shell: ShellViewModel = viewModel(factory = ShellViewModel.factory(context))
+    val theme by shell.theme.collectAsStateWithLifecycle()
+    val isDark = when (theme) {
+        ThemeChoice.SYSTEM -> isSystemInDarkTheme()
+        ThemeChoice.LIGHT -> false
+        ThemeChoice.DARK -> true
+    }
+    MultiTheme(darkTheme = isDark) {
+        Shell(first = first, links = links, shell = shell, isDark = isDark)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel, isDark: Boolean) {
+    val context = LocalContext.current
+    val colors = MultiTheme.colors
+    // The app's one task list and sheet, which the + opens on every screen, and the sheet's microphone.
+    val tasks: TasksViewModel = viewModel(
+        factory = TasksViewModel.factory(ServiceLocator.provideTasksRepository(context)),
+    )
+    val dictation: DictationViewModel = viewModel(
+        key = "taskSheet",
+        factory = DictationViewModel.factory(ServiceLocator.provideSpeechToText(context)),
+    )
+    // What was said before leaving goes in when the app is back.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { dictation.stop() }
+
     val controller = rememberNavController()
     // Saved with the controller's screens, as false: only an app that has none yet opens the first one.
     val isNew = rememberSaveable(saver = Saver<Boolean, Boolean>(save = { false }, restore = { it })) { true }
     val viewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    // Tells the first screen of the section in front to go back to its top, when its tab is tapped again.
+    val scrollToTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    // Saved with the controller's screens, so the app comes back to the same section.
+    val section = rememberSaveable { mutableStateOf(Section.HOME) }
+    val sections = remember(controller) { Sections(controller, section) { LastCalendarPreferences.getLastCalendar(context) } }
+    val shellActions = remember(controller, sections) {
+        ShellActions(
+            controller = controller,
+            sections = sections,
+            tasks = tasks,
+            shell = shell,
+            openMenu = { scope.launch { drawerState.open() } },
+            scrollToTop = scrollToTop,
+            keep = { screen -> LastVisitedPreferences.setLastVisited(context, screen, sections.current) },
+        )
+    }
     val graph = remember(controller) {
-        controller.createGraph(startDestination = ScreenTypes.home.pattern) { screens(controller) }.also { graph ->
+        controller.createGraph(startDestination = ScreenTypes.home.pattern) { screens(shellActions) }.also { graph ->
             // Set here, before NavHost does it, so the app's first frame is already the first screen.
             controller.setViewModelStore(viewModelStoreOwner.viewModelStore)
             controller.graph = graph
-            if (isNew) controller.openLink(first)
+            if (isNew) sections.start(first.screen, first.section)
         }
     }
     LaunchedEffect(controller) {
-        links.collect { controller.openLink(it) }
+        links.collect {
+            drawerState.snapTo(DrawerValue.Closed)
+            shellActions.show(it)
+        }
     }
     LaunchedEffect(controller) {
-        controller.currentBackStackEntryFlow.collect { LastVisitedPreferences.setLastVisited(context, it.screen()) }
+        controller.currentBackStackEntryFlow.collect { shellActions.keep(it.screen()) }
     }
-    NavHost(
-        navController = controller,
-        graph = graph,
-        enterTransition = { comeIn(from = 1) },
-        exitTransition = { stayBelow(to = -1) },
-        popEnterTransition = { comeBack(from = -1) },
-        popExitTransition = { goOut(to = 1) },
-    )
+    val current = sections.current
+    // Whether a field of the page in front has the focus: then the keyboard, if it's up, is the page's own.
+    var pageHasFocus by remember { mutableStateOf(false) }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        // Only to close it: from the edge, the swipe is Android's Back.
+        gesturesEnabled = drawerState.isOpen,
+        scrimColor = colors.scrim,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                drawerContainerColor = colors.raised,
+                drawerContentColor = colors.ink,
+                modifier = Modifier.width(318.dp),
+            ) {
+                // Drawn only while it shows, so that TalkBack never finds it off the screen.
+                if (drawerState.isOpen || drawerState.isAnimationRunning) {
+                    val trash by shell.trash.collectAsStateWithLifecycle()
+                    AppMenu(
+                        current = current,
+                        trashCount = trash.total,
+                        isDark = isDark,
+                        onOpen = { section ->
+                            scope.launch { drawerState.close() }
+                            shellActions.open(section)
+                        },
+                        onSwitchTheme = { shell.switchTheme(isDark) },
+                        onClose = { scope.launch { drawerState.close() } },
+                    )
+                }
+            }
+        },
+    ) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0),
+            containerColor = colors.canvas,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                // While the page's keyboard is up, the tabs step aside (DESIGN.md, rule 3). A sheet or a dialog covers
+                // them with its own, and Android can leave a keyboard up with no field to type in, as after it made
+                // the activity again while the task sheet's was up (#818): that one leaves them be.
+                if (!(WindowInsets.isImeVisible && pageHasFocus)) {
+                    TabBar(
+                        current = current,
+                        onOpen = { shellActions.open(it) },
+                        onNewTask = { tasks.newTask() },
+                    )
+                }
+            },
+        ) { padding ->
+            NavHost(
+                navController = controller,
+                graph = graph,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .onFocusChanged { pageHasFocus = it.hasFocus },
+                enterTransition = { if (isPush(controller)) comeIn(from = 1) else appear() },
+                exitTransition = { if (isPush(controller)) stayBelow(to = -1) else disappear() },
+                popEnterTransition = { if (isToHome()) appear() else comeBack(from = -1) },
+                popExitTransition = { if (isToHome()) disappear() else goOut(to = 1) },
+            )
+        }
+    }
+    TaskSheetHost(viewModel = tasks, snackbarHostState = snackbarHostState, dictation = dictation.takeIf { it.available })
+    // After the NavHost, so that Back closes the menu before it goes back a screen.
+    BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
 }
 
-private fun NavGraphBuilder.screens(controller: NavHostController) {
-    screen(ScreenTypes.home, controller) { _, navigator -> HomeDestination(navigator) }
+/** What the screens can ask of the shell: to move between sections, the menu, and the task sheet. */
+private class ShellActions(
+    val controller: NavHostController,
+    val sections: Sections,
+    val tasks: TasksViewModel,
+    val shell: ShellViewModel,
+    val openMenu: () -> Unit,
+    val scrollToTop: MutableSharedFlow<Unit>,
+    val keep: (Screen) -> Unit,
+) {
+    /** Opens [section], as its tab does, or goes back to its top when it's in front already. */
+    fun open(section: Section) {
+        if (sections.open(section)) scrollToTop.tryEmit(Unit)
+    }
 
-    screen(ScreenTypes.notes, controller) { _, navigator -> NotesDestination(navigator) }
-    screen(ScreenTypes.noteTrash, controller) { _, navigator -> NoteTrashDestination(navigator) }
-    screen(ScreenTypes.note, controller) { screen, navigator -> NoteEditorDestination(screen, navigator) }
-    screen(ScreenTypes.newNote, controller) { screen, navigator -> NoteEditorDestination(screen, navigator) }
-    screen(ScreenTypes.trashedNote, controller) { screen, navigator -> NoteEditorDestination(screen, navigator) }
-    screen(ScreenTypes.audioNote, controller) { _, navigator -> AudioNoteDestination(navigator) }
+    /**
+     * Shows [screen] in its own section, as a link does. A new task, such as a
+     * spoken one, opens in the task sheet over the screen in front instead.
+     */
+    fun show(screen: Screen) {
+        val newTask = (screen as? Screen.Tasks)?.newTask
+        if (newTask != null) tasks.newTask(newTask) else sections.show(screen)
+    }
+}
 
-    screen(ScreenTypes.tasks, controller) { screen, navigator -> TasksDestination(screen as Screen.Tasks, navigator) }
-    screen(ScreenTypes.projects, controller) { _, navigator -> ProjectsDestination(navigator) }
+private fun NavGraphBuilder.screens(shell: ShellActions) {
+    screen(ScreenTypes.home, shell) { _, navigator -> HomeDestination(navigator) }
 
-    screen(ScreenTypes.events, controller) { screen, navigator -> EventsDestination(screen as Screen.Events, navigator) }
-    screen(ScreenTypes.eventTrash, controller) { _, navigator -> EventTrashDestination(navigator) }
-    screen(ScreenTypes.calendarMenu, controller) { _, navigator -> CalendarMenuDestination(navigator) }
-    screen(ScreenTypes.calendar, controller) { _, navigator -> CalendarDestination(navigator) }
-    screen(ScreenTypes.eventsCalendar, controller) { _, navigator -> KizCalendarDestination(navigator) }
+    screen(ScreenTypes.notes, shell) { _, navigator -> NotesDestination(navigator) }
+    screen(ScreenTypes.noteTrash, shell) { _, navigator -> NoteTrashDestination(navigator) }
+    screen(ScreenTypes.note, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
+    screen(ScreenTypes.newNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
+    screen(ScreenTypes.trashedNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
+    screen(ScreenTypes.audioNote, shell) { _, navigator -> AudioNoteDestination(navigator) }
 
-    screen(ScreenTypes.weeklyGoals, controller) { screen, navigator ->
+    screen(ScreenTypes.tasks, shell) { screen, navigator -> TasksDestination(screen as Screen.Tasks, navigator, shell.tasks) }
+    screen(ScreenTypes.projects, shell) { _, navigator -> ProjectsDestination(navigator) }
+
+    screen(ScreenTypes.events, shell) { screen, navigator -> EventsDestination(screen as Screen.Events, navigator) }
+    screen(ScreenTypes.eventTrash, shell) { _, navigator -> EventTrashDestination(navigator) }
+    screen(ScreenTypes.calendarMenu, shell) { _, navigator -> CalendarMenuDestination(navigator) }
+    screen(ScreenTypes.calendar, shell) { _, navigator -> CalendarDestination(navigator) }
+    screen(ScreenTypes.eventsCalendar, shell) { _, navigator -> KizCalendarDestination(navigator) }
+
+    screen(ScreenTypes.weeklyGoals, shell) { screen, navigator ->
         WeeklyGoalsDestination(screen as Screen.WeeklyGoals, navigator)
     }
-    screen(ScreenTypes.goalsCalendar, controller) { _, navigator -> WeeklyGoalsCalendarDestination(navigator) }
-    screen(ScreenTypes.record, controller) { _, _ -> RecordDestination() }
+    screen(ScreenTypes.goalsCalendar, shell) { _, navigator -> WeeklyGoalsCalendarDestination(navigator) }
+    screen(ScreenTypes.record, shell) { _, _ -> RecordDestination() }
 
-    screen(ScreenTypes.account, controller) { _, navigator -> AccountDestination(navigator) }
+    screen(ScreenTypes.trash, shell) { _, navigator -> TrashDestination(navigator, shell.shell.trash) }
+    screen(ScreenTypes.settings, shell) { _, navigator -> SettingsDestination(navigator, shell.shell) }
+    screen(ScreenTypes.account, shell) { _, navigator -> AccountDestination(navigator) }
 }
 
-/** Adds the screens of one [type]. Each one's ViewModels live as long as it's in the back stack. */
+/**
+ * Adds the screens of one [type]. Each one's ViewModels live as long as it's
+ * in the back stack, or saved with its section's screens while another
+ * section is in front.
+ */
 private fun NavGraphBuilder.screen(
     type: ScreenType,
-    controller: NavHostController,
+    shell: ShellActions,
     content: @Composable (Screen, Navigator) -> Unit,
 ) {
     composable(route = type.pattern, arguments = type.arguments) { entry ->
-        val context = LocalContext.current
-        content(
-            remember(entry) { entry.screen() },
-            remember(controller, entry) { Navigator(controller, entry) { LastVisitedPreferences.setLastVisited(context, it) } },
-        )
+        val chrome = remember(entry) {
+            val isTopLevel = isTopLevel(entry, shell.controller)
+            PageChrome(
+                isTopLevel = isTopLevel,
+                openMenu = shell.openMenu,
+                scrollToTop = if (isTopLevel) shell.scrollToTop else emptyFlow(),
+            )
+        }
+        CompositionLocalProvider(LocalPageChrome provides chrome) {
+            content(
+                remember(entry) { entry.screen() },
+                remember(shell, entry) {
+                    Navigator(shell.controller, entry, shell.sections, shell.keep, show = { shell.show(it) })
+                },
+            )
+        }
     }
 }
 
-// Screens move as Android's own activities do: the new one slides in a little from the side while it
-// appears, over the old one, and Back takes it away the same way.
+// Inside a section, screens move as Android's own activities do: the new one slides in a little from the side while
+// it appears, over the old one, and Back takes it away the same way. Between sections, as from tab to tab, the new
+// one fades in place of the old.
 
 private typealias ScreenChange = AnimatedContentTransitionScope<NavBackStackEntry>
 
 private const val SLIDE_FRACTION = 10
+
+/** Whether the screen that's leaving stays right below the new one, in the same section. */
+private fun ScreenChange.isPush(controller: NavHostController): Boolean =
+    controller.previousBackStackEntry?.id == initialState.id
+
+/** Whether Back, or the Home tab, goes to Home. */
+private fun ScreenChange.isToHome(): Boolean = targetState.destination.route == ScreenTypes.home.pattern
+
+private fun appear(): EnterTransition = fadeIn(tween(MultiMotion.DurationFast))
+
+private fun disappear(): ExitTransition = fadeOut(tween(MultiMotion.DurationFast))
 
 private fun ScreenChange.comeIn(from: Int): EnterTransition =
     slideInHorizontally(tween(MultiMotion.DurationMedium, easing = MultiMotion.EasingEmphasized)) { from * it / SLIDE_FRACTION } +

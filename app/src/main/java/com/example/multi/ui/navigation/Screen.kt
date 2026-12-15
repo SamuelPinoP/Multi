@@ -35,9 +35,9 @@ sealed interface Screen {
         override val route = "note-trash"
     }
 
-    /** The editor with the saved note [id]. With [backToNotes], Back goes to the notes list, not to the screen below. */
-    data class Note(val id: Long, val backToNotes: Boolean = false) : Screen {
-        override val route = filled("note/$id", BACK_TO_NOTES to true.takeIf { backToNotes })
+    /** The editor with the saved note [id]. */
+    data class Note(val id: Long) : Screen {
+        override val route = "note/$id"
     }
 
     /** The editor with a new note, which starts with [title] and [text]. */
@@ -54,7 +54,11 @@ sealed interface Screen {
         override val route = "audio-note"
     }
 
-    /** The task list. With [newTask], its sheet starts open, with that task's title, description, due date and date note. */
+    /**
+     * The task list. A [newTask], such as one understood from a spoken request,
+     * opens in the task sheet over the screen in front instead (#758), with its
+     * title, description, due date and date note.
+     */
     data class Tasks(val newTask: TaskDraft? = null) : Screen {
         override val route = filled(
             "tasks",
@@ -115,14 +119,23 @@ sealed interface Screen {
         override val route = "record"
     }
 
-    /** Signing in to AI Multi, and out (#740). */
+    /** Signing in to AI Multi, and out (#740), opened from Settings. */
     data object Account : Screen {
         override val route = "account"
+    }
+
+    /** The menu's Trash: the deleted notes and the deleted events, until one Trash lists them together (#764). */
+    data object Trash : Screen {
+        override val route = "trash"
+    }
+
+    /** The menu's Settings: the theme, AI Multi and what version this is. */
+    data object Settings : Screen {
+        override val route = "settings"
     }
 }
 
 private const val NOTE_ID = "noteId"
-private const val BACK_TO_NOTES = "backToNotes"
 private const val EVENT_ID = "eventId"
 private const val GOAL_ID = "goalId"
 private const val CREATE = "create"
@@ -199,9 +212,7 @@ internal object ScreenTypes {
     val home = ScreenType("home") { Screen.Home }
     val notes = ScreenType("notes") { Screen.Notes }
     val noteTrash = ScreenType("note-trash") { Screen.NoteTrash }
-    val note = ScreenType("note/{$NOTE_ID}", listOf(id(NOTE_ID), flag(BACK_TO_NOTES))) {
-        Screen.Note(it.getLong(NOTE_ID), it.getBoolean(BACK_TO_NOTES))
-    }
+    val note = ScreenType("note/{$NOTE_ID}", listOf(id(NOTE_ID))) { Screen.Note(it.getLong(NOTE_ID)) }
     val newNote = ScreenType("new-note", listOf(text(TITLE), text(DESCRIPTION))) {
         Screen.NewNote(it.getString(TITLE).orEmpty(), it.getString(DESCRIPTION).orEmpty())
     }
@@ -249,11 +260,16 @@ internal object ScreenTypes {
     val goalsCalendar = ScreenType("goals-calendar") { Screen.GoalsCalendar }
     val record = ScreenType("record") { Screen.Record }
     val account = ScreenType("account") { Screen.Account }
+    val trash = ScreenType("trash") { Screen.Trash }
+    val settings = ScreenType("settings") { Screen.Settings }
 
     val all = listOf(
         home, notes, noteTrash, note, newNote, trashedNote, audioNote, tasks, projects, events,
-        eventTrash, calendarMenu, calendar, eventsCalendar, weeklyGoals, goalsCalendar, record, account,
+        eventTrash, calendarMenu, calendar, eventsCalendar, weeklyGoals, goalsCalendar, record, account, trash, settings,
     )
+
+    /** The kind of [screen]. */
+    fun of(screen: Screen): ScreenType = all.first { it.at(screen.route.substringBefore('?')) != null }
 }
 
 /**

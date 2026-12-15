@@ -1,0 +1,167 @@
+package com.example.multi.ui.navigation
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+
+/**
+ * A part of the app with a back stack of its own (#758). Home, Tasks,
+ * Calendar and Notes are the tabs at the bottom; Projects, Weekly Goals, Trash
+ * and Settings are in the menu, and light no tab. Each starts on its [root].
+ */
+enum class Section(val root: Screen, val label: String, val isTab: Boolean = false) {
+    HOME(Screen.Home, "Home", isTab = true),
+    TASKS(Screen.Tasks(), "Tasks", isTab = true),
+    CALENDAR(Screen.CalendarMenu, "Calendar", isTab = true),
+    NOTES(Screen.Notes, "Notes", isTab = true),
+    PROJECTS(Screen.Projects, "Projects"),
+    WEEKLY_GOALS(Screen.WeeklyGoals(), "Weekly Goals"),
+    TRASH(Screen.Trash, "Trash"),
+    SETTINGS(Screen.Settings, "Settings"),
+    ;
+
+    /** The pattern of [root]'s destination in the navigation graph. */
+    internal val pattern: String get() = ScreenTypes.of(root).pattern
+
+    companion object {
+        /** The tabs, in their order at the bottom of the screen. */
+        val tabs: List<Section> = entries.filter { it.isTab }
+    }
+}
+
+/**
+ * The section that [this] screen opens in when it's asked for from outside
+ * the section in front: by a link, by Home, or when the app reopens without a
+ * section kept for it. Inside a section, a screen opens over the one in front.
+ */
+fun Screen.section(): Section = when (this) {
+    Screen.Home -> Section.HOME
+    is Screen.Tasks -> Section.TASKS
+    Screen.Projects -> Section.PROJECTS
+    Screen.Notes, is Screen.Note, is Screen.NewNote, Screen.AudioNote -> Section.NOTES
+    Screen.Trash, Screen.NoteTrash, is Screen.TrashedNote, Screen.EventTrash -> Section.TRASH
+    is Screen.Events, Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.GoalsCalendar -> Section.CALENDAR
+    is Screen.WeeklyGoals, Screen.Record -> Section.WEEKLY_GOALS
+    Screen.Settings, Screen.Account -> Section.SETTINGS
+}
+
+/** Whether [entry] is Home. */
+private fun isHome(entry: NavBackStackEntry?): Boolean = entry?.destination?.route == Section.HOME.pattern
+
+/**
+ * Whether [entry], the screen in front of [controller], is the first screen of
+ * its section, or Home: those show the menu's ☰ instead of ←.
+ */
+internal fun isTopLevel(entry: NavBackStackEntry, controller: NavController): Boolean =
+    isHome(entry) || (controller.currentBackStackEntry?.id == entry.id && isHome(controller.previousBackStackEntry))
+
+/**
+ * Moves between the [Section]s, in [controller]'s one back stack (#758). It
+ * always starts with Home, followed by the screens of the section in front,
+ * if that isn't Home. The screens of the other sections wait apart: the
+ * navigation library saves them, with their state and ViewModels, and brings
+ * them back when their section opens again, scrolled where they were.
+ *
+ * Back pops the screens of the section in front, then goes to Home, then
+ * leaves the app.
+ *
+ * @param section holds the section in front, so that it can be saved with
+ *   [controller]'s screens and come back with them.
+ * @param lastCalendar the calendar the person used last, which the Calendar
+ *   tab opens on when it has no screens of its own yet, as the medallion did.
+ */
+class Sections(
+    private val controller: NavController,
+    private val section: MutableState<Section> = mutableStateOf(Section.HOME),
+    private val lastCalendar: () -> Screen? = { null },
+) {
+    init {
+        // Home shows no section's screens: Back from a section's first screen gets there, too.
+        controller.addOnDestinationChangedListener { _, destination, _ ->
+            if (destination.route == Section.HOME.pattern) section.value = Section.HOME
+        }
+    }
+
+    /** The section in front. Reading it in a composable redraws that when it changes. */
+    val current: Section get() = section.value
+
+    /**
+     * Opens [section], as its tab or its item in the menu does, with the
+     * screens it had when the person left it, or its first one. When it is
+     * the section in front already, goes back to its first screen.
+     *
+     * @return true when [section]'s first screen was in front already, so
+     *   that screen goes back to its top.
+     */
+    fun open(section: Section): Boolean {
+        if (section == current) return !popToFirst()
+        switchTo(section)
+        if (section == Section.CALENDAR && isHome(controller.previousBackStackEntry)) {
+            lastCalendar()?.takeIf { it != Section.CALENDAR.root }?.let { controller.navigate(it.route) }
+        }
+        return false
+    }
+
+    /**
+     * Shows [screen] in its [section][Screen.section], as a link from outside
+     * the app does: over the screens that section has, unless it is the
+     * screen in front already. A section's first screen closes the ones over
+     * it instead.
+     */
+    fun show(screen: Screen) {
+        val section = screen.section()
+        if (section != current) switchTo(section)
+        if (screen == section.root) {
+            popToFirst()
+        } else if (controller.currentBackStackEntry?.screen() != screen) {
+            controller.navigate(screen.route)
+        }
+    }
+
+    /**
+     * Opens [screen] in [section] over Home, as the app does when it starts.
+     * Home has no screens over it, so a screen kept as Home's opens in its own section.
+     */
+    fun start(screen: Screen, section: Section) {
+        val shown = if (section == Section.HOME && screen != Section.HOME.root) screen.section() else section
+        this.section.value = shown
+        if (shown != Section.HOME) controller.navigate(shown.root.route)
+        if (screen != shown.root) controller.navigate(screen.route)
+    }
+
+    /**
+     * Puts [section] in front. The screens of the one that was there are kept
+     * for when it opens again, unless it was Home, which keeps none.
+     *
+     * The section changes first: whoever watches the screen in front, such as
+     * what the app keeps for reopening it, can see it before this goes on.
+     */
+    private fun switchTo(section: Section) {
+        val keep = current != Section.HOME
+        this.section.value = section
+        if (section == Section.HOME) {
+            controller.popBackStack(Section.HOME.pattern, inclusive = false, saveState = keep)
+        } else {
+            controller.navigate(section.root.route) {
+                popUpTo(Section.HOME.pattern) { saveState = keep }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    /**
+     * Closes the screens over the first one of the section in front.
+     *
+     * @return whether there were any.
+     */
+    private fun popToFirst(): Boolean {
+        var popped = false
+        while (!isHome(controller.currentBackStackEntry) && !isHome(controller.previousBackStackEntry)) {
+            if (!controller.popBackStack()) break
+            popped = true
+        }
+        return popped
+    }
+}

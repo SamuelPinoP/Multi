@@ -1,6 +1,7 @@
 package com.example.multi
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -8,6 +9,18 @@ import android.os.Handler
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -20,6 +33,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
@@ -37,6 +53,7 @@ import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
+import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -46,6 +63,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
@@ -54,11 +72,11 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * The app's screens in its one activity (#739): each link from outside the
- * app, with the app closed and open, the home screen's quick actions, the
- * screen that the app opens on again (#756), and where Back goes from each.
- * Everything is kept in memory and in the test's own folder, not in the phone's
- * database or among its recordings.
+ * The app's screens in its one activity (#739): the tabs, the + and the menu
+ * (#758), each link from outside the app, with the app closed and open, the
+ * screen and tab that the app opens on again (#756), and where Back goes from
+ * each. Everything is kept in memory and in the test's own folder, not in the
+ * phone's database or among its recordings.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -72,7 +90,12 @@ class NavigationTest {
     private lateinit var database: EventDatabase
     private lateinit var notes: RoomNotesRepository
 
-    private val home = hasContentDescription("Multi wheel")
+    /** Home's greeting: "Good morning", "Good afternoon" or "Good evening". */
+    private val home = hasText("Good ", substring = true)
+    private val calendar = hasText("Events in Calendar")
+    private val noTasks = hasText("No tasks yet")
+    private val noNotes = hasText("No notes yet")
+    private val settings = hasText("Theme")
 
     /** The notes list, with notes (its + button) or without them (the button in the middle). */
     private val notesList = hasContentDescription("New note") or hasText("New note")
@@ -89,6 +112,8 @@ class NavigationTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         LastVisitedPreferences.forget(context)
+        // The Calendar tab opens on the calendar used last: here, the list of calendars.
+        LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "navigation-test"))
         notes = RoomNotesRepository(database, recordings)
@@ -102,17 +127,28 @@ class NavigationTest {
 
     @After
     fun tearDown() {
-        instrumentation.runOnMainSync {
-            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
-            Stage.entries.flatMap { monitor.getActivitiesInStage(it) }.forEach { it.finish() }
-        }
+        val open = openActivities()
+        instrumentation.runOnMainSync { open.forEach { it.finish() } }
+        // Every activity has tabs: one still closing would answer for the next test's.
+        composeRule.waitUntil(TIMEOUT_MS) { openActivities().isEmpty() }
         ServiceLocator.setNotesRepository(null)
         ServiceLocator.setAudioFiles(null)
         ServiceLocator.setAudioRecorder(null)
         ServiceLocator.setEventsRepository(null)
         ServiceLocator.setWeeklyGoalsRepository(null)
         ServiceLocator.setTasksRepository(null)
+        ThemePreferences.setChoice(context, themeBefore)
         database.close()
+    }
+
+    /** The activities that haven't closed yet. */
+    private fun openActivities(): List<Activity> {
+        var open = emptyList<Activity>()
+        instrumentation.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            open = Stage.entries.filter { it != Stage.DESTROYED }.flatMap { monitor.getActivitiesInStage(it) }
+        }
+        return open
     }
 
     private fun saveNote(): Long = runBlocking { notes.insert(Note(header = "Groceries", content = "Milk")) }
@@ -136,8 +172,63 @@ class NavigationTest {
         }
     }
 
-    /** Taps one of the buttons under the wheel, which names some of the same screens. */
-    private fun tapOnHome(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).performClick()
+    private val tabs = listOf("Home", "Tasks", "Calendar", "Notes")
+
+    /** The phone's own theme, which the test puts back. */
+    private val themeBefore = ThemePreferences.choice(context)
+
+    /** One of the tabs at the bottom. */
+    private fun tab(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+    /** Closes the keyboard, as Back does while it's up. The editors open with it. */
+    private fun closeKeyboard() {
+        composeRule.waitForIdle()
+        val window = activityInFront().window
+        instrumentation.runOnMainSync { WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime()) }
+    }
+
+    /** Taps the tab [name]. The tabs step aside while the keyboard is up, so it closes the keyboard first. */
+    private fun tapTab(name: String) {
+        closeKeyboard()
+        waitFor(tab(name))
+        composeRule.onNode(tab(name)).performClick()
+    }
+
+    /** Opens the menu with ☰, and one of its sections. */
+    private fun openFromMenu(section: String) {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Open the menu").performClick()
+        val item = hasText(section) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and !tab(section)
+        waitFor(item)
+        composeRule.onNode(item).performClick()
+    }
+
+    /** Taps a card on Home, or a button of the screen in front, that has [text]. */
+    private fun tap(text: String) {
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText(text) and hasClickAction() and !tab(text)).performClick()
+    }
+
+    /** Checks that the tab [name] is lit, and no other; none, for a section from the menu. */
+    private fun assertTabLit(name: String?) {
+        closeKeyboard()
+        waitFor(tab("Home"))
+        tabs.forEach { if (it == name) composeRule.onNode(tab(it)).assertIsSelected() else composeRule.onNode(tab(it)).assertIsNotSelected() }
+    }
+
+    /** The + between the tabs: opens New task over the screen in front. */
+    private fun tapPlus() {
+        closeKeyboard()
+        waitFor(hasContentDescription("New task"))
+        composeRule.onNodeWithContentDescription("New task").performClick()
+        waitFor(hasText("Create task"))
+    }
+
+    /** Closes the task sheet with ×, which keeps what was typed in it. */
+    private fun closeTaskSheet() {
+        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasText("Create task")).fetchSemanticsNodes().isEmpty() }
+    }
 
     private fun pressBack() {
         composeRule.waitForIdle()
@@ -145,12 +236,16 @@ class NavigationTest {
         instrumentation.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
     }
 
-    // ---- Links from outside, with the app closed: Back goes to the home screen.
+    // ---- Links from outside, with the app closed: each opens in its own tab or section, and Back goes to that one's
+    // first screen, then Home.
 
     @Test
-    fun theWidgetsNote_opensTheEditor_andBackGoesHome() {
+    fun theWidgetsNote_opensTheEditor_inTheNotesTab_andBackGoesToTheList_thenHome() {
         openClosedAppOn(Screen.Note(saveNote()))
         waitFor(editor)
+        assertTabLit("Notes")
+        pressBack()
+        waitFor(listed)
         pressBack()
         waitFor(home)
     }
@@ -164,25 +259,32 @@ class NavigationTest {
     }
 
     @Test
-    fun anEventsReminder_opensTheEvents_andBackGoesHome() {
+    fun anEventsReminder_opensTheEvents_inTheCalendarTab_andBackGoesToTheCalendar_thenHome() {
         openClosedAppOn(Screen.Events())
         waitFor(events)
+        assertTabLit("Calendar")
+        pressBack()
+        waitFor(calendar)
         pressBack()
         waitFor(home)
     }
 
     @Test
-    fun theDailyReminder_opensWeeklyGoals_andBackGoesHome() {
+    fun theDailyReminder_opensWeeklyGoals_withNoTabLit_andBackGoesHome() {
         openClosedAppOn(Screen.WeeklyGoals())
         waitFor(goals)
+        assertTabLit(null)
         pressBack()
         waitFor(home)
     }
 
     @Test
-    fun theRecordingsNotification_opensItsPage_andBackGoesHome() {
+    fun theRecordingsNotification_opensItsPage_inTheNotesTab_andBackGoesToTheList_thenHome() {
         openClosedAppOn(Screen.AudioNote)
         waitFor(hasText("Audio note"))
+        assertTabLit("Notes")
+        pressBack()
+        waitFor(noNotes)
         pressBack()
         waitFor(home)
     }
@@ -190,15 +292,23 @@ class NavigationTest {
     // ---- Links from outside, with the app open.
 
     @Test
-    fun theWidgetsNote_opensOverTheScreenThatWasOpen_andBackGoesThere() {
+    fun theWidgetsNote_opensInTheNotesTab_andTheSectionThatWasOpenKeepsItsScreens() {
         val note = saveNote()
         openApp()
-        tapOnHome("Goals")
+        openFromMenu("Weekly Goals")
         waitFor(goals)
+        tap("Record")
+        waitFor(hasText("No records yet"))
 
         composeRule.openLink(Screen.Note(note))
         waitFor(editor)
+        assertTabLit("Notes")
         composeRule.openLink(Screen.Note(note)) // The same note again opens nothing more.
+        pressBack()
+        waitFor(listed)
+
+        openFromMenu("Weekly Goals")
+        waitFor(hasText("No records yet"))
         pressBack()
         waitFor(goals)
         pressBack()
@@ -206,10 +316,12 @@ class NavigationTest {
     }
 
     @Test
-    fun whatIsBeingTypedInADialog_isStillThere_afterALinkOpensAnotherScreen() {
+    fun whatIsBeingTypedInADialog_isStillThere_afterALinkOpensAnotherTab() {
         val note = saveNote()
         openApp()
-        tapOnHome("Events")
+        tapTab("Calendar")
+        waitFor(calendar)
+        tap("Events")
         waitFor(events)
         // Material hides the words of this kind of button from the merged tree.
         composeRule.onNodeWithText("Add Event", useUnmergedTree = true).performClick()
@@ -217,18 +329,20 @@ class NavigationTest {
 
         composeRule.openLink(Screen.Note(note))
         waitFor(editor)
-        pressBack()
+        tapTab("Calendar")
         waitFor(hasText("Dentist"))
     }
 
     @Test
-    fun aReminder_closesTheScreensThatWereOpen_andBackGoesHome() {
+    fun aReminder_closesTheScreensThatWereOpen_andBackGoesToItsTabsFirstScreen_thenHome() {
         openApp()
-        tapOnHome("Goals")
+        openFromMenu("Weekly Goals")
         waitFor(goals)
 
         context.startActivity(linkIntent(context, Screen.Events(), startOver = true))
         waitFor(events)
+        pressBack()
+        waitFor(calendar)
         pressBack()
         waitFor(home)
     }
@@ -311,7 +425,7 @@ class NavigationTest {
         pressBack()
         type(" three")
         pressBack()
-        waitFor(home)
+        waitFor(notesList)
 
         assertSaved("Gamma one two three")
     }
@@ -388,52 +502,200 @@ class NavigationTest {
         assertSaved("Gamma one and a half two")
     }
 
-    // ---- The home screen's quick actions.
+    // ---- The tabs, the + and the menu (#758).
 
     @Test
-    fun notesOnHome_opensTheLastNote_andBackGoesToTheNotesList_thenHome() {
+    fun eachTab_opensItsFirstScreen_lit_andBackGoesHome_thenOutOfTheApp() {
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        assertTabLit("Home")
+        listOf("Tasks" to noTasks, "Calendar" to calendar, "Notes" to noNotes).forEach { (name, screen) ->
+            tapTab(name)
+            waitFor(screen)
+            assertTabLit(name)
+            pressBack()
+            waitFor(home)
+            assertTabLit("Home")
+        }
+
+        pressBack()
+        composeRule.waitUntil(TIMEOUT_MS) { app.state != Lifecycle.State.RESUMED }
+    }
+
+    @Test
+    fun eachTab_keepsItsScreens_andTappingItAgain_goesToItsFirstScreen() {
         saveNote()
-        // A read that takes a while, as on a phone that just started.
-        ServiceLocator.setNotesRepository(object : NotesRepository by notes {
-            override suspend fun getNotes(): List<Note> {
-                withContext(Dispatchers.IO) { delay(300) }
-                return notes.getNotes()
-            }
-        })
         openApp()
-        tapOnHome("Notes")
-        waitFor(editor)
-        pressBack()
-        waitFor(notesList)
+        tapTab("Notes")
         waitFor(listed)
-        composeRule.onNode(listed).assertIsDisplayed()
+        composeRule.onNode(listed).performClick()
+        waitFor(editor)
+        tapTab("Calendar")
+        waitFor(calendar)
+        tap("Events")
+        waitFor(events)
+
+        tapTab("Notes")
+        waitFor(editor)
+        tapTab("Calendar")
+        waitFor(events)
+        tapTab("Home")
+        waitFor(home)
+        tapTab("Notes")
+        waitFor(editor)
+
+        tapTab("Notes")
+        waitFor(listed)
         pressBack()
         waitFor(home)
+        tapTab("Calendar") // Its screens are still there.
+        waitFor(events)
     }
 
     @Test
-    fun notesOnHome_withoutNotes_opensTheNotesList() {
-        openApp()
-        tapOnHome("Notes")
-        waitFor(hasText("No notes yet"))
-        pressBack()
-        waitFor(home)
-    }
-
-    @Test
-    fun theOtherQuickActions_openTheirScreens_andBackGoesHome() {
+    fun theMenu_reachesEverySection_andThoseNotInTheTabs_lightNone() {
         openApp()
         listOf(
-            "Tasks" to hasContentDescription("Projects"),
-            "Goals" to goals,
-            "Events" to events,
-            "Calendar" to hasText("Events in Calendar"),
-        ).forEach { (button, screen) ->
-            tapOnHome(button)
+            "Projects" to hasText("No projects yet"),
+            "Weekly Goals" to goals,
+            "Trash" to hasText("Deleted items stay here", substring = true),
+            "Settings" to settings,
+        ).forEach { (section, screen) ->
+            openFromMenu(section)
             waitFor(screen)
+            assertTabLit(null)
             pressBack()
             waitFor(home)
         }
+        listOf("Tasks" to noTasks, "Calendar" to calendar, "Notes" to noNotes, "Home" to home).forEach { (section, screen) ->
+            openFromMenu(section)
+            waitFor(screen)
+            assertTabLit(section)
+        }
+    }
+
+    @Test
+    fun theTrash_opensTheDeletedNotesAndEvents_andBackGoesToIt() {
+        val trash = hasText("Deleted items stay here", substring = true)
+        openApp()
+        openFromMenu("Trash")
+        waitFor(trash)
+        listOf("Notes", "Events").forEach { kind ->
+            tap(kind)
+            waitFor(hasContentDescription("Back")) // A page opened from the trash.
+            assertTabLit(null)
+            pressBack()
+            waitFor(trash)
+        }
+    }
+
+    @Test
+    fun theMenusSwitch_changesTheTheme_andSettingsHasIt() {
+        openApp()
+        composeRule.onNodeWithContentDescription("Open the menu").performClick()
+        waitFor(hasContentDescription("Dark theme") or hasContentDescription("Light theme"))
+        val toDark = composeRule.onAllNodes(hasContentDescription("Dark theme")).fetchSemanticsNodes().isNotEmpty()
+        composeRule.onNode(hasContentDescription(if (toDark) "Dark theme" else "Light theme")).performClick()
+        waitFor(hasContentDescription(if (toDark) "Light theme" else "Dark theme"))
+        composeRule.onNode(hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
+        waitFor(settings)
+        composeRule.onNode(hasText(if (toDark) "Dark" else "Light") and hasClickAction()).assertIsSelected()
+
+        composeRule.onNode(hasText("System") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("System") and hasClickAction()).assertIsSelected()
+        assertEquals(ThemeChoice.SYSTEM, ThemePreferences.choice(context))
+    }
+
+    @Test
+    fun thePlus_opensNewTask_overEveryTab_andKeepsWhatIsTypedInIt() {
+        openApp()
+        tapPlus()
+        composeRule.onNode(hasText("Task title") and hasSetTextAction()).performTextInput("Call the bank")
+        closeTaskSheet()
+        waitFor(home)
+
+        listOf("Tasks" to noTasks, "Calendar" to calendar, "Notes" to noNotes).forEach { (name, screen) ->
+            tapTab(name)
+            waitFor(screen)
+            tapPlus()
+            waitFor(hasText("Call the bank") and hasSetTextAction())
+            closeTaskSheet()
+            waitFor(screen) // Still on the same tab.
+            assertTabLit(name)
+        }
+        openFromMenu("Settings")
+        waitFor(settings)
+        tapPlus()
+        waitFor(hasText("Call the bank") and hasSetTextAction())
+    }
+
+    /** Whether the keyboard comes up over the activity in front within the test's time. */
+    private fun keyboardComesUp(): Boolean {
+        val page = activityInFront().window.decorView
+        return runCatching {
+            composeRule.waitUntil(TIMEOUT_MS) {
+                var isUp = false
+                instrumentation.runOnMainSync { isUp = ViewCompat.getRootWindowInsets(page)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+                isUp
+            }
+        }.isSuccess
+    }
+
+    /**
+     * The tabs step aside for the keyboard of the page in front (DESIGN.md, rule 3), and only for that one. A sheet
+     * covers them with its own, and Android can leave a keyboard up with no field to type in, as after it made the
+     * activity again while the sheet's was up (#818).
+     */
+    @Test
+    fun theTabs_stepAsideForThePagesKeyboard_butStayUnderTheTaskSheets() {
+        openApp()
+        tapTab("Notes")
+        waitFor(noNotes)
+        tapPlus()
+        composeRule.onNode(hasText("Task title") and hasSetTextAction()).performTextInput("Call the bank")
+        assumeTrue("No keyboard came up on this phone", keyboardComesUp())
+        composeRule.onNode(tab("Notes")).assertIsSelected()
+
+        closeTaskSheet()
+        composeRule.onNodeWithText("New note").performClick()
+        waitFor(hasText("Start writing…"))
+        type("Gamma")
+        assumeTrue("No keyboard came up on this phone", keyboardComesUp())
+        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(tab("Notes")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun theTaskSheet_andItsText_stay_whenAndroidMakesTheActivityAgain() {
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        tapTab("Notes")
+        waitFor(noNotes)
+        tapPlus()
+        composeRule.onNode(hasText("Task title") and hasSetTextAction()).performTextInput("Call the bank")
+        composeRule.waitForTheKeyboard()
+
+        app.recreate()
+        waitFor(hasText("Call the bank") and hasSetTextAction())
+        closeTaskSheet()
+        waitFor(noNotes)
+        assertTabLit("Notes")
+    }
+
+    @Test
+    fun theTabsThePlusAndTheMenuButton_sayWhatTheyAre_andAreBigEnoughToTap() {
+        openApp()
+        tabs.forEachIndexed { index, name ->
+            composeRule.onNode(tab(name))
+                .assertHeightIsAtLeast(48.dp)
+                .assertWidthIsAtLeast(48.dp)
+                .assert(SemanticsMatcher("is tab ${index + 1} of 4") { it.config.getOrNull(SemanticsProperties.CollectionItemInfo)?.columnIndex == index })
+        }
+        composeRule.onNode(hasContentDescription("New task") and hasClickAction() and !SemanticsMatcher.keyIsDefined(SemanticsProperties.CollectionItemInfo))
+            .assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp)
+        // ☰ is drawn 40 dp wide, as Material's icon buttons are, and takes taps 48 dp around its middle: 22 dp below it opens the menu.
+        composeRule.onNodeWithContentDescription("Open the menu").performTouchInput { click(center + Offset(0f, 22.dp.toPx())) }
+        waitFor(hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
     }
 
     // ---- Inside the app.
@@ -447,6 +709,7 @@ class NavigationTest {
         composeRule.onNodeWithText("Title").performClick()
         composeRule.onAllNodes(hasSetTextAction())[0].performTextInput("Groceries")
         composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNotes() }.singleOrNull()?.header == "Groceries" }
+        composeRule.waitForTheKeyboard()
 
         scenario.recreate()
         waitFor(editor)
@@ -462,7 +725,7 @@ class NavigationTest {
 
     /** Closes the app for good, as swiping it away from Recents does: Android doesn't keep its screens. */
     private fun closeApp() {
-        composeRule.waitForIdle()
+        composeRule.waitForTheKeyboard()
         val activity = activityInFront()
         instrumentation.runOnMainSync { activity.finishAndRemoveTask() }
         composeRule.waitUntil(TIMEOUT_MS) { activity.isDestroyed }
@@ -491,13 +754,47 @@ class NavigationTest {
     }
 
     @Test
-    fun theNoteInTheEditor_opensAgain_andBackGoesHome() {
+    fun theNoteInTheEditor_opensAgain_andBackGoesToTheList_thenHome() {
         openClosedAppOn(Screen.Note(saveNote()))
         waitFor(editor)
         closeApp()
 
         reopenApp()
         waitFor(editor)
+        pressBack()
+        waitFor(listed)
+        pressBack()
+        waitFor(home)
+    }
+
+    @Test
+    fun theTabAndTheScreenThePersonLeft_openAgain() {
+        openApp()
+        tapTab("Calendar")
+        waitFor(calendar)
+        tap("Events")
+        waitFor(events)
+        closeApp()
+
+        reopenApp()
+        waitFor(events)
+        assertTabLit("Calendar")
+        pressBack()
+        waitFor(calendar)
+        pressBack()
+        waitFor(home)
+    }
+
+    @Test
+    fun aSectionFromTheMenu_opensAgain_withNoTabLit() {
+        openApp()
+        openFromMenu("Settings")
+        waitFor(settings)
+        closeApp()
+
+        reopenApp()
+        waitFor(settings)
+        assertTabLit(null)
         pressBack()
         waitFor(home)
     }
@@ -521,6 +818,7 @@ class NavigationTest {
         val note = saveNote()
         val app = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Note(note)))
         waitFor(editor)
+        composeRule.waitForTheKeyboard()
 
         // Android ended the app, so only its saved state is left, and sync deleted the note before the person came back.
         app.onActivity { it.viewModelStore.clear() }
@@ -558,6 +856,8 @@ class NavigationTest {
 
         openClosedAppOn(Screen.Events())
         waitFor(events)
+        pressBack()
+        waitFor(calendar)
         pressBack()
         waitFor(home)
     }

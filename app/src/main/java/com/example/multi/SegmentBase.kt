@@ -1,17 +1,22 @@
 package com.example.multi
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
@@ -21,21 +26,33 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.theme.MultiTheme
 
 /**
- * A screen with the app's top bar: [title], Back, [actions], the light and dark
- * switch and, with [overflowItems], a ⋮ menu. Its colors follow the switch.
+ * A screen with the app's top bar, [actions] and, with [overflowItems], a ⋮ menu.
+ *
+ * The first screen of a section, such as the Notes tab's list, has ☰, which
+ * opens the menu, and Multi's mark in its top bar, with [title] under it,
+ * unless [showsTitle] is false. A screen opened from another one has Back
+ * and [title] instead ([LocalPageChrome]).
  */
 @Composable
 fun SegmentPage(
@@ -43,59 +60,83 @@ fun SegmentPage(
     onBack: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
     overflowItems: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
+    showsTitle: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val darkThemeState = remember { mutableStateOf(ThemePreferences.isDarkTheme(context)) }
-    MultiTheme(darkTheme = darkThemeState.value) {
-        SegmentScreen(
-            title = title,
-            onBack = onBack,
-            actions = {
-                actions()
-                OverflowAction(darkThemeState = darkThemeState, extraItems = overflowItems)
-            },
-            content = content,
-        )
-    }
+    val chrome = LocalPageChrome.current
+    SegmentScreen(
+        title = title,
+        onBack = onBack,
+        isTopLevel = chrome.isTopLevel,
+        openMenu = chrome.openMenu,
+        showsTitle = showsTitle,
+        actions = {
+            actions()
+            if (overflowItems != null) OverflowAction(overflowItems)
+        },
+        content = content,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SegmentScreen(
+private fun SegmentScreen(
     title: String,
     onBack: () -> Unit,
-    actions: @Composable RowScope.() -> Unit = {},
+    isTopLevel: Boolean,
+    openMenu: () -> Unit,
+    showsTitle: Boolean,
+    actions: @Composable RowScope.() -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val colors = MultiTheme.colors
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            CenterAlignedTopAppBar(
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-                title = {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = actions,
-            )
+            if (isTopLevel) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = colors.canvas,
+                        scrolledContainerColor = colors.canvas,
+                        titleContentColor = colors.ink,
+                        navigationIconContentColor = colors.ink,
+                        actionIconContentColor = colors.ink,
+                    ),
+                    title = { MultiMark() },
+                    navigationIcon = {
+                        IconButton(onClick = openMenu) {
+                            Icon(Icons.Default.Menu, contentDescription = "Open the menu")
+                        }
+                    },
+                    actions = actions,
+                )
+            } else {
+                CenterAlignedTopAppBar(
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        scrolledContainerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    title = {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = actions,
+                )
+            }
         },
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
@@ -107,39 +148,52 @@ fun SegmentScreen(
                     ),
                 ),
         ) {
-            content()
+            if (isTopLevel && showsTitle) {
+                Text(
+                    text = title,
+                    style = MultiTheme.typography.pageTitle,
+                    color = colors.ink,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
+                        .semantics { heading() },
+                )
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         }
     }
 }
 
+/** Multi's mark: an "M" on a 26 dp teal square, then "Multi". TalkBack reads it once, as "Multi". */
 @Composable
-private fun OverflowAction(
-    darkThemeState: MutableState<Boolean>,
-    extraItems: (@Composable (onDismiss: () -> Unit) -> Unit)?,
-) {
-    val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
-    val isDark = darkThemeState.value
-
-    IconButton(onClick = {
-        val newValue = !isDark
-        darkThemeState.value = newValue
-        ThemePreferences.setDarkTheme(context, newValue)
-    }) {
-        Icon(
-            imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
-            contentDescription = if (isDark) "Switch to light theme" else "Switch to dark theme",
-        )
+private fun MultiMark() {
+    val colors = MultiTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.clearAndSetSemantics { contentDescription = "Multi" },
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(26.dp)
+                .background(colors.accent, RoundedCornerShape(8.dp)),
+        ) {
+            Text("M", color = colors.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Multi", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight(650))
     }
+}
 
-    if (extraItems != null) {
-        Box {
-            IconButton(onClick = { expanded = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "More options")
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                extraItems { expanded = false }
-            }
+@Composable
+private fun OverflowAction(items: @Composable (onDismiss: () -> Unit) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = "More options")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            items { expanded = false }
         }
     }
 }

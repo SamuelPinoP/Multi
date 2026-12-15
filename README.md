@@ -24,15 +24,17 @@ the instrumented tests on an Android 15 emulator in
 **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
 ✨ Features
-🧭 Animated Medallion Navigation
+🧭 Tabs and a menu
 
-Interactive animated medallion home screen
+Home, Tasks, Calendar and Notes tabs, each keeping its own screens
 
-Fast switching between Notes, Calendar, Events, and Weekly Goals
+A + on every screen for a new task
 
-Remembers last-visited workspace
+A menu with every section: Projects, Weekly Goals, Trash and Settings
 
-Respects light/dark theme preferences
+Opens on the screen you left
+
+Light and dark, as the phone or as you choose
 
 ## 📸 Screenshots
 

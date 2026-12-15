@@ -62,7 +62,8 @@ class DraftsTest {
     private val goalPreferences = SharedWeeklyGoalsPreferences(context)
     private val mindsetsBefore = goalPreferences.mindsets() to goalPreferences.mindsetsExpanded()
 
-    private val home = hasContentDescription("Multi wheel")
+    /** Home's greeting: "Good morning", "Good afternoon" or "Good evening". */
+    private val home = hasText("Good ", substring = true)
     private val noEvents = hasText("No events yet")
     private val titleBox = hasText("Title") and hasSetTextAction()
 
@@ -122,7 +123,7 @@ class DraftsTest {
 
     /** Closes the app for good, as swiping it away from Recents does: Android keeps none of its screens or their state. */
     private fun closeApp() {
-        composeRule.waitForIdle()
+        composeRule.waitForTheKeyboard()
         val activity = activityInFront()
         instrumentation.runOnMainSync { activity.finishAndRemoveTask() }
         composeRule.waitUntil(TIMEOUT_MS) { activity.isDestroyed }
@@ -140,7 +141,7 @@ class DraftsTest {
         waitUntilGone(isDialog())
     }
 
-    /** Opens the events list from the home screen, once it has read [what] it lists. */
+    /** Opens the events list from Home's Events card, once it has read [what] it lists. */
     private fun openEvents(what: SemanticsMatcher = noEvents) {
         openApp()
         waitFor(home)
@@ -224,7 +225,7 @@ class DraftsTest {
     fun aNewMindset_opensAgainWithItsText_afterTheAppIsClosed() {
         openApp()
         waitFor(home)
-        composeRule.onNode(hasText("Goals") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("Weekly Goals") and hasClickAction()).performClick()
         waitFor(hasText("No goals yet"))
         composeRule.onNode(hasContentDescription("Add mindset")).performClick()
         waitFor(isDialog())

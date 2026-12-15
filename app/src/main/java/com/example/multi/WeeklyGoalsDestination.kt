@@ -91,6 +91,7 @@ import com.example.multi.ui.goals.goalIdOf
 import com.example.multi.ui.goals.mindsetBox
 import com.example.multi.ui.goals.mindsetTextOf
 import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.navigation.Screen
 
 /** The week's goals and mindset cards. With [Screen.WeeklyGoals.goalId], that goal's dialog opens once the goals load. */
@@ -263,6 +264,7 @@ private fun WeeklyGoalsScreen(
             viewModel.reorder(currentCards.map { it.key })
         }
     )
+    ScrollsToTopOnReselect(reorderState.listState)
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (uiState.weekCelebrated) {

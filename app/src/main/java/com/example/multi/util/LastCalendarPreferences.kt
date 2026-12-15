@@ -5,8 +5,8 @@ import androidx.core.content.edit
 import com.example.multi.ui.navigation.Screen
 
 /**
- * Stores and retrieves the last calendar screen, so the calendar medallion
- * entry point can jump straight to the user's preferred view.
+ * Stores and retrieves the last calendar screen, so the Calendar tab can
+ * open straight on the person's preferred view (#758).
  */
 object LastCalendarPreferences {
     private const val PREFS_NAME = "last_calendar_activity"

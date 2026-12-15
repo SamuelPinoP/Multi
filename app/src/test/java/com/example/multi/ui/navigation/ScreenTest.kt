@@ -42,7 +42,7 @@ class ScreenTest {
         listOf(
             Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.AudioNote, Screen.Projects, Screen.EventTrash,
             Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.GoalsCalendar, Screen.Record, Screen.Account,
-            Screen.Tasks(), Screen.Events(), Screen.WeeklyGoals(), Screen.NewNote(),
+            Screen.Tasks(), Screen.Events(), Screen.WeeklyGoals(), Screen.NewNote(), Screen.Trash, Screen.Settings,
         ).forEach(::assertOpens)
     }
 
@@ -53,6 +53,7 @@ class ScreenTest {
             Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.Note(5), Screen.NewNote(), Screen.TrashedNote(6),
             Screen.AudioNote, Screen.Tasks(), Screen.Projects, Screen.Events(), Screen.EventTrash, Screen.CalendarMenu,
             Screen.Calendar, Screen.EventsCalendar, Screen.WeeklyGoals(), Screen.GoalsCalendar, Screen.Record, Screen.Account,
+            Screen.Trash, Screen.Settings,
         )
         assertEquals(screens, screens.map { screenAt(it.route) })
         assertEquals("A screen is missing here", ScreenTypes.all.size, screens.size)
@@ -68,7 +69,7 @@ class ScreenTest {
     @Test
     fun ids_areKept() {
         assertOpens(Screen.Note(5))
-        assertOpens(Screen.Note(Long.MAX_VALUE, backToNotes = true))
+        assertOpens(Screen.Note(Long.MAX_VALUE))
         assertOpens(Screen.TrashedNote(6))
         assertOpens(Screen.Events(eventId = 7))
         assertOpens(Screen.WeeklyGoals(goalId = 8))

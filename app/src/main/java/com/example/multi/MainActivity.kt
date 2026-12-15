@@ -26,10 +26,11 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /**
- * The app's only activity. It hosts [MultiApp], whose navigation graph has
- * every screen, and hands it the screen to open on, which [MainViewModel]
- * chooses, and the ones that the widget and the notifications ask for while the
- * app is open ([com.example.multi.ui.navigation.linkIntent]).
+ * The app's only activity. It hosts [MultiApp], the tabs, the menu and the
+ * navigation graph with every screen, and hands it the screen to open on,
+ * which [MainViewModel] chooses, and the ones that the widget and the
+ * notifications ask for while the app is open
+ * ([com.example.multi.ui.navigation.linkIntent]).
  */
 class MainActivity : ComponentActivity() {
 
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
                 MainViewModel(
                     link = if (isFromRecents) null else linkedScreen(intent.data),
                     lastRoute = LastVisitedPreferences.getLastRoute(context),
+                    lastSection = LastVisitedPreferences.getLastSection(context),
                     notesRepository = ServiceLocator.provideNotesRepository(context),
                     eventsRepository = ServiceLocator.provideEventsRepository(context),
                     tasksRepository = ServiceLocator.provideTasksRepository(context),

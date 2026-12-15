@@ -250,9 +250,13 @@ class TasksViewModel(
         }
     }
 
-    /** Something was typed or picked in the open sheet. */
+    /**
+     * Something was typed or picked in the open sheet. What it still sends once it has closed, such as the keyboard
+     * letting go of the word being typed as the title field goes, doesn't open it again (#818).
+     */
     fun updateDraft(draft: TaskDraft) {
-        if (editor.value?.taskId == draft.taskId) editor.value = draft
+        val open = editor.value ?: return
+        if (open.taskId == draft.taskId) editor.value = draft
     }
 
     /** Closes the sheet with ×, Back or a swipe, keeping what was typed for when it opens again. */

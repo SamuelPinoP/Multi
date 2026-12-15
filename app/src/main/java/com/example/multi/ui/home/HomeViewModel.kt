@@ -4,12 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.multi.Event
-import com.example.multi.Note
 import com.example.multi.WeeklyGoal
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.WeeklyGoalsRepository
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -19,17 +17,18 @@ import kotlinx.coroutines.flow.stateIn
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-/** The events slice of the home screen's medallion. */
+/** The home screen's events: how many are today and this week. */
 data class EventsSummary(
     val todayCount: Int = 0,
     val weekCount: Int = 0,
 )
 
-/** The goals slice of the home screen's medallion: this week's days done out of the days planned. */
+/** The home screen's goals: this week's days done out of the days planned. */
 data class GoalsSummary(
     val completed: Int = 0,
     val total: Int = 0,
@@ -99,13 +98,34 @@ fun summarizeGoals(goals: List<WeeklyGoal>): GoalsSummary {
     return GoalsSummary(completed = completed, total = total)
 }
 
+/** "Good morning", "Good afternoon" or "Good evening", for [time]. */
+fun greeting(time: LocalTime): String = when (time.hour) {
+    in 5..11 -> "Good morning"
+    in 12..17 -> "Good afternoon"
+    else -> "Good evening"
+}
+
+/** The home screen's line on [events]: "2 today · 5 this week", or that there are none. */
+fun eventsLine(events: EventsSummary): String =
+    if (events.weekCount == 0 && events.todayCount == 0) "No events this week" else "${events.todayCount} today · ${events.weekCount} this week"
+
+/** The home screen's line on [goals]: "3 of 7 days done this week", or that there are none. */
+fun goalsLine(goals: GoalsSummary): String =
+    if (goals.total == 0) "No goals this week" else "${goals.cappedCompleted} of ${goals.total} days done this week"
+
+/** The home screen's line on the notes: "12 notes", "1 note", or that there are none. */
+fun notesLine(count: Int): String = when (count) {
+    0 -> "No notes yet"
+    1 -> "1 note"
+    else -> "$count notes"
+}
+
 /**
  * Owns the home screen's data: the number of notes, the events today and this
- * week, and this week's goals for the medallion, and the last opened note for
- * the Notes button.
+ * week, and this week's goals.
  */
 class HomeViewModel(
-    private val notesRepository: NotesRepository,
+    notesRepository: NotesRepository,
     eventsRepository: EventsRepository,
     weeklyGoalsRepository: WeeklyGoalsRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
@@ -127,16 +147,6 @@ class HomeViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = HomeUiState(),
         )
-
-    /** The most recently opened note, which the Notes button opens; null when there is none or it can't be read. */
-    suspend fun lastOpenedNote(): Note? =
-        try {
-            notesRepository.getNotes().firstOrNull()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L

@@ -17,8 +17,8 @@ private const val HOST = "open"
  * event's reminder would then open Weekly Goals, or the other way round.
  *
  * @param startOver closes the screens that were open, as the reminders do;
- *   otherwise [screen] opens over them. Back then goes to the home screen, or
- *   to the screen that was open.
+ *   otherwise [screen] opens over the screens of its own section (#758). Back
+ *   then goes to that section's first screen, then Home.
  */
 fun linkIntent(context: Context, screen: Screen, startOver: Boolean = false): Intent {
     val link = Uri.Builder().scheme(SCHEME).authority(HOST).encodedPath(screen.route).build()

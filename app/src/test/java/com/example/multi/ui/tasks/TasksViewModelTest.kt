@@ -136,6 +136,29 @@ class TasksViewModelTest {
     }
 
     @Test
+    fun whatTheSheetSendsAsItGoes_doesNotOpenItAgain() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(now = { now })
+        val viewModel = subscribedViewModel(repository)
+        viewModel.newTask()
+        advanceUntilIdle()
+        val typed = viewModel.state.editor!!.copy(title = "Call the bank")
+        viewModel.updateDraft(typed)
+
+        // Such as the keyboard letting go of the word being typed, as the title field goes with the sheet (#818).
+        viewModel.closeEditor()
+        viewModel.updateDraft(typed)
+        advanceUntilIdle()
+        assertNull("the sheet closed with ×", viewModel.state.editor)
+
+        viewModel.newTask()
+        viewModel.saveEditor()
+        viewModel.updateDraft(typed)
+        advanceUntilIdle()
+        assertNull("the saved sheet", viewModel.state.editor)
+        assertEquals(listOf("Call the bank"), repository.currentTasks.map { it.title })
+    }
+
+    @Test
     fun newTask_thenSave_createsTheTask_andClosesTheSheet() = runTest(dispatcher) {
         val repository = FakeTasksRepository(now = { now })
         val viewModel = subscribedViewModel(repository)

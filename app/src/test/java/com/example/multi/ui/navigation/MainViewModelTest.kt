@@ -55,16 +55,20 @@ class MainViewModelTest {
     private fun open(
         lastRoute: String?,
         link: Screen? = null,
+        lastSection: Section? = null,
         notes: NotesRepository = FakeNotesRepository(listOf(groceries), listOf(oldNote), now = { now }),
         events: EventsRepository = FakeEventsRepository(),
         tasks: TasksRepository = FakeTasksRepository(),
         isMakingAudioNote: Boolean = false,
         offersAccount: Boolean = true,
-    ) = MainViewModel(link, lastRoute, notes, events, tasks, { isMakingAudioNote }, offersAccount)
+    ) = MainViewModel(link, lastRoute, lastSection, notes, events, tasks, { isMakingAudioNote }, offersAccount)
+
+    /** The screen the app opens on, without its section. */
+    private val MainViewModel.first: Screen? get() = firstScreen.value?.screen
 
     @Test
     fun theFirstTime_opensHome() {
-        assertEquals(Screen.Home, open(lastRoute = null).firstScreen.value)
+        assertEquals(Screen.Home, open(lastRoute = null).first)
     }
 
     @Test
@@ -72,26 +76,30 @@ class MainViewModelTest {
         listOf(
             Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.Tasks(), Screen.Projects, Screen.Events(), Screen.EventTrash,
             Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.WeeklyGoals(), Screen.GoalsCalendar,
-            Screen.Record, Screen.Account,
-        ).forEach { assertEquals(it, open(lastRoute = it.route).firstScreen.value) }
+            Screen.Record, Screen.Account, Screen.Trash, Screen.Settings,
+        ).forEach { assertEquals(it, open(lastRoute = it.route).first) }
     }
 
     @Test
     fun aScreenThatNoLongerExists_opensHome() {
         listOf("", "statistics", "note", "note/", "note/five", "note/5/6", "notes/5").forEach {
-            assertEquals(it, Screen.Home, open(lastRoute = it).firstScreen.value)
+            assertEquals(it, Screen.Home, open(lastRoute = it).first)
         }
-        assertEquals(Screen.Home, open(lastRoute = "account", offersAccount = false).firstScreen.value)
+    }
+
+    @Test
+    fun theAiMultiPage_inABuildWithoutIt_opensSettings() {
+        assertEquals(Screen.Settings, open(lastRoute = "account", offersAccount = false).first)
     }
 
     @Test
     fun aNote_opensAgain_onceThePhoneHasFoundIt() = runTest(dispatcher) {
         val viewModel = open(lastRoute = "note/5")
-        assertNull(viewModel.firstScreen.value)
+        assertNull(viewModel.first)
 
         advanceUntilIdle()
 
-        assertEquals(Screen.Note(5), viewModel.firstScreen.value)
+        assertEquals(Screen.Note(5), viewModel.first)
     }
 
     @Test
@@ -100,8 +108,8 @@ class MainViewModelTest {
         val inTheTrash = open(lastRoute = "note/6")
         advanceUntilIdle()
 
-        assertEquals(Screen.Notes, gone.firstScreen.value)
-        assertEquals(Screen.Notes, inTheTrash.firstScreen.value)
+        assertEquals(Screen.Notes, gone.first)
+        assertEquals(Screen.Notes, inTheTrash.first)
     }
 
     @Test
@@ -110,26 +118,61 @@ class MainViewModelTest {
         val broughtBack = open(lastRoute = "trashed-note/5")
         advanceUntilIdle()
 
-        assertEquals(Screen.TrashedNote(6), there.firstScreen.value)
-        assertEquals(Screen.NoteTrash, broughtBack.firstScreen.value)
+        assertEquals(Screen.TrashedNote(6), there.first)
+        assertEquals(Screen.NoteTrash, broughtBack.first)
     }
 
     @Test
     fun aScreenThatMakesSomethingNew_opensItsList() {
-        assertEquals(Screen.Notes, open(lastRoute = "new-note").firstScreen.value)
-        assertEquals(Screen.Notes, open(lastRoute = "audio-note").firstScreen.value)
+        assertEquals(Screen.Notes, open(lastRoute = "new-note").first)
+        assertEquals(Screen.Notes, open(lastRoute = "audio-note").first)
     }
 
     @Test
     fun aRecordingThatWentOnWithoutItsPage_opensItsPage() {
-        assertEquals(Screen.AudioNote, open(lastRoute = "audio-note", isMakingAudioNote = true).firstScreen.value)
-        assertEquals(Screen.Notes, open(lastRoute = "new-note", isMakingAudioNote = true).firstScreen.value)
+        assertEquals(Screen.AudioNote, open(lastRoute = "audio-note", isMakingAudioNote = true).first)
+        assertEquals(Screen.Notes, open(lastRoute = "new-note", isMakingAudioNote = true).first)
     }
 
     @Test
     fun aLink_opensItsScreen_notTheOneThePersonLeft() {
-        assertEquals(Screen.Events(), open(lastRoute = "notes", link = Screen.Events()).firstScreen.value)
-        assertEquals(Screen.Note(9), open(lastRoute = "note/5", link = Screen.Note(9)).firstScreen.value)
+        assertEquals(Screen.Events(), open(lastRoute = "notes", link = Screen.Events()).first)
+        assertEquals(Screen.Note(9), open(lastRoute = "note/5", link = Screen.Note(9)).first)
+    }
+
+    @Test
+    fun theScreenThePersonLeft_opensInTheSectionItWasIn() = runTest(dispatcher) {
+        // A note opened from an event, in the Calendar tab (#758).
+        val viewModel = open(lastRoute = "note/5", lastSection = Section.CALENDAR)
+        advanceUntilIdle()
+
+        assertEquals(FirstScreen(Screen.Note(5), Section.CALENDAR), viewModel.firstScreen.value)
+        assertEquals(FirstScreen(Screen.Tasks(), Section.TASKS), open(lastRoute = "tasks", lastSection = Section.TASKS).firstScreen.value)
+    }
+
+    @Test
+    fun aScreenWithoutItsSection_opensInItsOwn() = runTest(dispatcher) {
+        val viewModel = open(lastRoute = "note/5")
+        advanceUntilIdle()
+
+        assertEquals(FirstScreen(Screen.Note(5), Section.NOTES), viewModel.firstScreen.value)
+        assertEquals(FirstScreen(Screen.Account, Section.SETTINGS), open(lastRoute = "account").firstScreen.value)
+    }
+
+    @Test
+    fun whatOpensInPlaceOfAScreen_opensInItsOwnSection() = runTest(dispatcher) {
+        val viewModel = open(lastRoute = "note/4", lastSection = Section.CALENDAR)
+        advanceUntilIdle()
+
+        assertEquals(FirstScreen(Screen.Notes, Section.NOTES), viewModel.firstScreen.value)
+    }
+
+    @Test
+    fun aLink_opensInItsOwnSection() {
+        assertEquals(
+            FirstScreen(Screen.Note(9), Section.NOTES),
+            open(lastRoute = "events", link = Screen.Note(9), lastSection = Section.CALENDAR).firstScreen.value,
+        )
     }
 
     @Test
@@ -142,8 +185,8 @@ class MainViewModelTest {
         val trashed = open(lastRoute = "trashed-note/6", notes = notes)
         advanceUntilIdle()
 
-        assertEquals(Screen.Home, note.firstScreen.value)
-        assertEquals(Screen.Home, trashed.firstScreen.value)
+        assertEquals(Screen.Home, note.first)
+        assertEquals(Screen.Home, trashed.first)
     }
 
     @Test
@@ -187,6 +230,6 @@ class MainViewModelTest {
         val viewModel = open(lastRoute = "note/5", notes = slow)
         advanceUntilIdle()
 
-        assertEquals(Screen.Note(5), viewModel.firstScreen.value)
+        assertEquals(Screen.Note(5), viewModel.first)
     }
 }

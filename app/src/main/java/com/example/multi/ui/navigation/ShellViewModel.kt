@@ -1,0 +1,86 @@
+package com.example.multi.ui.navigation
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.multi.ThemeChoice
+import com.example.multi.ThemePreferences
+import com.example.multi.data.EventsRepository
+import com.example.multi.data.NotesRepository
+import com.example.multi.di.ServiceLocator
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+/** How many deleted notes and events wait in the trash. */
+data class TrashCounts(val notes: Int = 0, val events: Int = 0) {
+    val total: Int get() = notes + events
+}
+
+/**
+ * Owns what the app's shell shows around every screen (#758): the theme,
+ * which the menu's switch and Settings change, and how many items the menu's
+ * Trash holds.
+ *
+ * @param readTheme reads the person's [ThemeChoice], and [saveTheme] keeps a new one.
+ */
+class ShellViewModel(
+    readTheme: () -> ThemeChoice,
+    private val saveTheme: (ThemeChoice) -> Unit,
+    notesRepository: NotesRepository,
+    eventsRepository: EventsRepository,
+) : ViewModel() {
+
+    private val _theme = MutableStateFlow(readTheme())
+
+    /** Light or dark, or as the phone is set. */
+    val theme: StateFlow<ThemeChoice> = _theme.asStateFlow()
+
+    /** What the trash holds. A kind that can't be read counts nothing, instead of closing the app. */
+    val trash: StateFlow<TrashCounts> =
+        combine(
+            notesRepository.observeTrash().map { it.size }.catch { emit(0) },
+            eventsRepository.observeTrash().map { it.size }.catch { emit(0) },
+            ::TrashCounts,
+        ).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = TrashCounts(),
+        )
+
+    fun choose(theme: ThemeChoice) {
+        _theme.value = theme
+        saveTheme(theme)
+    }
+
+    /** The menu's switch: the theme that isn't showing, which is dark when [isDark] is false. */
+    fun switchTheme(isDark: Boolean) = choose(if (isDark) ThemeChoice.LIGHT else ThemeChoice.DARK)
+
+    companion object {
+        private const val STOP_TIMEOUT_MS = 5_000L
+
+        fun factory(context: Context): ViewModelProvider.Factory {
+            val appContext = context.applicationContext
+            return object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    require(modelClass.isAssignableFrom(ShellViewModel::class.java)) {
+                        "Unknown ViewModel class: ${modelClass.name}"
+                    }
+                    return ShellViewModel(
+                        readTheme = { ThemePreferences.choice(appContext) },
+                        saveTheme = { ThemePreferences.setChoice(appContext, it) },
+                        notesRepository = ServiceLocator.provideNotesRepository(appContext),
+                        eventsRepository = ServiceLocator.provideEventsRepository(appContext),
+                    ) as T
+                }
+            }
+        }
+    }
+}

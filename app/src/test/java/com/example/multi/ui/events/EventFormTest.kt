@@ -95,7 +95,7 @@ class EventFormTest {
     fun theNewEventForm_opensWithItsDraft_andASpokenRequestStartsItOver() {
         val kept = filled.fields()
 
-        // The Events part of the home screen's wheel opens the form with nothing said.
+        // A form opened with nothing said opens with its draft.
         assertEquals(filled, EventForm.opening(EventPrefill(), kept, date = null))
         assertEquals(filled, EventForm.opening(null, kept, date = null))
         assertEquals(EventForm(title = "Camping trip"), EventForm.opening(EventPrefill(title = "Camping trip"), kept, date = null))

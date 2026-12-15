@@ -40,7 +40,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.goals.RecordUiState
 import com.example.multi.ui.goals.RecordViewModel
-import com.example.multi.ui.theme.MultiTheme
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -54,14 +53,12 @@ fun RecordDestination() {
     val viewModel: RecordViewModel = viewModel(
         factory = RecordViewModel.factory(ServiceLocator.provideWeeklyGoalsRepository(context)),
     )
-    MultiTheme(darkTheme = ThemePreferences.isDarkTheme(context)) {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-        RecordScreen(
-            uiState = uiState,
-            onDelete = viewModel::delete,
-            onErrorShown = viewModel::consumeError,
-        )
-    }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    RecordScreen(
+        uiState = uiState,
+        onDelete = viewModel::delete,
+        onErrorShown = viewModel::consumeError,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
