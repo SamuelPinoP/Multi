@@ -277,6 +277,17 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Multi no longer crashes when it closes while a keyboard is up** (#819).
+  Compose's text field, as the app left, asked Android whether it still took
+  typing; Android finished the word being typed in the middle of that question,
+  and the field then read what it had just cleared. It took the app down in a
+  test on CI's emulator. Compose is now 1.7.4, the first version that checks
+  again after asking.
+  The calendar library moves to 2.6.0, its version for Compose 1.7, and
+  Material3 stays 1.2.1, whose thin sliders and progress bars look like AI
+  Multi's. `LeavingWhileTypingTest` closes the app with the keyboard up, and
+  `CalendarTest` opens both calendars, which the old calendar library crashed
+  on Compose 1.7.
 * **The release build works** (#810). It stopped at one of the pictures behind
   the home screen's wheel, a JPEG named `.png`. Debug builds, the only ones CI
   makes, take such a picture as it is, so nobody noticed. The picture is now

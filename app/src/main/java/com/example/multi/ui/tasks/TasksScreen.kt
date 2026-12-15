@@ -4,9 +4,11 @@ import android.content.res.Configuration
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,12 +35,14 @@ import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material.ripple.createRippleModifierNode
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -514,7 +519,7 @@ private fun CheckRing(done: Boolean, overdue: Boolean, onToggle: () -> Unit) {
             .toggleable(
                 value = done,
                 interactionSource = remember { MutableInteractionSource() },
-                indication = rememberRipple(bounded = false, radius = 20.dp),
+                indication = IconButtonRipple(LocalContentColor.current),
                 role = Role.Checkbox,
                 onValueChange = { onToggle() },
             )
@@ -536,6 +541,18 @@ private fun CheckRing(done: Boolean, overdue: Boolean, onToggle: () -> Unit) {
             if (done) Icon(Icons.Default.Check, contentDescription = null, tint = colors.successInk, modifier = Modifier.size(15.dp))
         }
     }
+}
+
+/**
+ * The round ripple of Material3 1.2's icon buttons. Compose 1.7 made `rememberRipple()` an error, and Material3 1.2
+ * has no `ripple()` yet (#819): once Material3 is 1.3 or newer, `ripple(bounded = false, radius = 20.dp)` replaces it.
+ */
+private data class IconButtonRipple(private val color: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        createRippleModifierNode(interactionSource, bounded = false, radius = 20.dp, color = { color }) {
+            // Material3 1.2's state layer opacities, which its own ripple used.
+            RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.12f, hoveredAlpha = 0.08f, pressedAlpha = 0.12f)
+        }
 }
 
 @Preview(name = "Light", showBackground = true, backgroundColor = 0xFFF6F8F7, heightDp = 640)
