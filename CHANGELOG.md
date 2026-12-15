@@ -6,6 +6,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Every merge reaches the owner's phone.** Once CI passes on `master`, it
+  publishes the app as a GitHub Release, signed with the owner's debug key, and
+  Obtainium on the phone installs it. Building no longer needs Android Studio,
+  only a JDK 21 (#822).
 * **House rules** for people and AI agents in `AGENTS.md` (loaded by
   `CLAUDE.md`), and bug, feature, chore and epic issue templates adapted from
   AI Multi.

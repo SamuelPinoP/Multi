@@ -37,6 +37,7 @@ AI Multi runs on Vercel's Hobby plan, which allows 4 hours of function CPU in an
 
 - The app ID, the app's name, and when and where to publish are the owner's decisions.
 - The owner creates the signing key. It never goes in the repository, a commit, a log or an issue: builds read it from git-ignored files or CI secrets.
+- Every merge to `master` updates the app on the owner's phone: CI's publish job releases it and Obtainium installs it ([how](CONTRIBUTING.md#the-owners-phone)). Keep that job working: a failure there is a CI failure like any other.
 
 ## Keep sessions small
 
@@ -105,7 +106,7 @@ Every issue is a ticket someone else could pick up without asking questions.
 
 ## Building
 
-- JDK 21 and Android SDK 35 (see [CONTRIBUTING.md](CONTRIBUTING.md)). Android Studio ships a JDK 21 in its `jbr` folder: point `JAVA_HOME` at it if no other JDK 21 is installed.
+- JDK 21 and Android SDK 35 (see [CONTRIBUTING.md](CONTRIBUTING.md)). Nothing needs Android Studio: use a JDK 21 such as Temurin 21, with `JAVA_HOME` pointing at it.
 - On Windows the wrapper is `.\gradlew.bat`; elsewhere `./gradlew`.
 - CI runs `testDebugUnitTest`, `lintDebug`, `assembleDebug` and the emulator tests on every push and pull request ([CONTRIBUTING.md](CONTRIBUTING.md#continuous-integration)). Run the first three before you open or update a PR. On an emulator, run only the tests your change can affect, new ones included: CI runs all of them. Run the emulator tests you add or change twice, once with the app's background work late and once without ([how](CONTRIBUTING.md#building--testing-from-the-command-line)). CI repeats them five more times on the PR, so one that fails now and then fails there, before it can fail other people's PRs: find what came late and fix that, never just rerun.
 

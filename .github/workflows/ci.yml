@@ -1,6 +1,7 @@
 name: CI
 
-# Checks every pull request and every push to master. Each job is its own
+# Checks every pull request and every push to master, and puts each merge on
+# the owner's phone (the publish job at the end). Each job is its own
 # check on the pull request, so a red one says what broke, and each job writes
 # its results to the run's summary page. Everything runs on GitHub's runners,
 # which are free and unlimited for a public repository: nothing here uses
@@ -185,3 +186,89 @@ jobs:
             app/build/outputs/androidTest-results/connected
           if-no-files-found: ignore
           retention-days: 14
+
+  # Puts every merge on the owner's phone (#822). Runs only on a push to
+  # master, once the four checks pass, and never on a pull request. It builds
+  # the debug APK signed with the owner's debug keystore, so it installs over
+  # the Multi already on the phone and keeps its data, and publishes it as a
+  # GitHub Release, which Obtainium on the phone installs. Without the
+  # DEBUG_KEYSTORE_BASE64 secret it publishes nothing and stays green. Not a
+  # required check: pull requests never run it. See "The owner's phone" in
+  # CONTRIBUTING.md.
+  publish:
+    name: Publish to the owner's phone
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    needs: [unit-tests, lint, build, emulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      # The Android build signs debug builds with ~/.android/debug.keystore,
+      # whose password and key name are Android's public defaults, so the
+      # keystore file is the only secret.
+      - name: Put the owner's debug keystore in place
+        id: key
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::warning title=Not published to the phone::The DEBUG_KEYSTORE_BASE64 secret isn't set, so this merge wasn't published. The owner adds it once: see \"The owner's phone\" in CONTRIBUTING.md."
+            echo "### 📵 Not published to the phone" >> "$GITHUB_STEP_SUMMARY"
+            echo "The \`DEBUG_KEYSTORE_BASE64\` secret isn't set. See \"The owner's phone\" in CONTRIBUTING.md." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p ~/.android
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > ~/.android/debug.keystore
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: ${{ steps.key.outputs.ready == 'true' }}
+      - uses: actions/setup-java@v6
+        if: ${{ steps.key.outputs.ready == 'true' }}
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        if: ${{ steps.key.outputs.ready == 'true' }}
+      # The run number rises with every run of this workflow, so each merge
+      # gets a higher version than the one before.
+      - name: Build the signed debug APK
+        if: ${{ steps.key.outputs.ready == 'true' }}
+        run: |
+          version="1.0.$GITHUB_RUN_NUMBER"
+          ./gradlew assembleDebug -PmultiVersionCode="$GITHUB_RUN_NUMBER" -PmultiVersionName="$version"
+          cp app/build/outputs/apk/debug/app-debug.apk "multi-$version.apk"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # The phone takes only an APK signed with the same key as the app on it.
+          expected=$(keytool -list -keystore ~/.android/debug.keystore -storepass android | grep -o 'SHA-256): .*' | cut -d' ' -f2 | tr -d ':' | tr 'A-F' 'a-f')
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          actual=$("$apksigner" verify --print-certs "multi-$version.apk" | grep -m 1 'certificate SHA-256 digest' | awk '{print $NF}')
+          echo "Signed with the certificate $actual"
+          if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+            echo "::error title=Wrong signing key::The APK isn't signed with the keystore from DEBUG_KEYSTORE_BASE64, so the phone wouldn't install it."
+            exit 1
+          fi
+      # A rerun of the same run uploads the APK again instead of failing.
+      - name: Publish it as a GitHub Release
+        if: ${{ steps.key.outputs.ready == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          tag="v$VERSION"
+          {
+            echo "$COMMIT_MESSAGE"
+            echo ""
+            echo "Built from $GITHUB_SHA by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). A debug build, signed with the owner's debug key: Obtainium installs it on the owner's phone."
+          } > notes.md
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "multi-$VERSION.apk" --clobber
+          else
+            gh release create "$tag" "multi-$VERSION.apk" --title "Multi $VERSION" --notes-file notes.md --target "$GITHUB_SHA" --latest
+          fi
+          {
+            echo "### 📲 Published Multi $VERSION"
+            echo ""
+            echo "[Release $tag]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag). Obtainium installs it on the owner's phone at its next check."
+          } >> "$GITHUB_STEP_SUMMARY"

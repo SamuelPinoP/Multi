@@ -135,9 +135,7 @@ Git / GitHub (multi-branch workflow)
 🚀 Getting Started
 Prerequisites
 
-Android Studio Ladybug or later
-
-JDK 21 (Android Studio's bundled `jbr` works)
+JDK 21, such as Eclipse Temurin 21 (Android Studio is optional)
 
 Android SDK with API 35 (details in [CONTRIBUTING.md](CONTRIBUTING.md))
 
