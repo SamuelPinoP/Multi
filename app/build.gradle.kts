@@ -24,6 +24,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        // CI's publish job signs with the owner's debug keystore, so the phone installs each merge over its Multi
+        // (#822). It names the file, because the Android build looks for debug.keystore in ANDROID_USER_HOME when
+        // that's set, not in ~/.android. The password and key name stay Android's debug defaults.
+        getByName("debug") {
+            providers.gradleProperty("multiDebugKeystore").orNull?.let { storeFile = file(it) }
+        }
+    }
+
     buildTypes {
         debug {
             // A local AI Multi: 10.0.2.2 is the PC, seen from the Android emulator (#740).
