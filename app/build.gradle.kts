@@ -108,9 +108,13 @@ kapt {
 }
 
 // navigation-compose brings lifecycle-viewmodel-compose, and Gradle would take lifecycle's 2.9, which upgrades
-// Compose to 1.7. This version works with the Compose version that composeBom sets.
+// Compose to 1.7.8. This version works with the Compose version that composeBom sets.
+// composeBom would also set Material3 to 1.3.0, which looks different: libs.versions.toml keeps 1.2.1, for both of its
+// libraries (#819).
 configurations.configureEach {
     resolutionStrategy.force(libs.androidx.lifecycle.viewmodel.compose)
+    resolutionStrategy.force(libs.androidx.material3)
+    resolutionStrategy.force("androidx.compose.material3:material3-android:${libs.versions.material3.get()}")
 }
 
 dependencies {
