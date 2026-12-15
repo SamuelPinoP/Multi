@@ -53,10 +53,13 @@ CI now and then. `waitForIdle()` waits only for Compose:
 - The keyboard tells a text field things on its own, such as which word it
   underlines, and sometimes late.
 
-Before you open a pull request, run new and changed tests as CI does: once with
+Before you open a pull request, run new and changed tests twice: once with
 [`SlowBackgroundWork`](app/src/androidTest/java/com/example/multi/SlowBackgroundWork.kt),
 which makes the database and the files late, so a test that doesn't wait for
-them fails every time, and then five times in a row without it:
+them fails every time, and once without it. CI runs them the same way on the
+pull request and then five times more, so a test that fails only now and then
+fails there, before it reaches `master`. Repeating them is CI's job, as in
+larger projects: on a PC it took about 45 minutes of one session (#814).
 
 ```bash
 ./gradlew connectedDebugAndroidTest \
