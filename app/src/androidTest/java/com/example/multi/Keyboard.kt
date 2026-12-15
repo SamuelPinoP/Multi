@@ -11,9 +11,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 
 /**
  * Waits for the keyboard that the text field with the focus asked for, before a test takes the activity away. The
- * keyboard comes up a moment after the field asks, and taking the activity away before it's up can crash Compose
- * 1.6's text field (#819): on CI's emulator, a test that closed the app as a note opened took the app down. No test
- * here is about that moment. On a phone with no keyboard, this gives up after [TIMEOUT_MS] and goes on.
+ * keyboard comes up a moment after the field asks, so without this a test would leave the app sometimes before it's
+ * up and sometimes after. With it, a test always leaves the way a person who was typing does, with the keyboard up:
+ * the moment Compose 1.6 crashed at on CI's emulator (#819), which `LeavingWhileTypingTest` now guards. On a phone
+ * with no keyboard, this gives up after [TIMEOUT_MS] and goes on.
  */
 internal fun ComposeTestRule.waitForTheKeyboard() {
     waitForIdle()
