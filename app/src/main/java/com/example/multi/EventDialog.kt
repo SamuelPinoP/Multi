@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,112 +36,78 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import com.example.multi.ui.drafts.DraftsViewModel
+import com.example.multi.ui.drafts.KeepDraft
+import com.example.multi.ui.events.EventForm
+import com.example.multi.ui.events.eventBox
 import com.example.multi.util.capitalizeSentences
 import com.example.multi.util.openAddressInMaps
 import com.example.multi.ui.components.optionButtonColors
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 /**
- * Dialog used for editing existing events without notification support.
+ * Dialog used for editing existing events without notification support. What
+ * the person changes is kept by [drafts] until it's saved, cancelled or the
+ * event is deleted (#757): Back or a tap outside closes the dialog, and it
+ * opens again with those changes, on top of the event as it is then.
  *
  * @param onSave gets the event as it was when the dialog opened, and its title, description, date and address now.
  */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun EventDialog(
     initial: Event,
+    drafts: DraftsViewModel,
     onDismiss: () -> Unit,
     onSave: (Event, String, String, String?, String?) -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
     // Sync can change the event while the dialog is open, and then only what the person changed is saved.
     val opened = remember { initial }
-    var title by rememberSaveable { mutableStateOf(initial.title) }
-    var description by rememberSaveable { mutableStateOf(initial.description) }
-    var address by rememberSaveable { mutableStateOf(initial.address ?: "") }
-    var selectedDate by rememberSaveable { mutableStateOf(initial.date) }
+    val box = eventBox(initial.id)
+    val saved = remember { EventForm.of(initial).fields() }
+    var form by rememberSaveable { mutableStateOf(EventForm.of(drafts.opening(box, saved))) }
+    KeepDraft(drafts, box, saved) { form.fields() }
     var showPicker by rememberSaveable { mutableStateOf(false) }
     val pickerState = rememberDatePickerState()
-    var repeatOption by rememberSaveable { mutableStateOf<String?>(null) }
-    val dayChecks = rememberDayChecks()
     val context = LocalContext.current
-    val previewDate by remember {
-        derivedStateOf {
-            val daysFull = listOf(
-                "Sunday",
-                "Monday",
-                "Tuesday",
-                "Wednesday",
-                "Thursday",
-                "Friday",
-                "Saturday"
-            )
-            val selectedNames = daysFull.filterIndexed { index, _ -> dayChecks[index] }
-            if (selectedNames.isNotEmpty()) {
-                val prefix = when (repeatOption) {
-                    "Every" -> "Every"
-                    "Every other" -> "Every other"
-                    else -> ""
-                }
-                val dayString = when (selectedNames.size) {
-                    1 -> selectedNames.first()
-                    2 -> "${selectedNames[0]} and ${selectedNames[1]}"
-                    else -> selectedNames.dropLast(1).joinToString(", ") + " and " + selectedNames.last()
-                }
-                if (prefix.isNotEmpty()) "$prefix $dayString" else dayString
-            } else {
-                selectedDate
-            }
-        }
-    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            drafts.closed(box)
+            onDismiss()
+        },
         confirmButton = {
             Button(
                 onClick = {
-                    val daysFull = listOf(
-                        "Sunday",
-                        "Monday",
-                        "Tuesday",
-                        "Wednesday",
-                        "Thursday",
-                        "Friday",
-                        "Saturday"
-                    )
-                    val selectedNames = daysFull.filterIndexed { index, _ -> dayChecks[index] }
-                    val finalDate = if (selectedNames.isNotEmpty()) {
-                        val prefix = when (repeatOption) {
-                            "Every" -> "Every"
-                            "Every other" -> "Every other"
-                            else -> ""
-                        }
-                        val dayString = when (selectedNames.size) {
-                            1 -> selectedNames.first()
-                            2 -> "${selectedNames[0]} and ${selectedNames[1]}"
-                            else -> selectedNames.dropLast(1).joinToString(", ") + " and " + selectedNames.last()
-                        }
-                        if (prefix.isNotEmpty()) "$prefix $dayString" else dayString
-                    } else {
-                        selectedDate
-                    }
-                    onSave(opened, title, description, finalDate, address.ifBlank { null })
+                    drafts.done(box)
+                    onSave(opened, form.title, form.description, form.shownDate, form.address.ifBlank { null })
                 },
-                enabled = title.isNotBlank(),
+                enabled = form.title.isNotBlank(),
             ) { Text("Save") }
         },
         dismissButton = {
             Row {
                 onDelete?.let { del ->
-                    TextButton(onClick = del) { Text("Delete") }
+                    TextButton(
+                        onClick = {
+                            drafts.done(box)
+                            del()
+                        }
+                    ) { Text("Delete") }
                 }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(
+                    onClick = {
+                        drafts.done(box)
+                        onDismiss()
+                    }
+                ) { Text("Cancel") }
             }
         },
         text = {
             Column {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it.capitalizeSentences() },
+                    value = form.title,
+                    onValueChange = { form = form.copy(title = it.capitalizeSentences()) },
                     label = { Text("Title") },
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions.Default.copy(
@@ -151,8 +116,8 @@ fun EventDialog(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it.capitalizeSentences() },
+                    value = form.description,
+                    onValueChange = { form = form.copy(description = it.capitalizeSentences()) },
                     label = { Text("Description") },
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions.Default.copy(
@@ -162,8 +127,8 @@ fun EventDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        value = address,
-                        onValueChange = { address = it },
+                        value = form.address,
+                        onValueChange = { form = form.copy(address = it) },
                         label = { Text("Address") },
                         modifier = Modifier
                             .weight(1f)
@@ -173,7 +138,7 @@ fun EventDialog(
                         )
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(onClick = { openAddressInMaps(context, address) }) {
+                    IconButton(onClick = { openAddressInMaps(context, form.address) }) {
                         Icon(
                             imageVector = Icons.Filled.Map,
                             contentDescription = "Open in Maps"
@@ -183,17 +148,17 @@ fun EventDialog(
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { showPicker = true }) { Text("Date") }
-                    previewDate?.let { Text(it, modifier = Modifier.padding(start = 8.dp)) }
+                    form.shownDate?.let { Text(it, modifier = Modifier.padding(start = 8.dp)) }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { repeatOption = "Every" },
-                        colors = optionButtonColors(selected = repeatOption == "Every")
+                        onClick = { form = form.copy(repeat = "Every") },
+                        colors = optionButtonColors(selected = form.repeat == "Every")
                     ) { Text("Every") }
                     Button(
-                        onClick = { repeatOption = "Every other" },
-                        colors = optionButtonColors(selected = repeatOption == "Every other")
+                        onClick = { form = form.copy(repeat = "Every other") },
+                        colors = optionButtonColors(selected = form.repeat == "Every other")
                     ) { Text("Every Other") }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -208,8 +173,8 @@ fun EventDialog(
                     for (i in 0..6) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Checkbox(
-                                checked = dayChecks[i],
-                                onCheckedChange = { dayChecks[i] = it }
+                                checked = form.days[i],
+                                onCheckedChange = { form = form.withDay(i, it) }
                             )
                             Text(letters[i])
                         }
@@ -225,17 +190,7 @@ fun EventDialog(
             confirmButton = {
                 TextButton(onClick = {
                     showPicker = false
-                    pickerState.selectedDateMillis?.let { millis ->
-                        selectedDate = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                            java.time.Instant.ofEpochMilli(millis)
-                                .atZone(java.time.ZoneOffset.UTC)
-                                .toLocalDate()
-                                .toString()
-                        } else {
-                            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-                            fmt.format(java.util.Date(millis))
-                        }
-                    }
+                    pickerState.selectedDateMillis?.let { millis -> form = form.copy(date = pickedDate(millis)) }
                 }) { Text("OK") }
             },
             dismissButton = {

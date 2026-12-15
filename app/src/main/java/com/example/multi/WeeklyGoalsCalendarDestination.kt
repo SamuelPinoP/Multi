@@ -47,6 +47,12 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import com.example.multi.ui.components.optionButtonColors
+import com.example.multi.ui.drafts.DraftsViewModel
+import com.example.multi.ui.drafts.KeepDraft
+import com.example.multi.ui.goals.GOAL_FREQUENCY
+import com.example.multi.ui.goals.GOAL_NAME
+import com.example.multi.ui.goals.NEW_GOAL_BOX
+import com.example.multi.ui.goals.goalFields
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 
@@ -60,6 +66,9 @@ fun WeeklyGoalsCalendarDestination(navigator: Navigator) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         LastCalendarPreferences.setLastCalendar(context, Screen.GoalsCalendar)
     }
+    val drafts: DraftsViewModel = viewModel(
+        factory = DraftsViewModel.factory(ServiceLocator.provideDraftStore(context), Screen.GoalsCalendar.route),
+    )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     uiState.errorMessage?.let { message ->
         LaunchedEffect(message) {
@@ -76,6 +85,7 @@ fun WeeklyGoalsCalendarDestination(navigator: Navigator) {
     SegmentPage(title = "Goals Calendar", onBack = navigator::back) {
         WeeklyGoalsCalendarScreen(
             uiState = uiState,
+            drafts = drafts,
             onAddGoal = viewModel::addGoal,
             onOpenGoals = { goalId -> navigator.open(Screen.WeeklyGoals(goalId)) },
         )
@@ -86,6 +96,7 @@ fun WeeklyGoalsCalendarDestination(navigator: Navigator) {
 @Composable
 private fun WeeklyGoalsCalendarScreen(
     uiState: GoalsCalendarUiState,
+    drafts: DraftsViewModel,
     onAddGoal: (header: String, frequency: Int) -> Unit,
     onOpenGoals: (goalId: Long?) -> Unit,
 ) {
@@ -110,7 +121,8 @@ private fun WeeklyGoalsCalendarScreen(
     var showDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
-    var creatingGoal by rememberSaveable { mutableStateOf(false) }
+    // The new-goal dialog opens again if it was open when the person left (#757).
+    var creatingGoal by rememberSaveable { mutableStateOf(drafts.leftOpen == NEW_GOAL_BOX) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -302,6 +314,7 @@ private fun WeeklyGoalsCalendarScreen(
         if (creatingGoal) {
             WeeklyGoalDialog(
                 initial = WeeklyGoal(header = "", frequency = 1),
+                drafts = drafts,
                 onDismiss = { creatingGoal = false },
                 onSave = { header, freq ->
                     creatingGoal = false
@@ -312,26 +325,44 @@ private fun WeeklyGoalsCalendarScreen(
     }
 }
 
+/** Adds a goal. What is typed stays in [drafts], in the same box as on Weekly Goals, until it's saved or cancelled (#757). */
 @Composable
 private fun WeeklyGoalDialog(
     initial: WeeklyGoal,
+    drafts: DraftsViewModel,
     onDismiss: () -> Unit,
     onSave: (String, Int) -> Unit
 ) {
-    var header by rememberSaveable { mutableStateOf(initial.header) }
-    var frequency by rememberSaveable { mutableStateOf<Int?>(initial.frequency) }
+    val saved = remember { goalFields(initial.header, initial.frequency) }
+    val opening = remember { drafts.opening(NEW_GOAL_BOX, saved) }
+    var header by rememberSaveable { mutableStateOf(opening.getValue(GOAL_NAME)) }
+    var frequency by rememberSaveable { mutableStateOf(opening.getValue(GOAL_FREQUENCY).toIntOrNull()?.takeIf { it in 1..7 }) }
+    KeepDraft(drafts, NEW_GOAL_BOX, saved) { goalFields(header, frequency) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            drafts.closed(NEW_GOAL_BOX)
+            onDismiss()
+        },
         confirmButton = {
             Button(
-                onClick = { frequency?.let { onSave(header, it) } },
+                onClick = {
+                    frequency?.let {
+                        drafts.done(NEW_GOAL_BOX)
+                        onSave(header, it)
+                    }
+                },
                 enabled = header.isNotBlank() && frequency != null
             ) { Text("Save") }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(
+                    onClick = {
+                        drafts.done(NEW_GOAL_BOX)
+                        onDismiss()
+                    }
+                ) { Text("Cancel") }
             }
         },
         title = { Text("Weekly Goal") },

@@ -38,15 +38,11 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +52,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.ui.events.CreateEventResult
 import com.example.multi.ui.events.CreateEventViewModel
+import com.example.multi.ui.events.EventForm
+import com.example.multi.ui.events.NEW_EVENT_BOX
+import com.example.multi.ui.drafts.DraftsViewModel
+import com.example.multi.ui.drafts.KeepDraft
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.EventPrefill
 import com.example.multi.util.capitalizeSentences
@@ -66,58 +66,31 @@ import com.example.multi.ui.components.optionButtonColors
 
 /**
  * The new-event form, shared by the Events list and the calendar screens. It
- * keeps the form's text; [viewModel] saves the event and schedules its reminder.
- * With [prefill], from a spoken request, it starts filled in, and says why to
- * check the date when that was a guess.
+ * keeps the form's text, and [drafts] keeps it on the phone until the event is
+ * created or the form is cancelled (#757): Back or a tap outside closes it, and
+ * it opens again with what was typed. [viewModel] saves the event and
+ * schedules its reminder. With [prefill], from a spoken request, it starts
+ * filled in with what was said, and says why to check the date when that was a
+ * guess.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateEventDialog(
     viewModel: CreateEventViewModel,
+    drafts: DraftsViewModel,
     onDismiss: () -> Unit,
     onCreated: (Event) -> Unit,
     initialDate: String? = null,
     prefill: EventPrefill? = null,
 ) {
-    var title by rememberSaveable { mutableStateOf(prefill?.title.orEmpty()) }
-    var description by rememberSaveable { mutableStateOf(prefill?.description.orEmpty()) }
-    var address by rememberSaveable { mutableStateOf("") }
-    var selectedDate by rememberSaveable { mutableStateOf(prefill?.date?.toString() ?: initialDate) }
-    var dateNote by rememberSaveable { mutableStateOf(prefill?.dateNote) }
+    // What the form shows when nothing was typed in it: what it keeps is what differs from this.
+    val empty = remember { EventForm().fields() }
+    var form by rememberSaveable {
+        mutableStateOf(EventForm.opening(prefill, drafts.opening(NEW_EVENT_BOX, empty), initialDate))
+    }
+    KeepDraft(drafts, NEW_EVENT_BOX, empty) { form.fields() }
     var showPicker by rememberSaveable { mutableStateOf(false) }
     val pickerState = rememberDatePickerState()
-    var repeatOption by rememberSaveable { mutableStateOf<String?>(null) }
-    val dayChecks = rememberDayChecks()
-    val previewDate by remember {
-        derivedStateOf {
-            val daysFull = listOf(
-                "Sunday",
-                "Monday",
-                "Tuesday",
-                "Wednesday",
-                "Thursday",
-                "Friday",
-                "Saturday"
-            )
-            val selectedNames = daysFull.filterIndexed { index, _ -> dayChecks[index] }
-            if (selectedNames.isNotEmpty()) {
-                val prefix = when (repeatOption) {
-                    "Every" -> "Every"
-                    "Every other" -> "Every other"
-                    else -> ""
-                }
-                val dayString = when (selectedNames.size) {
-                    1 -> selectedNames.first()
-                    2 -> "${selectedNames[0]} and ${selectedNames[1]}"
-                    else -> selectedNames.dropLast(1).joinToString(", ") + " and " + selectedNames.last()
-                }
-                if (prefix.isNotEmpty()) "$prefix $dayString" else dayString
-            } else {
-                selectedDate
-            }
-        }
-    }
-    var notificationTime by rememberSaveable { mutableStateOf(prefill?.reminder?.let { it.hour to it.minute }) }
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -133,6 +106,7 @@ fun CreateEventDialog(
         LaunchedEffect(result) {
             when (result) {
                 is CreateEventResult.Created -> {
+                    drafts.done(NEW_EVENT_BOX)
                     onCreated(result.event)
                     context.showModernToast(
                         if (result.event.notificationEnabled) {
@@ -161,7 +135,10 @@ fun CreateEventDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            drafts.closed(NEW_EVENT_BOX)
+            onDismiss()
+        },
         confirmButton = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -169,39 +146,42 @@ fun CreateEventDialog(
             ) {
                 Button(
                     onClick = {
-                        val time = notificationTime
-                        if (title.isNotBlank() && time != null) {
+                        val time = form.reminder
+                        if (form.title.isNotBlank() && time != null) {
                             viewModel.create(
                                 Event(
-                                    title = title,
-                                    description = description,
-                                    date = previewDate,
-                                    address = address
+                                    title = form.title,
+                                    description = form.description,
+                                    date = form.shownDate,
+                                    address = form.address
                                 ).apply { setNotificationTime(time.first, time.second) }
                             )
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = title.isNotBlank() && notificationTime != null
+                    enabled = form.title.isNotBlank() && form.reminder != null
                 ) { Text("Create with Notification") }
                 OutlinedButton(
                     onClick = {
-                        if (title.isNotBlank()) {
+                        if (form.title.isNotBlank()) {
                             viewModel.create(
                                 Event(
-                                    title = title,
-                                    description = description,
-                                    date = previewDate,
-                                    address = address
+                                    title = form.title,
+                                    description = form.description,
+                                    date = form.shownDate,
+                                    address = form.address
                                 )
                             )
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = title.isNotBlank()
+                    enabled = form.title.isNotBlank()
                 ) { Text("Create without Notification") }
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = {
+                        drafts.done(NEW_EVENT_BOX)
+                        onDismiss()
+                    },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Cancel") }
             }
@@ -209,8 +189,8 @@ fun CreateEventDialog(
         text = {
             Column {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it.capitalizeSentences() },
+                    value = form.title,
+                    onValueChange = { form = form.copy(title = it.capitalizeSentences()) },
                     label = { Text("Title") },
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions.Default.copy(
@@ -219,8 +199,8 @@ fun CreateEventDialog(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it.capitalizeSentences() },
+                    value = form.description,
+                    onValueChange = { form = form.copy(description = it.capitalizeSentences()) },
                     label = { Text("Description") },
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions.Default.copy(
@@ -230,8 +210,8 @@ fun CreateEventDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        value = address,
-                        onValueChange = { address = it },
+                        value = form.address,
+                        onValueChange = { form = form.copy(address = it) },
                         label = { Text("Address") },
                         modifier = Modifier
                             .weight(1f)
@@ -241,7 +221,7 @@ fun CreateEventDialog(
                         )
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(onClick = { openAddressInMaps(context, address) }) {
+                    IconButton(onClick = { openAddressInMaps(context, form.address) }) {
                         Icon(
                             imageVector = Icons.Filled.Map,
                             contentDescription = "Open in Maps"
@@ -251,10 +231,10 @@ fun CreateEventDialog(
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { showPicker = true }) { Text("Date") }
-                    previewDate?.let { Text(it, modifier = Modifier.padding(start = 8.dp)) }
+                    form.shownDate?.let { Text(it, modifier = Modifier.padding(start = 8.dp)) }
                 }
                 // Only while the date shown is the one guessed: weekdays to repeat on replace it.
-                dateNote?.takeIf { previewDate == selectedDate }?.let { note ->
+                form.dateNote?.takeIf { form.shownDate == form.date }?.let { note ->
                     Text(
                         text = note,
                         style = MultiTheme.typography.secondary,
@@ -265,12 +245,12 @@ fun CreateEventDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { repeatOption = "Every" },
-                        colors = optionButtonColors(selected = repeatOption == "Every")
+                        onClick = { form = form.copy(repeat = "Every") },
+                        colors = optionButtonColors(selected = form.repeat == "Every")
                     ) { Text("Every") }
                     Button(
-                        onClick = { repeatOption = "Every other" },
-                        colors = optionButtonColors(selected = repeatOption == "Every other")
+                        onClick = { form = form.copy(repeat = "Every other") },
+                        colors = optionButtonColors(selected = form.repeat == "Every other")
                     ) { Text("Every Other") }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -285,8 +265,8 @@ fun CreateEventDialog(
                     for (i in 0..6) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Checkbox(
-                                checked = dayChecks[i],
-                                onCheckedChange = { dayChecks[i] = it }
+                                checked = form.days[i],
+                                onCheckedChange = { form = form.withDay(i, it) }
                             )
                             Text(letters[i])
                         }
@@ -301,7 +281,7 @@ fun CreateEventDialog(
                         timePicker = TimePickerDialog(
                             context,
                             { _, selectedHour, selectedMinute ->
-                                notificationTime = Pair(selectedHour, selectedMinute)
+                                form = form.copy(reminder = Pair(selectedHour, selectedMinute))
                             },
                             hour,
                             minute,
@@ -311,7 +291,7 @@ fun CreateEventDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = notificationTime?.let { (hour, minute) ->
+                        text = form.reminder?.let { (hour, minute) ->
                             "Notification Time: ${String.format("%02d:%02d", hour, minute)}"
                         } ?: "Set Notification Time"
                     )
@@ -327,16 +307,7 @@ fun CreateEventDialog(
                 TextButton(onClick = {
                     showPicker = false
                     pickerState.selectedDateMillis?.let { millis ->
-                        dateNote = null
-                        selectedDate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            java.time.Instant.ofEpochMilli(millis)
-                                .atZone(java.time.ZoneOffset.UTC)
-                                .toLocalDate()
-                                .toString()
-                        } else {
-                            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-                            fmt.format(java.util.Date(millis))
-                        }
+                        form = form.copy(date = pickedDate(millis), dateNote = null)
                     }
                 }) { Text("OK") }
             },
@@ -349,11 +320,17 @@ fun CreateEventDialog(
     }
 }
 
-/** Which weekdays are checked, Sunday first, for the new-event form and the event dialog. */
-@Composable
-internal fun rememberDayChecks(): SnapshotStateList<Boolean> = rememberSaveable(
-    saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() }),
-) { List(7) { false }.toMutableStateList() }
+/** The day [millis] that a date picker gives, as yyyy-MM-dd. */
+internal fun pickedDate(millis: Long): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        java.time.Instant.ofEpochMilli(millis)
+            .atZone(java.time.ZoneOffset.UTC)
+            .toLocalDate()
+            .toString()
+    } else {
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+        fmt.format(java.util.Date(millis))
+    }
 
 /**
  * Opens Android's "Alarms & reminders" setting, which Android 12 and newer need

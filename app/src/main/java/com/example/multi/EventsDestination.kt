@@ -44,7 +44,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.drafts.DraftsViewModel
 import com.example.multi.ui.events.CreateEventViewModel
+import com.example.multi.ui.events.NEW_EVENT_BOX
+import com.example.multi.ui.events.eventBox
+import com.example.multi.ui.events.eventIdOf
 import com.example.multi.ui.events.EventsMessage
 import com.example.multi.ui.events.EventsUiState
 import com.example.multi.ui.events.EventsViewModel
@@ -75,7 +79,11 @@ fun EventsDestination(screen: Screen.Events, navigator: Navigator) {
         factory = CreateEventViewModel.factory(
             ServiceLocator.provideEventsRepository(context),
             ServiceLocator.provideEventReminders(context),
+            ServiceLocator.provideDraftStore(context),
         ),
+    )
+    val drafts: DraftsViewModel = viewModel(
+        factory = DraftsViewModel.factory(ServiceLocator.provideDraftStore(context), Screen.Events().route),
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showAttachDialog by rememberSaveable { mutableStateOf(false) }
@@ -117,6 +125,7 @@ fun EventsDestination(screen: Screen.Events, navigator: Navigator) {
             startWithCreate = screen.newEvent != null,
             voicePrefill = screen.newEvent,
             createEventViewModel = createEventViewModel,
+            drafts = drafts,
             onOpen = navigator::open,
             onEdit = viewModel::edit,
             onMoveToTrash = viewModel::moveToTrash,
@@ -143,6 +152,7 @@ private fun EventsScreen(
     startWithCreate: Boolean,
     voicePrefill: EventPrefill?,
     createEventViewModel: CreateEventViewModel,
+    drafts: DraftsViewModel,
     onOpen: (Screen) -> Unit,
     onEdit: (event: Event, title: String, description: String, date: String?, address: String?) -> Unit,
     onMoveToTrash: (Event) -> Unit,
@@ -153,16 +163,18 @@ private fun EventsScreen(
     val notes = uiState.attachedNotes
     val context = LocalContext.current
     var editingEventId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var showCreateDialog by rememberSaveable { mutableStateOf(startWithCreate) }
+    // What the screen was asked to show comes first; or else the box that was open when the person left it (#757).
+    val leftOpen = drafts.leftOpen.takeIf { openEventId == null && !startWithCreate }
+    var showCreateDialog by rememberSaveable { mutableStateOf(startWithCreate || leftOpen == NEW_EVENT_BOX) }
     // A spoken request fills in the first new-event form only.
     var prefillUsed by rememberSaveable { mutableStateOf(false) }
-    var pendingOpenEventId by rememberSaveable { mutableStateOf(openEventId) }
+    var pendingOpenEventId by rememberSaveable { mutableStateOf(openEventId ?: leftOpen?.let(::eventIdOf)) }
     var pendingNotificationEvent by remember { mutableStateOf<Event?>(null) }
     // Open the event the screen was asked to show, once the events have loaded.
     LaunchedEffect(uiState.isLoading, pendingOpenEventId) {
         val id = pendingOpenEventId
         if (id != null && !uiState.isLoading) {
-            if (events.any { it.id == id }) editingEventId = id
+            if (events.any { it.id == id }) editingEventId = id else drafts.closed(eventBox(id))
             pendingOpenEventId = null
         }
     }
@@ -398,6 +410,7 @@ private fun EventsScreen(
         if (editingEvent != null) {
             EventDialog(
                 initial = editingEvent,
+                drafts = drafts,
                 onDismiss = { editingEventId = null },
                 onSave = { opened, title, desc, date, addr ->
                     editingEventId = null
@@ -413,6 +426,7 @@ private fun EventsScreen(
         if (showCreateDialog) {
             CreateEventDialog(
                 viewModel = createEventViewModel,
+                drafts = drafts,
                 onDismiss = {
                     showCreateDialog = false
                     prefillUsed = true

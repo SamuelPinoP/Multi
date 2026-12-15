@@ -2,7 +2,10 @@ package com.example.multi
 
 import android.app.TimePickerDialog
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.drafts.DraftsViewModel
 import com.example.multi.ui.events.CreateEventViewModel
+import com.example.multi.ui.events.NEW_EVENT_BOX
+import com.example.multi.ui.events.eventIdOf
 import com.example.multi.ui.events.EventsViewModel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,7 +89,11 @@ fun KizCalendarDestination(navigator: Navigator) {
         factory = CreateEventViewModel.factory(
             ServiceLocator.provideEventsRepository(context),
             ServiceLocator.provideEventReminders(context),
+            ServiceLocator.provideDraftStore(context),
         ),
+    )
+    val drafts: DraftsViewModel = viewModel(
+        factory = DraftsViewModel.factory(ServiceLocator.provideDraftStore(context), Screen.EventsCalendar.route),
     )
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         LastCalendarPreferences.setLastCalendar(context, Screen.EventsCalendar)
@@ -102,6 +109,7 @@ fun KizCalendarDestination(navigator: Navigator) {
         KizCalendarScreen(
             events = uiState.events,
             createEventViewModel = createEventViewModel,
+            drafts = drafts,
             onOpenEvents = { navigator.open(Screen.Events()) },
             onEdit = viewModel::edit,
             onMoveToTrash = viewModel::moveToTrash,
@@ -116,6 +124,7 @@ fun KizCalendarDestination(navigator: Navigator) {
 private fun KizCalendarScreen(
     events: List<Event>,
     createEventViewModel: CreateEventViewModel,
+    drafts: DraftsViewModel,
     onOpenEvents: () -> Unit,
     onEdit: (Event, String, String, String?, String?) -> Unit,
     onMoveToTrash: (Event) -> Unit,
@@ -148,9 +157,10 @@ private fun KizCalendarScreen(
     val selectedEvents = selectedDate?.let { eventsOn(events, it) }.orEmpty()
     var showDialog by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
-    var editingEventId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // The box that was open when the person left the calendar opens again (#757).
+    var editingEventId by rememberSaveable { mutableStateOf(drafts.leftOpen?.let(::eventIdOf)) }
     val scope = rememberCoroutineScope()
-    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(drafts.leftOpen == NEW_EVENT_BOX) }
     var pendingNotificationEvent by remember { mutableStateOf<Event?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -486,6 +496,7 @@ private fun KizCalendarScreen(
         if (showCreateDialog) {
             CreateEventDialog(
                 viewModel = createEventViewModel,
+                drafts = drafts,
                 onDismiss = { showCreateDialog = false },
                 onCreated = { showCreateDialog = false }
             )
@@ -494,6 +505,7 @@ private fun KizCalendarScreen(
         editingEventId?.let { id -> events.firstOrNull { it.id == id } }?.let { event ->
             EventDialog(
                 initial = event,
+                drafts = drafts,
                 onDismiss = { editingEventId = null },
                 onSave = { opened, title, desc, date, addr ->
                     editingEventId = null
