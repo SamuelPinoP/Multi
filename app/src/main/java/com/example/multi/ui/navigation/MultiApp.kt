@@ -33,7 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -166,6 +168,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         controller.currentBackStackEntryFlow.collect { shellActions.keep(it.screen()) }
     }
     val current = sections.current
+    // Whether a field of the page in front has the focus: then the keyboard, if it's up, is the page's own.
+    var pageHasFocus by remember { mutableStateOf(false) }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -202,8 +206,10 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             containerColor = colors.canvas,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                // While the keyboard is up, the tabs step aside (DESIGN.md, rule 3).
-                if (!WindowInsets.isImeVisible) {
+                // While the page's keyboard is up, the tabs step aside (DESIGN.md, rule 3). A sheet or a dialog covers
+                // them with its own, and Android can leave a keyboard up with no field to type in, as after it made
+                // the activity again while the task sheet's was up (#818): that one leaves them be.
+                if (!(WindowInsets.isImeVisible && pageHasFocus)) {
                     TabBar(
                         current = current,
                         onOpen = { shellActions.open(it) },
@@ -217,7 +223,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                 graph = graph,
                 modifier = Modifier
                     .padding(padding)
-                    .consumeWindowInsets(padding),
+                    .consumeWindowInsets(padding)
+                    .onFocusChanged { pageHasFocus = it.hasFocus },
                 enterTransition = { if (isPush(controller)) comeIn(from = 1) else appear() },
                 exitTransition = { if (isPush(controller)) stayBelow(to = -1) else disappear() },
                 popEnterTransition = { if (isToHome()) appear() else comeBack(from = -1) },

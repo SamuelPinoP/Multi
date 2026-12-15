@@ -33,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -62,6 +63,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
@@ -625,6 +627,41 @@ class NavigationTest {
         waitFor(settings)
         tapPlus()
         waitFor(hasText("Call the bank") and hasSetTextAction())
+    }
+
+    /** Whether the keyboard comes up over the activity in front within the test's time. */
+    private fun keyboardComesUp(): Boolean {
+        val page = activityInFront().window.decorView
+        return runCatching {
+            composeRule.waitUntil(TIMEOUT_MS) {
+                var isUp = false
+                instrumentation.runOnMainSync { isUp = ViewCompat.getRootWindowInsets(page)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+                isUp
+            }
+        }.isSuccess
+    }
+
+    /**
+     * The tabs step aside for the keyboard of the page in front (DESIGN.md, rule 3), and only for that one. A sheet
+     * covers them with its own, and Android can leave a keyboard up with no field to type in, as after it made the
+     * activity again while the sheet's was up (#818).
+     */
+    @Test
+    fun theTabs_stepAsideForThePagesKeyboard_butStayUnderTheTaskSheets() {
+        openApp()
+        tapTab("Notes")
+        waitFor(noNotes)
+        tapPlus()
+        composeRule.onNode(hasText("Task title") and hasSetTextAction()).performTextInput("Call the bank")
+        assumeTrue("No keyboard came up on this phone", keyboardComesUp())
+        composeRule.onNode(tab("Notes")).assertIsSelected()
+
+        closeTaskSheet()
+        composeRule.onNodeWithText("New note").performClick()
+        waitFor(hasText("Start writing…"))
+        type("Gamma")
+        assumeTrue("No keyboard came up on this phone", keyboardComesUp())
+        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(tab("Notes")).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
