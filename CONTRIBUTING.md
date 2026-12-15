@@ -5,9 +5,14 @@ owner's OK) are in [AGENTS.md](AGENTS.md).
 
 ## Prerequisites
 
-* Android Studio Ladybug or newer
-* JDK 21 (bundled with recent Android Studio as the JBR)
-* Android SDK with API 35 installed
+* JDK 21, such as Eclipse Temurin 21, with `JAVA_HOME` pointing at it. On
+  Windows: `winget install EclipseAdoptium.Temurin.21.JDK`.
+* The Android SDK with API 35. On Windows it's in `%LOCALAPPDATA%\Android\Sdk`;
+  Gradle finds it through `local.properties` or `ANDROID_HOME`.
+* Android Studio is optional: building, testing and the emulator work without
+  it. Without it, add or update SDK packages with Google's free
+  [command-line tools](https://developer.android.com/studio#command-line-tools-only)
+  (`sdkmanager`).
 
 ## Building & testing from the command line
 
@@ -165,6 +170,58 @@ requests, blocks force pushes and deleting the branch, and lets a pull request
 merge only once all four checks pass. It matches the checks by job name, so
 renaming a job in `ci.yml` needs the owner to update the ruleset as well;
 otherwise pull requests wait for a check that never reports.
+
+## The owner's phone
+
+Every merge to `master` reaches the owner's phone by itself (#822):
+
+1. Once the four checks pass on a push to `master`, the **Publish to the
+   owner's phone** job in [`ci.yml`](.github/workflows/ci.yml) builds the debug
+   APK, signed with the owner's debug keystore from the `DEBUG_KEYSTORE_BASE64`
+   secret, as version `1.0.<run number>`. It publishes it as a
+   [GitHub Release](https://github.com/SamuelPinoP/Multi/releases). That takes
+   about 15 minutes after the merge.
+2. [Obtainium](https://github.com/ImranR98/Obtainium), a free and open-source
+   app on the phone, checks the releases and installs the new one. On Android
+   12 and later it does that in the background, with no tap, once it has
+   installed Multi the first time. To get a release at once, open Obtainium and
+   pull down to check.
+
+The published APK is the same debug build Android Studio used to install, with
+the app ID `com.example.multi` and signed with the same key, so it installs over
+the Multi on the phone and keeps its notes, tasks and goals. An APK signed with
+any other key can't: Android would ask to uninstall Multi first, which deletes
+them. The job checks the APK's signature before it publishes.
+
+Every release is public, like the code: anyone can download the APK.
+
+Pull requests never publish. Without the secret the job publishes nothing,
+says so in the run's summary, and stays green.
+
+A build from a PC has version 1, lower than the phone's, so `adb install`
+needs `-r -d` to put it on the phone, and only the owner's PC has the key that
+the phone accepts.
+
+### One-time setup (owner)
+
+1. Add the keystore as a secret. This reads the file and hands it to `gh`
+   without showing it:
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | gh secret set DEBUG_KEYSTORE_BASE64 --repo SamuelPinoP/Multi
+   ```
+
+   Keep a copy of `debug.keystore` somewhere safe outside the repository: a
+   secret can't be read back, and without that key the phone's Multi can only
+   be replaced by uninstalling it.
+2. On the phone, install Obtainium from its
+   [releases page](https://github.com/ImranR98/Obtainium/releases).
+3. In Obtainium, tap **Add App**, enter `https://github.com/SamuelPinoP/Multi`
+   and add it. Don't uninstall Multi first.
+4. Tap Multi's **Install** or **Update** once. Android asks to let Obtainium
+   install apps, then to update Multi.
+5. In Obtainium's settings, turn on background updates and pick how often it
+   checks.
 
 ## Room schema changes
 

@@ -16,8 +16,10 @@ android {
         applicationId = "com.example.multi"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // CI's publish job gives each merge to master a higher version, so the phone installs it over the last one
+        // (CONTRIBUTING.md, "The owner's phone"). Builds on a PC stay 1 and "1.0".
+        versionCode = providers.gradleProperty("multiVersionCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("multiVersionName").orNull ?: "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
