@@ -204,9 +204,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The Android build signs debug builds with ~/.android/debug.keystore,
-      # whose password and key name are Android's public defaults, so the
-      # keystore file is the only secret.
+      # The keystore's password and key name are Android's public debug
+      # defaults, so the keystore file is the only secret. The build gets its
+      # path through -PmultiDebugKeystore: on the runner it wouldn't look in
+      # ~/.android if ANDROID_USER_HOME is set.
       - name: Put the owner's debug keystore in place
         id: key
         env:
@@ -219,8 +220,7 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          mkdir -p ~/.android
-          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > ~/.android/debug.keystore
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/debug.keystore"
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: ${{ steps.key.outputs.ready == 'true' }}
@@ -237,15 +237,19 @@ jobs:
         if: ${{ steps.key.outputs.ready == 'true' }}
         run: |
           version="1.0.$GITHUB_RUN_NUMBER"
-          ./gradlew assembleDebug -PmultiVersionCode="$GITHUB_RUN_NUMBER" -PmultiVersionName="$version"
+          # The phone takes only an APK signed with the same key as the app on it.
+          expected=$(keytool -list -keystore "$RUNNER_TEMP/debug.keystore" -storepass android | grep -o 'SHA-256): .*' | cut -d' ' -f2 | tr -d ':' | tr 'A-F' 'a-f') || true
+          if [ -z "$expected" ]; then
+            echo "::error title=Not a debug keystore::DEBUG_KEYSTORE_BASE64 isn't a keystore with Android's default debug password. Set it again as \"The owner's phone\" in CONTRIBUTING.md says."
+            exit 1
+          fi
+          ./gradlew assembleDebug -PmultiDebugKeystore="$RUNNER_TEMP/debug.keystore" -PmultiVersionCode="$GITHUB_RUN_NUMBER" -PmultiVersionName="$version"
           cp app/build/outputs/apk/debug/app-debug.apk "multi-$version.apk"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          # The phone takes only an APK signed with the same key as the app on it.
-          expected=$(keytool -list -keystore ~/.android/debug.keystore -storepass android | grep -o 'SHA-256): .*' | cut -d' ' -f2 | tr -d ':' | tr 'A-F' 'a-f')
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          actual=$("$apksigner" verify --print-certs "multi-$version.apk" | grep -m 1 'certificate SHA-256 digest' | awk '{print $NF}')
+          actual=$("$apksigner" verify --print-certs "multi-$version.apk" | grep -m 1 'certificate SHA-256 digest' | awk '{print $NF}') || true
           echo "Signed with the certificate $actual"
-          if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+          if [ "$actual" != "$expected" ]; then
             echo "::error title=Wrong signing key::The APK isn't signed with the keystore from DEBUG_KEYSTORE_BASE64, so the phone wouldn't install it."
             exit 1
           fi
