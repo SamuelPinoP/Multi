@@ -1,0 +1,102 @@
+package com.example.multi.ui.navigation
+
+import com.example.multi.Event
+import com.example.multi.ThemeChoice
+import com.example.multi.TrashedEvent
+import com.example.multi.TrashedNote
+import com.example.multi.testutil.FakeEventsRepository
+import com.example.multi.testutil.FakeNotesRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+
+/** The shell around every screen (#758): the theme, and the number of items in the menu's Trash. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ShellViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private val notes = FakeNotesRepository(
+        initialTrash = listOf(
+            TrashedNote(id = 1, header = "Old", content = "", created = 1, deleted = 2),
+            TrashedNote(id = 2, header = "Older", content = "", created = 1, deleted = 1),
+        ),
+    )
+    private val dentist = Event(id = 3, title = "Dentist", description = "", date = null)
+    private val events = FakeEventsRepository(
+        initialEvents = listOf(dentist),
+        initialTrash = listOf(TrashedEvent(id = 4, title = "Party", description = "", date = null, deleted = 1)),
+    )
+
+    /** The themes kept, in order. */
+    private val saved = mutableListOf<ThemeChoice>()
+
+    private fun shell(theme: ThemeChoice = ThemeChoice.SYSTEM) = ShellViewModel({ theme }, { saved += it }, notes, events)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun theTheme_isTheOneKept() {
+        assertEquals(ThemeChoice.DARK, shell(ThemeChoice.DARK).theme.value)
+        assertEquals(ThemeChoice.SYSTEM, shell().theme.value)
+    }
+
+    @Test
+    fun aThemeChosen_showsAtOnce_andIsKept() {
+        val shell = shell()
+        shell.choose(ThemeChoice.LIGHT)
+
+        assertEquals(ThemeChoice.LIGHT, shell.theme.value)
+        assertEquals(listOf(ThemeChoice.LIGHT), saved)
+    }
+
+    @Test
+    fun theMenusSwitch_picksTheThemeThatIsNotShowing() {
+        val shell = shell()
+        shell.switchTheme(isDark = false)
+        assertEquals(ThemeChoice.DARK, shell.theme.value)
+
+        shell.switchTheme(isDark = true)
+        assertEquals(ThemeChoice.LIGHT, shell.theme.value)
+        assertEquals(listOf(ThemeChoice.DARK, ThemeChoice.LIGHT), saved)
+    }
+
+    @Test
+    fun theTrash_countsTheDeletedNotesAndEvents_asTheyChange() = runTest(dispatcher) {
+        val shell = shell()
+        shell.trash.launchIn(backgroundScope)
+        advanceUntilIdle()
+        assertEquals(TrashCounts(notes = 2, events = 1), shell.trash.value)
+        assertEquals(3, shell.trash.value.total)
+
+        events.moveToTrash(dentist)
+        advanceUntilIdle()
+        assertEquals(TrashCounts(notes = 2, events = 2), shell.trash.value)
+    }
+
+    @Test
+    fun aKindThatCannotBeRead_countsNothing_andTheOtherStill() = runTest(dispatcher) {
+        notes.failObserve = true
+        val shell = shell()
+        shell.trash.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        assertEquals(TrashCounts(notes = 0, events = 1), shell.trash.value)
+    }
+}

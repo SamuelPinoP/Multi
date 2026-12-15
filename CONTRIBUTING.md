@@ -94,8 +94,8 @@ Debug builds connect to the AI Multi on the PC that runs the emulator,
 2. Add `allowedDevOrigins: ["10.0.2.2"]` to its `next.config.ts`, without
    committing it. Otherwise its pages open on the emulator without their
    scripts.
-3. Run `npm run dev`, then in Multi tap the cloud on the home screen and
-   Connect to AI Multi.
+3. Run `npm run dev`, then in Multi open the menu (☰), Settings, AI Multi,
+   and tap Connect to AI Multi.
 
 Logging in there ends on "This site can't be reached", because the development
 server sends the browser to `localhost`. The login worked: go back to Multi and

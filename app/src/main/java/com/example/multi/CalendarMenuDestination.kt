@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Flag
@@ -40,10 +41,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
-import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.LastCalendarPreferences
 
-/** Chooses a calendar, or a day to add an event on. */
+/** The Calendar tab's first screen (#758): chooses the events, a calendar, or a day to add an event on. */
 @Composable
 fun CalendarMenuDestination(navigator: Navigator) {
     val context = LocalContext.current
@@ -60,11 +60,10 @@ fun CalendarMenuDestination(navigator: Navigator) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu)
     }
-    MultiTheme(darkTheme = ThemePreferences.isDarkTheme(context)) {
+    SegmentPage(title = "Calendar", onBack = navigator::back) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .background(
                     Brush.verticalGradient(
                         listOf(
@@ -115,10 +114,28 @@ fun CalendarMenuScreen(createEventViewModel: CreateEventViewModel, drafts: Draft
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // The events list, which the medallion opened until the tabs (#758); Calendar's Agenda view in #761.
+        MenuCardButton(
+            label = "Events",
+            icon = Icons.AutoMirrored.Filled.List,
+            gradient = Brush.verticalGradient(
+                listOf(
+                    MaterialTheme.colorScheme.primaryContainer,
+                    MaterialTheme.colorScheme.tertiaryContainer
+                )
+            ),
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = RoundedCornerShape(topEnd = 32.dp, bottomStart = 32.dp),
+            onClick = { onOpen(Screen.Events()) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        )
+
         MenuCardButton(
             label = "Events in Calendar",
             icon = Icons.Default.Event,

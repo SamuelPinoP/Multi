@@ -1,7 +1,6 @@
 package com.example.multi
 
 import android.os.Bundle
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,10 +114,6 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
 
-    val backToNotes = (screen as? Screen.Note)?.backToNotes == true
-    fun goBack() = if (backToNotes) navigator.replaceWith(Screen.Notes) else navigator.back()
-    BackHandler(enabled = backToNotes) { goBack() }
-
     LeaveEffect {
         // What was said before leaving goes in when the editor is back.
         dictation.stop()
@@ -141,8 +136,9 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
         navigator.back()
     }
     LaunchedEffect(viewModel, navigator) {
+        // The note is gone, deleted on another phone: back to the list it was opened from.
         viewModel.gone.first { it }
-        navigator.startOver(Screen.Notes)
+        navigator.back()
     }
     LaunchedEffect(viewModel, navigator) {
         // The app reopens on a new note as well, once it's saved. That can be after the person left the app, so this
@@ -151,7 +147,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
     }
     SegmentPage(
         title = "Note",
-        onBack = { goBack() },
+        onBack = navigator::back,
         // The microphone; the rest is in the overflow menu.
         actions = { if (ready && canDictate) MicrophoneButton(dictation) },
         overflowItems = { onDismiss ->

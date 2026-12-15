@@ -1,0 +1,90 @@
+package com.example.multi
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.components.LinkRow
+import com.example.multi.ui.components.MultiCard
+import com.example.multi.ui.components.SectionHeader
+import com.example.multi.ui.components.SegmentedControl
+import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.ScrollsToTopOnReselect
+import com.example.multi.ui.navigation.ShellViewModel
+import com.example.multi.ui.theme.MultiTheme
+
+/**
+ * The menu's Settings (#758): the theme, which can also follow the phone; AI
+ * Multi, in a build that has its address; and which version of Multi this is.
+ */
+@Composable
+fun SettingsDestination(navigator: Navigator, shell: ShellViewModel) {
+    val context = LocalContext.current
+    val offersAccount = remember { ServiceLocator.provideAiMultiAccount(context) != null }
+    val theme by shell.theme.collectAsStateWithLifecycle()
+    val scrollState = rememberScrollState()
+    ScrollsToTopOnReselect(scrollState)
+    SegmentPage(title = "Settings", onBack = navigator::back) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)),
+        ) {
+            SectionHeader("Appearance")
+            MultiCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Theme",
+                        style = MultiTheme.typography.cardTitle,
+                        color = MultiTheme.colors.ink,
+                    )
+                    SegmentedControl(
+                        options = ThemeChoice.entries,
+                        selected = theme,
+                        onSelect = shell::choose,
+                        label = { it.label },
+                    )
+                }
+            }
+            if (offersAccount) {
+                SectionHeader("AI Multi", modifier = Modifier.padding(top = 8.dp))
+                MultiCard(contentPadding = PaddingValues(0.dp)) {
+                    LinkRow(
+                        icon = Icons.Outlined.Cloud,
+                        title = "AI Multi",
+                        detail = "Sign in, and sync with your account",
+                        onClick = { navigator.open(Screen.Account) },
+                    )
+                }
+            }
+            SectionHeader("About", modifier = Modifier.padding(top = 8.dp))
+            MultiCard {
+                Column {
+                    Text("Multi", style = MultiTheme.typography.cardTitle, color = MultiTheme.colors.ink)
+                    Text(
+                        text = "Version ${BuildConfig.VERSION_NAME}",
+                        style = MultiTheme.typography.secondary,
+                        color = MultiTheme.colors.muted,
+                    )
+                }
+            }
+        }
+    }
+}

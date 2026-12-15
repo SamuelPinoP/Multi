@@ -145,6 +145,26 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   runs, for now (#816).
 
 ### Changed
+* **Tabs at the bottom, a menu and a + instead of the medallion** (#758).
+  Multi opens on Home, with four tabs at the bottom: Home, Tasks, Calendar and
+  Notes. Each tab keeps its own screens and where its list was scrolled, and
+  tapping the tab in front goes back to its first screen, then to the top.
+  Back on a tab's first screen goes Home, and Back on Home leaves the app. The
+  + between the tabs opens New task over any screen and keeps what was typed
+  in it. ☰ opens the menu, with every section: the tabs, Projects, Weekly
+  Goals, Trash with the number of items in it, and Settings, and the light and
+  dark switch, which leaves the app bars. Multi opens again on the same tab
+  and screen, and the widget, the reminders and the recording's notification
+  open their screen in its own tab, where Back goes to the tab's first screen.
+  * Home greets the person and shows this week's events, goals and notes,
+    each opening its screen (#760 finishes it).
+  * The Calendar tab opens the calendar used last, as the medallion did. Its
+    first screen lists the calendars and the events list.
+  * Settings has the theme, which now follows the phone until the person
+    picks Light or Dark, the AI Multi page and the app's version.
+  * Trash opens the deleted notes and the deleted events, with how many each.
+  * The medallion, its quick actions, its images and `LegacyMultiTheme` are
+    gone.
 * **One activity instead of 15** (#739). `MainActivity` hosts every screen in a
   Compose Navigation graph (`androidx.navigation:navigation-compose` 2.7.7), and
   each `…Activity` is now a `…Destination` composable with typed arguments

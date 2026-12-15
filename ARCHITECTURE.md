@@ -51,8 +51,8 @@ open — stays local to the composable via `remember`.
 ### Navigation
 
 `MainActivity` is the app's only activity (#739). It hosts `MultiApp`
-(`ui/navigation/`), one Compose Navigation graph that starts on the home
-screen, with the screen to open on over it.
+(`ui/navigation/`): one Compose Navigation graph that starts on Home, inside
+the shell that every screen shares, with the tabs, the + and the menu (#758).
 
 * **`Screen`** names every screen with its typed arguments, such as
   `Screen.Note(id)`, and turns them into the route the graph uses. An argument
@@ -65,18 +65,40 @@ screen, with the screen to open on over it.
   goes in the ViewModel or `rememberSaveable`, an open dialog included.
 * **`Navigator`** is how a screen opens another or goes back. It only acts
   while its screen is the one in front, so a double tap opens one screen.
+* **Sections.** `Section` names the parts of the app: the four tabs (Home,
+  Tasks, Calendar and Notes), and Projects, Weekly Goals, Trash and Settings,
+  which the menu opens. Home is always at the bottom of the back stack; a
+  section's first screen sits right over it, and the screens opened from
+  there over that. `Sections` switches between them with the navigation
+  library's saved back stacks (`saveState` and `restoreState`), so each one
+  keeps its screens, what they show and where their lists were scrolled.
+  Tapping the section in front again closes its screens down to its first
+  one, and there scrolls its list to the top (`ScrollsToTopOnReselect`). Back
+  on a section's first screen goes Home, and Back on Home leaves the app.
+  Home keeps no screens of its own: what it opens goes in the section it
+  belongs to (`Screen.section()`). The section in front is kept apart from
+  the back stack, which the library doesn't let the app read.
+* **The shell** (`MultiApp`) holds what the sections share: the tab bar, the
+  menu, the snackbars, the theme (`ShellViewModel`), and the task sheet that
+  the + opens over any screen (`TaskSheetHost`). One `TasksViewModel` serves
+  the sheet and the Tasks tab, so the sheet keeps its text while the person
+  moves around. A screen learns from `LocalPageChrome` whether it is a
+  section's first screen, which shows ☰ and Multi's mark, or one opened over
+  it, which shows ←.
 * **`LeaveEffect`** runs when the person leaves a screen for another one or
   leaves the app. The editors save there.
 * **Links into the app:** the widget and the notifications open
   `linkIntent(context, screen)`, an intent to `MainActivity` with the screen in
-  its data (`multi://open/note/7`). With the app closed, the screen opens over
-  Home; with the app open, it opens over the screen in front, and Back goes
-  there. An event's or the daily reminder starts over from Home instead. Other
+  its data (`multi://open/note/7`). The screen opens in its own section, over
+  that section's first screen, so Back goes there and then Home, and the
+  other sections keep their screens. An event's or the daily reminder closes
+  every screen that was open first. Other
   apps can send `MainActivity` an intent too, so `linkedScreen()` accepts only
   the screens that the app itself links to, and `MainActivity` drops everything
   else before the navigation library reads it.
-* **The app reopens on the screen the person left** (#756).
-  `LastVisitedPreferences` keeps the route of the screen in front, and
+* **The app reopens on the screen the person left** (#756), in the same
+  section (#758). `LastVisitedPreferences` keeps the route of the screen in
+  front and its section, and
   `MainViewModel` chooses the first screen: the one a link asks for, or else
   the kept one. When that one has nothing to show any more, as a deleted note
   or a form for something new, its list opens instead, and a route that no
@@ -221,8 +243,8 @@ projects, and two ViewModels use it:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `TasksViewModel` | `TasksDestination`, which the home screen's Tasks button opens until the tabs (#758) | the list in its groups, the Project and Labels filters, the sheet that creates and edits a task with its project and labels, checking a task off or opening it again, moving it to the trash, and Undo; and, through `TaskOrganizer`, creating, renaming, recoloring and deleting labels and creating projects from the sheet's pickers |
-| `ProjectsViewModel` | `ProjectsDestination`, which the task list's folder button opens until the menu (#758) | the projects by status with their open tasks, and the sheet that creates, renames, recolors, completes and archives a project |
+| `TasksViewModel` | `TasksDestination`, the Tasks tab, and the task sheet that the + opens over any screen (#758) | the list in its groups, the Project and Labels filters, the sheet that creates and edits a task with its project and labels, checking a task off or opening it again, moving it to the trash, and Undo; and, through `TaskOrganizer`, creating, renaming, recoloring and deleting labels and creating projects from the sheet's pickers |
+| `ProjectsViewModel` | `ProjectsDestination`, which the menu opens (#758) | the projects by status with their open tasks, and the sheet that creates, renames, recolors, completes and archives a project |
 
 Labels and projects follow AI Multi's rules (#735). A `Label` has a name, a
 color from AI Multi's palette (`LabelColor`, stored as the hex value AI Multi
@@ -362,8 +384,7 @@ title and text were emptied stays, with its recording.
 Signing in to AI Multi (#740) uses its OAuth 2.1 server, so the app gets tokens
 and never sees the password. `AiMultiAccount` (`OAuthAiMultiAccount` in the
 app, `FakeAiMultiAccount` in tests) owns the connection, and `AccountViewModel`
-the page, `AccountDestination`, which the home screen's cloud button opens
-until the menu (#758).
+the page, `AccountDestination`, which Settings opens (#758).
 
 ```mermaid
 sequenceDiagram
@@ -694,18 +715,18 @@ box and keep the draft (`closed()`). When the app reopens on a screen (#756),
 the screen opens the box it had open once what the box edits has loaded, or
 forgets it if that is gone. The Events list and the calendars share the
 new-event form's box. A spoken request starts that form over with what was
-said, while the home screen's wheel, which says nothing, opens the draft. The
+said, while Add Event, which says nothing, opens the draft. The
 task and project sheets still keep their drafts only while the app runs
 (#816).
 
 ### Home screen
 
-`HomeDestination` gets `HomeViewModel`, which reads the Notes, Events and Weekly
-Goals repositories for the medallion: the number of notes, the events today and
-this week, Monday to Sunday (`summarizeEvents()`), and this week's goal days
-done (`summarizeGoals()`). The home screen's Notes button opens the last opened
-note (`lastOpenedNote()`), and `LastNoteWidget` opens it through
-`NotesRepository` as well.
+`HomeDestination` is the Home tab. It gets `HomeViewModel`, which reads the
+Notes, Events and Weekly Goals repositories for its cards: the number of notes,
+the events today and this week, Monday to Sunday (`summarizeEvents()`), and
+this week's goal days done (`summarizeGoals()`), with the greeting for the time
+of day. #760 gives Home the rest of its design. `LastNoteWidget` opens the last
+opened note through `NotesRepository`.
 
 ### IDs that sync: `uuid` and `updatedAt`
 
@@ -783,9 +804,9 @@ screens, receivers and the widget all go through a repository.
 | `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open |
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, and an edit put on top of what sync saved meanwhile |
-| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the medallion's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the last opened note |
+| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's counts and how they follow changes, events across week and year boundaries, goal days capped at each goal's frequency, the greeting for each time of day, and the line each card shows |
 | `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, a restored event's reminder, saving new events, a saved event dropping its form's draft and one not saved keeping it, an edit that keeps what sync changed meanwhile, error messages |
-| `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event forms and the goal dialog back from what their box keeps, what can't be read left empty, the date that weekdays make, an event's dialog as the event is saved, a spoken request filling in the new-event form and starting it over while the home screen's wheel opens its draft, and which item each box edits |
+| `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event forms and the goal dialog back from what their box keeps, what can't be read left empty, the date that weekdays make, an event's dialog as the event is saved, a spoken request filling in the new-event form and starting it over while Add Event opens its draft, and which item each box edits |
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write, and an edit put on top of what sync saved meanwhile |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
 | `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
@@ -808,10 +829,12 @@ screens, receivers and the widget all go through a repository.
 | `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
 | `VoiceCommandScreensTest` | Robolectric | which editor a spoken request opens, and what it starts with there |
 | `ScreenTest` | Robolectric | every screen has a destination, and its route gives back the same arguments, text with slashes, accents and question marks included; a kept route gives back its screen, and anything else gives none |
-| `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, starting over from Home, what the app reopens on once a new note is saved, and a link to the screen in front opens nothing more |
-| `MainViewModelTest` | Robolectric | the screen the app opens on: Home with nothing kept or an unknown route, the screen the person left, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; then the 30-day purge of every trash |
+| `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, what the app reopens on once a new note is saved, and a link to the screen in front opens nothing more |
+| `SectionsTest` | Robolectric | the app starting on Home, each tab and menu section keeping its own screens, tapping the section in front going to its first screen, Back going Home, a link opening in its own section, the Calendar tab opening the last calendar, the section each screen belongs to, and which screens are a section's first |
+| `ShellViewModelTest`, `ThemePreferencesTest` | Robolectric | the theme following the phone until the person picks one, the menu's switch, and the number of items in the trash |
+| `MainViewModelTest` | Robolectric | the screen and section the app opens on: Home with nothing kept or an unknown route, the screen the person left in the section it was in, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; then the 30-day purge of every trash |
 | `AppLinksTest` | Robolectric | each link leads back to its screen, two links are never the same pending intent, and only the screens the app links to are accepted |
-| `LastScreenPreferencesTest` | Robolectric | the last route is kept without what was typed, and forgotten when the app crashes, and the last calendar survives the update from the old activities |
+| `LastScreenPreferencesTest` | Robolectric | the last route and its section are kept without what was typed, and forgotten when the app crashes, and the last calendar survives the update from the old activities |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
 | `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; Android's error codes |
 | `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, and a name that isn't a recording's never reaching a file |
@@ -830,8 +853,8 @@ screens, receivers and the widget all go through a repository.
 | `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |
 | `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look |
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
-| `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on the home screen without crashing |
-| `NavigationTest` | instrumented, on an Android 15 emulator in CI | the app reopening on the screen it was left on, a note that is deleted or was just typed included, also from Recents, and Back going Home and then out; what the widget, the notifications and the home screen's quick actions open, and where Back goes from there; a screen still being as it was after a link opened another one over it; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |
+| `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
+| `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, the Trash's two lists, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the new-event form filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its form open; Cancel and Create leaving the next form empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |

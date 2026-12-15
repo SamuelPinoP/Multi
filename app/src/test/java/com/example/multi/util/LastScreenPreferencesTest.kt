@@ -3,6 +3,7 @@ package com.example.multi.util
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.Section
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -51,11 +52,23 @@ class LastScreenPreferencesTest {
     fun theLastScreen_isKeptAsItsRoute_withoutWhatANewItemStartedWith() {
         assertNull(LastVisitedPreferences.getLastRoute(context))
 
-        LastVisitedPreferences.setLastVisited(context, Screen.Note(5, backToNotes = true))
+        LastVisitedPreferences.setLastVisited(context, Screen.Note(5), Section.NOTES)
         assertEquals("note/5", LastVisitedPreferences.getLastRoute(context))
 
-        LastVisitedPreferences.setLastVisited(context, Screen.NewNote("Private", "words"))
+        LastVisitedPreferences.setLastVisited(context, Screen.NewNote("Private", "words"), Section.NOTES)
         assertEquals("new-note", LastVisitedPreferences.getLastRoute(context))
+    }
+
+    @Test
+    fun theLastScreensSection_isKept_andForgotten() {
+        assertNull(LastVisitedPreferences.getLastSection(context))
+
+        LastVisitedPreferences.setLastVisited(context, Screen.Note(5), Section.CALENDAR)
+        assertEquals(Section.CALENDAR, LastVisitedPreferences.getLastSection(context))
+
+        LastVisitedPreferences.forget(context)
+        assertNull(LastVisitedPreferences.getLastRoute(context))
+        assertNull(LastVisitedPreferences.getLastSection(context))
     }
 
     /** Or a screen that can't open would crash the app at every start. */
@@ -67,7 +80,7 @@ class LastScreenPreferencesTest {
         val handler = Thread.getDefaultUncaughtExceptionHandler()
         LastVisitedPreferences.forgetOnCrash(context) // The activity starts more than once.
         assertSame(handler, Thread.getDefaultUncaughtExceptionHandler())
-        LastVisitedPreferences.setLastVisited(context, Screen.Notes)
+        LastVisitedPreferences.setLastVisited(context, Screen.Notes, Section.NOTES)
 
         val crash = IllegalStateException("boom")
         Thread.getDefaultUncaughtExceptionHandler()?.uncaughtException(Thread.currentThread(), crash)

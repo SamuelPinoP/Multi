@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
@@ -70,6 +71,7 @@ import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.notes.NotesViewModel
 import com.example.multi.ui.theme.MultiTheme
@@ -93,6 +95,8 @@ fun NotesDestination(navigator: Navigator) {
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val notes = uiState.notes
+    val listState = rememberLazyListState()
+    ScrollsToTopOnReselect(listState)
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     val selectedIds = rememberSaveable(
         saver = listSaver<SnapshotStateList<Long>, Long>(save = { it.toList() }, restore = { it.toMutableStateList() }),
@@ -167,6 +171,7 @@ fun NotesDestination(navigator: Navigator) {
                 )
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = spacing.gutter,

@@ -3,25 +3,37 @@ package com.example.multi.util
 import android.content.Context
 import androidx.core.content.edit
 import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.Section
 
-/** Keeps the route of the last screen the person was on, for the app to reopen on (#756). */
+/** Keeps the route of the last screen the person was on, and its tab or section, for the app to reopen on (#756, #758). */
 object LastVisitedPreferences {
     private const val PREFS_NAME = "last_visited_screen"
     private const val KEY_LAST_ROUTE = "last_route"
+    private const val KEY_LAST_SECTION = "last_section"
 
     private fun preferences(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    /** Saves [screen]'s route, without what a new item there started with. */
-    fun setLastVisited(context: Context, screen: Screen) {
-        preferences(context).edit { putString(KEY_LAST_ROUTE, screen.route.substringBefore('?')) }
+    /** Saves [screen]'s route, without what a new item there started with, and the [section] it is in. */
+    fun setLastVisited(context: Context, screen: Screen, section: Section) {
+        preferences(context).edit {
+            putString(KEY_LAST_ROUTE, screen.route.substringBefore('?'))
+            putString(KEY_LAST_SECTION, section.name)
+        }
     }
 
     /** The last screen's route, or null before any was saved. */
     fun getLastRoute(context: Context): String? = preferences(context).getString(KEY_LAST_ROUTE, null)
 
+    /** The last screen's section, or null when none was saved with it, as before the tabs. */
+    fun getLastSection(context: Context): Section? =
+        preferences(context).getString(KEY_LAST_SECTION, null)?.let { name -> Section.entries.firstOrNull { it.name == name } }
+
     /** Forgets the last screen, so the app opens on the home screen next time. */
     fun forget(context: Context) {
-        preferences(context).edit(commit = true) { remove(KEY_LAST_ROUTE) }
+        preferences(context).edit(commit = true) {
+            remove(KEY_LAST_ROUTE)
+            remove(KEY_LAST_SECTION)
+        }
     }
 
     /**

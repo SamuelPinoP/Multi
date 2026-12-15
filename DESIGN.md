@@ -35,7 +35,7 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 | **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is Multi's mark, an "M" on a 26 dp teal square, followed by "Multi". Search sits on the right ([#765](https://github.com/SamuelPinoP/Multi/issues/765)). A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
 | **Tabs** | Home, Tasks, +, Calendar and Notes, at the bottom of every screen. Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
-| **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects joins it, and the AI page in Phase 2; until the menu is built, the folder button in the task list's top bar opens Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)). The light and dark switch in every app bar today moves to the menu's header, next to ×. On a page from the menu, no tab is lit. |
+| **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)) comes before Weekly Goals, and the AI page joins it in Phase 2. The light and dark switch is in its header, next to ×. On a page from the menu, no tab is lit. |
 | **The AI bar** | One line above the tabs on every screen except the AI page ([#759](https://github.com/SamuelPinoP/Multi/issues/759)). Its states are below. |
 | **Sheets and pages** | Tasks, events and goals open in a sheet over the page they came from. A note opens as its own page, because notes are long. |
 | **The AI page** | Phase 2 ([#766](https://github.com/SamuelPinoP/Multi/issues/766)): the chat with AI Multi's assistant. It opens from the menu, and from "Open on the AI page" in the bar's ⋯ menu. The page has its own box above the tabs, so the AI bar hides there. Its header holds the chat history, the chat's title, New chat and ⋯, as on AI Multi. |
@@ -212,22 +212,22 @@ Each of today's screens, and the piece of #754 that moves it.
 
 | Today | In the new design | Piece |
 |---|---|---|
-| `HomeDestination`: the medallion home and its quick actions | The Home tab. The quick actions become the + and the AI bar. | #758, #760 |
-| `TasksDestination`, opened by the home screen's Tasks button | The Tasks tab. The + and the AI bar open New task. | #758 |
-| `ProjectsDestination`, opened by the task list's folder button | Projects, in the menu | #758 |
-| `AccountDestination`, opened by the home screen's cloud button | Settings › AI Multi, in the menu | #758 |
+| `HomeDestination`, the Home tab since #758: a greeting and cards for the events, goals and notes | Home as the screen sheets draw it, with the AI bar | #759, #760 |
+| `TasksDestination`, the Tasks tab since #758, where the + opens New task | The AI bar opens New task too. | #759 |
+| `ProjectsDestination` | Projects, in the menu | Done in #758 |
+| `AccountDestination` | Settings › AI Multi, in the menu | Done in #758 |
 | `NotesDestination` | The Notes tab. The widget's list button opens it. | #762 |
 | `NoteEditorDestination` | The note editor, a page over the Notes tab. The widget's note opens it. | #762 |
 | `AudioNoteDestination`, opened by the notes list's microphone button | Audio note, a page over the Notes tab | #762 |
-| `NoteTrashDestination` (deleted notes) | Trash, in the menu | #764 |
-| `EventTrashDestination` (deleted events) | Trash, in the menu | #764 |
+| `NoteTrashDestination` (deleted notes), opened from Trash in the menu since #758 | Trash, in the menu | #764 |
+| `EventTrashDestination` (deleted events), opened from Trash in the menu since #758 | Trash, in the menu | #764 |
 | `EventsDestination` | The Calendar tab's Agenda view. An event's reminder opens it on that day. | #761 |
 | `CreateEventDialog` | The event sheet, from Calendar's "+ Event" or from an event | #761 |
-| `CalendarMenuDestination` (choosing a calendar) | Calendar's three views: Agenda, Month and Goals. The tab remembers the last view, as the medallion remembered the last calendar. | #761 |
+| `CalendarMenuDestination` (choosing a calendar), the Calendar tab's first screen since #758 | Calendar's three views: Agenda, Month and Goals. The tab remembers the last view, as it remembers the last calendar today. | #761 |
 | `KizCalendarDestination` (the events month) | Calendar's Month view | #761 |
 | `WeeklyGoalsCalendarDestination` | Calendar's Goals view | #761 |
 | `CalendarDestination` | Removed. Nothing opens it today. | #761 |
-| `WeeklyGoalsDestination` | Weekly Goals, in the menu, with this week's goals also on Home. Its reminders open it. | #763 |
+| `WeeklyGoalsDestination`, in the menu since #758 | Weekly Goals, in the menu, with this week's goals also on Home. Its reminders open it. | #763 |
 | `RecordDestination` (past weeks) | Weekly Goals › Past weeks, a page | #763 |
 
 ## Accessibility
@@ -310,4 +310,3 @@ Each of today's screens, and the piece of #754 that moves it.
 | `app/src/main/assets/licenses/Geist-OFL.txt` | Their SIL Open Font License, which ships in the app |
 | `app/src/test/java/com/example/multi/ui/theme/DesignTokensTest.kt` | Checks the code's colors against this file |
 | `app/src/main/java/com/example/multi/ui/components/` | The shared components, such as `MultiCard`, `Pill`, `SectionHeader` and `EmptyState` |
-| `app/src/main/java/com/example/multi/ui/theme/LegacyTheme.kt` | The medallion's own theme, until #758 removes the medallion |

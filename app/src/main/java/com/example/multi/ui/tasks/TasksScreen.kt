@@ -21,10 +21,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
@@ -32,23 +33,16 @@ import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,8 +77,6 @@ import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.SegmentedControl
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
-import com.example.multi.ui.voice.Dictation
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /** Where a task row's text starts: past the check ring's 48 dp target. Dividers start here too. */
@@ -96,54 +88,24 @@ private enum class FilterDialog { PROJECTS, LABELS }
 /**
  * The task list: a summary, All, Active and Done, the Project and Labels
  * filters, the open tasks in their groups, and the done ones folded at the
- * bottom; the New task button; the sheet of the task being written, with the
- * microphone when there is [dictation]; and the snackbar that offers Undo.
+ * bottom. A task tapped opens in the task sheet, which the app's shell shows
+ * over every screen ([TaskSheetHost]), as it does New task from the + (#758).
  */
 @Composable
 fun TasksScreen(
     state: TasksUiState,
-    organizer: TaskOrganizer,
     onNewTask: () -> Unit,
     onOpenTask: (Task) -> Unit,
     onToggleDone: (Task) -> Unit,
     onProjectFilter: (Set<String?>) -> Unit,
     onLabelFilter: (Set<String>) -> Unit,
     onClearFilters: () -> Unit,
-    onDraftChange: (TaskDraft) -> Unit,
-    onSave: () -> Unit,
-    onDiscard: () -> Unit,
-    onCloseEditor: () -> Unit,
-    onMoveToTrash: () -> Unit,
-    onUndo: (TasksMessage) -> Unit,
-    onMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
-    dictation: Dictation? = null,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     var filter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
     var filterDialog by rememberSaveable { mutableStateOf<FilterDialog?>(null) }
     var doneExpanded by rememberSaveable { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-
-    state.message?.let { message ->
-        LaunchedEffect(message) {
-            onMessageShown()
-            // Shown apart from this effect, so the next message doesn't cut its Undo short.
-            scope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                val result = when (message) {
-                    is TasksMessage.Completed ->
-                        snackbarHostState.showSnackbar("Task done", "Undo", duration = SnackbarDuration.Short)
-                    is TasksMessage.MovedToTrash ->
-                        snackbarHostState.showSnackbar("Task moved to the trash", "Undo", duration = SnackbarDuration.Long)
-                    is TasksMessage.DraftDiscarded ->
-                        snackbarHostState.showSnackbar("Draft discarded", "Undo", duration = SnackbarDuration.Short)
-                    is TasksMessage.Error -> snackbarHostState.showSnackbar(message.text)
-                }
-                if (result == SnackbarResult.ActionPerformed) onUndo(message)
-            }
-        }
-    }
 
     Box(modifier.fillMaxSize()) {
         if (state.isEmpty) {
@@ -158,6 +120,7 @@ fun TasksScreen(
         } else if (!state.isLoading) {
             TaskList(
                 state = state,
+                listState = listState,
                 filter = filter,
                 onFilter = { filter = it },
                 onOpenFilter = { filterDialog = it },
@@ -167,27 +130,6 @@ fun TasksScreen(
                 onOpenTask = onOpenTask,
                 onToggleDone = onToggleDone,
             )
-        }
-
-        Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(16.dp),
-        ) {
-            SnackbarHost(snackbarHostState)
-            if (!state.isEmpty && !state.isLoading) {
-                ExtendedFloatingActionButton(
-                    onClick = onNewTask,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("New task") },
-                    shape = MaterialTheme.shapes.small,
-                    containerColor = MultiTheme.colors.accent,
-                    contentColor = MultiTheme.colors.accentInk,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
         }
     }
 
@@ -207,28 +149,13 @@ fun TasksScreen(
         )
         null -> Unit
     }
-
-    state.editor?.let { draft ->
-        TaskEditorSheet(
-            draft = draft,
-            today = state.today,
-            labels = state.labels,
-            projects = state.projects,
-            organizer = organizer,
-            onChange = onDraftChange,
-            onSave = onSave,
-            onDiscard = onDiscard,
-            onClose = onCloseEditor,
-            onMoveToTrash = onMoveToTrash,
-            dictation = dictation,
-        )
-    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TaskList(
     state: TasksUiState,
+    listState: LazyListState,
     filter: TaskFilter,
     onFilter: (TaskFilter) -> Unit,
     onOpenFilter: (FilterDialog) -> Unit,
@@ -241,9 +168,9 @@ private fun TaskList(
     val colors = MultiTheme.colors
     val sections = state.sections.filteredBy(filter)
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        // Ends with room for the New task button, so it never covers the last row.
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = MultiTheme.spacing.fabClearance),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = MultiTheme.spacing.xl),
     ) {
         item(key = "summary") {
             Text(
@@ -632,19 +559,8 @@ private fun TasksScreenPreview() {
                 sections = taskSections(tasks, today), today = today, isLoading = false, tasks = tasks,
                 labels = labels, projects = listOf(home),
             ),
-            organizer = PreviewOrganizer,
             onNewTask = {}, onOpenTask = {}, onToggleDone = {}, onProjectFilter = {}, onLabelFilter = {},
-            onClearFilters = {}, onDraftChange = {}, onSave = {}, onDiscard = {}, onCloseEditor = {},
-            onMoveToTrash = {}, onUndo = {}, onMessageShown = {},
+            onClearFilters = {},
         )
     }
-}
-
-/** Does nothing, for previews. */
-private object PreviewOrganizer : TaskOrganizer {
-    override suspend fun createLabel(name: String, projectUuid: String?) = Result.success(Label("new", name, LabelColor.TEAL.value, projectUuid))
-    override suspend fun renameLabel(uuid: String, name: String) = Result.success(Unit)
-    override fun recolorLabel(uuid: String, color: LabelColor) = Unit
-    override fun deleteLabel(uuid: String) = Unit
-    override suspend fun createProject(name: String) = Result.success(Project("new", name, LabelColor.TEAL.value))
 }
