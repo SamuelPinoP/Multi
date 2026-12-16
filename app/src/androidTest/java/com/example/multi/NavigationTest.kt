@@ -180,9 +180,13 @@ class NavigationTest {
     /** One of the tabs at the bottom. */
     private fun tab(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
-    /** Closes the keyboard, as Back does while it's up. The editors open with it. */
+    /**
+     * Closes the keyboard, as Back does while it's up. The editors open with it, but it comes a moment after them, so
+     * this waits for it first: closed before it was up, it came up a moment later and took the tabs away under the
+     * tap that followed, which was lost (once on CI's emulator, #760).
+     */
     private fun closeKeyboard() {
-        composeRule.waitForIdle()
+        composeRule.waitForTheKeyboard()
         val window = activityInFront().window
         instrumentation.runOnMainSync { WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime()) }
     }

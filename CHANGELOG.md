@@ -6,6 +6,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Home shows today at a glance** (#760). The day, a greeting and what is
+  due; Due today, Overdue and Done this week, with a bar for each day, each
+  opening the tasks it counts; a quick add line that reads a day in what is
+  typed, as "Call the bank tomorrow", and keeps its text until the task is
+  added; Focus, the overdue tasks and those due today, to check off in place;
+  and this week's goals. A new person is welcomed instead. The next event and
+  the one after it come with events' start times (#826).
 * **The AI bar on every screen** (#759). It sits above the tabs and adds a
   task from anywhere, or an event or a note when the sentence says so,
   understood on the phone. Send shows what it will make, with Edit and Save,

@@ -64,7 +64,9 @@ which makes the database and the files late, so a test that doesn't wait for
 them fails every time, and once without it. CI runs them the same way on the
 pull request and then five times more, so a test that fails only now and then
 fails there, before it reaches `master`. Repeating them is CI's job, as in
-larger projects: on a PC it took about 45 minutes of one session (#814).
+larger projects: on a PC it took about 45 minutes of one session (#814). For a
+large class such as `NavigationTest`, CI's emulator job can then take over an
+hour; it may take two (#760).
 
 ```bash
 ./gradlew connectedDebugAndroidTest \

@@ -7,6 +7,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.ui.tasks.TaskDraft
+import com.example.multi.ui.tasks.TaskStat
 import com.example.multi.ui.voice.EventPrefill
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -83,6 +84,11 @@ class ScreenTest {
             assertOpens(Screen.Tasks(TaskDraft(title = words, description = words, dueDate = date, dateNote = words)))
             assertOpens(Screen.Events(newEvent = EventPrefill(words, words, date, LocalTime.of(17, 30), words)))
         }
+    }
+
+    @Test
+    fun theTasksANumberOnHomeCounts_openInTheirOwnList() {
+        TaskStat.entries.forEach { assertOpens(Screen.Tasks(stat = it)) }
     }
 
     @Test

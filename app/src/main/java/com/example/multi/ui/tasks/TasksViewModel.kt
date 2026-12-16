@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** A task as its sheet holds it while it's written, before it's saved. */
 data class TaskDraft(
@@ -121,6 +122,8 @@ data class TasksUiState(
     val projects: List<Project> = emptyList(),
     /** What the Project and Labels filters show, without the projects and labels that are gone. */
     val filter: TaskListFilter = TaskListFilter(),
+    /** The phone's time zone, which says the day a task was done on. */
+    val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     val labelsByUuid: Map<String, Label> = labels.associateBy { it.uuid }
     val projectsByUuid: Map<String, Project> = projects.associateBy { it.uuid }
@@ -198,11 +201,12 @@ class TasksViewModel(
                 labels = library.labels,
                 projects = library.projects,
                 filter = shown,
+                zone = clock.zone,
             )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = TasksUiState(today = LocalDate.now(clock)),
+            initialValue = TasksUiState(today = LocalDate.now(clock), zone = clock.zone),
         )
 
     /** Shows only the tasks in any of [projects], where null is "No project"; none shows them all. */

@@ -7,6 +7,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.example.multi.ui.tasks.TaskDraft
+import com.example.multi.ui.tasks.TaskStat
 import com.example.multi.ui.voice.EventPrefill
 import java.time.LocalDate
 import java.time.LocalTime
@@ -57,9 +58,10 @@ sealed interface Screen {
     /**
      * The task list. A [newTask], such as one understood from a spoken request,
      * opens in the task sheet over the screen in front instead (#758), with its
-     * title, description, due date and date note.
+     * title, description, due date and date note. A [stat] lists only the
+     * tasks that number on Home counts (#760).
      */
-    data class Tasks(val newTask: TaskDraft? = null) : Screen {
+    data class Tasks(val newTask: TaskDraft? = null, val stat: TaskStat? = null) : Screen {
         override val route = filled(
             "tasks",
             CREATE to true.takeIf { newTask != null },
@@ -67,6 +69,7 @@ sealed interface Screen {
             DESCRIPTION to newTask?.description,
             DATE to newTask?.dueDate,
             DATE_NOTE to newTask?.dateNote,
+            STAT to stat?.name,
         )
     }
 
@@ -144,6 +147,7 @@ private const val DESCRIPTION = "description"
 private const val DATE = "date"
 private const val TIME = "time"
 private const val DATE_NOTE = "dateNote"
+private const val STAT = "stat"
 
 /** [path] with the [arguments] that have a value. */
 private fun filled(path: String, vararg arguments: Pair<String, Any?>): String {
@@ -218,7 +222,7 @@ internal object ScreenTypes {
     }
     val trashedNote = ScreenType("trashed-note/{$NOTE_ID}", listOf(id(NOTE_ID))) { Screen.TrashedNote(it.getLong(NOTE_ID)) }
     val audioNote = ScreenType("audio-note") { Screen.AudioNote }
-    val tasks = ScreenType("tasks", listOf(flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE), text(DATE_NOTE))) {
+    val tasks = ScreenType("tasks", listOf(flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE), text(DATE_NOTE), text(STAT))) {
         Screen.Tasks(
             newTask = if (!it.getBoolean(CREATE)) {
                 null
@@ -230,6 +234,7 @@ internal object ScreenTypes {
                     dateNote = it.getString(DATE_NOTE),
                 )
             },
+            stat = TaskStat.entries.firstOrNull { stat -> stat.name == it.getString(STAT) },
         )
     }
     val projects = ScreenType("projects") { Screen.Projects }

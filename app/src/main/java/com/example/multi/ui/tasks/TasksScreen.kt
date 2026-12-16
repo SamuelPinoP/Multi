@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
@@ -85,7 +86,7 @@ import com.example.multi.ui.theme.MultiTheme
 import java.time.LocalDate
 
 /** Where a task row's text starts: past the check ring's 48 dp target. Dividers start here too. */
-private val TextStart = 50.dp
+internal val TaskRowTextStart = 50.dp
 
 /** Which of the list's filter dialogs is open. */
 private enum class FilterDialog { PROJECTS, LABELS }
@@ -95,6 +96,9 @@ private enum class FilterDialog { PROJECTS, LABELS }
  * filters, the open tasks in their groups, and the done ones folded at the
  * bottom. A task tapped opens in the task sheet, which the app's shell shows
  * over every screen ([TaskSheetHost]), as it does New task from the + (#758).
+ *
+ * With a [stat], it lists only the tasks that number on Home counts (#760),
+ * all of them, whatever the filters show, so the list matches the number.
  */
 @Composable
 fun TasksScreen(
@@ -107,6 +111,7 @@ fun TasksScreen(
     onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    stat: TaskStat? = null,
 ) {
     var filter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
     var filterDialog by rememberSaveable { mutableStateOf<FilterDialog?>(null) }
@@ -126,6 +131,7 @@ fun TasksScreen(
             TaskList(
                 state = state,
                 listState = listState,
+                stat = stat,
                 filter = filter,
                 onFilter = { filter = it },
                 onOpenFilter = { filterDialog = it },
@@ -161,6 +167,7 @@ fun TasksScreen(
 private fun TaskList(
     state: TasksUiState,
     listState: LazyListState,
+    stat: TaskStat?,
     filter: TaskFilter,
     onFilter: (TaskFilter) -> Unit,
     onOpenFilter: (FilterDialog) -> Unit,
@@ -171,58 +178,18 @@ private fun TaskList(
     onToggleDone: (Task) -> Unit,
 ) {
     val colors = MultiTheme.colors
-    val sections = state.sections.filteredBy(filter)
+    val sections = if (stat == null) state.sections.filteredBy(filter) else statSections(state.tasks, state.today, state.zone, stat)
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = MultiTheme.spacing.xl),
     ) {
-        item(key = "summary") {
-            Text(
-                text = summary(state.openCount, state.overdueCount),
-                style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                color = colors.muted,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-        }
-        item(key = "filter") {
-            SegmentedControl(
-                options = TaskFilter.entries,
-                selected = filter,
-                onSelect = onFilter,
-                label = { it.label },
-                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
-            )
-        }
-        val byProject = state.projects.isNotEmpty() || state.filter.projects.isNotEmpty()
-        val byLabel = state.labels.isNotEmpty() || state.filter.labels.isNotEmpty()
-        if (byProject || byLabel) {
-            item(key = "filters") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (byProject) {
-                        FilterButton(
-                            icon = Icons.Outlined.Folder,
-                            text = projectFilterText(state.filter.projects, state.projectsByUuid),
-                            description = "Filter by project",
-                            active = state.filter.projects.isNotEmpty(),
-                            onClick = { onOpenFilter(FilterDialog.PROJECTS) },
-                        )
-                    }
-                    if (byLabel) {
-                        FilterButton(
-                            icon = Icons.Outlined.Sell,
-                            text = labelFilterText(state.filter.labels),
-                            description = "Filter by label",
-                            active = state.filter.labels.isNotEmpty(),
-                            onClick = { onOpenFilter(FilterDialog.LABELS) },
-                        )
-                    }
-                }
-            }
-        }
+        if (stat == null) listTop(state, filter, onFilter, onOpenFilter)
         if (sections.isEmpty()) {
             item(key = "empty") {
-                if (state.sections.isEmpty() && state.filter.isActive) {
+                if (stat != null) {
+                    EmptyState(icon = Icons.Outlined.TaskAlt, title = stat.emptyTitle, subtitle = stat.emptySubtitle)
+                } else if (state.sections.isEmpty() && state.filter.isActive) {
                     EmptyState(
                         icon = Icons.Outlined.FilterAltOff,
                         title = "No tasks match",
@@ -247,7 +214,7 @@ private fun TaskList(
             }
         }
         sections.forEach { section ->
-            val foldable = section.kind == TaskSectionKind.DONE && filter == TaskFilter.ALL
+            val foldable = stat == null && section.kind == TaskSectionKind.DONE && filter == TaskFilter.ALL
             item(key = "header-${section.kind}") {
                 TaskSectionHeader(
                     section = section,
@@ -267,7 +234,7 @@ private fun TaskList(
                     ) {
                         Column {
                             section.tasks.forEachIndexed { index, task ->
-                                if (index > 0) HorizontalDivider(color = colors.line, modifier = Modifier.padding(start = TextStart))
+                                if (index > 0) HorizontalDivider(color = colors.line, modifier = Modifier.padding(start = TaskRowTextStart))
                                 TaskRow(
                                     task = task,
                                     today = state.today,
@@ -284,6 +251,73 @@ private fun TaskList(
         }
     }
 }
+
+/** The list's top: its summary, All, Active and Done, and the Project and Labels filters. */
+private fun LazyListScope.listTop(
+    state: TasksUiState,
+    filter: TaskFilter,
+    onFilter: (TaskFilter) -> Unit,
+    onOpenFilter: (FilterDialog) -> Unit,
+) {
+    item(key = "summary") {
+        Text(
+            text = summary(state.openCount, state.overdueCount),
+            style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+            color = MultiTheme.colors.muted,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+    item(key = "filter") {
+        SegmentedControl(
+            options = TaskFilter.entries,
+            selected = filter,
+            onSelect = onFilter,
+            label = { it.label },
+            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+        )
+    }
+    val byProject = state.projects.isNotEmpty() || state.filter.projects.isNotEmpty()
+    val byLabel = state.labels.isNotEmpty() || state.filter.labels.isNotEmpty()
+    if (byProject || byLabel) {
+        item(key = "filters") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (byProject) {
+                    FilterButton(
+                        icon = Icons.Outlined.Folder,
+                        text = projectFilterText(state.filter.projects, state.projectsByUuid),
+                        description = "Filter by project",
+                        active = state.filter.projects.isNotEmpty(),
+                        onClick = { onOpenFilter(FilterDialog.PROJECTS) },
+                    )
+                }
+                if (byLabel) {
+                    FilterButton(
+                        icon = Icons.Outlined.Sell,
+                        text = labelFilterText(state.filter.labels),
+                        description = "Filter by label",
+                        active = state.filter.labels.isNotEmpty(),
+                        onClick = { onOpenFilter(FilterDialog.LABELS) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** What a number's list says when it has no task. */
+private val TaskStat.emptyTitle: String
+    get() = when (this) {
+        TaskStat.DUE_TODAY -> "Nothing due today"
+        TaskStat.OVERDUE -> "Nothing overdue"
+        TaskStat.DONE_THIS_WEEK -> "Nothing done this week"
+    }
+
+private val TaskStat.emptySubtitle: String
+    get() = when (this) {
+        TaskStat.DUE_TODAY -> "Tasks due today show here."
+        TaskStat.OVERDUE -> "Tasks past their due date show here."
+        TaskStat.DONE_THIS_WEEK -> "Tasks you check off from Sunday on show here."
+    }
 
 /**
  * One of the list's filters, as AI Multi's Filter buttons look: `line` and

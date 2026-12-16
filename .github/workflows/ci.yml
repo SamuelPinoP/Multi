@@ -137,7 +137,11 @@ jobs:
   emulator:
     name: Emulator tests (Android 15)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The test classes that a pull request changes run six times more before
+    # all of them run (see the script below). For NavigationTest, the largest,
+    # those six runs took over 40 minutes on a slow runner, so a limit of 45
+    # minutes stopped the job before it was done (#760).
+    timeout-minutes: 120
     steps:
       # With the base branch, so the script below sees which tests changed.
       - uses: actions/checkout@v7

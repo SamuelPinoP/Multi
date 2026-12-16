@@ -6,7 +6,10 @@ import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.startOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -59,6 +62,32 @@ fun taskSections(tasks: List<Task>, today: LocalDate): List<TaskSection> {
         if (done.isNotEmpty()) add(TaskSection(TaskSectionKind.DONE, done.sortedWith(DONE_ORDER)))
     }
 }
+
+/**
+ * A number Home shows about the tasks (#760), and the list a tap on it opens:
+ * the open tasks due today, the open ones overdue, and those done this week,
+ * which runs from Sunday to Saturday, as Weekly Goals' does.
+ */
+enum class TaskStat(val title: String) {
+    DUE_TODAY("Due today"),
+    OVERDUE("Overdue"),
+    DONE_THIS_WEEK("Done this week");
+
+    /** Whether this number counts [task] on [today], in the phone's time zone [zone]. */
+    fun counts(task: Task, today: LocalDate, zone: ZoneId): Boolean = when (this) {
+        DUE_TODAY -> !task.isDone && task.dueDate == today
+        OVERDUE -> !task.isDone && task.dueDate?.isBefore(today) == true
+        DONE_THIS_WEEK -> task.isDone && task.completedOn(zone)?.let { startOfWeek(it) == startOfWeek(today) } == true
+    }
+}
+
+/** The day [Task.completedAt] falls on in [zone], or null when it isn't known. */
+fun Task.completedOn(zone: ZoneId): LocalDate? =
+    completedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+
+/** The tasks [stat] counts on [today], in the list's groups and order. */
+fun statSections(tasks: List<Task>, today: LocalDate, zone: ZoneId, stat: TaskStat): List<TaskSection> =
+    taskSections(tasks.filter { stat.counts(it, today, zone) }, today)
 
 /** The segmented control above the list: every task, the open ones, or the done ones. */
 enum class TaskFilter(val label: String) {

@@ -212,7 +212,7 @@ Each of today's screens, and the piece of #754 that moves it.
 
 | Today | In the new design | Piece |
 |---|---|---|
-| `HomeDestination`, the Home tab since #758: a greeting and cards for the events, goals and notes | Home as the screen sheets draw it, with the AI bar | #760; the AI bar done in #759 |
+| `HomeDestination`, the Home tab since #758 | Home as the screen sheets draw it, with the AI bar | Done in #760, but for the next event and the one after it, which wait on events' start times ([#769](https://github.com/SamuelPinoP/Multi/issues/769)); the AI bar done in #759 |
 | `TasksDestination`, the Tasks tab since #758, where the + opens New task | The AI bar opens New task too. | Done in #759 |
 | `ProjectsDestination` | Projects, in the menu | Done in #758 |
 | `AccountDestination` | Settings › AI Multi, in the menu | Done in #758 |
@@ -274,6 +274,9 @@ Each of today's screens, and the piece of #754 that moves it.
 | The bar's ⋯ and ⌄ | "More options", "Close" |
 | ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
 | A task row | Its title, due date, priority and whether it's done, as [#734](https://github.com/SamuelPinoP/Multi/issues/734) asks, then its project and labels: "in Home, labels Bills and Urgent". The check ring says "Mark done". |
+| Home's numbers | Each is a button with its number: "Due today: 3", "Overdue: 1", and Done this week with each day so far: "Done this week: 6. Sunday 2, Monday 4". |
+| Home's quick add line | "Quick add a task", so it isn't taken for the AI bar. Its buttons say what they hold: "Due date for the new task: none" and "Priority for the new task: No priority". |
+| A goal on Home | Its name and the days done: "Run 3× a week, 1 of 3 days done this week", as a button that opens Weekly Goals |
 | A filter button | What it filters and what it shows, such as "Filter by label: Labels: 2" |
 | A color swatch | The color's name, such as "Teal", as a radio button |
 | A calendar day | For example, "Monday, December 7, 2 events, 1 task, selected" |
