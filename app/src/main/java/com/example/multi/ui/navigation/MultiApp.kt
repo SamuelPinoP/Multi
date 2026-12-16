@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -34,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +72,12 @@ import com.example.multi.TrashDestination
 import com.example.multi.WeeklyGoalsCalendarDestination
 import com.example.multi.WeeklyGoalsDestination
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.aibar.AiBarDock
+import com.example.multi.ui.aibar.AiBarPlace
+import com.example.multi.ui.aibar.AiBarSheetHost
+import com.example.multi.ui.aibar.AiBarViewModel
+import com.example.multi.ui.aibar.LocalAiBarSpace
+import com.example.multi.ui.aibar.space
 import com.example.multi.ui.tasks.TaskSheetHost
 import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.ui.theme.MultiMotion
@@ -88,6 +96,8 @@ import kotlinx.coroutines.launch
  * Home, Tasks, Calendar and Notes, each with the screens it had ([Sections]);
  * the + between them opens New task over the screen in front; and ☰ in a
  * section's first screen slides in the menu, which reaches every section.
+ * Above the tabs, the AI bar (#759) adds a task, an event or a note from
+ * any screen, and keeps what is typed in it.
  * The theme is the person's choice in Settings or the menu, or the phone's.
  *
  * @param first the screen to open on ([MainViewModel.firstScreen]), in its
@@ -126,6 +136,13 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     )
     // What was said before leaving goes in when the app is back.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { dictation.stop() }
+    // The AI bar: one text for the whole app, and where the person put the bar.
+    val aiBar: AiBarViewModel = viewModel(factory = AiBarViewModel.factory(context))
+    val aiBarState by aiBar.uiState.collectAsStateWithLifecycle()
+    val aiBarPlace by shell.aiBar.collectAsStateWithLifecycle()
+    // What Edit handed the task sheet is the sheet's own once it closes.
+    val taskSheetOpen = tasks.uiState.collectAsStateWithLifecycle().value.editor != null
+    LaunchedEffect(taskSheetOpen) { if (!taskSheetOpen) aiBar.taskSheetClosed() }
 
     val controller = rememberNavController()
     // Saved with the controller's screens, as false: only an app that has none yet opens the first one.
@@ -155,12 +172,17 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             // Set here, before NavHost does it, so the app's first frame is already the first screen.
             controller.setViewModelStore(viewModelStoreOwner.viewModelStore)
             controller.graph = graph
-            if (isNew) sections.start(first.screen, first.section)
+            if (isNew) {
+                sections.start(first.screen, first.section)
+                // A link shows its screen, not the bar left open over another one.
+                if (first.isLink) aiBar.close()
+            }
         }
     }
     LaunchedEffect(controller) {
         links.collect {
             drawerState.snapTo(DrawerValue.Closed)
+            aiBar.close()
             shellActions.show(it)
         }
     }
@@ -170,6 +192,11 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val current = sections.current
     // Whether a field of the page in front has the focus: then the keyboard, if it's up, is the page's own.
     var pageHasFocus by remember { mutableStateOf(false) }
+    // While the page's keyboard is up, the tabs and the AI bar step aside (DESIGN.md, rule 3). A sheet or a dialog
+    // covers them with its own, and Android can leave a keyboard up with no field to type in, as after it made the
+    // activity again while the task sheet's was up (#818): that one leaves them be.
+    val stepAside = WindowInsets.isImeVisible && pageHasFocus
+    val dockPlace = if (stepAside) AiBarPlace.HIDDEN else aiBarPlace
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -204,12 +231,10 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         Scaffold(
             contentWindowInsets = WindowInsets(0),
             containerColor = colors.canvas,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            // Above the AI bar, which is above the tabs.
+            snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = dockPlace.space())) },
             bottomBar = {
-                // While the page's keyboard is up, the tabs step aside (DESIGN.md, rule 3). A sheet or a dialog covers
-                // them with its own, and Android can leave a keyboard up with no field to type in, as after it made
-                // the activity again while the task sheet's was up (#818): that one leaves them be.
-                if (!(WindowInsets.isImeVisible && pageHasFocus)) {
+                if (!stepAside) {
                     TabBar(
                         current = current,
                         onOpen = { shellActions.open(it) },
@@ -218,21 +243,40 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                 }
             },
         ) { padding ->
-            NavHost(
-                navController = controller,
-                graph = graph,
-                modifier = Modifier
+            Box(
+                Modifier
                     .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .onFocusChanged { pageHasFocus = it.hasFocus },
-                enterTransition = { if (isPush(controller)) comeIn(from = 1) else appear() },
-                exitTransition = { if (isPush(controller)) stayBelow(to = -1) else disappear() },
-                popEnterTransition = { if (isToHome()) appear() else comeBack(from = -1) },
-                popExitTransition = { if (isToHome()) disappear() else goOut(to = 1) },
-            )
+                    .consumeWindowInsets(padding),
+            ) {
+                // Each page ends above the AI bar, so the bar never covers its last row or a field.
+                CompositionLocalProvider(LocalAiBarSpace provides dockPlace.space()) {
+                    NavHost(
+                        navController = controller,
+                        graph = graph,
+                        modifier = Modifier.onFocusChanged { pageHasFocus = it.hasFocus },
+                        enterTransition = { if (isPush(controller)) comeIn(from = 1) else appear() },
+                        exitTransition = { if (isPush(controller)) stayBelow(to = -1) else disappear() },
+                        popEnterTransition = { if (isToHome()) appear() else comeBack(from = -1) },
+                        popExitTransition = { if (isToHome()) disappear() else goOut(to = 1) },
+                    )
+                }
+                AiBarDock(
+                    place = dockPlace,
+                    text = aiBarState.shownText,
+                    onOpen = { aiBar.open() },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         }
     }
     TaskSheetHost(viewModel = tasks, snackbarHostState = snackbarHostState, dictation = dictation.takeIf { it.available })
+    AiBarSheetHost(
+        viewModel = aiBar,
+        place = aiBarPlace,
+        snackbarHostState = snackbarHostState,
+        onPlace = { shell.placeAiBar(it) },
+        onEdit = { shellActions.show(it.editor()) },
+    )
     // After the NavHost, so that Back closes the menu before it goes back a screen.
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
 }

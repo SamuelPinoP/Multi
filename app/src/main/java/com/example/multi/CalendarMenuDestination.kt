@@ -1,6 +1,7 @@
 package com.example.multi
 
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.drafts.DraftsViewModel
 import com.example.multi.ui.events.CreateEventViewModel
 import com.example.multi.ui.events.NEW_EVENT_BOX
@@ -60,7 +61,7 @@ fun CalendarMenuDestination(navigator: Navigator) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu)
     }
-    SegmentPage(title = "Calendar", onBack = navigator::back) {
+    SegmentPage(title = "Calendar", onBack = navigator::back, drawsBehindAiBar = true) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -71,7 +72,8 @@ fun CalendarMenuDestination(navigator: Navigator) {
                             MaterialTheme.colorScheme.surfaceVariant
                         )
                     )
-                ),
+                )
+                .padding(bottom = LocalAiBarSpace.current),
             contentAlignment = Alignment.Center
         ) {
             CalendarMenuScreen(createEventViewModel, drafts, onOpen = navigator::open)

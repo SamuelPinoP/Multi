@@ -3,6 +3,7 @@ package com.example.multi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -13,11 +14,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.aibar.AiBarPlace
+import com.example.multi.ui.aibar.Spark
 import com.example.multi.ui.components.LinkRow
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.SectionHeader
@@ -29,7 +33,8 @@ import com.example.multi.ui.navigation.ShellViewModel
 import com.example.multi.ui.theme.MultiTheme
 
 /**
- * The menu's Settings (#758): the theme, which can also follow the phone; AI
+ * The menu's Settings (#758): the theme, which can also follow the phone;
+ * where the AI bar rests on pages, which brings a hidden bar back (#759); AI
  * Multi, in a build that has its address; and which version of Multi this is.
  */
 @Composable
@@ -37,6 +42,7 @@ fun SettingsDestination(navigator: Navigator, shell: ShellViewModel) {
     val context = LocalContext.current
     val offersAccount = remember { ServiceLocator.provideAiMultiAccount(context) != null }
     val theme by shell.theme.collectAsStateWithLifecycle()
+    val aiBar by shell.aiBar.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     ScrollsToTopOnReselect(scrollState)
     SegmentPage(title = "Settings", onBack = navigator::back) {
@@ -60,6 +66,30 @@ fun SettingsDestination(navigator: Navigator, shell: ShellViewModel) {
                         selected = theme,
                         onSelect = shell::choose,
                         label = { it.label },
+                    )
+                }
+            }
+            SectionHeader("AI bar", modifier = Modifier.padding(top = 8.dp))
+            MultiCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Spark(18.dp)
+                        Text(
+                            text = "On pages",
+                            style = MultiTheme.typography.cardTitle,
+                            color = MultiTheme.colors.ink,
+                        )
+                    }
+                    SegmentedControl(
+                        options = AiBarPlace.entries,
+                        selected = aiBar,
+                        onSelect = shell::placeAiBar,
+                        label = { it.label },
+                    )
+                    Text(
+                        text = "When it’s hidden, the + in the tabs still adds a task.",
+                        style = MultiTheme.typography.secondary,
+                        color = MultiTheme.colors.muted,
                     )
                 }
             }

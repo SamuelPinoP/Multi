@@ -79,10 +79,11 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   belongs to (`Screen.section()`). The section in front is kept apart from
   the back stack, which the library doesn't let the app read.
 * **The shell** (`MultiApp`) holds what the sections share: the tab bar, the
-  menu, the snackbars, the theme (`ShellViewModel`), and the task sheet that
-  the + opens over any screen (`TaskSheetHost`). One `TasksViewModel` serves
-  the sheet and the Tasks tab, so the sheet keeps its text while the person
-  moves around. A screen learns from `LocalPageChrome` whether it is a
+  menu, the snackbars, the theme and where the AI bar rests
+  (`ShellViewModel`), the task sheet that the + opens over any screen
+  (`TaskSheetHost`), and the [AI bar](#ai-bar) above the tabs. One
+  `TasksViewModel` serves the sheet and the Tasks tab, so the sheet keeps its
+  text while the person moves around. A screen learns from `LocalPageChrome` whether it is a
   section's first screen, which shows ☰ and Multi's mark, or one opened over
   it, which shows ←.
 * **`LeaveEffect`** runs when the person leaves a screen for another one or
@@ -331,6 +332,45 @@ A guessed day shows in the form or the sheet as a line saying what to check
 in `ui/voice/VoiceCommandUi.kt` does this on Home, with the same
 `DictationViewModel` as the editors, and asks "What should Multi make?" when
 the sentence doesn't say.
+
+### AI bar
+
+The AI bar (#759, `ui/aibar`) adds a task, an event or a note from any
+screen. It understands what is typed with the same `parseVoiceCommand()` as a
+spoken request, and a sentence that doesn't say what to make is a task, as its
+placeholder, "Add a task…", says. Nothing leaves the phone: AI Multi's
+assistant comes with the AI page (#766).
+
+* **One text for the whole app.** `AiBarViewModel` belongs to the shell, so
+  every screen shows the same text, and it keeps the text, whether the bar is
+  open, and what Send made in the `DraftStore` as each changes, in the box
+  `ai-bar` ([Drafts](#drafts)). Closing Multi or restarting the phone loses
+  nothing: the bar opens again as it was, over the screen the app reopens on.
+  A link closes the bar, so its screen shows.
+* **Send, Save and Edit.** Send turns the text into an `AiBarItem` and shows
+  it on a card, where a task's date and priority, or an event's date, can be
+  set. Save saves it as a task, a note, or an event with its reminder
+  (`createEvent()`, which `CreateEventViewModel` uses too), and only then
+  drops the text; if it can't be saved, the bar opens again with everything
+  and says why. Edit opens the item's editor filled in, as a spoken request
+  does (`AiBarItem.editor()`), and the bar is empty again. The task sheet
+  keeps its text only while the app runs (#816), so the bar keeps a copy in
+  its box until that sheet closes.
+* **Where it rests.** `AiBarPlace` is the bar, the ✦ button or hidden, kept in
+  `AiBarPreferences` and read and changed through `ShellViewModel.aiBar`: the
+  bar's ⋯ menu and Settings change it. `AiBarDock` draws the bar or the ✦
+  over the bottom of the page, above the tabs, and `LocalAiBarSpace` says how
+  much room it takes: 72 dp for the bar, 76 dp for the ✦, none while hidden.
+  `SegmentPage` ends every page that much higher, and the past weeks' list
+  ends with that much space, so the bar never covers a page's last row, a
+  field or a button. A page that paints its own background, as the list of
+  calendars does, goes on behind the bar and leaves the room itself
+  (`drawsBehindAiBar`). While the page's keyboard is up, the bar steps aside
+  with the tabs, and the space with it. Snackbars show above the bar.
+* **Open,** it is a sheet over the page (`AiBarSheetHost`, `AiBarSheet`),
+  which ⌄, Back and a swipe down close, keeping the text. What went wrong
+  while saving shows in the sheet's own snackbar, since the sheet covers the
+  page's.
 
 ### Audio notes
 
@@ -699,7 +739,7 @@ swiped away and a restart of the phone. `DraftStore` (`SharedDraftStore` in
 the app, `FakeDraftStore` in tests) keeps each box's fields under the box's
 name: `event:new`, `event:<id>`, `goal:new`, `goal:<id>`,
 `goal-description:<id>`, `mindset:new` and `mindset:edit:<text>`, as mindsets
-have no lasting ID. It also keeps which box each screen had open, by the
+have no lasting ID, and `ai-bar` for the [AI bar](#ai-bar). It also keeps which box each screen had open, by the
 screen's route. Each change is written at once, with SharedPreferences'
 `apply()`. A draft or an open box untouched for 7 days is dropped, as on AI
 Multi: the old ones all together the first time the store is read.
@@ -831,8 +871,10 @@ screens, receivers and the widget all go through a repository.
 | `ScreenTest` | Robolectric | every screen has a destination, and its route gives back the same arguments, text with slashes, accents and question marks included; a kept route gives back its screen, and anything else gives none |
 | `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, what the app reopens on once a new note is saved, and a link to the screen in front opens nothing more |
 | `SectionsTest` | Robolectric | the app starting on Home, each tab and menu section keeping its own screens, tapping the section in front going to its first screen, Back going Home, a link opening in its own section, the Calendar tab opening the last calendar, the section each screen belongs to, and which screens are a section's first |
-| `ShellViewModelTest`, `ThemePreferencesTest` | Robolectric | the theme following the phone until the person picks one, the menu's switch, and the number of items in the trash |
-| `MainViewModelTest` | Robolectric | the screen and section the app opens on: Home with nothing kept or an unknown route, the screen the person left in the section it was in, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; then the 30-day purge of every trash |
+| `ShellViewModelTest`, `ThemePreferencesTest` | Robolectric | the theme following the phone until the person picks one, the menu's switch, the number of items in the trash, and where the AI bar rests, shown at once and kept |
+| `AiBarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the AI bar's text kept at once, open or closed, for a bar made again as after a restart; the keyboard's late text ignored; empty text not sent; Send showing what it makes, kept with its date on another day; the date and priority picked on the card; Save making a task, a note or an event with its reminder and only then dropping the text, once; an event waiting for "Alarms & reminders"; a failed save or reminder keeping everything; and Edit handing the item to its editor, with the bar's copy of a task kept until the task sheet closes |
+| `AiBarItemTest`, `AiBarEditorTest`, `AiBarPreferencesTest` | pure JVM; Robolectric | what Send makes of a sentence, in English and Spanish, a task when it doesn't say, with a guessed day's note; the item kept field by field and read back, an unreadable one left empty; what can be saved, and as what; the editor Edit opens, filled in; and where the bar rests, kept on the phone |
+| `MainViewModelTest` | Robolectric | the screen and section the app opens on, and whether it's a link: Home with nothing kept or an unknown route, the screen the person left in the section it was in, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; then the 30-day purge of every trash |
 | `AppLinksTest` | Robolectric | each link leads back to its screen, two links are never the same pending intent, and only the screens the app links to are accepted |
 | `LastScreenPreferencesTest` | Robolectric | the last route and its section are kept without what was typed, and forgotten when the app crashes, and the last calendar survives the update from the old activities |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
@@ -857,6 +899,7 @@ screens, receivers and the widget all go through a repository.
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, the Trash's two lists, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the new-event form filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
+| `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
 | `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its form open; Cancel and Create leaving the next form empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 

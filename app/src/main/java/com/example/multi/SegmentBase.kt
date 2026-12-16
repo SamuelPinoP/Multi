@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.theme.MultiTheme
 
@@ -53,6 +54,11 @@ import com.example.multi.ui.theme.MultiTheme
  * opens the menu, and Multi's mark in its top bar, with [title] under it,
  * unless [showsTitle] is false. A screen opened from another one has Back
  * and [title] instead ([LocalPageChrome]).
+ *
+ * The page ends above the AI bar ([LocalAiBarSpace]), so the bar never
+ * covers its last row, a field or a button at its bottom. A page that paints
+ * its own background [drawsBehindAiBar], so the background goes on behind the
+ * bar, and leaves that room at its bottom itself.
  */
 @Composable
 fun SegmentPage(
@@ -61,6 +67,7 @@ fun SegmentPage(
     actions: @Composable RowScope.() -> Unit = {},
     overflowItems: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
     showsTitle: Boolean = true,
+    drawsBehindAiBar: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val chrome = LocalPageChrome.current
@@ -70,6 +77,7 @@ fun SegmentPage(
         isTopLevel = chrome.isTopLevel,
         openMenu = chrome.openMenu,
         showsTitle = showsTitle,
+        drawsBehindAiBar = drawsBehindAiBar,
         actions = {
             actions()
             if (overflowItems != null) OverflowAction(overflowItems)
@@ -86,6 +94,7 @@ private fun SegmentScreen(
     isTopLevel: Boolean,
     openMenu: () -> Unit,
     showsTitle: Boolean,
+    drawsBehindAiBar: Boolean,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -159,7 +168,12 @@ private fun SegmentScreen(
                         .semantics { heading() },
                 )
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(bottom = if (drawsBehindAiBar) 0.dp else LocalAiBarSpace.current),
+            ) { content() }
         }
     }
 }

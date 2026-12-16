@@ -9,6 +9,8 @@ import com.example.multi.ThemePreferences
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.aibar.AiBarPlace
+import com.example.multi.ui.aibar.AiBarPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,16 +27,20 @@ data class TrashCounts(val notes: Int = 0, val events: Int = 0) {
 
 /**
  * Owns what the app's shell shows around every screen (#758): the theme,
- * which the menu's switch and Settings change, and how many items the menu's
- * Trash holds.
+ * which the menu's switch and Settings change, how many items the menu's
+ * Trash holds, and where the AI bar waits on the pages (#759), which the bar
+ * and Settings change.
  *
  * @param readTheme reads the person's [ThemeChoice], and [saveTheme] keeps a new one.
+ * @param readAiBar reads where the person put the AI bar, and [saveAiBar] keeps a new place.
  */
 class ShellViewModel(
     readTheme: () -> ThemeChoice,
     private val saveTheme: (ThemeChoice) -> Unit,
     notesRepository: NotesRepository,
     eventsRepository: EventsRepository,
+    readAiBar: () -> AiBarPlace,
+    private val saveAiBar: (AiBarPlace) -> Unit,
 ) : ViewModel() {
 
     private val _theme = MutableStateFlow(readTheme())
@@ -62,6 +68,16 @@ class ShellViewModel(
     /** The menu's switch: the theme that isn't showing, which is dark when [isDark] is false. */
     fun switchTheme(isDark: Boolean) = choose(if (isDark) ThemeChoice.LIGHT else ThemeChoice.DARK)
 
+    private val _aiBar = MutableStateFlow(readAiBar())
+
+    /** Where the AI bar waits on the pages: a bar, a ✦ button, or nowhere. */
+    val aiBar: StateFlow<AiBarPlace> = _aiBar.asStateFlow()
+
+    fun placeAiBar(place: AiBarPlace) {
+        _aiBar.value = place
+        saveAiBar(place)
+    }
+
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
@@ -78,6 +94,8 @@ class ShellViewModel(
                         saveTheme = { ThemePreferences.setChoice(appContext, it) },
                         notesRepository = ServiceLocator.provideNotesRepository(appContext),
                         eventsRepository = ServiceLocator.provideEventsRepository(appContext),
+                        readAiBar = { AiBarPreferences.place(appContext) },
+                        saveAiBar = { AiBarPreferences.setPlace(appContext, it) },
                     ) as T
                 }
             }

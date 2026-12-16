@@ -6,6 +6,7 @@ import com.example.multi.TrashedEvent
 import com.example.multi.TrashedNote
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
+import com.example.multi.ui.aibar.AiBarPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
@@ -39,7 +40,11 @@ class ShellViewModelTest {
     /** The themes kept, in order. */
     private val saved = mutableListOf<ThemeChoice>()
 
-    private fun shell(theme: ThemeChoice = ThemeChoice.SYSTEM) = ShellViewModel({ theme }, { saved += it }, notes, events)
+    /** Where the AI bar was put, in order. */
+    private val placed = mutableListOf<AiBarPlace>()
+
+    private fun shell(theme: ThemeChoice = ThemeChoice.SYSTEM, aiBar: AiBarPlace = AiBarPlace.BAR) =
+        ShellViewModel({ theme }, { saved += it }, notes, events, { aiBar }, { placed += it })
 
     @Before
     fun setUp() {
@@ -75,6 +80,23 @@ class ShellViewModelTest {
         shell.switchTheme(isDark = true)
         assertEquals(ThemeChoice.LIGHT, shell.theme.value)
         assertEquals(listOf(ThemeChoice.DARK, ThemeChoice.LIGHT), saved)
+    }
+
+    @Test
+    fun theAiBar_isWhereThePersonPutIt() {
+        assertEquals(AiBarPlace.BUTTON, shell(aiBar = AiBarPlace.BUTTON).aiBar.value)
+        assertEquals(AiBarPlace.BAR, shell().aiBar.value)
+    }
+
+    @Test
+    fun theAiBarPut_showsAtOnce_andIsKept() {
+        val shell = shell()
+
+        shell.placeAiBar(AiBarPlace.HIDDEN)
+        shell.placeAiBar(AiBarPlace.BUTTON)
+
+        assertEquals(AiBarPlace.BUTTON, shell.aiBar.value)
+        assertEquals(listOf(AiBarPlace.HIDDEN, AiBarPlace.BUTTON), placed)
     }
 
     @Test
