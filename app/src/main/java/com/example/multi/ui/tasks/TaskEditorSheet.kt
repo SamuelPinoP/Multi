@@ -394,35 +394,43 @@ internal fun DueDateChip(
         set = due != null,
         onClick = { picking = true },
     )
-    if (picking) {
-        // The date picker counts days in UTC.
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = (due ?: today).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-        )
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    picking = false
-                    pickerState.selectedDateMillis?.let { millis ->
-                        onPick(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
-                    }
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                Row {
-                    if (due != null) {
-                        TextButton(onClick = {
-                            picking = false
-                            onPick(null)
-                        }) { Text("No date") }
-                    }
-                    TextButton(onClick = { picking = false }) { Text("Cancel") }
+    if (picking) DueDateDialog(due, today, onPick = onPick, onDismiss = { picking = false })
+}
+
+/**
+ * A calendar to pick a due date on, open at [due] or else [today]. While
+ * there is a date, No date clears it. It closes itself with [onDismiss].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DueDateDialog(due: LocalDate?, today: LocalDate, onPick: (LocalDate?) -> Unit, onDismiss: () -> Unit) {
+    // The date picker counts days in UTC.
+    val pickerState = rememberDatePickerState(
+        initialSelectedDateMillis = (due ?: today).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                pickerState.selectedDateMillis?.let { millis ->
+                    onPick(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
                 }
-            },
-        ) {
-            DatePicker(state = pickerState)
-        }
+            }) { Text("OK") }
+        },
+        dismissButton = {
+            Row {
+                if (due != null) {
+                    TextButton(onClick = {
+                        onDismiss()
+                        onPick(null)
+                    }) { Text("No date") }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    ) {
+        DatePicker(state = pickerState)
     }
 }
 
@@ -552,8 +560,9 @@ private fun ProjectAndLabelChips(
     }
 }
 
+/** A menu of [options], with a check by [selected]. */
 @Composable
-private fun <T> ChoiceMenu(
+internal fun <T> ChoiceMenu(
     expanded: Boolean,
     options: List<T>,
     selected: T,

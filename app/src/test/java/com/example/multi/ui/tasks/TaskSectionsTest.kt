@@ -13,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Locale
 
 class TaskSectionsTest {
@@ -97,6 +98,75 @@ class TaskSectionsTest {
         )
 
         assertEquals(listOf(TaskSectionKind.DONE to listOf(2L, 3L, 1L)), taskSections(tasks, today).ids())
+    }
+
+    /** [date] at [hour]:[minute] in UTC, as a task's completion time. */
+    private fun at(date: LocalDate, hour: Int, minute: Int = 0) = date.atTime(hour, minute).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+    @Test
+    fun taskStat_countsTheOpenTasksDueToday_theOverdueOnes_andThoseDoneThisWeek() {
+        val sunday = today.minusDays(1)
+        val tasks = listOf(
+            task(1, due = today),
+            task(2, due = today, status = TaskStatus.IN_PROGRESS),
+            task(3, due = today, status = TaskStatus.DONE, completedAt = at(today, 9)),
+            task(4, due = today.minusDays(1)),
+            task(5, due = today.minusYears(1), priority = TaskPriority.URGENT),
+            task(6, due = today.plusDays(1)),
+            task(7),
+            // Weekly Goals' week, which Home counts too, starts on Sunday.
+            task(8, status = TaskStatus.DONE, completedAt = at(sunday, 0)),
+            task(9, status = TaskStatus.DONE, completedAt = at(sunday.minusDays(1), 23, 59)),
+            task(10, status = TaskStatus.DONE, due = today.minusDays(2), completedAt = null),
+        )
+
+        fun counted(stat: TaskStat) = tasks.filter { stat.counts(it, today, ZoneOffset.UTC) }.map { it.id }
+
+        assertEquals(listOf(1L, 2L), counted(TaskStat.DUE_TODAY))
+        assertEquals(listOf(4L, 5L), counted(TaskStat.OVERDUE))
+        assertEquals(listOf(3L, 8L), counted(TaskStat.DONE_THIS_WEEK))
+    }
+
+    @Test
+    fun taskStat_doneThisWeek_runsFromSundayToSaturday_inThePhonesTimeZone() {
+        val saturdayNight = task(1, status = TaskStatus.DONE, completedAt = at(today.minusDays(2), 23, 30))
+        val sundayMorning = task(2, status = TaskStatus.DONE, completedAt = at(today.minusDays(1), 8))
+        val saturday = today.plusDays(5)
+
+        // 23:30 on Saturday in UTC is already Sunday an hour east of it.
+        assertFalse(TaskStat.DONE_THIS_WEEK.counts(saturdayNight, today, ZoneOffset.UTC))
+        assertTrue(TaskStat.DONE_THIS_WEEK.counts(saturdayNight, today, ZoneOffset.ofHours(1)))
+        // Until Saturday the week is the same; the Sunday after, a new one starts.
+        assertTrue(TaskStat.DONE_THIS_WEEK.counts(sundayMorning, saturday, ZoneOffset.UTC))
+        assertFalse(TaskStat.DONE_THIS_WEEK.counts(sundayMorning, saturday.plusDays(1), ZoneOffset.UTC))
+    }
+
+    @Test
+    fun statSections_listTheTasksANumberCounts_inTheListsOrder() {
+        val tasks = listOf(
+            task(1, due = today.minusDays(1)),
+            task(2, due = today.minusDays(3)),
+            task(3, due = today.minusDays(1), priority = TaskPriority.URGENT),
+            task(4, due = today),
+            task(5, status = TaskStatus.DONE, due = today.minusDays(2), completedAt = at(today, 8)),
+            task(6, status = TaskStatus.DONE, completedAt = at(today, 10)),
+        )
+
+        assertEquals(
+            listOf(TaskSectionKind.OVERDUE to listOf(2L, 3L, 1L)),
+            statSections(tasks, today, ZoneOffset.UTC, TaskStat.OVERDUE).ids(),
+        )
+        assertEquals(listOf(TaskSectionKind.TODAY to listOf(4L)), statSections(tasks, today, ZoneOffset.UTC, TaskStat.DUE_TODAY).ids())
+        assertEquals(
+            listOf(TaskSectionKind.DONE to listOf(6L, 5L)),
+            statSections(tasks, today, ZoneOffset.UTC, TaskStat.DONE_THIS_WEEK).ids(),
+        )
+        assertEquals(emptyList<TaskSection>(), statSections(listOf(task(7)), today, ZoneOffset.UTC, TaskStat.OVERDUE))
+    }
+
+    @Test
+    fun taskStat_namesWhatItCounts_asHomeAndItsListSayIt() {
+        assertEquals(listOf("Due today", "Overdue", "Done this week"), TaskStat.entries.map { it.title })
     }
 
     @Test

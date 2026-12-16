@@ -5,6 +5,8 @@ import android.os.Build
 import android.view.KeyEvent
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -32,6 +35,8 @@ import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.data.SharedDraftStore
 import com.example.multi.data.SharedWeeklyGoalsPreferences
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -73,6 +78,7 @@ class DraftsTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         LastVisitedPreferences.forget(context)
+        LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu) // So the Calendar tab opens its page.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "drafts-test"))
         ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings))
@@ -141,12 +147,26 @@ class DraftsTest {
         waitUntilGone(isDialog())
     }
 
-    /** Opens the events list from Home's Events card, once it has read [what] it lists. */
+    /** Opens the events list from the Calendar tab, once it has read [what] it lists. */
     private fun openEvents(what: SemanticsMatcher = noEvents) {
         openApp()
         waitFor(home)
-        composeRule.onNode(hasText("Events") and hasClickAction()).performClick()
+        composeRule.onNode(tab("Calendar")).performClick()
+        val events = hasText("Events") and hasClickAction() and !tab("Events")
+        waitFor(events)
+        composeRule.onNode(events).performClick()
         waitFor(what)
+    }
+
+    private fun tab(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+    /** Opens the menu with ☰, and one of its sections. */
+    private fun openFromMenu(section: String) {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Open the menu").performClick()
+        val item = hasText(section) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and !tab(section)
+        waitFor(item)
+        composeRule.onNode(item).performClick()
     }
 
     private fun typedIn(text: String) = hasText(text) and hasSetTextAction()
@@ -225,7 +245,7 @@ class DraftsTest {
     fun aNewMindset_opensAgainWithItsText_afterTheAppIsClosed() {
         openApp()
         waitFor(home)
-        composeRule.onNode(hasText("Weekly Goals") and hasClickAction()).performClick()
+        openFromMenu("Weekly Goals")
         waitFor(hasText("No goals yet"))
         composeRule.onNode(hasContentDescription("Add mindset")).performClick()
         waitFor(isDialog())

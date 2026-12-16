@@ -163,6 +163,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             tasks = tasks,
             shell = shell,
             openMenu = { scope.launch { drawerState.open() } },
+            snackbars = snackbarHostState,
             scrollToTop = scrollToTop,
             keep = { screen -> LastVisitedPreferences.setLastVisited(context, screen, sections.current) },
         )
@@ -288,6 +289,7 @@ private class ShellActions(
     val tasks: TasksViewModel,
     val shell: ShellViewModel,
     val openMenu: () -> Unit,
+    val snackbars: SnackbarHostState,
     val scrollToTop: MutableSharedFlow<Unit>,
     val keep: (Screen) -> Unit,
 ) {
@@ -307,7 +309,7 @@ private class ShellActions(
 }
 
 private fun NavGraphBuilder.screens(shell: ShellActions) {
-    screen(ScreenTypes.home, shell) { _, navigator -> HomeDestination(navigator) }
+    screen(ScreenTypes.home, shell) { _, navigator -> HomeDestination(navigator, shell.tasks, shell.snackbars) }
 
     screen(ScreenTypes.notes, shell) { _, navigator -> NotesDestination(navigator) }
     screen(ScreenTypes.noteTrash, shell) { _, navigator -> NoteTrashDestination(navigator) }
