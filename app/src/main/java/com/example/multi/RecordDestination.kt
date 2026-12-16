@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.goals.RecordUiState
 import com.example.multi.ui.goals.RecordViewModel
 import kotlinx.coroutines.launch
@@ -120,6 +121,8 @@ private fun RecordScreen(
                     .fillMaxSize()
                     .padding(padding)
                     .padding(horizontal = 16.dp),
+                // The list's last week scrolls above the AI bar.
+                contentPadding = PaddingValues(bottom = LocalAiBarSpace.current),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 uiState.weeks.forEach { week ->

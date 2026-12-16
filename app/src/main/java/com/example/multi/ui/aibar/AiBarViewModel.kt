@@ -1,0 +1,246 @@
+package com.example.multi.ui.aibar
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.multi.TaskPriority
+import com.example.multi.data.DraftStore
+import com.example.multi.data.EventReminders
+import com.example.multi.data.EventsRepository
+import com.example.multi.data.NotesRepository
+import com.example.multi.data.TasksRepository
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.events.CreateEventResult
+import com.example.multi.ui.events.createEvent
+import com.example.multi.ui.voice.VoiceTarget
+import com.example.multi.ui.voice.VoiceWords
+import com.example.multi.ui.voice.voiceWordsFor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.LocalDate
+import java.util.Locale
+
+/** What the AI bar tells the person after Save, in a snackbar. */
+sealed interface AiBarMessage {
+    /** What was sent was saved, as a [target]. */
+    data class Saved(val target: VoiceTarget) : AiBarMessage
+
+    data class Error(val text: String) : AiBarMessage
+
+    /** Android 12 or newer needs "Alarms & reminders" before an event with a reminder is saved. */
+    data object AlarmPermissionNeeded : AiBarMessage
+}
+
+/** Immutable snapshot the AI bar and its sheet render from. */
+data class AiBarUiState(
+    /** What is typed in the bar: one text for the whole app. */
+    val text: String = "",
+    /** Whether the bar is open, as a sheet over the page. */
+    val isOpen: Boolean = false,
+    /** What Send made of [text], shown on a card until it's saved; null while the person types. */
+    val item: AiBarItem? = null,
+    /** Whether [item] is being saved. */
+    val isSaving: Boolean = false,
+    val message: AiBarMessage? = null,
+    /** The day dates are picked from. */
+    val today: LocalDate,
+) {
+    /** Text can be sent, once, while there is some. */
+    val canSend: Boolean get() = item == null && text.isNotBlank()
+
+    /** What the bar shows when it rests: [text], or nothing while what was sent is being saved. */
+    val shownText: String get() = if (isSaving) "" else text
+}
+
+/**
+ * Owns the AI bar (#759): one text for the whole app, which Send turns into a
+ * task, an event or a note, understood on the phone (#738). Nothing leaves
+ * the phone.
+ *
+ * What is typed, whether the bar is open, and what was sent are kept in
+ * [store] as each changes, as the box [BOX], so switching screens, closing
+ * Multi or restarting the phone loses nothing: the bar opens again as it was.
+ * The text goes only once what was sent is saved, from its card, or once Edit
+ * has handed it to its editor, which keeps it from there: the new-event form
+ * in [store] too (#757), and a note as soon as it opens. The task sheet keeps
+ * its text only while the app runs (#816), so for a task the bar keeps its
+ * own until that sheet closes: if Android ends the app first, the bar has it
+ * again.
+ *
+ * @param clock injected, so tests choose the day that "tomorrow" counts from.
+ * @param words the phone's language, which the sentence is understood in.
+ */
+class AiBarViewModel(
+    private val store: DraftStore,
+    private val tasks: TasksRepository,
+    private val notes: NotesRepository,
+    private val events: EventsRepository,
+    private val reminders: EventReminders,
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val words: () -> VoiceWords = { voiceWordsFor(Locale.getDefault()) },
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(kept())
+    val uiState: StateFlow<AiBarUiState> = _uiState.asStateFlow()
+
+    /** Whether the task sheet has what Edit handed it, while [store] still keeps it in case the app ends. */
+    private var handedToTaskSheet = false
+
+    private fun kept(): AiBarUiState {
+        val fields = store.draft(BOX).orEmpty()
+        return AiBarUiState(
+            text = fields[TEXT].orEmpty(),
+            isOpen = fields[OPEN] == true.toString(),
+            item = AiBarItem.of(fields.filterKeys { it.startsWith(SENT) }.mapKeys { it.key.removePrefix(SENT) }),
+            today = LocalDate.now(clock),
+        )
+    }
+
+    /** Changes the state with [change], and keeps on the phone what it has to. */
+    private fun change(change: (AiBarUiState) -> AiBarUiState) {
+        _uiState.update(change)
+        keep()
+    }
+
+    private fun keep() {
+        if (handedToTaskSheet) return // What the store has is what the task sheet has, until it closes.
+        val state = _uiState.value
+        store.keep(
+            BOX,
+            buildMap {
+                if (state.text.isNotEmpty()) put(TEXT, state.text)
+                if (state.isOpen) put(OPEN, true.toString())
+                state.item?.fields()?.forEach { (name, value) -> put(SENT + name, value) }
+            },
+        )
+    }
+
+    /** Opens the bar as a sheet over the page, as it was left. */
+    fun open() = change { it.copy(isOpen = true, today = LocalDate.now(clock)) }
+
+    /** Closes the sheet with ⌄, Back or a swipe. What is typed stays. */
+    fun close() = change { it.copy(isOpen = false) }
+
+    /**
+     * The text typed in the open bar. What the keyboard still sends once the
+     * bar has closed, or once the text was sent, changes nothing (#818).
+     */
+    fun type(text: String) {
+        val state = _uiState.value
+        if (!state.isOpen || state.item != null || state.text == text) return
+        change { it.copy(text = text) }
+    }
+
+    /** Shows what the text makes, on a card, without saving anything. Empty text can't be sent. */
+    fun send() {
+        val state = _uiState.value
+        if (!state.canSend) return
+        change { it.copy(item = AiBarItem.of(state.text, LocalDate.now(clock), words())) }
+    }
+
+    /** A day picked on the card, or none. What to check about a guessed day goes with it. */
+    fun pickDate(date: LocalDate?) = change { it.copy(item = it.item?.copy(date = date, dateNote = null)) }
+
+    /** A priority picked on a task's card. */
+    fun pickPriority(priority: TaskPriority) = change { it.copy(item = it.item?.copy(priority = priority)) }
+
+    /**
+     * Saves what was sent, and only then drops the text. The sheet closes at
+     * once; if the item can't be saved, it opens again with everything, and
+     * says why.
+     */
+    fun save() {
+        val state = _uiState.value
+        val item = state.item ?: return
+        if (state.isSaving || !item.canSave) return
+        if (item.target == VoiceTarget.EVENT && item.time != null && !reminders.canScheduleExactAlarms()) {
+            _uiState.update { it.copy(message = AiBarMessage.AlarmPermissionNeeded) }
+            return
+        }
+        change { it.copy(isOpen = false, isSaving = true) }
+        viewModelScope.launch {
+            val error = try {
+                saveAs(item)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Couldn't save the ${item.target.name.lowercase()}"
+            }
+            if (error == null) {
+                change { AiBarUiState(message = AiBarMessage.Saved(item.target), today = it.today) }
+            } else {
+                change { it.copy(isOpen = true, isSaving = false, message = AiBarMessage.Error(error)) }
+            }
+        }
+    }
+
+    /** Saves [item] as what it is, and says what went wrong, or null when nothing did. */
+    private suspend fun saveAs(item: AiBarItem): String? = when (item.target) {
+        VoiceTarget.TASK -> null.also { tasks.insert(item.task()) }
+        VoiceTarget.NOTE -> null.also { notes.insert(item.note()) }
+        VoiceTarget.EVENT -> when (val result = createEvent(item.event(), events, reminders)) {
+            is CreateEventResult.Created -> null
+            CreateEventResult.ReminderFailed -> "Couldn't set the event's reminder, so it wasn't saved"
+            // Asked before saving: Android took the permission back meanwhile.
+            CreateEventResult.ExactAlarmPermissionNeeded -> "Allow Alarms & reminders for Multi, then save the event again"
+            is CreateEventResult.Error -> result.text
+        }
+    }
+
+    /**
+     * Hands what was sent to its editor and returns it, for the shell to open
+     * its [AiBarItem.editor] filled in: New task, the new-event form or a new
+     * note. The bar is empty again.
+     */
+    fun edit(): AiBarItem? {
+        val item = _uiState.value.item ?: return null
+        change { it.copy(isOpen = false) } // In case the app ends while the task sheet has it.
+        handedToTaskSheet = item.target == VoiceTarget.TASK
+        change { AiBarUiState(today = it.today) }
+        return item
+    }
+
+    /** The task sheet closed: saved, discarded or kept there. Anything Edit handed it is its own now. */
+    fun taskSheetClosed() {
+        if (!handedToTaskSheet) return
+        handedToTaskSheet = false
+        keep()
+    }
+
+    fun consumeMessage() = _uiState.update { it.copy(message = null) }
+
+    companion object {
+        /** The bar's name among the boxes that keep what was typed in them. */
+        const val BOX = "ai-bar"
+
+        private const val TEXT = "text"
+        private const val OPEN = "open"
+        private const val SENT = "sent."
+
+        /** Factory so the shell can hand in what the [ServiceLocator] provides. */
+        fun factory(context: Context): ViewModelProvider.Factory {
+            val appContext = context.applicationContext
+            return object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    require(modelClass.isAssignableFrom(AiBarViewModel::class.java)) {
+                        "Unknown ViewModel class: ${modelClass.name}"
+                    }
+                    return AiBarViewModel(
+                        store = ServiceLocator.provideDraftStore(appContext),
+                        tasks = ServiceLocator.provideTasksRepository(appContext),
+                        notes = ServiceLocator.provideNotesRepository(appContext),
+                        events = ServiceLocator.provideEventsRepository(appContext),
+                        reminders = ServiceLocator.provideEventReminders(appContext),
+                    ) as T
+                }
+            }
+        }
+    }
+}

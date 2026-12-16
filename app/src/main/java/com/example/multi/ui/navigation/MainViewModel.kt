@@ -12,8 +12,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** The screen the app opens on, and the [section] it opens in (#758). */
-data class FirstScreen(val screen: Screen, val section: Section = screen.section())
+/**
+ * The screen the app opens on, and the [section] it opens in (#758).
+ * [isLink] when the widget or a notification asked for it: then the screen
+ * shows, not the AI bar left open over it (#759).
+ */
+data class FirstScreen(val screen: Screen, val section: Section = screen.section(), val isLink: Boolean = false)
 
 /**
  * Owns what happens when the app opens: it chooses the first screen, then
@@ -49,7 +53,7 @@ class MainViewModel(
 
     init {
         viewModelScope.launch {
-            _firstScreen.value = if (link != null) FirstScreen(link) else reopened(lastRoute?.let(::screenAt), lastSection)
+            _firstScreen.value = if (link != null) FirstScreen(link, isLink = true) else reopened(lastRoute?.let(::screenAt), lastSection)
             // Only now, so the first screen never waits for it.
             runCatching { notesRepository.purgeExpiredTrash() }
             runCatching { eventsRepository.purgeExpiredTrash() }

@@ -25,6 +25,25 @@ sealed interface CreateEventResult {
     data class Error(val text: String) : CreateEventResult
 }
 
+/**
+ * Saves the new [event] in [repository]. When it has a reminder time, its
+ * reminder is scheduled with [reminders] too, and the event is kept only if
+ * that works. The new-event form and the AI bar (#759) save events this way.
+ */
+suspend fun createEvent(event: Event, repository: EventsRepository, reminders: EventReminders): CreateEventResult {
+    val withReminder = event.notificationEnabled
+    if (withReminder && !reminders.canScheduleExactAlarms()) {
+        return CreateEventResult.ExactAlarmPermissionNeeded
+    }
+    val saved = event.copy(id = repository.insert(event))
+    if (!withReminder || reminders.schedule(saved)) {
+        return CreateEventResult.Created(saved)
+    }
+    reminders.cancel(saved)
+    repository.delete(saved)
+    return CreateEventResult.ReminderFailed
+}
+
 /** Immutable snapshot the new-event dialog renders from. */
 data class CreateEventUiState(
     /** The last save's outcome, until the dialog has shown it. */
@@ -76,20 +95,8 @@ class CreateEventViewModel(
         consumeResult()
     }
 
-    private suspend fun save(event: Event): CreateEventResult {
-        val withReminder = event.notificationEnabled
-        if (withReminder && !reminders.canScheduleExactAlarms()) {
-            return CreateEventResult.ExactAlarmPermissionNeeded
-        }
-        val saved = event.copy(id = repository.insert(event))
-        if (!withReminder || reminders.schedule(saved)) {
-            drafts.drop(NEW_EVENT_BOX)
-            return CreateEventResult.Created(saved)
-        }
-        reminders.cancel(saved)
-        repository.delete(saved)
-        return CreateEventResult.ReminderFailed
-    }
+    private suspend fun save(event: Event): CreateEventResult =
+        createEvent(event, repository, reminders).also { if (it is CreateEventResult.Created) drafts.drop(NEW_EVENT_BOX) }
 
     companion object {
         /** Factory so a screen can hand in the dependencies from the [com.example.multi.di.ServiceLocator]. */

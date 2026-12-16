@@ -170,9 +170,17 @@ class MainViewModelTest {
     @Test
     fun aLink_opensInItsOwnSection() {
         assertEquals(
-            FirstScreen(Screen.Note(9), Section.NOTES),
+            FirstScreen(Screen.Note(9), Section.NOTES, isLink = true),
             open(lastRoute = "events", link = Screen.Note(9), lastSection = Section.CALENDAR).firstScreen.value,
         )
+    }
+
+    @Test
+    fun theScreenThePersonLeft_isNoLink() = runTest(dispatcher) {
+        val viewModel = open(lastRoute = "events", lastSection = Section.CALENDAR)
+        advanceUntilIdle()
+
+        assertEquals(FirstScreen(Screen.Events(), Section.CALENDAR, isLink = false), viewModel.firstScreen.value)
     }
 
     @Test

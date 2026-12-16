@@ -48,7 +48,7 @@ In Phase 1 the bar adds tasks on the phone alone. Its placeholder says so: "Add 
 |---|---|---|
 | **Resting** | A 56 dp pill, 8 dp above the tabs. It shows the spark, then "Add a task…" or the text kept from before, then the send button. The send button turns teal when there's text. | The default on every screen. |
 | **Open, typing** | The bar opens as a sheet over the page, up to the status bar, with the keyboard below it. The header shows "Add a task", ⋯ (Minimize to a button, Hide from pages) and ⌄ (close). Before anything is typed, it says what the bar does. | Tap the bar or the ✦ button. |
-| **Sent** | Send shows the task it will make, with Edit and Save task. The text is the task's title, and its date and priority can be set before saving. Nothing is saved until Save. With the on-phone parser ([#738](https://github.com/SamuelPinoP/Multi/issues/738)), it shows an event, a task or a note with its date. | Send, with text in the box. Empty text can't be sent. |
+| **Sent** | Send shows the text in a bubble and, on a card, what it makes, with Edit and Save task: a task with the text as its title, or, when the sentence says so, an event or a note, understood on the phone ([#738](https://github.com/SamuelPinoP/Multi/issues/738)) with its date. A task's date and priority, and an event's date, can be set on the card. Nothing is saved until Save; Edit opens it in its editor filled in (New task, the new-event form or a new note), and the bar is empty again. | Send, with text in the box. Empty text can't be sent. |
 | **Minimized** | A 56 dp ✦ button at the bottom right, above the tabs. | ⋯ › Minimize to a button, or Settings › AI bar › Button. |
 | **Hidden** | Gone from every page, with "AI bar hidden · Undo" in a snackbar. The + still adds tasks. | ⋯ › Hide from pages, or Settings › AI bar › Hidden. Settings brings it back. |
 
@@ -58,9 +58,9 @@ In Phase 1 the bar adds tasks on the phone alone. Its placeholder says so: "Add 
 2. **Every box keeps its text until it's saved or discarded** ([#757](https://github.com/SamuelPinoP/Multi/issues/757)), even if the app closes or the phone restarts.
    - Closing a sheet with ×, Back or a swipe down keeps its draft, and opening it again brings the draft back.
    - Only Discard throws a draft away, and a snackbar offers Undo.
-   - The AI bar's text clears only once its task is saved.
+   - The AI bar's text clears only once what it makes is saved, or Edit has handed it to its editor.
 3. **The AI bar never covers a field being typed in, or a list's last row.**
-   - Every list and page ends with 72 dp of space, so its last row scrolls above the bar.
+   - Every page ends 72 dp above the tabs, or 76 dp with the ✦ button, so its last row, its fields and its buttons stay above the bar.
    - While the keyboard is up for any other field, the tabs and the AI bar step aside.
    - Sheets and the menu cover the bar, and it comes back when they close.
 4. **Events have a day, and can have a start time.**
@@ -212,8 +212,8 @@ Each of today's screens, and the piece of #754 that moves it.
 
 | Today | In the new design | Piece |
 |---|---|---|
-| `HomeDestination`, the Home tab since #758: a greeting and cards for the events, goals and notes | Home as the screen sheets draw it, with the AI bar | #759, #760 |
-| `TasksDestination`, the Tasks tab since #758, where the + opens New task | The AI bar opens New task too. | #759 |
+| `HomeDestination`, the Home tab since #758: a greeting and cards for the events, goals and notes | Home as the screen sheets draw it, with the AI bar | #760; the AI bar done in #759 |
+| `TasksDestination`, the Tasks tab since #758, where the + opens New task | The AI bar opens New task too. | Done in #759 |
 | `ProjectsDestination` | Projects, in the menu | Done in #758 |
 | `AccountDestination` | Settings › AI Multi, in the menu | Done in #758 |
 | `NotesDestination` | The Notes tab. The widget's list button opens it. | #762 |

@@ -6,6 +6,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **The AI bar on every screen** (#759). It sits above the tabs and adds a
+  task from anywhere, or an event or a note when the sentence says so,
+  understood on the phone. Send shows what it will make, with Edit and Save,
+  and nothing is saved until Save. What is typed is one text for the whole
+  app, kept until it's saved: switching screens, closing Multi or restarting
+  the phone brings the bar back as it was, open or not. The ⋯ menu and
+  Settings › AI bar minimize it to a ✦ button or hide it, and every page ends
+  above it.
 * **Every merge reaches the owner's phone.** Once CI passes on `master`, it
   publishes the app as a GitHub Release, signed with the owner's debug key, and
   Obtainium on the phone installs it. Building no longer needs Android Studio,

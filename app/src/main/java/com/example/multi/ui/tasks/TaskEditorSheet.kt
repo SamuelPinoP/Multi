@@ -269,14 +269,7 @@ internal fun EditorSheet(
         contentColor = colors.ink,
         tonalElevation = 0.dp,
         scrimColor = colors.scrim,
-        dragHandle = {
-            Box(
-                Modifier
-                    .padding(top = 8.dp, bottom = 2.dp)
-                    .size(width = 40.dp, height = 4.dp)
-                    .background(colors.line, RoundedCornerShape(2.dp))
-            )
-        },
+        dragHandle = { SheetDragHandle() },
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -335,6 +328,17 @@ internal fun EditorSheet(
     }
 }
 
+/** The handle at the top of a sheet, which a swipe down closes it by. */
+@Composable
+internal fun SheetDragHandle() {
+    Box(
+        Modifier
+            .padding(top = 8.dp, bottom = 2.dp)
+            .size(width = 40.dp, height = 4.dp)
+            .background(MultiTheme.colors.line, RoundedCornerShape(2.dp))
+    )
+}
+
 /** A text field without a box, as a sheet shows a task's title and description, or a project's name. */
 @Composable
 internal fun PlainTextField(
@@ -368,15 +372,24 @@ internal fun PlainTextField(
     )
 }
 
-/** The due date chip: a tap opens a calendar, which can also clear the date. */
+/**
+ * The due date chip: a tap opens a calendar, which can also clear the date.
+ * It says [unsetText] while there is no date, and TalkBack calls it [name].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DueDateChip(due: LocalDate?, today: LocalDate, onPick: (LocalDate?) -> Unit) {
+internal fun DueDateChip(
+    due: LocalDate?,
+    today: LocalDate,
+    unsetText: String = "Due date",
+    name: String = "Due date",
+    onPick: (LocalDate?) -> Unit,
+) {
     var picking by remember { mutableStateOf(false) }
     PropertyChip(
         icon = Icons.Outlined.CalendarToday,
-        text = due?.let { dueChipLabel(it, today) } ?: "Due date",
-        contentDescription = "Due date: " +
+        text = due?.let { dueChipLabel(it, today) } ?: unsetText,
+        contentDescription = "$name: " +
             (due?.let { DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.getDefault()).format(it) } ?: "none"),
         set = due != null,
         onClick = { picking = true },
@@ -413,14 +426,14 @@ private fun DueDateChip(due: LocalDate?, today: LocalDate, onPick: (LocalDate?) 
     }
 }
 
-/** The priority chip: a tap lists the priorities, as AI Multi orders them. */
+/** The priority chip: a tap lists the priorities, as AI Multi orders them. It says [unsetText] while there is none. */
 @Composable
-private fun PriorityChip(priority: TaskPriority, onPick: (TaskPriority) -> Unit) {
+internal fun PriorityChip(priority: TaskPriority, unsetText: String = "Priority", onPick: (TaskPriority) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         PropertyChip(
             icon = Icons.Outlined.Flag,
-            text = if (priority == TaskPriority.NONE) "Priority" else priority.label,
+            text = if (priority == TaskPriority.NONE) unsetText else priority.label,
             contentDescription = "Priority: ${priority.label}",
             set = priority != TaskPriority.NONE,
             tone = priority.tone,
