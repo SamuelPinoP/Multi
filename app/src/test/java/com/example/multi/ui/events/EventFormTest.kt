@@ -3,12 +3,14 @@ package com.example.multi.ui.events
 import com.example.multi.Event
 import com.example.multi.ui.voice.EventPrefill
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** The new-event form and the event dialog, as their boxes keep them (#757), and the date they give an event. */
+/** What the event sheet shows, as its box keeps it (#757), and the event it makes (#761). */
 class EventFormTest {
 
     private val filled = EventForm(
@@ -21,6 +23,9 @@ class EventFormTest {
         days = listOf(false, true, false, false, true, false, false),
         reminder = 9 to 5,
     )
+
+    /** These weekdays checked, where Sunday is 0. */
+    private fun weekdays(vararg checked: Int): List<Boolean> = List(7) { it in checked }
 
     @Test
     fun everyField_comesBackFromWhatTheBoxKeeps() {
@@ -51,26 +56,95 @@ class EventFormTest {
     fun theDate_isTheWeekdaysChecked_orElseTheDayPicked() {
         assertEquals("Every other Monday and Thursday", filled.shownDate)
         assertEquals("Monday and Thursday", filled.copy(repeat = null).shownDate)
-        assertEquals("Every Sunday", EventForm(repeat = "Every").withDay(0, true).shownDate)
-        assertEquals(
-            "Monday, Wednesday and Friday",
-            EventForm().withDay(1, true).withDay(3, true).withDay(5, true).shownDate,
-        )
+        assertEquals("Every Sunday", filled.repeating(weekdays(0), everyOther = false).shownDate)
+        assertEquals("Monday, Wednesday and Friday", EventForm(days = weekdays(1, 3, 5)).shownDate)
         assertEquals("2026-12-20", filled.copy(days = List(7) { false }).shownDate)
-        assertEquals("2026-12-20", filled.withDay(1, false).withDay(4, false).shownDate)
+        assertEquals("2026-12-21", filled.on(LocalDate.of(2026, 12, 21)).shownDate)
         assertNull(EventForm().shownDate)
     }
 
     @Test
-    fun anEvent_opensItsDialogAsItIsSaved() {
-        val event = Event(id = 7, title = "Dentist", description = "Check-up", date = "Every Monday", address = null)
+    fun aDayOrWeekdaysPicked_takeThePlaceOfTheOther_andOfTheNoteToCheckTheDate() {
+        val once = filled.on(LocalDate.of(2026, 12, 21))
+        assertEquals(EventForm("Dentist", "Check-up", "Main St 4", date = "2026-12-21", reminder = 9 to 5), once)
+        assertFalse(once.repeats)
 
-        assertEquals(EventForm(title = "Dentist", description = "Check-up", date = "Every Monday"), EventForm.of(event))
-        assertEquals("Every Monday", EventForm.of(event).shownDate)
+        val weekly = once.copy(dateNote = "Check").repeating(weekdays(1, 4), everyOther = true)
+        assertEquals("Every other Monday and Thursday", weekly.shownDate)
+        assertNull(weekly.dateNote)
+        assertTrue(weekly.repeats && weekly.isEveryOther)
     }
 
     @Test
-    fun aSpokenRequest_fillsInTheNewEventForm() {
+    fun anEvent_opensItsSheetAsItIsSaved() {
+        val event = Event(
+            id = 7, title = "Dentist", description = "Check-up", date = "2026-12-20", address = "Main St 4",
+            notificationHour = 9, notificationMinute = 5, notificationEnabled = true,
+        )
+        assertEquals(EventForm("Dentist", "Check-up", "Main St 4", date = "2026-12-20", reminder = 9 to 5), EventForm.of(event))
+        assertEquals(EventForm(title = "Party"), EventForm.of(Event(title = "Party", description = "")))
+
+        // Turned off, with its time left over from before.
+        assertNull(EventForm.of(event.copy(notificationEnabled = false)).reminder)
+    }
+
+    @Test
+    fun anEventThatRepeats_opensWithItsWeekdaysChecked() {
+        fun opened(date: String) = EventForm.of(Event(title = "Yoga", description = "", date = date))
+
+        assertEquals(EventForm("Yoga", repeat = "Every", days = weekdays(1)), opened("Every Monday"))
+        assertEquals(EventForm("Yoga", repeat = "Every other", days = weekdays(1, 4)), opened("Every other Monday and Thursday"))
+        assertEquals(EventForm("Yoga", repeat = "Every", days = weekdays(0, 1, 6)), opened("Every Sunday, Monday and Saturday"))
+        // As a form without "Every" saved them.
+        assertEquals(EventForm("Yoga", days = weekdays(1)), opened("Monday"))
+    }
+
+    @Test
+    fun aDateInOtherWords_staysAsItIs() {
+        listOf("every mon", "Every Monday, Tuesday", "Every Thursday and Monday", "Soon", "").forEach { words ->
+            val event = Event(title = "Yoga", description = "", date = words)
+            assertEquals(words, EventForm.of(event).date)
+            assertEquals(event.copy(title = "Pilates"), EventForm.of(event).copy(title = "Pilates").applyTo(event))
+        }
+    }
+
+    @Test
+    fun theSheet_givesItsEvent_whatItSays_andLeavesTheRest() {
+        val event = Event(id = 7, title = " Dentist ", description = "Check-up\n", date = "2026-12-20", address = "  ")
+
+        // What the person didn't touch is saved as it was, spaces and all.
+        assertEquals(event, EventForm.of(event).applyTo(event))
+        assertEquals(event.copy(title = "Doctor"), EventForm.of(event).copy(title = " Doctor ").applyTo(event))
+        assertEquals(
+            event.copy(description = "", address = "Oak Ave 1", date = "Every Monday"),
+            EventForm.of(event).copy(description = " ", address = " Oak Ave 1 ").repeating(weekdays(1), everyOther = false).applyTo(event),
+        )
+        assertNull(EventForm.of(event).copy(address = "").applyTo(event).address)
+    }
+
+    @Test
+    fun theSheetsReminder_isSetOnTheEvent_orTakenOff() {
+        val event = Event(id = 7, title = "Dentist", description = "", notificationHour = 9, notificationMinute = 5, notificationEnabled = true)
+
+        assertEquals(LocalTime.of(18, 0), EventForm.of(event).copy(reminder = 18 to 0).applyTo(event).reminderTime)
+        assertEquals(
+            event.copy(notificationHour = null, notificationMinute = null, notificationEnabled = false),
+            EventForm.of(event).copy(reminder = null).applyTo(event),
+        )
+        // One that's off, with a time left over, isn't changed by another change.
+        val off = event.copy(notificationEnabled = false)
+        assertEquals(off.copy(title = "Doctor"), EventForm.of(off).copy(title = "Doctor").applyTo(off))
+    }
+
+    @Test
+    fun anEvent_needsATitle() {
+        assertFalse(EventForm(description = "With Ana").canSave)
+        assertFalse(EventForm(title = "  ").canSave)
+        assertTrue(EventForm(title = "Camping").canSave)
+    }
+
+    @Test
+    fun aSpokenRequest_fillsInTheSheet() {
         val prefill = EventPrefill(
             title = "Camping trip",
             description = "With Ana",
@@ -88,21 +162,6 @@ class EventFormTest {
                 reminder = 17 to 30,
             ),
             EventForm.of(prefill),
-        )
-    }
-
-    @Test
-    fun theNewEventForm_opensWithItsDraft_andASpokenRequestStartsItOver() {
-        val kept = filled.fields()
-
-        // A form opened with nothing said opens with its draft.
-        assertEquals(filled, EventForm.opening(EventPrefill(), kept, date = null))
-        assertEquals(filled, EventForm.opening(null, kept, date = null))
-        assertEquals(EventForm(title = "Camping trip"), EventForm.opening(EventPrefill(title = "Camping trip"), kept, date = null))
-        // A day picked on a calendar before the form opened.
-        assertEquals(
-            filled.copy(date = "2026-12-24", dateNote = null),
-            EventForm.opening(null, kept, date = "2026-12-24"),
         )
     }
 

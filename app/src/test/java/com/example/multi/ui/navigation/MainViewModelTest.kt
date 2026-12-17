@@ -10,6 +10,7 @@ import com.example.multi.data.TasksRepository
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.testutil.FakeTasksRepository
+import com.example.multi.ui.calendar.CalendarView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -25,6 +26,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
 
 /**
  * The screen the app opens on (#756), and the trash it empties then. Coroutines
@@ -74,10 +76,15 @@ class MainViewModelTest {
     @Test
     fun theScreenThePersonLeft_opensAgain_withoutWaiting() {
         listOf(
-            Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.Tasks(), Screen.Projects, Screen.Events(), Screen.EventTrash,
-            Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.WeeklyGoals(), Screen.GoalsCalendar,
-            Screen.Record, Screen.Account, Screen.Trash, Screen.Settings,
+            Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.Tasks(), Screen.Projects, Screen.EventTrash, Screen.Calendar(),
+            Screen.WeeklyGoals(), Screen.Record, Screen.Account, Screen.Trash, Screen.Settings,
         ).forEach { assertEquals(it, open(lastRoute = it.route).first) }
+    }
+
+    @Test
+    fun aScreenThatTheCalendarTabReplaced_opensItsView() {
+        assertEquals(Screen.Calendar(view = CalendarView.AGENDA), open(lastRoute = "events").first)
+        assertEquals(Screen.Calendar(view = CalendarView.GOALS), open(lastRoute = "goals-calendar").first)
     }
 
     @Test
@@ -136,7 +143,8 @@ class MainViewModelTest {
 
     @Test
     fun aLink_opensItsScreen_notTheOneThePersonLeft() {
-        assertEquals(Screen.Events(), open(lastRoute = "notes", link = Screen.Events()).first)
+        val reminder = Screen.Calendar(day = LocalDate.of(2026, 12, 7))
+        assertEquals(reminder, open(lastRoute = "notes", link = reminder).first)
         assertEquals(Screen.Note(9), open(lastRoute = "note/5", link = Screen.Note(9)).first)
     }
 
@@ -171,16 +179,16 @@ class MainViewModelTest {
     fun aLink_opensInItsOwnSection() {
         assertEquals(
             FirstScreen(Screen.Note(9), Section.NOTES, isLink = true),
-            open(lastRoute = "events", link = Screen.Note(9), lastSection = Section.CALENDAR).firstScreen.value,
+            open(lastRoute = "calendar", link = Screen.Note(9), lastSection = Section.CALENDAR).firstScreen.value,
         )
     }
 
     @Test
     fun theScreenThePersonLeft_isNoLink() = runTest(dispatcher) {
-        val viewModel = open(lastRoute = "events", lastSection = Section.CALENDAR)
+        val viewModel = open(lastRoute = "calendar", lastSection = Section.CALENDAR)
         advanceUntilIdle()
 
-        assertEquals(FirstScreen(Screen.Events(), Section.CALENDAR, isLink = false), viewModel.firstScreen.value)
+        assertEquals(FirstScreen(Screen.Calendar(), Section.CALENDAR, isLink = false), viewModel.firstScreen.value)
     }
 
     @Test

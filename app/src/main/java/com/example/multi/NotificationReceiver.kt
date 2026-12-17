@@ -16,6 +16,7 @@ import com.example.multi.ui.navigation.linkIntent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 const val EVENT_CHANNEL_ID = "event_channel"
 const val EVENT_CHANNEL_NAME = "Event Reminders"
@@ -44,7 +45,8 @@ class NotificationReceiver : BroadcastReceiver() {
         // Create the notification
         val notification = when (eventType) {
             "event_reminder" -> {
-                val openIntent = linkIntent(context, Screen.Events(), startOver = true)
+                // Its day, also when it's opened on a later one.
+                val openIntent = linkIntent(context, Screen.Calendar(day = LocalDate.now()), startOver = true)
                 val pendingIntent = PendingIntent.getActivity(
                     context,
                     0,

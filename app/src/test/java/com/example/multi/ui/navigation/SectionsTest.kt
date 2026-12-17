@@ -1,12 +1,15 @@
 package com.example.multi.ui.navigation
 
+import com.example.multi.ui.calendar.CalendarView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
 
 /**
  * The tabs and the menu's sections (#758): each keeps its own screens, the
@@ -17,8 +20,9 @@ import org.robolectric.RobolectricTestRunner
 class SectionsTest {
 
     private val controller = testController()
-    private var lastCalendar: Screen? = null
-    private val sections = Sections(controller, lastCalendar = { lastCalendar })
+    private val sections = Sections(controller)
+
+    private val monday = LocalDate.of(2026, 12, 7)
 
     private val inFront: Screen? get() = controller.currentBackStackEntry?.screen()
     private val below: Screen? get() = controller.previousBackStackEntry?.screen()
@@ -46,14 +50,14 @@ class SectionsTest {
         sections.open(Section.CALENDAR)
         sections.show(Screen.Note(5))
         sections.open(Section.SETTINGS)
-        sections.show(Screen.Events())
+        sections.show(Screen.Calendar(day = monday))
         sections.open(Section.HOME)
         sections.start(Screen.Note(7), Section.NOTES)
 
         assertEquals(
             listOf(
-                Screen.Home, Screen.CalendarMenu, Screen.Notes, Screen.Note(5), Screen.Settings, Screen.CalendarMenu,
-                Screen.Events(), Screen.Home, Screen.Notes, Screen.Note(7),
+                Screen.Home, Screen.Calendar(), Screen.Notes, Screen.Note(5), Screen.Settings, Screen.Calendar(),
+                Screen.Calendar(day = monday), Screen.Home, Screen.Notes, Screen.Note(7),
             ),
             seen.map { it.first },
         )
@@ -74,15 +78,15 @@ class SectionsTest {
         sections.open(Section.NOTES)
         push(Screen.Note(5))
         sections.open(Section.CALENDAR)
-        push(Screen.Events())
+        push(Screen.Note(6)) // An event's note.
 
         sections.open(Section.NOTES)
         assertEquals(Screen.Note(5), inFront)
         assertEquals(Screen.Notes, below)
 
         sections.open(Section.CALENDAR)
-        assertEquals(Screen.Events(), inFront)
-        assertEquals(Screen.CalendarMenu, below)
+        assertEquals(Screen.Note(6), inFront)
+        assertEquals(Screen.Calendar(), below)
     }
 
     @Test
@@ -171,31 +175,37 @@ class SectionsTest {
         assertEquals(listOf(Section.HOME, Section.TASKS, Section.CALENDAR, Section.NOTES), Section.tabs)
     }
 
+    /** The calendar is one page (#761): a reminder's day, or a new event, opens there and not on another one over it. */
     @Test
-    fun theCalendarTab_opensOnTheLastCalendar_overItsMenu() {
-        lastCalendar = Screen.EventsCalendar
-        sections.open(Section.CALENDAR)
-        assertEquals(Screen.EventsCalendar, inFront)
-        assertEquals(Screen.CalendarMenu, below)
-
-        sections.open(Section.HOME)
-        sections.open(Section.CALENDAR) // Its screens, as they were.
-        assertEquals(Screen.EventsCalendar, inFront)
-        assertEquals(Screen.CalendarMenu, below)
-
-        controller.popBackStack()
-        lastCalendar = Screen.CalendarMenu // As the menu keeps itself, once it's in front again.
-        sections.open(Section.HOME)
-        sections.open(Section.CALENDAR)
-        assertEquals(Screen.CalendarMenu, inFront)
+    fun theCalendarWithSomethingToShow_takesItsPagesPlace() {
+        sections.show(Screen.Calendar(eventId = 3))
+        assertEquals(Section.CALENDAR, sections.current)
+        assertEquals(Screen.Calendar(eventId = 3), inFront)
         assertEquals(Screen.Home, below)
+        assertTrue(isTopLevel(checkNotNull(controller.currentBackStackEntry), controller))
+
+        push(Screen.Note(5))
+        sections.show(Screen.Calendar(day = monday))
+        assertEquals(Screen.Calendar(day = monday), inFront)
+        assertEquals(Screen.Home, below)
+
+        sections.open(Section.HOME)
+        sections.open(Section.CALENDAR) // As it was left.
+        assertEquals(Screen.Calendar(day = monday), inFront)
+        assertEquals(Screen.Home, below)
+        assertTrue(sections.open(Section.CALENDAR))
     }
 
+    /** The person can have gone to another day since: the same reminder's day opens again. */
     @Test
-    fun theCalendarTab_opensOnItsMenu_whenThatWasLast() {
-        lastCalendar = Screen.CalendarMenu
-        sections.open(Section.CALENDAR)
-        assertEquals(Screen.CalendarMenu, inFront)
+    fun theSameDayOnTheCalendar_opensAgain() {
+        sections.show(Screen.Calendar(day = monday))
+        val first = controller.currentBackStackEntry?.id
+
+        sections.show(Screen.Calendar(day = monday))
+
+        assertEquals(Screen.Calendar(day = monday), inFront)
+        assertNotEquals(first, controller.currentBackStackEntry?.id)
         assertEquals(Screen.Home, below)
     }
 
@@ -216,11 +226,11 @@ class SectionsTest {
 
     @Test
     fun aLink_fromHome_opensOverItsSectionsFirstScreen() {
-        sections.show(Screen.Events(eventId = 3))
+        sections.show(Screen.Note(3))
 
-        assertEquals(Section.CALENDAR, sections.current)
-        assertEquals(Screen.Events(eventId = 3), inFront)
-        assertEquals(Screen.CalendarMenu, below)
+        assertEquals(Section.NOTES, sections.current)
+        assertEquals(Screen.Note(3), inFront)
+        assertEquals(Screen.Notes, below)
     }
 
     @Test
@@ -274,6 +284,14 @@ class SectionsTest {
     }
 
     @Test
+    fun theAppStarts_onTheCalendarWithSomethingToShow() {
+        sections.start(Screen.Calendar(day = monday), Section.CALENDAR)
+
+        assertEquals(Screen.Calendar(day = monday), inFront)
+        assertEquals(Screen.Home, below)
+    }
+
+    @Test
     fun theAppStarts_onHome() {
         sections.start(Screen.Home, Section.HOME)
 
@@ -289,7 +307,7 @@ class SectionsTest {
 
         assertEquals(Section.CALENDAR, sections.current)
         assertEquals(Screen.Note(5), inFront)
-        assertEquals(Screen.CalendarMenu, below)
+        assertEquals(Screen.Calendar(), below)
     }
 
     @Test
@@ -316,7 +334,6 @@ class SectionsTest {
     @Test
     fun aSectionsFirstScreen_openedFromAnother_isNotTopLevel() {
         sections.open(Section.CALENDAR)
-        push(Screen.GoalsCalendar)
         push(Screen.WeeklyGoals())
 
         assertEquals(Section.CALENDAR, sections.current)
@@ -329,7 +346,7 @@ class SectionsTest {
         assertEquals(Section.NOTES, Screen.NewNote().section())
         assertEquals(Section.TRASH, Screen.TrashedNote(5).section())
         assertEquals(Section.TRASH, Screen.EventTrash.section())
-        assertEquals(Section.CALENDAR, Screen.GoalsCalendar.section())
+        assertEquals(Section.CALENDAR, Screen.Calendar(view = CalendarView.GOALS).section())
         assertEquals(Section.WEEKLY_GOALS, Screen.Record.section())
         assertEquals(Section.SETTINGS, Screen.Account.section())
         Section.entries.forEach { assertEquals(it, it.root.section()) }

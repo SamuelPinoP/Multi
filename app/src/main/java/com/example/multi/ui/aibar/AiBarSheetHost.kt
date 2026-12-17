@@ -12,7 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.multi.requestExactAlarmPermission
+import com.example.multi.util.requestExactAlarmPermission
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 

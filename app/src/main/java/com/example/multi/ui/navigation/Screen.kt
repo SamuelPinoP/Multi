@@ -6,6 +6,7 @@ import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.tasks.TaskDraft
 import com.example.multi.ui.tasks.TaskStat
 import com.example.multi.ui.voice.EventPrefill
@@ -77,10 +78,22 @@ sealed interface Screen {
         override val route = "projects"
     }
 
-    /** The events list. It starts with event [eventId] open, or with the new-event form filled in from [newEvent]. */
-    data class Events(val eventId: Long? = null, val newEvent: EventPrefill? = null) : Screen {
+    /**
+     * The calendar (#761): its agenda, its month or its goals, as [view] says,
+     * or else the one the person used last. It opens on [day], such as a
+     * reminder's, instead of today; with event [eventId] open; or with the
+     * sheet for a new event filled in from [newEvent].
+     */
+    data class Calendar(
+        val view: CalendarView? = null,
+        val day: LocalDate? = null,
+        val eventId: Long? = null,
+        val newEvent: EventPrefill? = null,
+    ) : Screen {
         override val route = filled(
-            "events",
+            "calendar",
+            VIEW to view?.name,
+            DAY to day,
             EVENT_ID to eventId,
             CREATE to true.takeIf { newEvent != null },
             TITLE to newEvent?.title,
@@ -95,26 +108,9 @@ sealed interface Screen {
         override val route = "event-trash"
     }
 
-    data object CalendarMenu : Screen {
-        override val route = "calendar-menu"
-    }
-
-    /** The plain month. Nothing opens it any more, except a phone whose last calendar it was. */
-    data object Calendar : Screen {
-        override val route = "calendar"
-    }
-
-    data object EventsCalendar : Screen {
-        override val route = "events-calendar"
-    }
-
     /** Weekly Goals. It starts with goal [goalId] open. */
     data class WeeklyGoals(val goalId: Long? = null) : Screen {
         override val route = filled("goals", GOAL_ID to goalId)
-    }
-
-    data object GoalsCalendar : Screen {
-        override val route = "goals-calendar"
     }
 
     /** The past weeks' goals. */
@@ -148,6 +144,8 @@ private const val DATE = "date"
 private const val TIME = "time"
 private const val DATE_NOTE = "dateNote"
 private const val STAT = "stat"
+private const val VIEW = "view"
+private const val DAY = "day"
 
 /** [path] with the [arguments] that have a value. */
 private fun filled(path: String, vararg arguments: Pair<String, Any?>): String {
@@ -209,7 +207,7 @@ private const val NONE = -1L
 
 private fun Bundle.idOrNull(name: String): Long? = getLong(name, NONE).takeIf { it != NONE }
 
-private fun Bundle.date(): LocalDate? = getString(DATE)?.let(LocalDate::parse)
+private fun Bundle.date(name: String = DATE): LocalDate? = getString(name)?.let(LocalDate::parse)
 
 /** Every screen of the app, by kind: what [MultiApp]'s navigation graph is made of. */
 internal object ScreenTypes {
@@ -238,11 +236,16 @@ internal object ScreenTypes {
         )
     }
     val projects = ScreenType("projects") { Screen.Projects }
-    val events = ScreenType(
-        "events",
-        listOf(optionalId(EVENT_ID), flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE), optionalId(TIME), text(DATE_NOTE)),
+    val calendar = ScreenType(
+        "calendar",
+        listOf(
+            text(VIEW), text(DAY), optionalId(EVENT_ID), flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE),
+            optionalId(TIME), text(DATE_NOTE),
+        ),
     ) {
-        Screen.Events(
+        Screen.Calendar(
+            view = CalendarView.entries.firstOrNull { view -> view.name == it.getString(VIEW) },
+            day = it.date(DAY),
             eventId = it.idOrNull(EVENT_ID),
             newEvent = if (!it.getBoolean(CREATE)) {
                 null
@@ -258,30 +261,34 @@ internal object ScreenTypes {
         )
     }
     val eventTrash = ScreenType("event-trash") { Screen.EventTrash }
-    val calendarMenu = ScreenType("calendar-menu") { Screen.CalendarMenu }
-    val calendar = ScreenType("calendar") { Screen.Calendar }
-    val eventsCalendar = ScreenType("events-calendar") { Screen.EventsCalendar }
     val weeklyGoals = ScreenType("goals", listOf(optionalId(GOAL_ID))) { Screen.WeeklyGoals(it.idOrNull(GOAL_ID)) }
-    val goalsCalendar = ScreenType("goals-calendar") { Screen.GoalsCalendar }
     val record = ScreenType("record") { Screen.Record }
     val account = ScreenType("account") { Screen.Account }
     val trash = ScreenType("trash") { Screen.Trash }
     val settings = ScreenType("settings") { Screen.Settings }
 
     val all = listOf(
-        home, notes, noteTrash, note, newNote, trashedNote, audioNote, tasks, projects, events,
-        eventTrash, calendarMenu, calendar, eventsCalendar, weeklyGoals, goalsCalendar, record, account, trash, settings,
+        home, notes, noteTrash, note, newNote, trashedNote, audioNote, tasks, projects, calendar,
+        eventTrash, weeklyGoals, record, account, trash, settings,
     )
 
     /** The kind of [screen]. */
     fun of(screen: Screen): ScreenType = all.first { it.at(screen.route.substringBefore('?')) != null }
 }
 
+/** The screens that one Calendar took the place of (#761), for a phone that updates with one of them open. */
+private val replaced = mapOf(
+    "events" to Screen.Calendar(view = CalendarView.AGENDA),
+    "calendar-menu" to Screen.Calendar(),
+    "events-calendar" to Screen.Calendar(view = CalendarView.MONTH),
+    "goals-calendar" to Screen.Calendar(view = CalendarView.GOALS),
+)
+
 /**
  * The screen at [route], a [Screen.route] without what comes after its `?`, or
  * null when the app has no such screen, as after an update that took it away.
  */
-internal fun screenAt(route: String): Screen? = ScreenTypes.all.firstNotNullOfOrNull { it.at(route) }
+internal fun screenAt(route: String): Screen? = ScreenTypes.all.firstNotNullOfOrNull { it.at(route) } ?: replaced[route]
 
 /** The screen this entry of the back stack shows. */
 internal fun NavBackStackEntry.screen(): Screen {

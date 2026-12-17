@@ -2,18 +2,18 @@ package com.example.multi.ui.events
 
 import com.example.multi.Event
 import com.example.multi.ui.voice.EventPrefill
-import java.io.Serializable
+import java.time.LocalDate
 
 /**
- * What the new-event form and the event dialog show: the text, the date or the
- * weekdays the event repeats on, and in the new-event form the reminder's time.
- * It's also what their box keeps as a draft ([fields]) until it's saved (#757).
+ * What the event sheet shows: the text, the day or the weekdays the event
+ * repeats on, the address and the reminder's time. It's also what the sheet's
+ * box keeps as a draft ([fields]) until it's saved (#757).
  */
 data class EventForm(
     val title: String = "",
     val description: String = "",
     val address: String = "",
-    /** The day picked, as yyyy-MM-dd, or the event's date as it was saved, such as "Every Monday". */
+    /** The day picked, as yyyy-MM-dd, or the words the event's date was saved in, if they list no weekdays. */
     val date: String? = null,
     /** Why to check [date], when a spoken request guessed it. */
     val dateNote: String? = null,
@@ -23,7 +23,16 @@ data class EventForm(
     val days: List<Boolean> = NO_DAYS,
     /** The reminder's hour and minute. */
     val reminder: Pair<Int, Int>? = null,
-) : Serializable {
+) {
+
+    /** An event needs a title. */
+    val canSave: Boolean get() = title.isNotBlank()
+
+    /** Whether the event repeats, on the weekdays checked. */
+    val repeats: Boolean get() = days.any { it }
+
+    /** Whether it repeats every other week, instead of every week. */
+    val isEveryOther: Boolean get() = repeat == EVERY_OTHER
 
     /** The event's date: the weekdays checked, as "Every Monday and Thursday", or else [date]. */
     val shownDate: String?
@@ -38,8 +47,29 @@ data class EventForm(
             return if (repeat in REPEATS) "$repeat $list" else list
         }
 
-    /** The form with weekday [index] (0 is Sunday) [checked] or not. */
-    fun withDay(index: Int, checked: Boolean) = copy(days = days.toMutableList().also { it[index] = checked })
+    /** The form with the event on [day], once. */
+    fun on(day: LocalDate) = copy(date = day.toString(), dateNote = null, repeat = null, days = NO_DAYS)
+
+    /** The form with the event on the weekdays [days], Sunday first: every week, or [everyOther] one. */
+    fun repeating(days: List<Boolean>, everyOther: Boolean) =
+        copy(date = null, dateNote = null, repeat = if (everyOther) EVERY_OTHER else EVERY, days = days)
+
+    /** [event] with what the form says in its place. What the form shows as it was saved stays just as it was. */
+    fun applyTo(event: Event): Event {
+        val opened = of(event)
+        val edited = event.copy(
+            title = if (title == opened.title) event.title else title.trim(),
+            description = if (description == opened.description) event.description else description.trim(),
+            date = shownDate,
+            address = if (address == opened.address) event.address else address.trim().ifEmpty { null },
+        )
+        if (reminder == opened.reminder) return edited
+        return edited.copy(
+            notificationHour = reminder?.first,
+            notificationMinute = reminder?.second,
+            notificationEnabled = reminder != null,
+        )
+    }
 
     /** Every field, by name, as the form's box keeps them. */
     fun fields(): Map<String, String> = mapOf(
@@ -56,7 +86,9 @@ data class EventForm(
     companion object {
         private val NO_DAYS = List(7) { false }
         private val WEEKDAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
-        private val REPEATS = setOf("Every", "Every other")
+        private const val EVERY = "Every"
+        private const val EVERY_OTHER = "Every other"
+        private val REPEATS = setOf(EVERY, EVERY_OTHER)
 
         private const val TITLE = "title"
         private const val DESCRIPTION = "description"
@@ -81,15 +113,28 @@ data class EventForm(
                 ?.takeIf { it.size == 2 && it[0] in 0..23 && it[1] in 0..59 }?.let { it[0] to it[1] },
         )
 
-        /** The event dialog's form for [event], as it's saved. */
-        fun of(event: Event) = EventForm(
-            title = event.title,
-            description = event.description,
-            address = event.address.orEmpty(),
-            date = event.date,
-        )
+        /** The sheet's form for [event], as it's saved. A date such as "Every Monday" has its weekday checked. */
+        fun of(event: Event): EventForm {
+            val form = EventForm(
+                title = event.title,
+                description = event.description,
+                address = event.address.orEmpty(),
+                date = event.date,
+                reminder = event.reminderTime?.let { it.hour to it.minute },
+            )
+            val repeating = form.weekdaysOf(event.date.orEmpty())
+            // Words of another shape stay as they are, so that saving the event leaves them alone.
+            return if (repeating.shownDate == event.date) repeating else form
+        }
 
-        /** The new-event form filled in from a spoken request. */
+        /** This form, repeating on the weekdays that [words] lists the way [shownDate] does. */
+        private fun EventForm.weekdaysOf(words: String): EventForm {
+            val repeat = REPEATS.filter { words.startsWith("$it ") }.maxByOrNull { it.length }
+            val names = words.removePrefix(repeat.orEmpty()).trim().split(", ", " and ")
+            return copy(date = null, repeat = repeat, days = WEEKDAYS.map { it in names })
+        }
+
+        /** The form of a new event filled in from a spoken request. */
         fun of(prefill: EventPrefill) = EventForm(
             title = prefill.title,
             description = prefill.description,
@@ -97,23 +142,13 @@ data class EventForm(
             dateNote = prefill.dateNote,
             reminder = prefill.reminder?.let { it.hour to it.minute },
         )
-
-        /**
-         * What the new-event form opens with: what a spoken request ([prefill]) said,
-         * or else the draft its box [kept], and on top the [date] picked before it
-         * opened. The home screen's wheel opens the form with nothing said.
-         */
-        fun opening(prefill: EventPrefill?, kept: Map<String, String>, date: String?): EventForm {
-            val form = prefill?.takeIf { it != EventPrefill() }?.let { of(it) } ?: of(kept)
-            return if (date == null) form else form.copy(date = date, dateNote = null)
-        }
     }
 }
 
-/** The box of the new-event form, which the Events list and the events calendar share. */
+/** The box of the sheet for a new event. */
 const val NEW_EVENT_BOX = "event:new"
 
-/** The box of the dialog that edits event [id]. */
+/** The box of the sheet that edits event [id]. */
 fun eventBox(id: Long) = "event:$id"
 
 /** The event that [box] edits, or null if it's another box. */

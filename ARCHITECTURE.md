@@ -77,7 +77,9 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   on a section's first screen goes Home, and Back on Home leaves the app.
   Home keeps no screens of its own: what it opens goes in the section it
   belongs to (`Screen.section()`). The section in front is kept apart from
-  the back stack, which the library doesn't let the app read.
+  the back stack, which the library doesn't let the app read. The Calendar
+  tab is one page (#761): a link to a day, or a new event to fill in, takes
+  its place instead of opening over it.
 * **The shell** (`MultiApp`) holds what the sections share: the tab bar, the
   menu, the snackbars, the theme and where the AI bar rests
   (`ShellViewModel`), the task sheet that the + opens over any screen
@@ -93,7 +95,8 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   its data (`multi://open/note/7`). The screen opens in its own section, over
   that section's first screen, so Back goes there and then Home, and the
   other sections keep their screens. An event's or the daily reminder closes
-  every screen that was open first. Other
+  every screen that was open first, and an event's opens the calendar on its
+  day (`multi://open/calendar/2026-12-07`). Other
   apps can send `MainActivity` an intent too, so `linkedScreen()` accepts only
   the screens that the app itself links to, and `MainActivity` drops everything
   else before the navigation library reads it.
@@ -180,9 +183,15 @@ trash. Three ViewModels use it:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `EventsViewModel` | `EventsDestination` and the events calendar | the list, editing, moving to the trash, reminder times, attached notes |
+| `CalendarViewModel` | `CalendarDestination`, the Calendar tab | the view and the day in front, and what is on each day ([Calendar](#calendar)) |
 | `EventTrashViewModel` | `EventTrashDestination` | the trash: restore with the event's reminder, delete forever, empty, and the 30-day purge before the list shows |
-| `CreateEventViewModel` | `CreateEventDialog`, which the Events list and the calendar screens share | saving a new event and its reminder; the event is kept only if its reminder can be scheduled |
+| `EventEditorViewModel` | `EventEditorHost`, the event sheet on the Calendar tab | creating and editing an event, its reminder and its note, moving it to the trash, Undo, and the text kept until it's saved ([Drafts](#drafts)) |
+
+Saving is plain code in `ui/events/SaveEvent.kt`. `createEvent()` keeps a new
+event only if its reminder can be set. `updateEvent()` sets the reminder again
+when its time, the event's date or its words changed (#771), and keeps the
+change only if that works. `restoreEvent()` brings an event back from the
+trash with its reminder.
 
 Reminders go through `EventReminders`, an interface over AlarmManager
 (`AlarmEventReminders`, which calls `NotificationScheduler.kt`), so the
@@ -213,25 +222,28 @@ ViewModels take a `Clock`, so tests choose the day. The midnight "Daily
 Activities" reminder in `NotificationReceiver` reads the goals through the
 repository too.
 
-### Calendars
+### Calendar
 
-The two calendar screens read through the same repositories:
+The Calendar tab (#761) is one page, `CalendarDestination`, with three views
+(`CalendarView`): Agenda, Month and Goals. It opens on the one used last
+(`LastCalendarPreferences`), and a link to a day opens Agenda on it.
 
-| Screen | ViewModel | Owns |
-| --- | --- | --- |
-| Events calendar (`KizCalendarDestination`) | `EventsViewModel`, as on the Events list, and `CreateEventViewModel` | the events, editing them, their reminders and moving them to the trash |
-| Goals calendar (`WeeklyGoalsCalendarDestination`) | `GoalsCalendarViewModel` | the days goals were done, from a year before today to a year after, and adding a goal |
+| ViewModel | Owns |
+| --- | --- |
+| `CalendarViewModel` | the view and the day selected, kept in its `SavedStateHandle`, and what is on each day: the events, the tasks due while Settings shows them (`CalendarPreferences`), and the titles of events' notes |
+| `GoalsCalendarViewModel`, while Goals shows | the days goals were done, as far as the calendar goes |
 
-The events calendar shows the same events, and offers the same changes, as the
-Events list, so it shares `EventsViewModel` instead of copying it. Which days
-things fall on is plain code: `eventsOn()` in `util/EventUtils.kt` picks the
-events of a day, recurring ones included, and `completionsByDate()` groups the
-days goals were done by date. When the goals calendar opens,
-`GoalsCalendarViewModel` starts the new week, as Weekly Goals does, then marks
-this week's earlier days that were never marked as missed
-(`markEarlierDaysMissed()`), as the calendar always has. Both calendars follow
-the database through Room `Flow`s, so a change made on another screen shows
-when you come back.
+Which days things fall on is plain code. `EventDate` in `util/EventUtils.kt`
+reads an event's saved date, one day or a weekly repeat, and `EventDays` finds
+a day's events. `CalendarDays` in `ui/calendar` adds the tasks and makes the
+agenda: the day selected, then the next ones with something on them. Events
+without a date are listed last, under "No date".
+
+When Goals opens, `GoalsCalendarViewModel` starts the new week, as Weekly
+Goals does, then marks this week's earlier days that were never marked as
+missed (`markEarlierDaysMissed()`), as the calendar always has. The page
+follows the database through Room `Flow`s, so a change made on another screen
+shows when you come back.
 
 ### Tasks
 
@@ -309,7 +321,7 @@ goes in when it is back; closing the task sheet drops it.
 ### Spoken requests
 
 Home has a microphone button too: say "Create an event on Saturday the 12th,
-camping trip", and the new-event form opens with "Camping trip" on that date
+camping trip", and the event sheet opens with "Camping trip" on that date
 (#738). The sentence is understood on the phone, with rules and no AI, so it
 is free and works offline; once the app connects, AI Multi's assistant takes
 over and this stays as the fallback (#744). Nothing is saved until the person
@@ -324,7 +336,7 @@ Spanish so far, so another language is another `VoiceWords`.
 `voiceWordsFor()` picks the phone's language, the one the recognizer listens
 in, and any other language is understood as English.
 `ui/voice/VoiceCommandScreens.kt` turns the result into the `Screen` that opens
-its editor: the Events list opens `CreateEventDialog` with an `EventPrefill`,
+its editor: the Calendar tab opens the event sheet with an `EventPrefill`,
 where the time said is the reminder's until events get a start time (#769);
 the task list opens the new-task sheet with a `TaskDraft` through `TasksViewModel.newTask(draft)`; and a note opens in the note editor.
 A guessed day shows in the form or the sheet as a line saying what to check
@@ -350,7 +362,7 @@ assistant comes with the AI page (#766).
 * **Send, Save and Edit.** Send turns the text into an `AiBarItem` and shows
   it on a card, where a task's date and priority, or an event's date, can be
   set. Save saves it as a task, a note, or an event with its reminder
-  (`createEvent()`, which `CreateEventViewModel` uses too), and only then
+  (`createEvent()`, which the event sheet uses too), and only then
   drops the text; if it can't be saved, the bar opens again with everything
   and says why. Edit opens the item's editor filled in, as a spoken request
   does (`AiBarItem.editor()`), and the bar is empty again. The task sheet
@@ -363,9 +375,7 @@ assistant comes with the AI page (#766).
   much room it takes: 72 dp for the bar, 76 dp for the ✦, none while hidden.
   `SegmentPage` ends every page that much higher, and the past weeks' list
   ends with that much space, so the bar never covers a page's last row, a
-  field or a button. A page that paints its own background, as the list of
-  calendars does, goes on behind the bar and leaves the room itself
-  (`drawsBehindAiBar`). While the page's keyboard is up, the bar steps aside
+  field or a button. While the page's keyboard is up, the bar steps aside
   with the tabs, and the space with it. Snackbars show above the bar.
 * **Open,** it is a sheet over the page (`AiBarSheetHost`, `AiBarSheet`),
   which ⌄, Back and a swipe down close, keeping the text. What went wrong
@@ -750,13 +760,13 @@ its box kept on top of what is saved (`opening()`), and `KeepDraft` hands it
 every change. Only the fields that differ from what is saved are kept, so what
 sync changes meanwhile shows under them, as in [Saving what is open on
 screen](#saving-what-is-open-on-screen). Save, Cancel and Delete drop the
-draft (`done()`), and so does `CreateEventViewModel` once the new event is
-saved, even if its dialog closed meanwhile. Back and a tap outside close the
+draft (`done()`). Back and a tap outside close the
 box and keep the draft (`closed()`). When the app reopens on a screen (#756),
 the screen opens the box it had open once what the box edits has loaded, or
-forgets it if that is gone. The Events list and the calendars share the
-new-event form's box. A spoken request starts that form over with what was
-said, while Add Event, which says nothing, opens the draft. The
+forgets it if that is gone. `EventEditorViewModel` keeps the
+event sheet's text in the same store: only saving and Discard drop it, and
+Discard offers Undo. A spoken request starts a new event over with what was
+said, while "+ Event", which says nothing, opens the draft. The
 task and project sheets still keep their drafts only while the app runs
 (#816).
 
@@ -870,14 +880,15 @@ screens, receivers and the widget all go through a repository.
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, and an edit put on top of what sync saved meanwhile |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
-| `EventsViewModelTest`, `EventTrashViewModelTest`, `CreateEventViewModelTest` | pure JVM + `kotlinx-coroutines-test` | editing, reminders, attached notes, the trash and its purge, a restored event's reminder, saving new events, a saved event dropping its form's draft and one not saved keeping it, an edit that keeps what sync changed meanwhile, error messages |
-| `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event forms and the goal dialog back from what their box keeps, what can't be read left empty, the date that weekdays make, an event's dialog as the event is saved, a spoken request filling in the new-event form and starting it over while Add Event opens its draft, and which item each box edits |
+| `EventEditorViewModelTest`, `SaveEventTest`, `EventTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | creating and editing events, what a closed sheet keeps, Discard and the trash with their Undo, an event's note, a reminder that follows the event's date, weekdays, time and words (#771) or can't be set, an edit that keeps what sync changed meanwhile, the trash's purge, a restored event's reminder, error messages |
+| `CalendarDaysTest`, `CalendarViewModelTest`, `EventPickersTest` | pure JVM + `kotlinx-coroutines-test` | what is on each day, the agenda and its later days, the dots, the weeks and months, the words the page and TalkBack say, the view and the day kept after Android ends the app, a new day after midnight, tasks shown or hidden, what can't be read, and the sheet's date and reminder rows |
+| `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event sheet and the goal dialog back from what their box keeps, what can't be read left empty, the date that weekdays make, the sheet as its event is saved, a spoken request filling it in, and which item each box edits |
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write, and an edit put on top of what sync saved meanwhile |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
 | `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
 | `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
-| `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, a year either side of today; adding a goal; error messages |
+| `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the goals calendar starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, as far as the calendar goes; the goals done on a day, with how far each is that week; error messages |
 | `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a spoken task opening its sheet filled in and saved only on Create task, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected, and an open sheet that keeps what sync changed |
 | `ProjectsViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the projects by status with their open tasks, creating a project in the next palette color, a name needed to save, renaming, recoloring, completing and archiving, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, error messages |
 | `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, what TalkBack reads for a row with its project and labels, what the filters match and say, the label groups and the projects by status, and the tasks each of Home's numbers counts, the week from Sunday in the phone's time zone |
@@ -923,10 +934,10 @@ screens, receivers and the widget all go through a repository.
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, the Trash's two lists, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
-| `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the new-event form filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
+| `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
 | `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; what is typed on the quick add line there again after the app is closed |
-| `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its form open; Cancel and Create leaving the next form empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
+| `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its sheet open; Discard, with Undo, and Save leaving the next sheet empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

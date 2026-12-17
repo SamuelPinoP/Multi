@@ -1,5 +1,7 @@
 package com.example.multi
 
+import java.time.LocalTime
+
 /**
  * Model representing a single event entry with an optional date and notification time.
  */
@@ -13,17 +15,9 @@ data class Event(
     var notificationMinute: Int? = null, // Minute for notification (0-59)
     var notificationEnabled: Boolean = false // Whether notification is enabled for this event
 ) {
-    /**
-     * Returns a formatted string representation of the notification time.
-     * @return Formatted time string (HH:MM) or null if notification is not set
-     */
-    fun getFormattedNotificationTime(): String? {
-        return if (notificationEnabled && notificationHour != null && notificationMinute != null) {
-            String.format("%02d:%02d", notificationHour, notificationMinute)
-        } else {
-            null
-        }
-    }
+    /** When the event reminds the person of it, or null when it doesn't. */
+    val reminderTime: LocalTime?
+        get() = if (hasValidNotificationTime()) LocalTime.of(notificationHour!!, notificationMinute!!) else null
 
     /**
      * Sets the notification time for this event.
@@ -34,15 +28,6 @@ data class Event(
         notificationHour = hour
         notificationMinute = minute
         notificationEnabled = true
-    }
-
-    /**
-     * Disables notification for this event.
-     */
-    fun disableNotification() {
-        notificationEnabled = false
-        notificationHour = null
-        notificationMinute = null
     }
 
     /**

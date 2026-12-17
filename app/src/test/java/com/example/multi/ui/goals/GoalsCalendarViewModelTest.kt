@@ -126,18 +126,22 @@ class GoalsCalendarViewModelTest {
     }
 
     @Test
-    fun uiState_showsTheDaysFromAYearBeforeTodayToAYearAfter() = runTest(dispatcher) {
+    fun uiState_showsTheDaysAsFarAsTheCalendarGoes() = runTest(dispatcher) {
         val days = listOf(
+            LocalDate.of(1976, 11, 30),
+            LocalDate.of(1976, 12, 1),
             LocalDate.of(2025, 12, 8),
-            LocalDate.of(2025, 12, 9),
-            LocalDate.of(2027, 12, 9),
-            LocalDate.of(2027, 12, 10),
+            LocalDate.of(2076, 12, 31),
+            LocalDate.of(2077, 1, 1),
         )
         val repository = FakeWeeklyGoalsRepository(initialCompletions = days.map { dailyCompletion(1, "Run", it) })
 
         val state = subscribedViewModel(repository).uiState.value
 
-        assertEquals(setOf(LocalDate.of(2025, 12, 9), LocalDate.of(2027, 12, 9)), state.completionsByDate.keys)
+        assertEquals(
+            setOf(LocalDate.of(1976, 12, 1), LocalDate.of(2025, 12, 8), LocalDate.of(2076, 12, 31)),
+            state.completionsByDate.keys,
+        )
     }
 
     @Test
@@ -162,40 +166,49 @@ class GoalsCalendarViewModelTest {
         assertFalse(viewModel.uiState.value.isLoading)
     }
 
-    // Adding a goal
+    // The goals done on a day
 
     @Test
-    fun addGoal_savesAGoalForThisWeek_withNoDaysMarked_thenOpensWeeklyGoals() = runTest(dispatcher) {
-        val repository = FakeWeeklyGoalsRepository()
-        val viewModel = subscribedViewModel(repository)
+    fun aDay_hasTheGoalsDoneOnIt_withHowFarEachIsThatWeek() = runTest(dispatcher) {
+        val monday = LocalDate.of(2026, 12, 7)
+        val repository = FakeWeeklyGoalsRepository(
+            initialGoals = listOf(goal(1, days = "-C-----"), goal(2, days = "CC-----").copy(frequency = 7)),
+            initialCompletions = listOf(
+                dailyCompletion(1, "Run", LocalDate.of(2026, 12, 5)), // The week before.
+                dailyCompletion(2, "Read", LocalDate.of(2026, 12, 6)),
+                dailyCompletion(1, "Run", monday),
+                dailyCompletion(2, "Read", monday),
+                dailyCompletion(3, "Swim", monday), // A goal deleted since.
+            ),
+        )
 
-        viewModel.addGoal("Swim", 2)
-        advanceUntilIdle()
+        val state = subscribedViewModel(repository).uiState.value
 
         assertEquals(
-            listOf(WeeklyGoal(id = 1, header = "Swim", frequency = 2, remaining = 2, weekNumber = 50, dayStates = "-------")),
-            repository.currentGoals,
+            listOf(GoalDone(1, "Run", 1, target = 3), GoalDone(2, "Read", 2, target = 7), GoalDone(3, "Swim", 1, target = null)),
+            state.goalsDoneOn(monday),
         )
-        assertTrue(viewModel.uiState.value.openWeeklyGoals)
-
-        viewModel.consumeOpenWeeklyGoals()
-        advanceUntilIdle()
-
-        assertFalse(viewModel.uiState.value.openWeeklyGoals)
+        assertEquals(listOf(GoalDone(1, "Run", 1, target = 3)), state.goalsDoneOn(LocalDate.of(2026, 12, 5)))
+        assertEquals(emptyList<GoalDone>(), state.goalsDoneOn(wednesday))
     }
 
     @Test
-    fun aGoalThatCannotBeSaved_saysSo_andStaysOnTheCalendar() = runTest(dispatcher) {
-        val repository = FakeWeeklyGoalsRepository()
+    fun aGoalsWeek_saysItsTarget_onlyForThisWeek() {
+        // A target can have changed since an earlier week.
+        val run = GoalDone(1, "Run", daysDone = 1, target = 3)
+
+        assertEquals("1 of 3 this week", run.weekText(isThisWeek = true))
+        assertEquals("3 of 3 this week", run.copy(daysDone = 4).weekText(isThisWeek = true))
+        assertEquals("1 day this week", run.copy(target = null).weekText(isThisWeek = true))
+        assertEquals("1 day that week", run.weekText(isThisWeek = false))
+        assertEquals("4 days that week", run.copy(daysDone = 4).weekText(isThisWeek = false))
+    }
+
+    @Test
+    fun anError_goesOnceItsShown() = runTest(dispatcher) {
+        val repository = FakeWeeklyGoalsRepository(initialGoals = listOf(goal(1, days = "-------"))).apply { failWrites = true }
         val viewModel = subscribedViewModel(repository)
-        repository.failWrites = true
-
-        viewModel.addGoal("Swim", 2)
-        advanceUntilIdle()
-
         assertEquals("disk full", viewModel.uiState.value.errorMessage)
-        assertFalse(viewModel.uiState.value.openWeeklyGoals)
-        assertTrue(repository.currentGoals.isEmpty())
 
         viewModel.consumeError()
         advanceUntilIdle()

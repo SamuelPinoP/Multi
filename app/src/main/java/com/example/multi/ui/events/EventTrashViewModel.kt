@@ -61,19 +61,9 @@ class EventTrashViewModel(
             initialValue = EventTrashUiState(),
         )
 
-    /**
-     * Puts [event] back and sets its reminder again. If the reminder can't be
-     * set, the event comes back without one, since a saved reminder time
-     * always means a reminder is set.
-     */
+    /** Puts [event] back and sets its reminder again (see [restoreEvent]). */
     fun restore(event: TrashedEvent) = launchCatching {
-        val restored = repository.restore(event)
-        if (restored != null && restored.hasValidNotificationTime() && !reminders.schedule(restored)) {
-            repository.update(
-                restored.copy(notificationHour = null, notificationMinute = null, notificationEnabled = false),
-                from = restored,
-            )
-        }
+        restoreEvent(event, repository, reminders)
         message.value = EventTrashMessage.Restored
     }
 

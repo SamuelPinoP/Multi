@@ -1,7 +1,8 @@
 package com.example.multi
 
-import com.example.multi.util.eventsOn
-import com.example.multi.util.occursOn
+import com.example.multi.util.EventDate
+import com.example.multi.util.EventDays
+import com.example.multi.util.nextDay
 import com.example.multi.util.recurringDays
 import org.junit.Assert.*
 import org.junit.Test
@@ -11,6 +12,12 @@ import java.time.LocalDate
 class EventUtilsTest {
 
     private fun event(title: String, date: String?) = Event(title = title, description = "", date = date)
+
+    private fun eventsOn(events: List<Event>, day: LocalDate): List<Event> = EventDays(events).on(day)
+
+    private fun Event.occursOn(day: LocalDate): Boolean = EventDate.of(date)?.isOn(day) == true
+
+    private fun nextDay(date: String, from: LocalDate): LocalDate? = EventDate.of(date)?.nextDay(from)
 
     @Test
     fun eventsOn_keepsThatDaysEvents_inTheOrderGiven() {
@@ -103,6 +110,52 @@ class EventUtilsTest {
         assertTrue(event.occursOn(LocalDate.parse("2024-06-03")))  // Monday
         assertTrue(event.occursOn(LocalDate.parse("2024-06-06")))  // Thursday
         assertFalse(event.occursOn(LocalDate.parse("2024-06-04"))) // Tuesday
+    }
+
+    @Test
+    fun eventDays_knowsTheDaysTaken_whatRepeats_andWhatHasNoDay() {
+        val dentist = event("Dentist", "2026-12-09")
+        val standup = event("Standup", "Every Wednesday")
+        val someday = event("Someday", null)
+        val blank = event("Blank", "")
+        val inWords = event("In words", "Soon")
+        val days = EventDays(listOf(someday, dentist, standup, blank, inWords))
+
+        assertEquals(setOf(LocalDate.of(2026, 12, 9)), days.dates)
+        assertEquals(listOf(someday, blank, inWords), days.undated)
+        assertTrue(days.repeats)
+        assertFalse(days.isEmpty)
+
+        assertFalse(EventDays(listOf(dentist, someday)).repeats)
+        assertTrue(EventDays().isEmpty)
+    }
+
+    @Test
+    fun nextDay_ofOneDay_isThatDay_untilItHasPassed() {
+        val dentist = LocalDate.of(2026, 12, 9)
+
+        assertEquals(dentist, nextDay("2026-12-09", from = LocalDate.of(2026, 12, 1)))
+        assertEquals(dentist, nextDay("2026-12-09", from = dentist))
+        assertNull(nextDay("2026-12-09", from = LocalDate.of(2026, 12, 10)))
+    }
+
+    @Test
+    fun nextDay_ofARepeat_isTheNextOfItsWeekdays() {
+        val monday = LocalDate.of(2026, 12, 7)
+
+        assertEquals(monday, nextDay("Every Monday and Thursday", from = monday))
+        assertEquals(LocalDate.of(2026, 12, 10), nextDay("Every Monday and Thursday", from = monday.plusDays(1)))
+        assertEquals(LocalDate.of(2027, 1, 1), nextDay("Every Friday", from = LocalDate.of(2026, 12, 26)))
+    }
+
+    @Test
+    fun nextDay_ofEveryOtherWeek_skipsTheWeekBetween_andTwoWhereAYearHas53() {
+        // December 7, 2026 is in week 50, and the 14th in week 51.
+        assertEquals(LocalDate.of(2026, 12, 7), nextDay("Every other Monday", from = LocalDate.of(2026, 12, 7)))
+        assertEquals(LocalDate.of(2026, 12, 21), nextDay("Every other Monday", from = LocalDate.of(2026, 12, 8)))
+
+        // 2022 ends with week 53, so weeks 52 and 2 are three weeks apart.
+        assertEquals(LocalDate.of(2023, 1, 9), nextDay("Every other Monday", from = LocalDate.of(2022, 12, 20)))
     }
 
     @Test

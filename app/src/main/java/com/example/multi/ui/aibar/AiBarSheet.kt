@@ -80,10 +80,10 @@ import com.example.multi.ui.tasks.PriorityChip
 import com.example.multi.ui.tasks.SheetDragHandle
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.VoiceTarget
+import com.example.multi.util.formatTime
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -385,7 +385,6 @@ private fun ItemCard(
 private fun Reminder(time: LocalTime) {
     val colors = MultiTheme.colors
     val context = LocalContext.current
-    val pattern = if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm a"
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -393,7 +392,7 @@ private fun Reminder(time: LocalTime) {
     ) {
         Icon(Icons.Outlined.Notifications, contentDescription = null, tint = colors.muted, modifier = Modifier.size(17.dp))
         Text(
-            text = "Reminder at " + DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(time),
+            text = "Reminder at " + formatTime(time, is24Hour = DateFormat.is24HourFormat(context)),
             style = MultiTheme.typography.secondary,
             color = colors.muted,
         )

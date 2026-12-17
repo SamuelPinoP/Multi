@@ -48,7 +48,7 @@ In Phase 1 the bar adds tasks on the phone alone. Its placeholder says so: "Add 
 |---|---|---|
 | **Resting** | A 56 dp pill, 8 dp above the tabs. It shows the spark, then "Add a task…" or the text kept from before, then the send button. The send button turns teal when there's text. | The default on every screen. |
 | **Open, typing** | The bar opens as a sheet over the page, up to the status bar, with the keyboard below it. The header shows "Add a task", ⋯ (Minimize to a button, Hide from pages) and ⌄ (close). Before anything is typed, it says what the bar does. | Tap the bar or the ✦ button. |
-| **Sent** | Send shows the text in a bubble and, on a card, what it makes, with Edit and Save task: a task with the text as its title, or, when the sentence says so, an event or a note, understood on the phone ([#738](https://github.com/SamuelPinoP/Multi/issues/738)) with its date. A task's date and priority, and an event's date, can be set on the card. Nothing is saved until Save; Edit opens it in its editor filled in (New task, the new-event form or a new note), and the bar is empty again. | Send, with text in the box. Empty text can't be sent. |
+| **Sent** | Send shows the text in a bubble and, on a card, what it makes, with Edit and Save task: a task with the text as its title, or, when the sentence says so, an event or a note, understood on the phone ([#738](https://github.com/SamuelPinoP/Multi/issues/738)) with its date. A task's date and priority, and an event's date, can be set on the card. Nothing is saved until Save; Edit opens it in its editor filled in (New task, the event sheet or a new note), and the bar is empty again. | Send, with text in the box. Empty text can't be sent. |
 | **Minimized** | A 56 dp ✦ button at the bottom right, above the tabs. | ⋯ › Minimize to a button, or Settings › AI bar › Button. |
 | **Hidden** | Gone from every page, with "AI bar hidden · Undo" in a snackbar. The + still adds tasks. | ⋯ › Hide from pages, or Settings › AI bar › Hidden. Settings brings it back. |
 
@@ -221,12 +221,12 @@ Each of today's screens, and the piece of #754 that moves it.
 | `AudioNoteDestination`, opened by the notes list's microphone button | Audio note, a page over the Notes tab | #762 |
 | `NoteTrashDestination` (deleted notes), opened from Trash in the menu since #758 | Trash, in the menu | #764 |
 | `EventTrashDestination` (deleted events), opened from Trash in the menu since #758 | Trash, in the menu | #764 |
-| `EventsDestination` | The Calendar tab's Agenda view. An event's reminder opens it on that day. | #761 |
-| `CreateEventDialog` | The event sheet, from Calendar's "+ Event" or from an event | #761 |
-| `CalendarMenuDestination` (choosing a calendar), the Calendar tab's first screen since #758 | Calendar's three views: Agenda, Month and Goals. The tab remembers the last view, as it remembers the last calendar today. | #761 |
-| `KizCalendarDestination` (the events month) | Calendar's Month view | #761 |
-| `WeeklyGoalsCalendarDestination` | Calendar's Goals view | #761 |
-| `CalendarDestination` | Removed. Nothing opens it today. | #761 |
+| `EventsDestination` | The Calendar tab's Agenda view. An event's reminder opens it on that day. | Done in #761 |
+| `CreateEventDialog` | The event sheet, from Calendar's "+ Event" or from an event | Done in #761 |
+| `CalendarMenuDestination` (choosing a calendar), the Calendar tab's first screen since #758 | Calendar's three views: Agenda, Month and Goals. The tab remembers the last view, as it remembers the last calendar today. | Done in #761 |
+| `KizCalendarDestination` (the events month) | Calendar's Month view | Done in #761 |
+| `WeeklyGoalsCalendarDestination` | Calendar's Goals view | Done in #761 |
+| `CalendarDestination` | The old one is removed. The Calendar tab's page has its name now. | Done in #761 |
 | `WeeklyGoalsDestination`, in the menu since #758 | Weekly Goals, in the menu, with this week's goals also on Home. Its reminders open it. | #763 |
 | `RecordDestination` (past weeks) | Weekly Goals › Past weeks, a page | #763 |
 

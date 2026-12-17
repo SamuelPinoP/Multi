@@ -6,7 +6,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * What the new-event form starts with when it opens from a spoken request
+ * What the sheet for a new event starts with when it opens from a spoken request
  * (#738). Until events get a start time (#769), the time said is the
  * reminder's.
  */
@@ -20,13 +20,13 @@ data class EventPrefill(
 )
 
 /**
- * The editor for this spoken request, filled in: the new-event form on the
- * Events list, the new-task sheet on the task list, or a new note. Nothing is
+ * The editor for this spoken request, filled in: the event sheet on the
+ * calendar, the new-task sheet on the task list, or a new note. Nothing is
  * saved there until the person taps the button that saves; a note, like every
  * note, is kept when it's left. Null when the request doesn't say what to make.
  */
 fun VoiceCommand.screen(): Screen? = when (target) {
-    VoiceTarget.EVENT -> Screen.Events(
+    VoiceTarget.EVENT -> Screen.Calendar(
         newEvent = EventPrefill(title = title, description = description, date = date, reminder = time, dateNote = dateNote),
     )
     VoiceTarget.TASK -> Screen.Tasks(

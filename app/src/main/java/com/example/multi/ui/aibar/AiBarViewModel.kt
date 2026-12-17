@@ -11,7 +11,8 @@ import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.di.ServiceLocator
-import com.example.multi.ui.events.CreateEventResult
+import com.example.multi.ui.events.REMINDER_FAILED
+import com.example.multi.ui.events.SaveEventResult
 import com.example.multi.ui.events.createEvent
 import com.example.multi.ui.voice.VoiceTarget
 import com.example.multi.ui.voice.VoiceWords
@@ -67,8 +68,8 @@ data class AiBarUiState(
  * [store] as each changes, as the box [BOX], so switching screens, closing
  * Multi or restarting the phone loses nothing: the bar opens again as it was.
  * The text goes only once what was sent is saved, from its card, or once Edit
- * has handed it to its editor, which keeps it from there: the new-event form
- * in [store] too (#757), and a note as soon as it opens. The task sheet keeps
+ * has handed it to its editor, which keeps it from there: the event sheet in
+ * [store] too (#757), and a note as soon as it opens. The task sheet keeps
  * its text only while the app runs (#816), so for a task the bar keeps its
  * own until that sheet closes: if Android ends the app first, the bar has it
  * again.
@@ -184,18 +185,17 @@ class AiBarViewModel(
     private suspend fun saveAs(item: AiBarItem): String? = when (item.target) {
         VoiceTarget.TASK -> null.also { tasks.insert(item.task()) }
         VoiceTarget.NOTE -> null.also { notes.insert(item.note()) }
-        VoiceTarget.EVENT -> when (val result = createEvent(item.event(), events, reminders)) {
-            is CreateEventResult.Created -> null
-            CreateEventResult.ReminderFailed -> "Couldn't set the event's reminder, so it wasn't saved"
+        VoiceTarget.EVENT -> when (createEvent(item.event(), events, reminders)) {
+            is SaveEventResult.Saved -> null
+            SaveEventResult.ReminderFailed -> REMINDER_FAILED
             // Asked before saving: Android took the permission back meanwhile.
-            CreateEventResult.ExactAlarmPermissionNeeded -> "Allow Alarms & reminders for Multi, then save the event again"
-            is CreateEventResult.Error -> result.text
+            SaveEventResult.ExactAlarmPermissionNeeded -> "Allow Alarms & reminders for Multi, then save the event again"
         }
     }
 
     /**
      * Hands what was sent to its editor and returns it, for the shell to open
-     * its [AiBarItem.editor] filled in: New task, the new-event form or a new
+     * its [AiBarItem.editor] filled in: New task, the event sheet or a new
      * note. The bar is empty again.
      */
     fun edit(): AiBarItem? {

@@ -80,9 +80,11 @@ Recording goes on with the screen off, and recordings stay out of Google Drive b
 
 📅 Events & Scheduling
 
-Scrollable Kizitonwose Calendar for quick browsing
+One Calendar tab with three views: Agenda, Month and Goals
 
-Expandable event cards with titles, descriptions, and times
+Tasks with a due date, on their day
+
+One sheet to create and edit events: a date or a weekly repeat, a reminder, an address and a note
 
 Configurable local notifications
 
