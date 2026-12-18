@@ -186,7 +186,7 @@ Motion uses the tokens in `Motion.kt`.
 | **Sheet** | `raised`, with 24 dp top corners, a 40 × 4 dp handle, a 52 dp header (the title, then actions) and a scrim behind. An editor sheet holds the item's title and description, property chips and detail rows, then a footer with "Closing keeps your draft.", Discard and the primary button. The AI sheet reaches up to the status bar. |
 | **Card** (`MultiCard`) | `surface` with a `line` border and 16 dp corners. An optional header row has a title and a link on the right. |
 | **List row** | At least 56 dp. It has a 22 dp check ring (`muted`, or `danger` when overdue), the title and a second line in which the due date takes its meaning's color, with an optional priority badge on the right. Dividers start where the text does. |
-| **Event row** | A 62 dp column on the left shows the start time, "All day", or "Due" for tasks. Beside it is a card with a 4 dp `accent` bar on its left edge, showing the title, then the reminder (with a bell), the repeat and the place. Tasks shown on the calendar get a `line` bar and a check ring instead. |
+| **Event row** | A 62 dp column on the left shows the start time, "All day", or "Due" for tasks. Beside it is a card with a 4 dp `accent` bar on its left edge, showing the title, then the reminder (with a bell), the repeat, the place and the note when it has one, each after its icon. Tasks shown on the calendar get a `line` bar and a check ring instead. |
 | **Chip** (`Pill`) | 24 dp tall with 8 dp corners and 12 sp text. Neutral chips have a `line` border; a linked event is `accent-soft`; warnings are `warning-soft`. A tappable chip has a 48 dp target. |
 | **Property chip** (`PropertyChip`) | 38 dp with 12 dp corners: an icon and a value, such as the due date, priority, status, project or labels. A set value shows its icon in `accent`, or in the project's color for the project, and a tap opens its picker. |
 | **Label chip** (`LabelChip`) | 24 dp tall with full corners: a `line` border on `surface`, an 8 dp dot in the label's color and the name in 12 sp `ink`. A task row shows two, then "+1" for the rest, as AI Multi's rows do. A project shows as its color dot (`ColorDot`) and name. |
@@ -194,7 +194,9 @@ Motion uses the tokens in `Motion.kt`.
 | **Picker** (`PickerDialog`) | A `raised` dialog with 24 dp corners: a title and a line on what it does, a field that finds or creates, then 48 dp rows, each with a box to check (a round mark where only one can be chosen), the color dot and the name, and its buttons at the bottom. Typing a name nothing has yet offers "Create label “…”". |
 | **Color swatches** (`ColorSwatches`) | The eight label colors as 24 dp circles in 48 dp targets. The chosen one has a 2 dp `ink` ring, so the choice never rests on color alone. |
 | **Segmented control** (`SegmentedControl`) | A `sunken` track. The selected segment is `surface` with bold `ink` text; the others are `muted`. |
-| **Calendar day** | A circle, 38 dp in the week strip and 34 dp in the month. The selected day is filled with `accent`; today has an `accent` ring. Dots under the day: a filled `accent` dot for an event, a `muted` ring for a task, and a filled `success` dot for a goal done. |
+| **Calendar day** | A circle, 38 dp in the week strip and 34 dp in the month. The selected day is filled with `accent`; today has an `accent` ring. Dots under the day: a filled `accent` dot for an event, a `muted` ring for a task, and a filled `success` dot for a goal done. With big text, the circle grows with its number. |
+| **View tabs** | Agenda, Month and Goals over a `line` hairline, each a 48 dp target. The one in front is bold `ink` over a 2 dp `accent` line; the others are `muted`. |
+| **Date and repeat dialog** | A segmented control, "One day" or "Repeats", over Material's date picker, or over a 40 dp circle for each weekday (`accent` when chosen, and the last one stays), "Every week" or "Every other week", and the next day it's on. Both choices are the same height, so the control stays where it was tapped. |
 | **Day chip** | A 40 dp circle for each day of a goal's week: `success` when done, `danger-soft` when missed, an `accent` ring for today, and `sunken` for days still to come. |
 | **Toggle** | Material 3's switch, in these colors. |
 | **Empty state** (`EmptyState`) | Centered: a 44 dp icon or the spark in `accent`, a 17.5 sp title, one line in `muted`, and at most one button. The AI sheet before anything is typed is one. |
@@ -279,8 +281,9 @@ Each of today's screens, and the piece of #754 that moves it.
 | A goal on Home | Its name and the days done: "Run 3× a week, 1 of 3 days done this week", as a button that opens Weekly Goals |
 | A filter button | What it filters and what it shows, such as "Filter by label: Labels: 2" |
 | A color swatch | The color's name, such as "Teal", as a radio button |
-| A calendar day | For example, "Monday, December 7, 2 events, 1 task, selected" |
-| An event in the agenda | For example, "Team standup, 10:30 AM, reminder at 10:15 AM, every Monday" |
+| A calendar day | For example, "Monday, December 7, today, 2 events, 1 task", then "Selected" when it is. On Goals: "Tuesday, December 8, 1 goal done". |
+| An event in the agenda | For example, "Team standup, all day, reminder at 10:15 AM, every Monday, at 2 Elm St, with a note". Once events have a start time ([#769](https://github.com/SamuelPinoP/Multi/issues/769)), it takes the place of "all day". |
+| A task on the calendar | "Pay the rent, task, due this day". Its ring says "Mark done". |
 | A day chip | For example, "Sunday, done" or "Monday, today, not done yet" |
 | The microphone button | "Speak to type", then "Stop listening" while it listens. TalkBack says "Listening" once the microphone is on, and reads a problem in the listening panel, but not the words, so it doesn't talk over the person. |
 | New audio note | "New audio note" |

@@ -38,11 +38,11 @@ Light and dark, as the phone or as you choose
 
 ## 📸 Screenshots
 
-### Events — Empty State
-![Events Empty](events_empty.jpg)
+### Calendar
+![Calendar](calendar_agenda.jpg)
 
-### Goals Calendar
-![Goals Calendar](goals_calendar.jpg)
+### Calendar — Goals
+![Calendar Goals](calendar_goals.jpg)
 
 ### Goals List
 ![Goals List](goals_list.png.jpg)
