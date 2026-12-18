@@ -222,17 +222,24 @@ and the days they were done on (`daily_completions`). What the screen keeps in
 SharedPreferences (the mindset cards, each goal's description, the cards'
 order and the week whose goals were all done) goes through
 `WeeklyGoalsPreferences` (`SharedWeeklyGoalsPreferences` in the app,
-`FakeWeeklyGoalsPreferences` in tests). Two ViewModels use them:
+`FakeWeeklyGoalsPreferences` in tests). Three ViewModels share the work:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
 | `WeeklyGoalsViewModel` | `WeeklyGoalsDestination` | the goals and the new week, marking days done or missed, the confetti and the "Week Completed!" dialog, the mindset cards, the descriptions and the cards' order |
-| `RecordViewModel` | `RecordDestination` | the new week, the past weeks, newest first, and deleting them |
+| `GoalEditorViewModel` | `GoalEditorHost`, the goal and mindset sheets over Weekly Goals | which sheet is open, and what is typed in it until it's saved ([Drafts](#drafts)); `WeeklyGoalsViewModel` then saves or deletes what the sheet was for |
+| `RecordViewModel` | `RecordDestination`, the Past weeks page | the new week, the past weeks, newest first, and deleting them |
+
+The screens are drawn in `ui/goals` (#763): the page in `WeeklyGoalsScreen.kt`,
+its cards, which Past weeks shows too, in `GoalCards.kt`, the sheets in
+`GoalSheets.kt`, and the confetti, the dialog and the glow of a finished week in
+`WeekCelebration.kt`. What they say, on screen and to TalkBack, is plain code in
+`GoalTexts.kt`.
 
 The new week is plain code: `rollOverWeek()` in `data/WeekRollover.kt` takes the
 goals and today's date and returns the past weeks to save and the goals to
 start over. `closeFinishedWeeks()` runs it in one transaction before the list
-shows, on Weekly Goals and on Record, as the app can open on either. Both
+shows, on Weekly Goals and on Past weeks, as the app can open on either. Both
 ViewModels take a `Clock`, so tests choose the day. The midnight "Daily
 Activities" reminder in `NotificationReceiver` reads the goals through the
 repository too.
@@ -762,27 +769,26 @@ A box that doesn't save as the person types keeps what they typed until it's
 saved or discarded (#757), as on AI Multi: through another app, Multi being
 swiped away and a restart of the phone. `DraftStore` (`SharedDraftStore` in
 the app, `FakeDraftStore` in tests) keeps each box's fields under the box's
-name: `event:new`, `event:<id>`, `goal:new`, `goal:<id>`,
-`goal-description:<id>`, `mindset:new` and `mindset:edit:<text>`, as mindsets
-have no lasting ID, `ai-bar` for the [AI bar](#ai-bar), and `quick-add` for Home's quick add line
+name: `event:new`, `event:<id>`, `goal:new`, `goal:<id>`, `mindset:new` and
+`mindset:edit:<text>`, as mindsets have no lasting ID, `ai-bar` for the
+[AI bar](#ai-bar), and `quick-add` for Home's quick add line
 ([Home screen](#home-screen)). It also keeps which box each screen had open, by the
 screen's route. Each change is written at once, with SharedPreferences'
 `apply()`. A draft or an open box untouched for 7 days is dropped, as on AI
 Multi: the old ones all together the first time the store is read.
 
-Each screen gets a `DraftsViewModel` for its route. A dialog opens with what
-its box kept on top of what is saved (`opening()`), and `KeepDraft` hands it
-every change. Only the fields that differ from what is saved are kept, so what
-sync changes meanwhile shows under them, as in [Saving what is open on
-screen](#saving-what-is-open-on-screen). Save, Cancel and Delete drop the
-draft (`done()`). Back and a tap outside close the
-box and keep the draft (`closed()`). When the app reopens on a screen (#756),
-the screen opens the box it had open once what the box edits has loaded, or
-forgets it if that is gone. `EventEditorViewModel` keeps the
-event sheet's text in the same store: only saving and Discard drop it, and
-Discard offers Undo. A spoken request starts a new event over with what was
-said, while "+ Event", which says nothing, opens the draft. The
-task and project sheets still keep their drafts only while the app runs
+`EventEditorViewModel` and `GoalEditorViewModel` keep their sheets' text in
+it. A sheet opens with what its box kept on top of what is saved, and hands
+its ViewModel every change. Only the fields that differ from what is saved are
+kept, so what sync changes meanwhile shows under them, as in [Saving what is
+open on screen](#saving-what-is-open-on-screen). Closing a sheet with ×, Back or
+a swipe keeps the draft. Saving, Discard and deleting the item drop it, and
+Discard offers Undo. When the app reopens on a screen (#756), the screen opens
+the box it had open once what the box edits has loaded, or forgets it if that
+is gone. A spoken request starts a new event over with what was said, while
+"+ Event", which says nothing, opens the draft. A goal's description had a box
+of its own until #763, `goal-description:<id>`; what it kept joins the goal's.
+The task and project sheets still keep their drafts only while the app runs
 (#816).
 
 ### Home screen
@@ -898,11 +904,13 @@ screens, receivers and the widget all go through a repository.
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
 | `EventEditorViewModelTest`, `SaveEventTest`, `EventTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | creating and editing events, what a closed sheet keeps, Discard and the trash with their Undo, an event's note, a reminder that follows the event's date, weekdays, time and words (#771) or can't be set, an edit that keeps what sync changed meanwhile, the trash's purge, a restored event's reminder, error messages |
 | `CalendarDaysTest`, `CalendarViewModelTest`, `EventPickersTest` | pure JVM + `kotlinx-coroutines-test` | what is on each day, the agenda and its later days, the dots, the weeks and months, the words the page and TalkBack say, the view and the day kept after Android ends the app, a new day after midnight, tasks shown or hidden, what can't be read, and the sheet's date and reminder rows |
-| `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event sheet and the goal dialog back from what their box keeps, what can't be read left empty, the date that weekdays make, the sheet as its event is saved, a spoken request filling it in, and which item each box edits |
+| `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event and goal sheets back from what their box keeps, what can't be read left empty, the date that weekdays make, the sheet as its event is saved, a spoken request filling it in, and which item each box edits |
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write, and an edit put on top of what sync saved meanwhile |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
 | `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
-| `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, the cards' order, past weeks, error messages |
+| `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, what the goal and mindset sheets save and delete, the cards' order, past weeks, error messages |
+| `GoalEditorViewModelTest` | pure JVM | the goal and mindset sheets: a name or words needed to save, only what the person changed kept, on top of what is saved; the sheet that was open coming back after the app closes, unless its goal is gone; closing keeping what was typed, Save and Delete dropping it, and Discard with its Undo, also while another sheet is open; what a closed sheet still sends changing nothing (#818); and a description typed before #763 joining its goal's sheet |
+| `GoalTextsTest` | pure JVM | the words of Weekly Goals and Past weeks: a week's dates in one month, in two and in another year, how much of the week is left, how often a goal is, and what TalkBack reads for a day and for the days done, over the target too |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the Goals view starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, as far as the calendar goes; the goals done on a day, with how far each is that week; error messages |
 | `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a spoken task opening its sheet filled in and saved only on Create task, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected, and an open sheet that keeps what sync changed |
@@ -914,7 +922,6 @@ screens, receivers and the widget all go through a repository.
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `SharedDraftStoreTest` | Robolectric, on a fixed clock | a draft kept for its box until it's dropped, also for the app started again; new fields in place of the old ones, a deleted text kept as empty, and nothing kept as no draft; a draft and an open box kept for 7 days from their last change, reading not counting as one, then dropped; the box open on each screen; and the first use dropping every old or unreadable entry and leaving the rest |
-| `DraftsViewModelTest` | pure JVM | a box opening on what is saved with what was typed on top, only what the person changed kept, the box open on the screen and the one left open when the screen opened, closing keeping what was typed, and Save, Cancel or Delete dropping it |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
@@ -955,6 +962,8 @@ screens, receivers and the widget all go through a repository.
 | `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; what is typed on the quick add line there again after the app is closed |
 | `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its sheet open; Discard, with Undo, and Save leaving the next sheet empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
 | `CalendarTest` | instrumented, on an Android 15 emulator in CI | the Calendar tab's three views turning with swipes and arrows, two quick taps turning two months, what TalkBack reads for a day, an event and a task, tasks on their day until Settings hides them, the event sheet from a new repeating event with a reminder to the trash and Undo, an event's note, and a reminder's link to its day. The calendar library draws on Compose 1.7 (#819) |
+| `WeeklyGoalsTest` | instrumented, on an Android 15 emulator in CI | a new goal from its sheet to the page, where today is checked off or marked missed; its name changed, and deleting it asking first; the last goal done celebrating the week once and leading to Past weeks; a week that ended in Past weeks, where it can be deleted, while its goal starts over; a mindset added, hidden, changed and deleted; and the goals calendar opening from ⋯ |
+| `GoalCardsTest` | instrumented, on an Android 15 emulator in CI | what TalkBack finds on a goal's card, a mindset's and a past week's, and what a tap does on each of their parts: the goal opening from its card, its check marking only today, a day asking whether it was done or missed, a long description unfolding, the days of a past week only showing, and 48 dp to tap |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 | `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
 

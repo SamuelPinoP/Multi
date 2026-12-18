@@ -6,6 +6,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Weekly Goals in the new design** (#763). Each goal is a card with the days
+  done, why it matters and a circle for each day, with a ring around today. One
+  tap checks today off, and a tap on a day marks it done or missed. "+ Goal",
+  the goals calendar and the past weeks are at the top of the page. A goal's
+  name, description and days a week share one sheet, and a mindset has its own;
+  both keep what is typed until it's saved or discarded. Deleting a goal, a
+  mindset or a past week asks first, because nothing brings it back. With
+  "Remove animations" on, no confetti falls, and TalkBack says how each day
+  went. Lottie is gone, as only the old empty page used it.
 * **Notes and the note editor in the new design** (#762). Each note is a card
   with its title, the start of its text, when it was last edited, its words,
   and a chip for its recording, its file or its event, which opens the event in
