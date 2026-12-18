@@ -56,9 +56,11 @@ import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -666,6 +668,27 @@ class NavigationTest {
         type("Gamma")
         assumeTrue("No keyboard came up on this phone", keyboardComesUp())
         composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(tab("Notes")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /**
+     * The Notes tab's ⋯ menu stays open when the notes come in after it was
+     * opened, as they can on a busy phone (#762): the list's header stays as
+     * it is, whether notes come or there are none.
+     */
+    @Test
+    fun theNotesMenu_staysOpen_whenTheNotesComeLate() {
+        val notesCome = CompletableDeferred<Unit>()
+        ServiceLocator.setNotesRepository(object : NotesRepository by notes {
+            override fun observeNotes() = notes.observeNotes().onStart { notesCome.await() }
+        })
+        openApp()
+        tapTab("Notes")
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        waitFor(hasText("Trash"))
+
+        notesCome.complete(Unit)
+        waitFor(noNotes)
+        composeRule.onNodeWithText("Trash").assertIsDisplayed()
     }
 
     @Test

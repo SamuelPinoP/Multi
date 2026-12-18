@@ -7,11 +7,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,34 +24,37 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.Text as M3Text
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,50 +65,81 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
-import com.example.multi.ui.components.MonogramAvatar
+import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.QuietButton
+import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
-import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.ScrollsToTopOnReselect
+import com.example.multi.ui.notes.NoteItem
 import com.example.multi.ui.notes.NotesViewModel
+import com.example.multi.ui.notes.editedLabel
+import com.example.multi.ui.notes.notesCount
+import com.example.multi.ui.notes.wordsLabel
+import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
-import com.example.multi.util.TextMetrics
 import com.example.multi.util.shareNotesAsDocx
 import com.example.multi.util.shareNotesAsPdf
 import com.example.multi.util.shareNotesAsTxt
 import com.example.multi.util.showModernToast
-import com.example.multi.util.toDateString
 
-/** The notes list. */
+/** Room at the bottom of the list for the selection bar, which floats over it. */
+private val SELECTION_BAR_SPACE = 88.dp
+
+/**
+ * The notes list, the Notes tab's page (#762), as DESIGN.md draws it: "Notes"
+ * with "+ Note" and how many there are, then a card for each note, most
+ * recently opened first. A long press selects notes, to delete or share them
+ * from the bar that comes up at the bottom. [NotesViewModel] owns the notes.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NotesDestination(navigator: Navigator) {
     val context = LocalContext.current
     val viewModel: NotesViewModel = viewModel(
-        factory = NotesViewModel.factory(ServiceLocator.provideNotesRepository(context)),
+        factory = NotesViewModel.factory(
+            ServiceLocator.provideNotesRepository(context),
+            ServiceLocator.provideEventsRepository(context),
+        ),
     )
     // Whether the phone can make audio notes (#737): it needs a microphone.
     val canRecordAudioNotes = remember { ServiceLocator.provideAudioNoteRecorder(context).modes.isNotEmpty() }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val notes = uiState.notes
     val listState = rememberLazyListState()
     ScrollsToTopOnReselect(listState)
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     val selectedIds = rememberSaveable(
         saver = listSaver<SnapshotStateList<Long>, Long>(save = { it.toList() }, restore = { it.toMutableStateList() }),
     ) { mutableStateListOf() }
-    var shareMenuExpanded by remember { mutableStateOf(false) }
+
+    // Now, for when each note was edited: read again as the list changes and when the page is back in front.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = System.currentTimeMillis() }
+    LaunchedEffect(uiState.items) { now = System.currentTimeMillis() }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -134,303 +172,391 @@ fun NotesDestination(navigator: Navigator) {
         selectionMode = false
     }
 
+    fun toggle(id: Long) {
+        if (id in selectedIds) {
+            selectedIds.remove(id)
+            if (selectedIds.isEmpty()) selectionMode = false
+        } else {
+            selectedIds.add(id)
+        }
+    }
+
+    fun open(item: NoteItem) {
+        val attachment = item.note.attachmentUri
+        if (item.isFile && attachment != null) {
+            val fileUri = attachment.toUri()
+            context.contentResolver.takePersistableUriPermission(fileUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    data = fileUri
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+            )
+        } else {
+            navigator.open(Screen.Note(item.id))
+        }
+    }
+
     BackHandler(enabled = selectionMode) { exitSelection() }
 
-    SegmentPage(
-        title = "Notes",
-        onBack = navigator::back,
-        overflowItems = { onDismiss ->
-            DropdownMenuItem(
-                text = { M3Text("Import a file") },
-                onClick = {
-                    onDismiss()
-                    importLauncher.launch(arrayOf("*/*"))
-                },
+    val showsTitle = LocalPageChrome.current.isTopLevel
+    SegmentPage(title = "Notes", onBack = navigator::back, showsTitle = false) {
+        val header = @Composable {
+            NotesHeader(
+                showsTitle = showsTitle,
+                summary = if (uiState.items.isEmpty()) null else notesCount(uiState.items.size),
+                showsActions = !selectionMode,
+                canRecordAudioNotes = canRecordAudioNotes,
+                onNewNote = { navigator.open(Screen.NewNote()) },
+                onNewAudioNote = { navigator.open(Screen.AudioNote) },
+                onImport = { importLauncher.launch(arrayOf("*/*")) },
+                onOpenTrash = { navigator.open(Screen.NoteTrash) },
             )
-            DropdownMenuItem(
-                text = { M3Text("Trash") },
-                onClick = {
-                    onDismiss()
-                    navigator.open(Screen.NoteTrash)
-                },
-            )
-        },
-    ) {
-        val spacing = MultiTheme.spacing
+        }
         Box(modifier = Modifier.fillMaxSize()) {
-            if (uiState.isEmpty) {
-                EmptyState(
-                    icon = Icons.Outlined.Description,
-                    title = "No notes yet",
-                    subtitle = "Capture a thought, a list, or a whole draft.",
-                    actionLabel = "New note",
-                    onAction = {
-                        navigator.open(Screen.NewNote())
-                    },
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = spacing.gutter,
-                        end = spacing.gutter,
-                        top = spacing.sm,
-                        // The audio note button stands above the +.
-                        bottom = spacing.fabClearance + if (canRecordAudioNotes) 40.dp + spacing.md else 0.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(spacing.md),
-                ) {
-                    items(notes, key = { it.id }) { note ->
-                        val selected = note.id in selectedIds
-
-                        fun toggle() {
-                            if (selected) {
-                                selectedIds.remove(note.id)
-                                if (selectedIds.isEmpty()) selectionMode = false
-                            } else {
-                                selectedIds.add(note.id)
-                            }
-                        }
-
-                        val isFileAttachment = note.attachmentUri != null &&
-                            !note.attachmentUri!!.startsWith("event:")
-                        val isEventAttachment = note.attachmentUri?.startsWith("event:") == true
-
-                        MultiCard(
-                            selected = selected,
-                            contentPadding = PaddingValues(spacing.lg),
-                            modifier = Modifier.combinedClickable(
-                                onClick = {
-                                    if (selectionMode) {
-                                        toggle()
-                                    } else if (isFileAttachment) {
-                                        val fileUri = note.attachmentUri!!.toUri()
-                                        context.contentResolver.takePersistableUriPermission(
-                                            fileUri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                                        )
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW).apply {
-                                                data = fileUri
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            },
-                                        )
-                                    } else {
-                                        navigator.open(Screen.Note(note.id))
-                                    }
-                                },
-                                onLongClick = {
-                                    if (!selectionMode) selectionMode = true
-                                    toggle()
-                                },
-                            ),
-                        ) {
-                            NoteRow(
-                                note = note,
-                                selectionMode = selectionMode,
-                                selected = selected,
-                                accentContainer = MultiTheme.colors.sunken,
-                                onAccentContainer = MaterialTheme.colorScheme.onSurface,
-                                isFileAttachment = isFileAttachment,
-                                isEventAttachment = isEventAttachment,
-                                onOpenEvent = {
-                                    val eventId = note.attachmentUri!!
-                                        .removePrefix("event:").toLongOrNull()
-                                    if (eventId != null) navigator.open(Screen.Calendar(eventId = eventId))
-                                },
+            // One list whatever there is to show, so the header, with its menu if it's open, stays as notes load,
+            // come or go.
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = if (selectionMode) SELECTION_BAR_SPACE else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "header") { header() }
+                if (uiState.isEmpty) {
+                    item(key = "empty") {
+                        // About the middle of the page, under the header.
+                        Box(Modifier.fillParentMaxHeight(0.7f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            EmptyState(
+                                icon = Icons.Outlined.Description,
+                                title = "No notes yet",
+                                subtitle = "Capture a thought, a list, or a whole draft.",
+                                actionLabel = "New note",
+                                onAction = { navigator.open(Screen.NewNote()) },
                             )
                         }
                     }
+                }
+                items(uiState.items, key = { it.id }) { item ->
+                    NoteCard(
+                        item = item,
+                        now = now,
+                        selectionMode = selectionMode,
+                        selected = item.id in selectedIds,
+                        onClick = { if (selectionMode) toggle(item.id) else open(item) },
+                        onLongClick = {
+                            if (!selectionMode) selectionMode = true
+                            toggle(item.id)
+                        },
+                        onOpenEvent = { eventId -> navigator.open(Screen.Calendar(eventId = eventId)) },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                 }
             }
 
             AnimatedVisibility(
                 visible = selectionMode,
-                enter = fadeIn() + scaleIn(initialScale = 0.9f),
-                exit = fadeOut() + scaleOut(targetScale = 0.9f),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = spacing.xl, start = spacing.lg, end = spacing.lg),
+                enter = fadeIn(tween(MultiMotion.DurationFast)) + slideInVertically { it / 2 },
+                exit = fadeOut(tween(MultiMotion.DurationFast)) + slideOutVertically { it / 2 },
+                modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            viewModel.moveToTrash(selectedIds.toSet())
-                            exitSelection()
-                        },
-                        icon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                        text = { M3Text("Delete (${selectedIds.size})") },
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-
-                    Box {
-                        ExtendedFloatingActionButton(
-                            onClick = { shareMenuExpanded = true },
-                            icon = { Icon(Icons.Default.Share, contentDescription = null) },
-                            text = { M3Text("Share") },
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        DropdownMenu(
-                            expanded = shareMenuExpanded,
-                            onDismissRequest = { shareMenuExpanded = false },
-                        ) {
-                            fun shareAs(block: (List<Note>) -> Unit) {
-                                shareMenuExpanded = false
-                                block(notes.filter { it.id in selectedIds })
-                                exitSelection()
-                            }
-                            DropdownMenuItem(
-                                text = { M3Text("Word (.docx)") },
-                                onClick = { shareAs { shareNotesAsDocx(it, context) } },
-                            )
-                            DropdownMenuItem(
-                                text = { M3Text("Plain text (.txt)") },
-                                onClick = { shareAs { shareNotesAsTxt(it, context) } },
-                            )
-                            DropdownMenuItem(
-                                text = { M3Text("PDF") },
-                                onClick = { shareAs { shareNotesAsPdf(it, context) } },
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(spacing.md),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = spacing.xl, end = spacing.xl),
-            ) {
-                AnimatedVisibility(
-                    visible = !selectionMode && canRecordAudioNotes,
-                    enter = fadeIn() + scaleIn(initialScale = 0.9f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.9f),
-                ) {
-                    SmallFloatingActionButton(
-                        onClick = {
-                            navigator.open(Screen.AudioNote)
-                        },
-                        containerColor = MultiTheme.colors.raised,
-                        contentColor = MultiTheme.colors.accent,
-                    ) {
-                        Icon(Icons.Outlined.Mic, contentDescription = "New audio note")
-                    }
-                }
-                AnimatedVisibility(
-                    visible = !selectionMode && !uiState.isEmpty,
-                    enter = fadeIn() + scaleIn(initialScale = 0.9f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.9f),
-                ) {
-                    FloatingActionButton(
-                        onClick = {
-                            navigator.open(Screen.NewNote())
-                        },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "New note")
-                    }
-                }
+                SelectionBar(
+                    count = selectedIds.size,
+                    onClose = { exitSelection() },
+                    onShare = { share ->
+                        share(uiState.notes.filter { it.id in selectedIds })
+                        exitSelection()
+                    },
+                    onDelete = {
+                        viewModel.moveToTrash(selectedIds.toSet())
+                        exitSelection()
+                    },
+                )
             }
         }
     }
 }
 
+/**
+ * "Notes", then its buttons: ⋯ (Import a file, Trash), the microphone for a
+ * new audio note and "+ Note"; under them, how many notes there are. A list
+ * opened over another page has its title in the top bar instead.
+ */
 @Composable
-private fun NoteRow(
-    note: Note,
+private fun NotesHeader(
+    showsTitle: Boolean,
+    summary: String?,
+    showsActions: Boolean,
+    canRecordAudioNotes: Boolean,
+    onNewNote: () -> Unit,
+    onNewAudioNote: () -> Unit,
+    onImport: () -> Unit,
+    onOpenTrash: () -> Unit,
+) {
+    val colors = MultiTheme.colors
+    Column(Modifier.padding(bottom = 4.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(start = 16.dp, end = 16.dp),
+        ) {
+            if (showsTitle) {
+                Text(
+                    text = "Notes",
+                    style = MultiTheme.typography.pageTitle,
+                    color = colors.ink,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (showsActions) {
+                MoreOptions(onImport = onImport, onOpenTrash = onOpenTrash)
+                if (canRecordAudioNotes) AudioNoteButton(onNewAudioNote)
+                QuietButton(
+                    onClick = onNewNote,
+                    height = 36.dp,
+                    corners = 12.dp,
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .clearAndSetSemantics { contentDescription = "New note" },
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "Note",
+                        style = MultiTheme.typography.body.copy(fontSize = 13.5.sp, fontWeight = FontWeight(600)),
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            }
+        }
+        if (summary != null) {
+            Text(
+                text = summary,
+                style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                color = colors.muted,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+    }
+}
+
+/** ⋯, with what the list does besides making notes: Import a file and Trash. */
+@Composable
+private fun MoreOptions(onImport: () -> Unit, onOpenTrash: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = MultiTheme.colors.ink)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Import a file") },
+                onClick = {
+                    expanded = false
+                    onImport()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Trash") },
+                onClick = {
+                    expanded = false
+                    onOpenTrash()
+                },
+            )
+        }
+    }
+}
+
+/** New audio note (#737): a 40 dp `raised` circle with an `accent` microphone, in its 48 dp target. */
+@Composable
+private fun AudioNoteButton(onClick: () -> Unit) {
+    val colors = MultiTheme.colors
+    IconButton(onClick = onClick) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .background(colors.raised, CircleShape)
+                .border(1.dp, colors.line, CircleShape),
+        ) {
+            Icon(Icons.Outlined.Mic, contentDescription = "New audio note", tint = colors.accent, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/**
+ * A note's card: its title, the start of its text, then when it was edited
+ * and its words, with a chip for its recording, its file or its event. While
+ * notes are selected, a box says whether this one is.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun NoteCard(
+    item: NoteItem,
+    now: Long,
     selectionMode: Boolean,
     selected: Boolean,
-    accentContainer: androidx.compose.ui.graphics.Color,
-    onAccentContainer: androidx.compose.ui.graphics.Color,
-    isFileAttachment: Boolean,
-    isEventAttachment: Boolean,
-    onOpenEvent: () -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onOpenEvent: (Long) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val spacing = MultiTheme.spacing
-    val wordCount = remember(note.content) { TextMetrics.wordCount(note.content) }
-
-    val title = note.header.trim().ifEmpty {
-        note.content.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-    }.ifEmpty { if (note.audioFile != null) "Audio note" else "Untitled note" }
-
-    val snippet = buildList {
-        if (note.header.isNotBlank()) {
-            addAll(note.content.lines().map { it.trim() }.filter { it.isNotEmpty() })
-        } else {
-            addAll(
-                note.content.lines().map { it.trim() }.filter { it.isNotEmpty() }.drop(1),
+    val colors = MultiTheme.colors
+    val typography = MultiTheme.typography
+    MultiCard(
+        selected = selected,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 14.dp),
+        modifier = modifier
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                onClick = onClick,
+                role = if (selectionMode) Role.Checkbox else null,
+                onLongClickLabel = if (selectionMode) null else "Select",
+                // While notes are selected, a long press is a tap: it selects this one or leaves it out.
+                onLongClick = if (selectionMode) null else onLongClick,
             )
-        }
-    }.take(2).joinToString(" ")
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (selectionMode) {
-            Checkbox(checked = selected, onCheckedChange = null)
-            Spacer(Modifier.width(spacing.sm))
-        }
-
-        if (isFileAttachment) {
-            MonogramAvatar(
-                label = "",
-                container = accentContainer,
-                onContainer = onAccentContainer,
-            )
-        } else {
-            MonogramAvatar(
-                label = title,
-                container = accentContainer,
-                onContainer = onAccentContainer,
-            )
-        }
-
-        Spacer(Modifier.width(spacing.md))
-
-        Column(Modifier.weight(1f)) {
-            M3Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (snippet.isNotEmpty()) {
-                Spacer(Modifier.height(spacing.xxs))
-                M3Text(
-                    text = snippet,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // TalkBack says whether it's selected: the box in it is only a picture.
+            .then(if (selectionMode) Modifier.semantics { toggleableState = ToggleableState(selected) } else Modifier),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectionMode) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(checkedColor = colors.accent, uncheckedColor = colors.muted, checkmarkColor = colors.accentInk),
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = typography.cardTitle.copy(fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = (-0.01).em),
+                    color = colors.ink,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Spacer(Modifier.height(spacing.sm))
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                Pill(text = note.created.toDateString(), icon = Icons.Default.CalendarToday)
-                if (note.audioFile != null) {
-                    Pill(text = "Audio", icon = Icons.Default.Mic)
-                }
-                if (isFileAttachment) {
-                    Pill(text = "File", icon = Icons.Default.AttachFile)
-                } else if (isEventAttachment) {
-                    Pill(
-                        text = "Event",
-                        icon = Icons.Default.Link,
-                        tone = PillTone.Accent,
-                        onClick = onOpenEvent,
+                if (item.preview.isNotEmpty()) {
+                    Text(
+                        text = item.preview,
+                        style = typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                        color = colors.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
                     )
-                } else if (wordCount > 0 && note.audioFile == null) {
-                    Pill(text = pluralWords(wordCount))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                ) {
+                    Text(
+                        text = cardMeta(item, now),
+                        style = typography.small,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (item.isAudio) Pill(text = "Audio", icon = Icons.Outlined.Mic)
+                    if (item.isFile) Pill(text = "File", icon = Icons.Outlined.Description)
+                    item.event?.let { event ->
+                        Pill(
+                            text = event.title?.takeIf { it.isNotBlank() }?.let { "Event · $it" } ?: "Event",
+                            icon = Icons.Outlined.CalendarToday,
+                            tone = PillTone.Accent,
+                            onClick = { onOpenEvent(event.id) },
+                            modifier = Modifier.widthIn(max = 200.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-private fun pluralWords(count: Int): String =
-    if (count == 1) "1 word" else "$count words"
+/** "Edited today · 72 words": an audio note's chip says "Audio" in place of its words, and a note without words has none. */
+private fun cardMeta(item: NoteItem, now: Long): String = listOfNotNull(
+    item.edited.takeIf { it > 0 }?.let { editedLabel(it, now) },
+    wordsLabel(item.words).takeIf { item.words > 0 && !item.isAudio },
+).joinToString(" · ")
+
+/**
+ * What can be done with the notes selected: share them as a Word file, plain
+ * text or a PDF, or delete them, which moves them to the trash. × or Back
+ * stops selecting. A `raised` bar, as the AI bar is, that floats over the
+ * bottom of the list.
+ */
+@Composable
+private fun SelectionBar(
+    count: Int,
+    onClose: () -> Unit,
+    onShare: (share: (List<Note>) -> Unit) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = MultiTheme.colors
+    var shareMenuExpanded by remember { mutableStateOf(false) }
+    Surface(
+        color = colors.raised,
+        contentColor = colors.ink,
+        shape = CircleShape,
+        border = BorderStroke(1.dp, colors.line),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 4.dp),
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Default.Close, contentDescription = "Stop selecting", tint = colors.ink)
+            }
+            Text(
+                // Empty while the bar leaves, once nothing is selected.
+                text = if (count > 0) "$count selected" else "",
+                style = MultiTheme.typography.cardTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Box {
+                IconButton(onClick = { shareMenuExpanded = true }) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Share", tint = colors.ink)
+                }
+                DropdownMenu(expanded = shareMenuExpanded, onDismissRequest = { shareMenuExpanded = false }) {
+                    fun shareAs(share: (List<Note>) -> Unit) {
+                        shareMenuExpanded = false
+                        onShare(share)
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Word (.docx)") },
+                        onClick = { shareAs { shareNotesAsDocx(it, context) } },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Plain text (.txt)") },
+                        onClick = { shareAs { shareNotesAsTxt(it, context) } },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("PDF") },
+                        onClick = { shareAs { shareNotesAsPdf(it, context) } },
+                    )
+                }
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = colors.danger)
+            }
+        }
+    }
+}

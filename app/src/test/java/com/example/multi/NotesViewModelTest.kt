@@ -1,6 +1,8 @@
 package com.example.multi
 
+import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
+import com.example.multi.ui.notes.LinkedEvent
 import com.example.multi.ui.notes.NotesViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,6 +24,9 @@ import org.junit.Test
 class NotesViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
+    private val events = FakeEventsRepository()
+
+    private fun viewModel(repo: FakeNotesRepository) = NotesViewModel(repo, events, dispatcher)
 
     private fun note(id: Long, header: String = "n$id") =
         Note(id = id, header = header, content = "body $id", created = id, lastOpened = id)
@@ -39,7 +44,7 @@ class NotesViewModelTest {
     @Test
     fun uiState_startsLoading_thenEmitsNotes() = runTest(dispatcher) {
         val repo = FakeNotesRepository(listOf(note(1), note(2)))
-        val vm = NotesViewModel(repo)
+        val vm = viewModel(repo)
 
         assertTrue(vm.uiState.value.isLoading)
 
@@ -53,7 +58,7 @@ class NotesViewModelTest {
     @Test
     fun moveToTrash_removesSelectedNotes_andTrashesThem() = runTest(dispatcher) {
         val repo = FakeNotesRepository(listOf(note(1), note(2), note(3)))
-        val vm = NotesViewModel(repo)
+        val vm = viewModel(repo)
         vm.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
 
@@ -67,7 +72,7 @@ class NotesViewModelTest {
     @Test
     fun moveToTrash_withEmptySelection_isNoOp() = runTest(dispatcher) {
         val repo = FakeNotesRepository(listOf(note(1)))
-        val vm = NotesViewModel(repo)
+        val vm = viewModel(repo)
         vm.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
 
@@ -81,7 +86,7 @@ class NotesViewModelTest {
     @Test
     fun importNote_addsNoteWithAttachment() = runTest(dispatcher) {
         val repo = FakeNotesRepository()
-        val vm = NotesViewModel(repo)
+        val vm = viewModel(repo)
         vm.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
 
@@ -97,7 +102,7 @@ class NotesViewModelTest {
     @Test
     fun init_purgesExpiredTrashOnce() = runTest(dispatcher) {
         val repo = FakeNotesRepository()
-        NotesViewModel(repo)
+        viewModel(repo)
         advanceUntilIdle()
 
         assertEquals(1, repo.purgeCallCount)
@@ -106,12 +111,58 @@ class NotesViewModelTest {
     @Test
     fun observeFailure_surfacesErrorMessage_andKeepsListEmpty() = runTest(dispatcher) {
         val repo = FakeNotesRepository().apply { failObserve = true }
-        val vm = NotesViewModel(repo)
+        val vm = viewModel(repo)
         vm.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
 
         assertNotNull(vm.uiState.value.errorMessage)
         assertTrue(vm.uiState.value.notes.isEmpty())
         assertFalse(vm.uiState.value.isLoading)
+    }
+
+    @Test
+    fun eachNote_showsItsTitle_preview_words_andWhenItWasEdited() = runTest(dispatcher) {
+        val repo = FakeNotesRepository(
+            listOf(Note(id = 1, header = "", content = "Reading list\nTwo novels for the holidays.", updatedAt = 50)),
+        )
+        val vm = viewModel(repo)
+        vm.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        val item = vm.uiState.value.items.single()
+        assertEquals("Reading list" to "Two novels for the holidays.", item.title to item.preview)
+        assertEquals(7, item.words)
+        assertEquals(50L, item.edited)
+    }
+
+    @Test
+    fun aNoteAttachedToAnEvent_showsTheEventsTitle_asItIsNow() = runTest(dispatcher) {
+        events.insert(Event(title = "Dentist", description = "")) // Its ID is 1.
+        val repo = FakeNotesRepository(
+            listOf(Note(id = 1, header = "Dentist questions", content = "Night guard?", attachmentUri = "event:1")),
+        )
+        val vm = viewModel(repo)
+        vm.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        assertEquals(LinkedEvent(1, "Dentist"), vm.uiState.value.items.single().event)
+
+        val saved = events.currentEvents.single()
+        events.update(saved.copy(title = "Dentist at 4"), from = saved)
+        advanceUntilIdle()
+
+        assertEquals(LinkedEvent(1, "Dentist at 4"), vm.uiState.value.items.single().event)
+    }
+
+    @Test
+    fun eventsThatCannotBeRead_leaveTheNotesAsTheyAre() = runTest(dispatcher) {
+        events.failObserve = true
+        val repo = FakeNotesRepository(listOf(Note(id = 1, header = "Dentist questions", content = "", attachmentUri = "event:4")))
+        val vm = viewModel(repo)
+        vm.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        assertEquals(LinkedEvent(4, null), vm.uiState.value.items.single().event)
+        assertEquals(null, vm.uiState.value.errorMessage)
     }
 }

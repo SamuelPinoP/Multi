@@ -74,7 +74,7 @@ class RoomNotesRepositoryTest {
         val id = repository.insert(note)
         val other = repository.insert(Note(header = "other", content = "b", created = 3, lastOpened = 4))
 
-        assertEquals(note.copy(id = id), repository.getNote(id))
+        assertEquals("With when it was last changed", note.copy(id = id, updatedAt = clock), repository.getNote(id))
 
         repository.delete(note.copy(id = id))
         repository.moveToTrash(listOf(repository.getNote(other)!!))
@@ -190,9 +190,10 @@ class RoomNotesRepositoryTest {
             scroll = 120, cursor = 4, attachmentUri = "content://docs/1",
         )
 
-        assertEquals(edited, repository.update(edited, from = draft))
+        val saved = edited.copy(updatedAt = clock) // When it was changed.
+        assertEquals(saved, repository.update(edited, from = draft))
 
-        assertEquals(listOf(edited), repository.getNotes())
+        assertEquals(listOf(saved), repository.getNotes())
     }
 
     @Test
@@ -313,7 +314,7 @@ class RoomNotesRepositoryTest {
         assertEquals(
             Note(
                 id = id, header = "back", content = "again", created = 5, lastOpened = 2_000_000L, scroll = 30,
-                cursor = 2, attachmentUri = "content://docs/2",
+                cursor = 2, attachmentUri = "content://docs/2", updatedAt = 2_000_000L,
             ),
             repository.getNotes().first(),
         )

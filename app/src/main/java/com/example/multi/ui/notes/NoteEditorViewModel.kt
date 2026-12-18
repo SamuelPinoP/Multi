@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.multi.Note
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.syncsAs
 import com.example.multi.util.capitalizeSentences
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -64,6 +65,9 @@ private val editorTurns = Mutex()
  * so neither undoes the other. A text that both changed stays as it is on
  * screen, and the other one is kept as a note of its own.
  *
+ * The editor also says when the note was [edited], and whether a save
+ * [failed][saveFailed] (#762).
+ *
  * @param turns lets one editor at a time read or write, in the order they
  *   asked, so an editor reads its note again after the other one's last save.
  *   All the app's editors share one.
@@ -71,7 +75,7 @@ private val editorTurns = Mutex()
 class NoteEditorViewModel(
     private val repository: NotesRepository,
     args: NoteEditorArgs,
-    now: () -> Long = System::currentTimeMillis,
+    private val now: () -> Long = System::currentTimeMillis,
     private val turns: Mutex = editorTurns,
 ) : ViewModel() {
 
@@ -157,6 +161,21 @@ class NoteEditorViewModel(
      * over the note.
      */
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
+    private val _edited = MutableStateFlow<Long?>(null)
+
+    /**
+     * When the note's title or text last changed, here or by sync: null while
+     * a new note isn't saved yet, after it was emptied and deleted, and for a
+     * note in the trash. Moving the cursor, and the capitals the editor adds,
+     * aren't changes.
+     */
+    val edited: StateFlow<Long?> = _edited.asStateFlow()
+
+    private val _saveFailed = MutableStateFlow(false)
+
+    /** Whether the last save failed, so what is on screen isn't all saved. The next change, or leaving, tries again. */
+    val saveFailed: StateFlow<Boolean> = _saveFailed.asStateFlow()
 
     private val _revision = MutableStateFlow(0)
 
@@ -322,7 +341,10 @@ class NoteEditorViewModel(
         val before = lastSaved
         if (away || dirty || noteId == 0L || before == null) return
         val saved = repository.getNote(noteId)
-        if (saved == null) _closed.value = true else goOnFrom(saved, mine = before, from = before)
+        when {
+            saved == null -> _closed.value = true
+            goOnFrom(saved, mine = before, from = before) -> _edited.value = saved.updatedAt
+        }
     }
 
     private fun isAsLastSaved(saved: Note?) = saved?.header == lastSaved?.header && saved?.content == lastSaved?.content
@@ -332,8 +354,10 @@ class NoteEditorViewModel(
      * [mine], on top of [from]. What isn't as in [mine] is sync's: it shows,
      * unless something was typed since, before anyone could see it. Then the
      * next save brings both together.
+     *
+     * @return whether sync's changes show now.
      */
-    private fun goOnFrom(saved: Note, mine: Note, from: Note) {
+    private fun goOnFrom(saved: Note, mine: Note, from: Note): Boolean {
         val newHeader = saved.header != mine.header
         val newContent = saved.content != mine.content
         if (dirty) {
@@ -341,14 +365,15 @@ class NoteEditorViewModel(
                 header = if (newHeader) from.header else saved.header,
                 content = if (newContent) from.content else saved.content,
             )
-            return
+            return false
         }
         lastSaved = saved
-        if (!newHeader && !newContent) return
+        if (!newHeader && !newContent) return false
         if (newHeader) header = saved.header
         if (newContent) content = saved.content
         cursor = cursor.coerceIn(0, content.length)
         _revision.value++
+        return true
     }
 
     /** The note was read, so it can be shown and changed. If the person left meanwhile, it is read again first. */
@@ -368,6 +393,7 @@ class NoteEditorViewModel(
         attachmentUri = saved.attachmentUri
         audioFile = saved.audioFile
         lastSaved = saved
+        _edited.value = saved.updatedAt
     }
 
     /** Takes the note with this [id] from the trash, or closes if it isn't there any more. */
@@ -396,6 +422,7 @@ class NoteEditorViewModel(
                 if (noteId != 0L) {
                     repository.delete(note)
                     noteId = 0L
+                    _edited.value = null
                 }
             } else {
                 val formatted = note.copy(
@@ -405,12 +432,17 @@ class NoteEditorViewModel(
                 if (noteId == 0L || from == null) {
                     noteId = repository.insert(formatted)
                     lastSaved = formatted
+                    _edited.value = now()
                 } else {
-                    goOnFrom(repository.update(formatted, from) ?: formatted, mine = formatted, from = from)
+                    val saved = repository.update(formatted, from) ?: formatted
+                    if (!formatted.syncsAs(from)) _edited.value = now()
+                    goOnFrom(saved, mine = formatted, from = from)
                 }
             }
+            _saveFailed.value = false
         } catch (e: Exception) {
             dirty = true // Tried again with the next change, or when leaving.
+            _saveFailed.value = true
             throw e
         }
     }

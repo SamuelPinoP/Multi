@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,12 +48,13 @@ import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.theme.MultiTheme
 
 /**
- * A screen with the app's top bar, [actions] and, with [overflowItems], a ⋮ menu.
+ * A screen with the app's top bar, [actions] and, with [overflowItems], a ⋯ menu.
  *
  * The first screen of a section, such as the Notes tab's list, has ☰, which
  * opens the menu, and Multi's mark in its top bar, with [title] under it,
  * unless [showsTitle] is false. A screen opened from another one has Back
- * and [title] instead ([LocalPageChrome]).
+ * and [title] instead ([LocalPageChrome]), or only Back when [titleInBar] is
+ * false, as the note editor, whose note's title is its heading.
  *
  * The page ends above the AI bar ([LocalAiBarSpace]), so the bar never
  * covers its last row, a field or a button at its bottom.
@@ -65,6 +66,7 @@ fun SegmentPage(
     actions: @Composable RowScope.() -> Unit = {},
     overflowItems: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
     showsTitle: Boolean = true,
+    titleInBar: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val chrome = LocalPageChrome.current
@@ -74,6 +76,7 @@ fun SegmentPage(
         isTopLevel = chrome.isTopLevel,
         openMenu = chrome.openMenu,
         showsTitle = showsTitle,
+        titleInBar = titleInBar,
         actions = {
             actions()
             if (overflowItems != null) OverflowAction(overflowItems)
@@ -90,6 +93,7 @@ private fun SegmentScreen(
     isTopLevel: Boolean,
     openMenu: () -> Unit,
     showsTitle: Boolean,
+    titleInBar: Boolean,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -125,10 +129,12 @@ private fun SegmentScreen(
                         actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                     title = {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                        )
+                        if (titleInBar) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
                     },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
@@ -199,7 +205,7 @@ private fun OverflowAction(items: @Composable (onDismiss: () -> Unit) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
-            Icon(Icons.Default.MoreVert, contentDescription = "More options")
+            Icon(Icons.Default.MoreHoriz, contentDescription = "More options")
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             items { expanded = false }
