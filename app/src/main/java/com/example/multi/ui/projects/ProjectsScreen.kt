@@ -151,7 +151,8 @@ fun ProjectsScreen(
             if (!state.isEmpty && !state.isLoading) {
                 ExtendedFloatingActionButton(
                     onClick = onNewProject,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    // Material hides this button's text from TalkBack, which reads the icon's description instead.
+                    icon = { Icon(Icons.Default.Add, contentDescription = "New project") },
                     text = { Text("New project") },
                     shape = MaterialTheme.shapes.small,
                     containerColor = colors.accent,

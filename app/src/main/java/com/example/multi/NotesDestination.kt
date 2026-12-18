@@ -283,7 +283,7 @@ fun NotesDestination(navigator: Navigator) {
  * opened over another page has its title in the top bar instead.
  */
 @Composable
-private fun NotesHeader(
+internal fun NotesHeader(
     showsTitle: Boolean,
     summary: String?,
     showsActions: Boolean,
@@ -321,15 +321,16 @@ private fun NotesHeader(
                     onClick = onNewNote,
                     height = 36.dp,
                     corners = 12.dp,
-                    modifier = Modifier
-                        .padding(start = 4.dp)
-                        .clearAndSetSemantics { contentDescription = "New note" },
+                    modifier = Modifier.padding(start = 4.dp),
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text(
                         text = "Note",
                         style = MultiTheme.typography.body.copy(fontSize = 13.5.sp, fontWeight = FontWeight(600)),
-                        modifier = Modifier.padding(start = 6.dp),
+                        // What TalkBack calls the button. On the button itself, this would take its click away.
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .clearAndSetSemantics { contentDescription = "New note" },
                     )
                 }
             }
@@ -495,7 +496,7 @@ private fun cardMeta(item: NoteItem, now: Long): String = listOfNotNull(
  * bottom of the list.
  */
 @Composable
-private fun SelectionBar(
+internal fun SelectionBar(
     count: Int,
     onClose: () -> Unit,
     onShare: (share: (List<Note>) -> Unit) -> Unit,
