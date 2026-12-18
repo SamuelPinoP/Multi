@@ -324,6 +324,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **TalkBack says each row once** (#836). It read what Multi tells it to say, and
+  then the text on the screen that those words stand for: "Upcoming, 14 tasks,
+  UPCOMING, 14". It did so for a project, the section titles on Tasks and
+  Projects, the filters on Tasks, a label in "Edit labels", Trash in the menu
+  and its two rows, the quick add line on Home, and the text fields of the AI
+  bar and of the label and project pickers. `ReadOnceTest` checks that each is
+  said once and still does what it did.
 * **TalkBack finds "New project" and "+ Note" as buttons** (#800). Once there
   was a project in the list, TalkBack skipped "New project", because Material
   hides that button's text from it and the icon had no description. "+ Note",
