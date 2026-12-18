@@ -34,7 +34,7 @@ class GoalBoxesTest {
         val form = GoalForm("Run", "For energy", 5)
         assertEquals(form, form.with(emptyMap()))
         assertEquals(form.copy(name = ""), form.with(mapOf("name" to "")))
-        // Before #763, a new goal's dialog could be left without a number of days.
+        // How a draft kept before #763 would say that no number of days was chosen.
         assertEquals(form, form.with(mapOf("frequency" to "")))
         assertEquals(form, form.with(mapOf("frequency" to "8")))
     }
