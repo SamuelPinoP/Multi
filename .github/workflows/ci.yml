@@ -21,8 +21,9 @@ concurrency:
 permissions:
   contents: read
 
-# The "Protect master" ruleset requires these four jobs to pass before a pull
-# request can merge, and it matches them by name. Renaming a job means the
+# The "Protect master" ruleset requires four of these jobs to pass before a
+# pull request can merge: Unit tests, Android Lint, Build debug APK and
+# Emulator tests (Android 15). It matches them by name. Renaming one means the
 # owner must update the ruleset too, or pull requests wait for a check that
 # never reports.
 jobs:
@@ -62,6 +63,12 @@ jobs:
           path: app/build/reports/tests/testDebugUnitTest
           if-no-files-found: ignore
           retention-days: 14
+      # ci_changed_tests.py picks the instrumented tests that a pull request
+      # repeats: a mistake there would let a test that fails now and then
+      # through without anything going red.
+      - name: Test the CI scripts
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s .github/scripts -v
 
   lint:
     name: Android Lint
@@ -134,16 +141,24 @@ jobs:
           fi
           echo "The exported Room schema matches the committed files."
 
-  emulator:
-    name: Emulator tests (Android 15)
+  # The instrumented tests, in four parts at the same time, each on its own
+  # emulator, so the slowest part sets the wait instead of all of them in a
+  # row (#832). On a pull request, each part first repeats its share of the
+  # tests the pull request adds or changes, then runs its share of all the
+  # tests (see the script below).
+  emulator-parts:
+    name: Emulator tests (Android 15), part ${{ matrix.part }} of ${{ strategy.job-total }}
     runs-on: ubuntu-latest
-    # The test classes that a pull request changes run six times more before
-    # all of them run (see the script below). For NavigationTest, the largest,
-    # those six runs took over 40 minutes on a slow runner, so a limit of 45
-    # minutes stopped the job before it was done (#760). #761 changes five
-    # classes with 62 tests: at #760's pace, their six runs and the full run
-    # take 90 to 105 minutes, too close to 120 for a slow runner.
-    timeout-minutes: 180
+    # A part takes about 10 minutes, and 20 when a pull request repeats all of
+    # NavigationTest. #761, which repeated five whole classes with 62 tests,
+    # took 105 minutes in one job: a quarter of that, at the pace of a slow
+    # runner, is still well inside 90.
+    timeout-minutes: 90
+    strategy:
+      # Every part runs to its end, so a red run shows all that failed.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       # With the base branch, so the script below sees which tests changed.
       - uses: actions/checkout@v7
@@ -169,6 +184,9 @@ jobs:
       # changes run six times more, to catch a test that fails now and then.
       - name: Run the instrumented tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
         with:
           api-level: 35
           target: default
@@ -180,18 +198,39 @@ jobs:
           script: bash .github/scripts/ci_emulator_tests.sh
       - name: Summarize the results
         if: ${{ !cancelled() }}
-        run: python3 .github/scripts/ci_report.py tests --title "Emulator tests (Android 15)" app/build/outputs/androidTest-results/connected
+        run: python3 .github/scripts/ci_report.py tests --title "Emulator tests (Android 15), part ${{ matrix.part }} of ${{ strategy.job-total }}" app/build/outputs/androidTest-results/connected
       # The results folder also holds the device log (logcat) of each test.
       - name: Upload the test report and device logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: emulator-test-report
+          name: emulator-test-report-part-${{ matrix.part }}
           path: |
             app/build/reports/androidTests/connected
             app/build/outputs/androidTest-results/connected
           if-no-files-found: ignore
           retention-days: 14
+
+  # The check that the ruleset requires, under the emulator job's old name: it
+  # passes only when all four parts passed. It runs even when a part failed,
+  # was cancelled or ran out of time, since a required check that is skipped
+  # would let the pull request merge.
+  emulator:
+    name: Emulator tests (Android 15)
+    needs: emulator-parts
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that every part passed
+        env:
+          RESULT: ${{ needs.emulator-parts.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=Emulator tests didn't pass::A part of the emulator tests ended as \"$RESULT\". The run's summary page lists the tests that failed, and that part's report has their device logs."
+            exit 1
+          fi
+          echo "All four parts of the emulator tests passed."
 
   # Puts every merge on the owner's phone (#822). Runs only on a push to
   # master, once the four checks pass, and never on a pull request. It builds
