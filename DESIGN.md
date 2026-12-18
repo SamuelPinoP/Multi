@@ -295,6 +295,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | Home's quick add line | "Quick add a task", so it isn't taken for the AI bar. Its buttons say what they hold: "Due date for the new task: none" and "Priority for the new task: No priority". |
 | A goal on Home | Its name and the days done: "Run 3× a week, 1 of 3 days done this week", as a button that opens Weekly Goals |
 | A filter button | What it filters and what it shows, such as "Filter by label: Labels: 2" |
+| "New project", at the bottom of Projects | "New project" |
 | A color swatch | The color's name, such as "Teal", as a radio button |
 | A calendar day | For example, "Monday, December 7, today, 2 events, 1 task", then "Selected" when it is. On Goals: "Tuesday, December 8, 1 goal done". |
 | An event in the agenda | For example, "Team standup, all day, reminder at 10:15 AM, every Monday, at 2 Elm St, with a note". Once events have a start time ([#769](https://github.com/SamuelPinoP/Multi/issues/769)), it takes the place of "all day". |
@@ -312,6 +313,8 @@ Each of today's screens, and the piece of #754 that moves it.
 | The note editor's top bar | "Saved", or "Not saved" when a save fails, said when it changes; "Text size", whose menu says which size is selected; "Share"; and "More options" |
 | The recording page | "Record", "Stop" and "Discard" as buttons, and the time in words, such as "1 minute 5 seconds". It says "Recording" or "Listening" once the microphone is on, and reads a problem when it happens, but not the words, so it doesn't talk over the person. |
 | The player | "Play the recording" or "Pause the recording", and the slider as "Position in the recording" with where it is, such as "5 seconds of 1 minute 24 seconds" |
+
+**Button names:** TalkBack says a button's name, then "button". The name goes on what is in the button, its text or its icon: `clearAndSetSemantics` on the button itself also takes away its click, and TalkBack then reads it as plain text. Material hides the text of its `ExtendedFloatingActionButton`, so there the icon has the name ([#800](https://github.com/SamuelPinoP/Multi/issues/800)).
 
 **Font size:** layouts reflow up to 200%. Titles wrap and rows grow; the tab labels may be shortened, but they never overlap.
 

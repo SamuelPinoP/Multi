@@ -324,6 +324,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **TalkBack finds "New project" and "+ Note" as buttons** (#800). Once there
+  was a project in the list, TalkBack skipped "New project", because Material
+  hides that button's text from it and the icon had no description. "+ Note",
+  at the top of Notes, was read as plain text, because the way its name was set
+  took its click away. Both now say their name and "button", and a double tap
+  presses them. `ButtonNamesTest` checks them, with the buttons that replaced
+  the others that had no name.
 * **Multi no longer crashes when it closes while a keyboard is up** (#819).
   Compose's text field, as the app left, asked Android whether it still took
   typing; Android finished the word being typed in the middle of that question,
