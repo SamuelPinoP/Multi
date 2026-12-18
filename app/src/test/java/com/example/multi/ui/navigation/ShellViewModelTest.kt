@@ -43,8 +43,16 @@ class ShellViewModelTest {
     /** Where the AI bar was put, in order. */
     private val placed = mutableListOf<AiBarPlace>()
 
-    private fun shell(theme: ThemeChoice = ThemeChoice.SYSTEM, aiBar: AiBarPlace = AiBarPlace.BAR) =
-        ShellViewModel({ theme }, { saved += it }, notes, events, { aiBar }, { placed += it })
+    /** Whether the calendar was to show tasks, in order. */
+    private val calendarTasks = mutableListOf<Boolean>()
+
+    private fun shell(
+        theme: ThemeChoice = ThemeChoice.SYSTEM,
+        aiBar: AiBarPlace = AiBarPlace.BAR,
+        showsCalendarTasks: Boolean = true,
+    ) = ShellViewModel(
+        { theme }, { saved += it }, notes, events, { aiBar }, { placed += it }, { showsCalendarTasks }, { calendarTasks += it },
+    )
 
     @Before
     fun setUp() {
@@ -97,6 +105,18 @@ class ShellViewModelTest {
 
         assertEquals(AiBarPlace.BUTTON, shell.aiBar.value)
         assertEquals(listOf(AiBarPlace.HIDDEN, AiBarPlace.BUTTON), placed)
+    }
+
+    @Test
+    fun theCalendarsTasks_showOrNot_asThePersonChose_andThatIsKept() {
+        assertEquals(false, shell(showsCalendarTasks = false).calendarTasks.value)
+        val shell = shell()
+        assertEquals(true, shell.calendarTasks.value)
+
+        shell.showCalendarTasks(false)
+
+        assertEquals(false, shell.calendarTasks.value)
+        assertEquals(listOf(false), calendarTasks)
     }
 
     @Test

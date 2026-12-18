@@ -51,6 +51,7 @@ import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastCalendarPreferences
@@ -70,6 +71,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.LocalDate
 
 /**
  * The app's screens in its one activity (#739): the tabs, the + and the menu
@@ -92,7 +94,7 @@ class NavigationTest {
 
     /** Home's greeting: "Good morning", "Good afternoon" or "Good evening". */
     private val home = hasText("Good ", substring = true)
-    private val calendar = hasText("Events in Calendar")
+    private val calendar = hasText("No events yet")
     private val noTasks = hasText("No tasks yet")
     private val noNotes = hasText("No notes yet")
     private val settings = hasText("Theme")
@@ -104,7 +106,9 @@ class NavigationTest {
     /** The note in the notes list, which opens before it has read its notes. */
     private val listed = hasText("Groceries") and !hasSetTextAction()
     private val goals = hasText("No goals yet")
-    private val events = hasText("No events yet")
+
+    /** The Calendar tab on its Month view, which isn't the one it opens on in these tests. */
+    private val month = hasText("Month") and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
 
     @Before
     fun setUp() {
@@ -112,8 +116,7 @@ class NavigationTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         LastVisitedPreferences.forget(context)
-        // The Calendar tab opens on the calendar used last: here, the list of calendars.
-        LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu)
+        LastCalendarPreferences.setLastView(context, CalendarView.AGENDA) // The Calendar tab opens on the view used last.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "navigation-test"))
         notes = RoomNotesRepository(database, recordings)
@@ -243,6 +246,9 @@ class NavigationTest {
     // ---- Links from outside, with the app closed: each opens in its own tab or section, and Back goes to that one's
     // first screen, then Home.
 
+    /** What an event's reminder opens: the calendar, on its day. */
+    private val eventsDay = Screen.Calendar(day = LocalDate.now())
+
     @Test
     fun theWidgetsNote_opensTheEditor_inTheNotesTab_andBackGoesToTheList_thenHome() {
         openClosedAppOn(Screen.Note(saveNote()))
@@ -263,12 +269,10 @@ class NavigationTest {
     }
 
     @Test
-    fun anEventsReminder_opensTheEvents_inTheCalendarTab_andBackGoesToTheCalendar_thenHome() {
-        openClosedAppOn(Screen.Events())
-        waitFor(events)
-        assertTabLit("Calendar")
-        pressBack()
+    fun anEventsReminder_opensTheCalendarTab_andBackGoesHome() {
+        openClosedAppOn(eventsDay)
         waitFor(calendar)
+        assertTabLit("Calendar")
         pressBack()
         waitFor(home)
     }
@@ -320,32 +324,28 @@ class NavigationTest {
     }
 
     @Test
-    fun whatIsBeingTypedInADialog_isStillThere_afterALinkOpensAnotherTab() {
+    fun whatIsBeingTypedInASheet_isStillThere_afterALinkOpensAnotherTab() {
         val note = saveNote()
         openApp()
         tapTab("Calendar")
         waitFor(calendar)
-        tap("Events")
-        waitFor(events)
-        // Material hides the words of this kind of button from the merged tree.
-        composeRule.onNodeWithText("Add Event", useUnmergedTree = true).performClick()
-        composeRule.onNode(hasText("Title") and hasSetTextAction()).performTextInput("Dentist")
+        tap("Event")
+        waitFor(hasContentDescription("Title") and hasSetTextAction())
+        composeRule.onNode(hasContentDescription("Title") and hasSetTextAction()).performTextInput("Dentist")
 
         composeRule.openLink(Screen.Note(note))
         waitFor(editor)
         tapTab("Calendar")
-        waitFor(hasText("Dentist"))
+        waitFor(hasText("Dentist") and hasSetTextAction())
     }
 
     @Test
-    fun aReminder_closesTheScreensThatWereOpen_andBackGoesToItsTabsFirstScreen_thenHome() {
+    fun aReminder_closesTheScreensThatWereOpen_andBackGoesHome() {
         openApp()
         openFromMenu("Weekly Goals")
         waitFor(goals)
 
-        context.startActivity(linkIntent(context, Screen.Events(), startOver = true))
-        waitFor(events)
-        pressBack()
+        context.startActivity(linkIntent(context, eventsDay, startOver = true))
         waitFor(calendar)
         pressBack()
         waitFor(home)
@@ -536,13 +536,13 @@ class NavigationTest {
         waitFor(editor)
         tapTab("Calendar")
         waitFor(calendar)
-        tap("Events")
-        waitFor(events)
+        tapTab("Month")
+        waitFor(month)
 
         tapTab("Notes")
         waitFor(editor)
         tapTab("Calendar")
-        waitFor(events)
+        waitFor(month)
         tapTab("Home")
         waitFor(home)
         tapTab("Notes")
@@ -552,8 +552,8 @@ class NavigationTest {
         waitFor(listed)
         pressBack()
         waitFor(home)
-        tapTab("Calendar") // Its screens are still there.
-        waitFor(events)
+        tapTab("Calendar") // Still as it was.
+        waitFor(month)
     }
 
     @Test
@@ -776,15 +776,13 @@ class NavigationTest {
         openApp()
         tapTab("Calendar")
         waitFor(calendar)
-        tap("Events")
-        waitFor(events)
+        tapTab("Month")
+        waitFor(month)
         closeApp()
 
         reopenApp()
-        waitFor(events)
+        waitFor(month)
         assertTabLit("Calendar")
-        pressBack()
-        waitFor(calendar)
         pressBack()
         waitFor(home)
     }
@@ -858,9 +856,7 @@ class NavigationTest {
         waitFor(notesList)
         closeApp()
 
-        openClosedAppOn(Screen.Events())
-        waitFor(events)
-        pressBack()
+        openClosedAppOn(eventsDay)
         waitFor(calendar)
         pressBack()
         waitFor(home)
@@ -869,9 +865,9 @@ class NavigationTest {
     /** Android opens an app from Recents with the link that opened it last, however old. */
     @Test
     fun fromRecents_theScreenThePersonLeftOpens_notTheLinkThatOpenedTheAppLast() {
-        val link = linkIntent(context, Screen.Events())
+        val link = linkIntent(context, eventsDay)
         ActivityScenario.launch<MainActivity>(link)
-        waitFor(events)
+        waitFor(calendar)
         composeRule.openLink(Screen.Notes)
         waitFor(notesList)
         closeApp()

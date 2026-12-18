@@ -237,7 +237,7 @@ fun NotesDestination(navigator: Navigator) {
                                 onOpenEvent = {
                                     val eventId = note.attachmentUri!!
                                         .removePrefix("event:").toLongOrNull()
-                                    if (eventId != null) navigator.open(Screen.Events(eventId = eventId))
+                                    if (eventId != null) navigator.open(Screen.Calendar(eventId = eventId))
                                 },
                             )
                         }

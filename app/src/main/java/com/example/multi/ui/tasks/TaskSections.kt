@@ -7,10 +7,10 @@ import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.startOfWeek
+import com.example.multi.util.formatDate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
@@ -245,9 +245,6 @@ internal fun spokenList(items: List<String>): String? = when (items.size) {
     1 -> items.single()
     else -> items.dropLast(1).joinToString(", ") + " and " + items.last()
 }
-
-private fun formatDate(date: LocalDate, today: LocalDate, pattern: String, locale: Locale): String =
-    DateTimeFormatter.ofPattern(if (date.year == today.year) pattern else "$pattern, yyyy", locale).format(date)
 
 /** The priority as the picker and the chip name it. */
 val TaskPriority.label: String

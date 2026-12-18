@@ -2,8 +2,6 @@ package com.example.multi
 
 import android.Manifest
 import android.os.Build
-import android.view.KeyEvent
-import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -40,7 +38,7 @@ import com.example.multi.data.SharedDraftStore
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
-import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.first
@@ -77,7 +75,7 @@ class AiBarTest {
     private val placeBefore = AiBarPreferences.place(context)
 
     private val home = hasText("Good ", substring = true)
-    private val calendar = hasText("Events in Calendar")
+    private val calendar = hasText("No events yet")
     private val noTasks = hasText("No tasks yet")
     private val noNotes = hasText("No notes yet")
     private val settings = hasText("Theme")
@@ -97,8 +95,7 @@ class AiBarTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         LastVisitedPreferences.forget(context)
-        // The Calendar tab opens on the calendar used last: here, the list of calendars.
-        LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu)
+        LastCalendarPreferences.setLastView(context, CalendarView.AGENDA) // The Calendar tab opens on the view used last.
         AiBarPreferences.setPlace(context, AiBarPlace.BAR)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "ai-bar-test"))
@@ -177,17 +174,6 @@ class AiBarTest {
         waitFor(box)
     }
 
-    /** Back, while the bar is open: it goes to the bar's sheet, as the phone's own Back does. */
-    private fun pressBackInTheBar() {
-        composeRule.waitForIdle()
-        val sheet = (composeRule.onNode(box).fetchSemanticsNode().root as ViewRootForTest).view.rootView
-        instrumentation.runOnMainSync {
-            sheet.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
-            sheet.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
-        }
-        waitUntilGone(box)
-    }
-
     /** Taps [text] on a button or a menu. */
     private fun tap(text: String) {
         waitFor(hasText(text) and hasClickAction())
@@ -219,7 +205,8 @@ class AiBarTest {
         waitFor(home)
         openBar()
         composeRule.onNode(box).performTextInput("Call the bank")
-        pressBackInTheBar()
+        composeRule.pressBackIn(box)
+        waitUntilGone(box)
         waitFor(bar("Call the bank"))
 
         listOf("Tasks" to noTasks, "Calendar" to calendar, "Notes" to noNotes).forEach { (name, screen) ->

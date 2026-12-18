@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.Label
@@ -540,11 +541,11 @@ internal val TaskPriority.tone: PillTone
     }
 
 /**
- * The 22 dp check ring in its 48 dp target: `muted`, or `danger` when the task
- * is overdue, and filled with `success` once it is done.
+ * The check ring, [size] wide in its 48 dp target: `muted`, or `danger` when
+ * the task is overdue, and filled with `success` once it is done.
  */
 @Composable
-private fun CheckRing(done: Boolean, overdue: Boolean, onToggle: () -> Unit) {
+internal fun CheckRing(done: Boolean, overdue: Boolean, onToggle: () -> Unit, size: Dp = 22.dp) {
     val colors = MultiTheme.colors
     Box(
         contentAlignment = Alignment.Center,
@@ -562,7 +563,7 @@ private fun CheckRing(done: Boolean, overdue: Boolean, onToggle: () -> Unit) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(22.dp)
+                .size(size)
                 .clip(CircleShape)
                 .then(
                     if (done) {

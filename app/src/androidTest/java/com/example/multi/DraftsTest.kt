@@ -2,13 +2,9 @@ package com.example.multi
 
 import android.Manifest
 import android.os.Build
-import android.view.KeyEvent
-import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -16,7 +12,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -35,7 +30,7 @@ import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.data.SharedDraftStore
 import com.example.multi.data.SharedWeeklyGoalsPreferences
 import com.example.multi.di.ServiceLocator
-import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.runBlocking
@@ -45,6 +40,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.LocalDate
 
 /**
  * What is typed in a box that doesn't save as you type stays until it's saved
@@ -70,7 +66,10 @@ class DraftsTest {
     /** Home's greeting: "Good morning", "Good afternoon" or "Good evening". */
     private val home = hasText("Good ", substring = true)
     private val noEvents = hasText("No events yet")
-    private val titleBox = hasText("Title") and hasSetTextAction()
+
+    /** The event sheet's title, in which "Event title" shows while it's empty. */
+    private val titleBox = hasContentDescription("Title") and hasSetTextAction()
+    private val emptyTitle = hasText("Event title")
 
     @Before
     fun setUp() {
@@ -78,7 +77,7 @@ class DraftsTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         LastVisitedPreferences.forget(context)
-        LastCalendarPreferences.setLastCalendar(context, Screen.CalendarMenu) // So the Calendar tab opens its page.
+        LastCalendarPreferences.setLastView(context, CalendarView.AGENDA) // The Calendar tab opens on the view used last.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "drafts-test"))
         ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings))
@@ -135,28 +134,16 @@ class DraftsTest {
         composeRule.waitUntil(TIMEOUT_MS) { activity.isDestroyed }
     }
 
-    /** Back, while a dialog is open: it goes to the dialog, as the phone's own Back does, not to the screen under it. */
-    private fun pressBackInTheDialog() {
-        composeRule.waitForIdle()
-        val root: RootForTest = checkNotNull(composeRule.onNode(isDialog()).fetchSemanticsNode().root)
-        val window = (root as ViewRootForTest).view.rootView
-        instrumentation.runOnMainSync {
-            window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
-            window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
-        }
-        waitUntilGone(isDialog())
-    }
-
-    /** Opens the events list from the Calendar tab, once it has read [what] it lists. */
-    private fun openEvents(what: SemanticsMatcher = noEvents) {
+    /** Opens the Calendar tab, once it has read [what] it lists. */
+    private fun openCalendar(what: SemanticsMatcher = noEvents) {
         openApp()
         waitFor(home)
         composeRule.onNode(tab("Calendar")).performClick()
-        val events = hasText("Events") and hasClickAction() and !tab("Events")
-        waitFor(events)
-        composeRule.onNode(events).performClick()
         waitFor(what)
     }
+
+    /** An event on the calendar, as TalkBack reads it. */
+    private fun event(title: String) = hasContentDescription("$title, ", substring = true) and hasClickAction()
 
     private fun tab(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
@@ -171,27 +158,30 @@ class DraftsTest {
 
     private fun typedIn(text: String) = hasText(text) and hasSetTextAction()
 
-    /** Taps Add Event on the events list. Material hides the words of this kind of button from the merged tree. */
-    private fun addEvent() {
-        composeRule.onNodeWithText("Add Event", useUnmergedTree = true).performClick()
+    /** Opens the sheet of a new event, which comes with [what] in its title. */
+    private fun addEvent(what: SemanticsMatcher = emptyTitle) {
+        composeRule.onNode(hasText("Event") and hasClickAction()).performClick()
         waitFor(titleBox)
+        waitFor(what)
     }
 
+    private fun tap(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).performClick()
+
     @Test
-    fun aNewEventsText_isThereAgain_whenTheFormClosedWithBackOpensAgain() {
-        openEvents()
+    fun aNewEventsText_isThereAgain_whenTheSheetClosedWithBackOpensAgain() {
+        openCalendar()
         addEvent()
         composeRule.onNode(titleBox).performTextInput("Dentist")
 
-        pressBackInTheDialog()
-        addEvent()
+        composeRule.pressBackIn(titleBox)
+        waitUntilGone(titleBox)
 
-        waitFor(typedIn("Dentist"))
+        addEvent(typedIn("Dentist"))
     }
 
     @Test
-    fun theNewEventForm_opensAgainWithItsText_afterTheAppIsClosed() {
-        openEvents()
+    fun theNewEventSheet_opensAgainWithItsText_afterTheAppIsClosed() {
+        openCalendar()
         addEvent()
         composeRule.onNode(titleBox).performTextInput("Dentist")
 
@@ -202,29 +192,33 @@ class DraftsTest {
     }
 
     @Test
-    fun cancel_andCreatingTheEvent_leaveTheNextFormEmpty() {
-        openEvents()
+    fun discard_andSavingTheEvent_leaveTheNextSheetEmpty_andUndoBringsBackWhatWasDiscarded() {
+        openCalendar()
         addEvent()
         composeRule.onNode(titleBox).performTextInput("Dentist")
-        composeRule.onNode(hasText("Cancel") and hasClickAction()).performClick()
-        waitUntilGone(isDialog())
+        tap("Discard")
+        waitUntilGone(titleBox)
+
+        waitFor(hasText("Undo"))
+        tap("Undo")
+        waitFor(typedIn("Dentist"))
+        tap("Discard")
+        waitUntilGone(titleBox)
 
         addEvent()
-        composeRule.onNode(titleBox).assertTextEquals("Title", "")
         composeRule.onNode(titleBox).performTextInput("Dentist")
-        composeRule.onNode(hasText("Create without Notification") and hasClickAction()).performClick()
-        waitUntilGone(isDialog())
-        waitFor(hasText("1. Dentist"))
+        tap("Save event")
+        waitUntilGone(titleBox)
+        waitFor(event("Dentist"))
 
         addEvent()
-        composeRule.onNode(titleBox).assertTextEquals("Title", "")
     }
 
     @Test
     fun anEventsChanges_areThereAgain_afterTheAppIsClosed_onTopOfWhatChangedMeanwhile() {
-        runBlocking { events.insert(Event(title = "Dentist", description = "Check-up")) }
-        openEvents(hasText("1. Dentist"))
-        composeRule.onNode(hasText("1. Dentist")).performClick()
+        runBlocking { events.insert(Event(title = "Dentist", description = "Check-up", date = "${LocalDate.now()}")) }
+        openCalendar(event("Dentist"))
+        composeRule.onNode(event("Dentist")).performClick()
         waitFor(typedIn("Dentist"))
         composeRule.onNode(typedIn("Dentist")).performTextReplacement("Dentist at 5")
         waitFor(typedIn("Dentist at 5"))

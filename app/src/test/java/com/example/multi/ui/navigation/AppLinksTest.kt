@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.MainActivity
+import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.voice.EventPrefill
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -16,13 +17,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import java.time.LocalDate
 
 /** The screens that the widget and the notifications open from outside the app. */
 @RunWith(RobolectricTestRunner::class)
 class AppLinksTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val linked = listOf(Screen.Notes, Screen.Note(5), Screen.AudioNote, Screen.Events(), Screen.WeeklyGoals())
+    private val reminder = Screen.Calendar(day = LocalDate.of(2026, 12, 7))
+    private val linked = listOf(Screen.Notes, Screen.Note(5), Screen.AudioNote, reminder, Screen.WeeklyGoals())
 
     @Test
     fun aLink_opensTheAppsOnlyActivity_onItsScreen() {
@@ -44,7 +47,7 @@ class AppLinksTest {
 
     @Test
     fun aReminder_closesWhatWasOpen_andTheWidgetOpensOverIt() {
-        val reminder = linkIntent(context, Screen.Events(), startOver = true).flags
+        val reminder = linkIntent(context, reminder, startOver = true).flags
         val widget = linkIntent(context, Screen.Notes).flags
 
         assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK, reminder)
@@ -58,9 +61,22 @@ class AppLinksTest {
     @Test
     fun aLinkCannotFillAnythingIn() {
         assertThrows(IllegalStateException::class.java) {
-            linkIntent(context, Screen.Events(newEvent = EventPrefill("From another app")))
+            linkIntent(context, Screen.Calendar(newEvent = EventPrefill("From another app")))
         }
-        assertEquals(Screen.Events(), linkedScreen(Uri.parse("multi://open/events?create=true&title=Hello")))
+        assertThrows(IllegalStateException::class.java) {
+            linkIntent(context, reminder.copy(newEvent = EventPrefill("From another app")))
+        }
+        assertEquals(Screen.Calendar(), linkedScreen(Uri.parse("multi://open/calendar?create=true&title=Hello")))
+    }
+
+    @Test
+    fun aReminderShownBeforeAnUpdate_opensTheAgenda() {
+        assertEquals(Screen.Calendar(view = CalendarView.AGENDA), linkedScreen(Uri.parse("multi://open/events")))
+    }
+
+    @Test
+    fun aLinkToADayThatIsNone_opensTheCalendar() {
+        assertEquals(Screen.Calendar(), linkedScreen(Uri.parse("multi://open/calendar/someday")))
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.example.multi.data.NotesRepository
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
+import com.example.multi.ui.calendar.CalendarPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,11 +29,13 @@ data class TrashCounts(val notes: Int = 0, val events: Int = 0) {
 /**
  * Owns what the app's shell shows around every screen (#758): the theme,
  * which the menu's switch and Settings change, how many items the menu's
- * Trash holds, and where the AI bar waits on the pages (#759), which the bar
- * and Settings change.
+ * Trash holds, where the AI bar waits on the pages (#759), which the bar and
+ * Settings change, and whether the calendar shows tasks (#761), which Settings
+ * changes.
  *
  * @param readTheme reads the person's [ThemeChoice], and [saveTheme] keeps a new one.
  * @param readAiBar reads where the person put the AI bar, and [saveAiBar] keeps a new place.
+ * @param readCalendarTasks reads whether the calendar shows tasks, and [saveCalendarTasks] keeps a new choice.
  */
 class ShellViewModel(
     readTheme: () -> ThemeChoice,
@@ -41,6 +44,8 @@ class ShellViewModel(
     eventsRepository: EventsRepository,
     readAiBar: () -> AiBarPlace,
     private val saveAiBar: (AiBarPlace) -> Unit,
+    readCalendarTasks: () -> Boolean,
+    private val saveCalendarTasks: (Boolean) -> Unit,
 ) : ViewModel() {
 
     private val _theme = MutableStateFlow(readTheme())
@@ -78,6 +83,16 @@ class ShellViewModel(
         saveAiBar(place)
     }
 
+    private val _calendarTasks = MutableStateFlow(readCalendarTasks())
+
+    /** Whether the calendar shows tasks on their due day. */
+    val calendarTasks: StateFlow<Boolean> = _calendarTasks.asStateFlow()
+
+    fun showCalendarTasks(show: Boolean) {
+        _calendarTasks.value = show
+        saveCalendarTasks(show)
+    }
+
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
@@ -96,6 +111,8 @@ class ShellViewModel(
                         eventsRepository = ServiceLocator.provideEventsRepository(appContext),
                         readAiBar = { AiBarPreferences.place(appContext) },
                         saveAiBar = { AiBarPreferences.setPlace(appContext, it) },
+                        readCalendarTasks = { CalendarPreferences.showsTasks(appContext) },
+                        saveCalendarTasks = { CalendarPreferences.setShowsTasks(appContext, it) },
                     ) as T
                 }
             }

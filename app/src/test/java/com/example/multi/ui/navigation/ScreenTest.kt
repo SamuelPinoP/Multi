@@ -6,6 +6,7 @@ import androidx.navigation.compose.ComposeNavigator
 import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
 import androidx.test.core.app.ApplicationProvider
+import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.tasks.TaskDraft
 import com.example.multi.ui.tasks.TaskStat
 import com.example.multi.ui.voice.EventPrefill
@@ -42,8 +43,8 @@ class ScreenTest {
     fun everyScreenWithoutArguments_opens() {
         listOf(
             Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.AudioNote, Screen.Projects, Screen.EventTrash,
-            Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.GoalsCalendar, Screen.Record, Screen.Account,
-            Screen.Tasks(), Screen.Events(), Screen.WeeklyGoals(), Screen.NewNote(), Screen.Trash, Screen.Settings,
+            Screen.Calendar(), Screen.Record, Screen.Account, Screen.Tasks(), Screen.WeeklyGoals(), Screen.NewNote(),
+            Screen.Trash, Screen.Settings,
         ).forEach(::assertOpens)
     }
 
@@ -52,12 +53,20 @@ class ScreenTest {
     fun aRoute_namesItsScreen() {
         val screens = listOf(
             Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.Note(5), Screen.NewNote(), Screen.TrashedNote(6),
-            Screen.AudioNote, Screen.Tasks(), Screen.Projects, Screen.Events(), Screen.EventTrash, Screen.CalendarMenu,
-            Screen.Calendar, Screen.EventsCalendar, Screen.WeeklyGoals(), Screen.GoalsCalendar, Screen.Record, Screen.Account,
-            Screen.Trash, Screen.Settings,
+            Screen.AudioNote, Screen.Tasks(), Screen.Projects, Screen.EventTrash, Screen.Calendar(), Screen.WeeklyGoals(),
+            Screen.Record, Screen.Account, Screen.Trash, Screen.Settings,
         )
         assertEquals(screens, screens.map { screenAt(it.route) })
         assertEquals("A screen is missing here", ScreenTypes.all.size, screens.size)
+    }
+
+    /** A phone that updates reopens on the view that took the place of the screen it was left on (#761). */
+    @Test
+    fun aRouteFromBeforeTheCalendarWasOneTab_namesTheViewThatTookItsPlace() {
+        assertEquals(Screen.Calendar(view = CalendarView.AGENDA), screenAt("events"))
+        assertEquals(Screen.Calendar(), screenAt("calendar-menu"))
+        assertEquals(Screen.Calendar(view = CalendarView.MONTH), screenAt("events-calendar"))
+        assertEquals(Screen.Calendar(view = CalendarView.GOALS), screenAt("goals-calendar"))
     }
 
     @Test
@@ -72,7 +81,7 @@ class ScreenTest {
         assertOpens(Screen.Note(5))
         assertOpens(Screen.Note(Long.MAX_VALUE))
         assertOpens(Screen.TrashedNote(6))
-        assertOpens(Screen.Events(eventId = 7))
+        assertOpens(Screen.Calendar(eventId = 7))
         assertOpens(Screen.WeeklyGoals(goalId = 8))
     }
 
@@ -82,8 +91,15 @@ class ScreenTest {
         listOf("Camping trip", "50% off + más & ¿qué? #1 / {title} = 2", "Two\nlines", "100%25", "\"Quotes\" 🎉").forEach { words ->
             assertOpens(Screen.NewNote(title = words, text = words))
             assertOpens(Screen.Tasks(TaskDraft(title = words, description = words, dueDate = date, dateNote = words)))
-            assertOpens(Screen.Events(newEvent = EventPrefill(words, words, date, LocalTime.of(17, 30), words)))
+            assertOpens(Screen.Calendar(newEvent = EventPrefill(words, words, date, LocalTime.of(17, 30), words)))
         }
+    }
+
+    @Test
+    fun theCalendarsViewAndDay_areKept() {
+        CalendarView.entries.forEach { assertOpens(Screen.Calendar(view = it)) }
+        assertOpens(Screen.Calendar(day = LocalDate.of(2026, 12, 7)))
+        assertOpens(Screen.Calendar(view = CalendarView.MONTH, day = LocalDate.of(2028, 2, 29)))
     }
 
     @Test
@@ -93,8 +109,8 @@ class ScreenTest {
 
     @Test
     fun aNewItemWithNothingFilledIn_stillOpensItsForm() {
-        assertOpens(Screen.Events(newEvent = EventPrefill()))
+        assertOpens(Screen.Calendar(newEvent = EventPrefill()))
         assertOpens(Screen.Tasks(newTask = TaskDraft()))
-        assertOpens(Screen.Events(newEvent = EventPrefill("Midnight", reminder = LocalTime.MIDNIGHT)))
+        assertOpens(Screen.Calendar(newEvent = EventPrefill("Midnight", reminder = LocalTime.MIDNIGHT)))
     }
 }

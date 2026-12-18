@@ -238,9 +238,13 @@ fun TaskEditorSheet(
  * [saveText], enabled when it [canSave].
  *
  * Closing it with ×, Back, a swipe down or a tap outside calls [onClose];
- * [onSave], [onDiscard] and [onMoveToTrash] run once the sheet has slid away.
+ * [onSave], [onDiscard] and [onMoveToTrash] run once the sheet has slid away,
+ * as does what [content] hands to the function it's given, such as opening
+ * another page.
+ *
+ * @param footerNote what the footer says beside the buttons, such as that closing keeps the draft.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun EditorSheet(
     title: String,
@@ -252,7 +256,8 @@ internal fun EditorSheet(
     onMoveToTrash: (() -> Unit)? = null,
     headerActions: @Composable RowScope.() -> Unit = {},
     aboveFooter: @Composable ColumnScope.() -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit,
+    footerNote: String? = null,
+    content: @Composable ColumnScope.(hideThen: (action: () -> Unit) -> Unit) -> Unit,
 ) {
     val colors = MultiTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -301,28 +306,42 @@ internal fun EditorSheet(
                 Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                content = content,
-            )
+            ) { content { action -> hideThen(action) } }
             aboveFooter()
 
             HorizontalDivider(color = colors.line)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+            // With a big font, the note goes on a line of its own, and then so does each button.
+            val arrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+            FlowRow(
+                horizontalArrangement = arrangement,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                OutlinedButton(
-                    onClick = { hideThen(onDiscard) },
-                    shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, colors.line),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
-                ) { Text("Discard") }
-                Button(
-                    onClick = { hideThen(onSave) },
-                    enabled = canSave,
-                    shape = MaterialTheme.shapes.small,
-                ) { Text(saveText) }
+                if (footerNote != null) {
+                    Text(
+                        text = footerNote,
+                        style = MultiTheme.typography.small,
+                        color = colors.muted,
+                        modifier = Modifier
+                            .weight(1f)
+                            .align(Alignment.CenterVertically),
+                    )
+                }
+                FlowRow(horizontalArrangement = arrangement) {
+                    OutlinedButton(
+                        onClick = { hideThen(onDiscard) },
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, colors.line),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
+                    ) { Text("Discard") }
+                    Button(
+                        onClick = { hideThen(onSave) },
+                        enabled = canSave,
+                        shape = MaterialTheme.shapes.small,
+                    ) { Text(saveText) }
+                }
             }
         }
     }

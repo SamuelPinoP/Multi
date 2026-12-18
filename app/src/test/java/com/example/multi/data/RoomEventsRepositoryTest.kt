@@ -19,6 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalTime
 
 @RunWith(RobolectricTestRunner::class)
 class RoomEventsRepositoryTest {
@@ -94,7 +95,7 @@ class RoomEventsRepositoryTest {
 
         val saved = repository.getEvents().single()
         assertEquals("Doctor", saved.title)
-        assertEquals("09:30", saved.getFormattedNotificationTime())
+        assertEquals(LocalTime.of(9, 30), saved.reminderTime)
     }
 
     @Test
@@ -107,7 +108,7 @@ class RoomEventsRepositoryTest {
 
         val saved = repository.getEvents().single()
         assertEquals("Doctor" to "2026-12-24", saved.title to saved.date)
-        assertEquals("1 Main Street" to "09:30", saved.address to saved.getFormattedNotificationTime())
+        assertEquals("1 Main Street" to LocalTime.of(9, 30), saved.address to saved.reminderTime)
     }
 
     @Test

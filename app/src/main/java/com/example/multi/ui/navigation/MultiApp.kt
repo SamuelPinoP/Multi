@@ -55,11 +55,8 @@ import androidx.navigation.createGraph
 import com.example.multi.AccountDestination
 import com.example.multi.AudioNoteDestination
 import com.example.multi.CalendarDestination
-import com.example.multi.CalendarMenuDestination
 import com.example.multi.EventTrashDestination
-import com.example.multi.EventsDestination
 import com.example.multi.HomeDestination
-import com.example.multi.KizCalendarDestination
 import com.example.multi.NoteEditorDestination
 import com.example.multi.NoteTrashDestination
 import com.example.multi.NotesDestination
@@ -69,7 +66,6 @@ import com.example.multi.SettingsDestination
 import com.example.multi.TasksDestination
 import com.example.multi.ThemeChoice
 import com.example.multi.TrashDestination
-import com.example.multi.WeeklyGoalsCalendarDestination
 import com.example.multi.WeeklyGoalsDestination
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarDock
@@ -83,7 +79,6 @@ import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.DictationViewModel
-import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -155,7 +150,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val scrollToTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     // Saved with the controller's screens, so the app comes back to the same section.
     val section = rememberSaveable { mutableStateOf(Section.HOME) }
-    val sections = remember(controller) { Sections(controller, section) { LastCalendarPreferences.getLastCalendar(context) } }
+    val sections = remember(controller) { Sections(controller, section) }
     val shellActions = remember(controller, sections) {
         ShellActions(
             controller = controller,
@@ -321,16 +316,14 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.tasks, shell) { screen, navigator -> TasksDestination(screen as Screen.Tasks, navigator, shell.tasks) }
     screen(ScreenTypes.projects, shell) { _, navigator -> ProjectsDestination(navigator) }
 
-    screen(ScreenTypes.events, shell) { screen, navigator -> EventsDestination(screen as Screen.Events, navigator) }
+    screen(ScreenTypes.calendar, shell) { screen, navigator ->
+        CalendarDestination(screen as Screen.Calendar, navigator, shell.tasks, shell.shell, shell.snackbars)
+    }
     screen(ScreenTypes.eventTrash, shell) { _, navigator -> EventTrashDestination(navigator) }
-    screen(ScreenTypes.calendarMenu, shell) { _, navigator -> CalendarMenuDestination(navigator) }
-    screen(ScreenTypes.calendar, shell) { _, navigator -> CalendarDestination(navigator) }
-    screen(ScreenTypes.eventsCalendar, shell) { _, navigator -> KizCalendarDestination(navigator) }
 
     screen(ScreenTypes.weeklyGoals, shell) { screen, navigator ->
         WeeklyGoalsDestination(screen as Screen.WeeklyGoals, navigator)
     }
-    screen(ScreenTypes.goalsCalendar, shell) { _, navigator -> WeeklyGoalsCalendarDestination(navigator) }
     screen(ScreenTypes.record, shell) { _, _ -> RecordDestination() }
 
     screen(ScreenTypes.trash, shell) { _, navigator -> TrashDestination(navigator, shell.shell.trash) }

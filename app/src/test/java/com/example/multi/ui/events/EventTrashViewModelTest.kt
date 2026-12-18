@@ -132,7 +132,7 @@ class EventTrashViewModelTest {
 
         val restored = repository.currentEvents.single()
         assertEquals("Dentist", restored.title)
-        assertNull(restored.getFormattedNotificationTime())
+        assertNull(restored.reminderTime)
         assertTrue(reminders.scheduled.isEmpty())
         assertEquals(EventTrashMessage.Restored, viewModel.uiState.value.message)
     }

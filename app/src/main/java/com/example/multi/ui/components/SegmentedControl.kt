@@ -4,8 +4,11 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
@@ -19,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -42,6 +46,7 @@ fun <T> SegmentedControl(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .clip(MaterialTheme.shapes.small)
             .background(colors.sunken)
             .padding(4.dp)
@@ -49,10 +54,12 @@ fun <T> SegmentedControl(
     ) {
         options.forEach { option ->
             val isSelected = option == selected
+            val text = label(option)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .heightIn(min = 40.dp)
                     .clip(segmentShape)
                     .then(
@@ -68,10 +75,12 @@ fun <T> SegmentedControl(
                     .padding(horizontal = 8.dp),
             ) {
                 Text(
-                    text = label(option),
+                    text = text,
                     style = MultiTheme.typography.body.copy(fontWeight = FontWeight(if (isSelected) 600 else 500)),
                     color = if (isSelected) colors.ink else colors.muted,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    // With a big font, it wraps between words, never inside one.
+                    maxLines = text.trim().count { it == ' ' } + 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

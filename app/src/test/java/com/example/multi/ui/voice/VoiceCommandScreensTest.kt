@@ -17,18 +17,18 @@ class VoiceCommandScreensTest {
     private val saturday = LocalDate.of(2026, 12, 12)
 
     @Test
-    fun anEvent_opensTheNewEventForm_withItsTitleDateAndTimeAsTheReminder() {
+    fun anEvent_opensTheEventSheet_withItsTitleDateAndTimeAsTheReminder() {
         val command = VoiceCommand(VoiceTarget.EVENT, "Camping trip", "Bring the tent", saturday, LocalTime.of(17, 30), "Check the date.")
 
         assertEquals(
-            Screen.Events(newEvent = EventPrefill("Camping trip", "Bring the tent", saturday, LocalTime.of(17, 30), "Check the date.")),
+            Screen.Calendar(newEvent = EventPrefill("Camping trip", "Bring the tent", saturday, LocalTime.of(17, 30), "Check the date.")),
             command.screen(),
         )
     }
 
     @Test
-    fun anEventWithoutADayOrTime_opensTheFormWithNeither() {
-        assertEquals(Screen.Events(newEvent = EventPrefill("Dentist")), VoiceCommand(VoiceTarget.EVENT, "Dentist").screen())
+    fun anEventWithoutADayOrTime_opensTheSheetWithNeither() {
+        assertEquals(Screen.Calendar(newEvent = EventPrefill("Dentist")), VoiceCommand(VoiceTarget.EVENT, "Dentist").screen())
     }
 
     @Test

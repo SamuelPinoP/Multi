@@ -140,8 +140,10 @@ jobs:
     # The test classes that a pull request changes run six times more before
     # all of them run (see the script below). For NavigationTest, the largest,
     # those six runs took over 40 minutes on a slow runner, so a limit of 45
-    # minutes stopped the job before it was done (#760).
-    timeout-minutes: 120
+    # minutes stopped the job before it was done (#760). #761 changes five
+    # classes with 62 tests: at #760's pace, their six runs and the full run
+    # take 90 to 105 minutes, too close to 120 for a slow runner.
+    timeout-minutes: 180
     steps:
       # With the base branch, so the script below sees which tests changed.
       - uses: actions/checkout@v7

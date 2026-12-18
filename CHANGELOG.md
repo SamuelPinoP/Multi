@@ -6,6 +6,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **One Calendar tab for events, tasks and goals** (#761). Agenda, Month and
+  Goals are three views of one page, which opens on the one used last. One
+  sheet creates and edits events, with their date or repeat, reminder, address
+  and note, and keeps what is typed until it's saved or discarded. Tasks show
+  on their due day, unless Settings hides them, and a reminder opens the
+  calendar on its day. Changing an event's date, days or words now changes its
+  reminder too (#771).
 * **Home shows today at a glance** (#760). The day, a greeting and what is
   due; Due today, Overdue and Done this week, with a bar for each day, each
   opening the tasks it counts; a quick add line that reads a day in what is

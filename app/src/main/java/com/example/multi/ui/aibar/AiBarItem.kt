@@ -39,12 +39,12 @@ data class AiBarItem(
     val canSave: Boolean
         get() = title.isNotBlank() || (target == VoiceTarget.NOTE && description.isNotBlank())
 
-    /** The editor that Edit opens, filled in, as for a spoken request: New task, the new-event form or a new note. */
+    /** The editor that Edit opens, filled in, as for a spoken request: New task, the event sheet or a new note. */
     fun editor(): Screen = when (target) {
         VoiceTarget.TASK -> Screen.Tasks(
             newTask = TaskDraft(title = title, description = description, priority = priority, dueDate = date, dateNote = dateNote),
         )
-        VoiceTarget.EVENT -> Screen.Events(newEvent = EventPrefill(title, description, date, time, dateNote))
+        VoiceTarget.EVENT -> Screen.Calendar(newEvent = EventPrefill(title, description, date, time, dateNote))
         VoiceTarget.NOTE -> Screen.NewNote(title = title, text = description)
     }
 

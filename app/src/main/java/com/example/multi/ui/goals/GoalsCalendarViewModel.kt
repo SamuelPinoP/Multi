@@ -6,7 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.multi.DailyCompletion
 import com.example.multi.WeeklyGoal
 import com.example.multi.data.WeeklyGoalsRepository
-import com.example.multi.weekNumber
+import com.example.multi.startOfWeek
+import com.example.multi.ui.calendar.calendarRange
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,23 +23,45 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
-/** Immutable snapshot the goals calendar renders from. */
+/** A goal done on a day, with how many [daysDone] it has that week, and the [target] it has now, unless it's gone. */
+data class GoalDone(val goalId: Long, val name: String, val daysDone: Int, val target: Int?) {
+
+    /** "1 of 3 this week" for the week it is, or "3 days that week". */
+    fun weekText(isThisWeek: Boolean): String = when {
+        !isThisWeek -> "${days(daysDone)} that week"
+        target == null -> "${days(daysDone)} this week"
+        else -> "${daysDone.coerceAtMost(target)} of $target this week"
+    }
+
+    private fun days(count: Int): String = if (count == 1) "1 day" else "$count days"
+}
+
+/** Immutable snapshot the calendar's goals render from. */
 data class GoalsCalendarUiState(
-    /** The days goals were done, by date, from a year before today to a year after. */
+    /** The days goals were done, by date, as far as the calendar goes. */
     val completionsByDate: Map<LocalDate, List<DailyCompletion>> = emptyMap(),
+    /** How many days a week each goal is for, by its ID. */
+    val targets: Map<Long, Int> = emptyMap(),
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
-    /** A goal was just added: the screen opens Weekly Goals, as it always has. */
-    val openWeeklyGoals: Boolean = false,
 ) {
     /** The goals done on [date], in the order they were saved. */
     fun completionsOn(date: LocalDate): List<DailyCompletion> = completionsByDate[date].orEmpty()
+
+    /** The goals done on [date], as the calendar lists them. Goals' weeks run from Sunday to Saturday. */
+    fun goalsDoneOn(date: LocalDate): List<GoalDone> {
+        val sunday = startOfWeek(date)
+        val week = (0L..6L).flatMap { completionsOn(sunday.plusDays(it)) }
+        return completionsOn(date).map { done ->
+            GoalDone(done.goalId, done.goalHeader, week.count { it.goalId == done.goalId }, targets[done.goalId])
+        }
+    }
 }
 
 /**
- * Owns the goals calendar: the days goals were done, and adding a goal.
+ * Owns the days that goals were done, for the calendar's Goals view (#761).
  *
- * When the screen opens, it starts the new week, as Weekly Goals does, then marks
+ * When the view opens, it starts the new week, as Weekly Goals does, then marks
  * this week's earlier days that were never marked as missed: the calendar has
  * always done both. The days come from a Room [Flow], so a day marked done on
  * Weekly Goals shows when you come back.
@@ -51,24 +74,30 @@ class GoalsCalendarViewModel(
 ) : ViewModel() {
 
     private val errorMessage = MutableStateFlow<String?>(null)
-    private val openWeeklyGoals = MutableStateFlow(false)
 
     private val completions: Flow<Map<LocalDate, List<DailyCompletion>>> = flow {
-        val today = today()
-        emitAll(repository.observeCompletions(today.minusMonths(MONTHS_AROUND_TODAY), today.plusMonths(MONTHS_AROUND_TODAY)))
+        val days = calendarRange(today())
+        emitAll(repository.observeCompletions(days.start, days.endInclusive))
     }.map(::completionsByDate)
         .catch { throwable ->
             showError(throwable, "Could not load the calendar")
             emit(emptyMap())
         }
 
+    private val targets: Flow<Map<Long, Int>> = repository.observeGoals()
+        .map { goals -> goals.associate { it.id to it.frequency } }
+        .catch { throwable ->
+            showError(throwable, "Could not load the goals")
+            emit(emptyMap())
+        }
+
     val uiState: StateFlow<GoalsCalendarUiState> =
-        combine(completions, errorMessage, openWeeklyGoals) { completions, errorMessage, openWeeklyGoals ->
+        combine(completions, targets, errorMessage) { completions, targets, errorMessage ->
             GoalsCalendarUiState(
                 completionsByDate = completions,
+                targets = targets,
                 isLoading = false,
                 errorMessage = errorMessage,
-                openWeeklyGoals = openWeeklyGoals,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -86,24 +115,6 @@ class GoalsCalendarViewModel(
         }
     }
 
-    /**
-     * Adds a goal for this week with no days marked, as the calendar always has,
-     * then asks the screen to open Weekly Goals.
-     */
-    fun addGoal(header: String, frequency: Int) {
-        viewModelScope.launch {
-            runCatching {
-                repository.insert(WeeklyGoal(header = header, frequency = frequency, weekNumber = weekNumber(today())))
-            }.onSuccess { openWeeklyGoals.value = true }
-                .onFailure { showError(it, "Could not save the goal") }
-        }
-    }
-
-    /** The screen has opened Weekly Goals. */
-    fun consumeOpenWeeklyGoals() {
-        openWeeklyGoals.value = false
-    }
-
     fun consumeError() {
         errorMessage.value = null
     }
@@ -116,9 +127,6 @@ class GoalsCalendarViewModel(
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
-
-        /** The calendar shows the days goals were done this many months either side of today. */
-        private const val MONTHS_AROUND_TODAY = 12L
 
         /** Factory so the screen can hand in the repository from the [com.example.multi.di.ServiceLocator]. */
         fun factory(repository: WeeklyGoalsRepository): ViewModelProvider.Factory =

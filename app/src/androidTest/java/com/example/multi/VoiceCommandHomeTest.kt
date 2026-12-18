@@ -2,12 +2,11 @@ package com.example.multi
 
 import android.Manifest
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +23,8 @@ import com.example.multi.data.SpeechEvent
 import com.example.multi.data.SpeechToText
 import com.example.multi.di.ServiceLocator
 import com.example.multi.util.LastVisitedPreferences
+import com.example.multi.util.formatDate
+import com.example.multi.util.formatTime
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -37,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -104,6 +106,9 @@ class VoiceCommandHomeTest {
 
     private fun waitFor(text: String) = composeRule.waitUntilAtLeastOneExists(hasText(text), TIMEOUT_MS)
 
+    /** 5 pm, as the event's reminder shows it on this phone. */
+    private fun fivePm() = formatTime(LocalTime.of(17, 0), DateFormat.is24HourFormat(context))
+
     @Test
     fun aSpokenTask_opensTheNewTaskSheetFilledIn_andSavesNothing() {
         say("create a task call the bank tomorrow")
@@ -117,33 +122,35 @@ class VoiceCommandHomeTest {
     }
 
     @Test
-    fun aSpokenEvent_opensTheNewEventFormFilledIn_withTheTimeAsItsReminder() {
+    fun aSpokenEvent_opensTheNewEventSheetFilledIn_withTheTimeAsItsReminder() {
         say("create an event camping trip tomorrow at 5 pm")
 
         waitFor("Camping trip")
-        composeRule.onNodeWithText("Notification Time: 17:00").assertIsDisplayed()
+        composeRule.onNodeWithText(formatDate(LocalDate.now().plusDays(1), LocalDate.now(), "EEEE, MMMM d")).assertIsDisplayed()
+        composeRule.onNodeWithText(fivePm()).assertIsDisplayed()
+        composeRule.onNodeWithText("Save event").assertIsDisplayed()
         assertTrue(runBlocking { events.observeEvents().first() }.isEmpty())
     }
 
     @Test
-    fun aSpokenEvent_opensItsFormOnlyOnce() {
+    fun aSpokenEvent_opensItsSheetOnlyOnce() {
         val scenario = say("create an event camping trip tomorrow at 5 pm")
         waitFor("Camping trip")
-        composeRule.onNodeWithText("Cancel").performClick()
-        waitFor("No events yet")
+        composeRule.onNodeWithText("Discard").performClick()
+        composeRule.waitUntilDoesNotExist(hasText("Save event"), TIMEOUT_MS)
 
         scenario.recreate() // As when Android brings the app back.
         waitFor("No events yet")
         composeRule.onNodeWithText("Camping trip").assertDoesNotExist()
 
-        // Material hides the words of this kind of button from the merged tree.
-        composeRule.onNodeWithText("Add Event", useUnmergedTree = true).performClick()
-        waitFor("Create with Notification")
+        composeRule.onNodeWithText("Event").performClick()
+        waitFor("Save event")
+        waitFor("Event title") // What an empty title says.
         composeRule.onNodeWithText("Camping trip").assertDoesNotExist()
     }
 
     @Test
-    fun aGuessedDate_isFlaggedOnTheEventForm_untilTheEventRepeatsOnWeekdays() {
+    fun aGuessedDate_isFlaggedOnTheEventSheet_untilTheEventRepeatsOnWeekdays() {
         val date = LocalDate.now().plusDays(3)
         val said = date.dayOfWeek.plus(1)
         val name = { day: DayOfWeek -> day.getDisplayName(TextStyle.FULL, Locale.ENGLISH) }
@@ -152,10 +159,11 @@ class VoiceCommandHomeTest {
         val month = date.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
         val note = "You said ${name(said)}, but $month ${date.dayOfMonth} is a ${name(date.dayOfWeek)}. Check the date."
         waitFor(note)
-        composeRule.onNodeWithText("Every").performClick()
-        // Sunday's box, always on screen.
-        composeRule.onAllNodes(isToggleable()).onFirst().performClick()
-        composeRule.onNodeWithText(note).assertDoesNotExist()
+        composeRule.onNodeWithText("Doesn't repeat").performClick()
+        waitFor("Repeats")
+        composeRule.onNodeWithText("Repeats").performClick()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitUntilDoesNotExist(hasText(note), TIMEOUT_MS)
     }
 
     @Test
@@ -167,7 +175,7 @@ class VoiceCommandHomeTest {
         composeRule.onNodeWithText("Event").performClick()
 
         waitFor("Dentist")
-        composeRule.onNodeWithText("Notification Time: 17:00").assertIsDisplayed()
+        composeRule.onNodeWithText(fivePm()).assertIsDisplayed()
     }
 
     @Test

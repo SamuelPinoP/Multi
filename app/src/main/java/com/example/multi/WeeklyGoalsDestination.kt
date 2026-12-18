@@ -76,6 +76,7 @@ import org.burnoutcrew.reorderable.ReorderableItem
 import org.burnoutcrew.reorderable.detectReorderAfterLongPress
 import org.burnoutcrew.reorderable.rememberReorderableLazyListState
 import org.burnoutcrew.reorderable.reorderable
+import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.components.optionButtonColors
 import com.example.multi.ui.drafts.DraftsViewModel
 import com.example.multi.ui.drafts.KeepDraft
@@ -700,7 +701,7 @@ private fun WeeklyGoalsScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
             ExtendedFloatingActionButton(
-                onClick = { onOpen(Screen.GoalsCalendar) },
+                onClick = { onOpen(Screen.Calendar(view = CalendarView.GOALS)) },
                 icon = { Icon(Icons.Default.DateRange, contentDescription = null) },
                 text = { Text("Calendar") },
                 containerColor = MaterialTheme.colorScheme.primary,

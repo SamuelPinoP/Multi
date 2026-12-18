@@ -38,11 +38,11 @@ Light and dark, as the phone or as you choose
 
 ## 📸 Screenshots
 
-### Events — Empty State
-![Events Empty](events_empty.jpg)
+### Calendar
+![Calendar](calendar_agenda.jpg)
 
-### Goals Calendar
-![Goals Calendar](goals_calendar.jpg)
+### Calendar — Goals
+![Calendar Goals](calendar_goals.jpg)
 
 ### Goals List
 ![Goals List](goals_list.png.jpg)
@@ -80,9 +80,11 @@ Recording goes on with the screen off, and recordings stay out of Google Drive b
 
 📅 Events & Scheduling
 
-Scrollable Kizitonwose Calendar for quick browsing
+One Calendar tab with three views: Agenda, Month and Goals
 
-Expandable event cards with titles, descriptions, and times
+Tasks with a due date, on their day
+
+One sheet to create and edit events: a date or a weekly repeat, a reminder, an address and a note
 
 Configurable local notifications
 

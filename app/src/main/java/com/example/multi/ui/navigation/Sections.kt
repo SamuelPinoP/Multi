@@ -13,7 +13,7 @@ import androidx.navigation.NavController
 enum class Section(val root: Screen, val label: String, val isTab: Boolean = false) {
     HOME(Screen.Home, "Home", isTab = true),
     TASKS(Screen.Tasks(), "Tasks", isTab = true),
-    CALENDAR(Screen.CalendarMenu, "Calendar", isTab = true),
+    CALENDAR(Screen.Calendar(), "Calendar", isTab = true),
     NOTES(Screen.Notes, "Notes", isTab = true),
     PROJECTS(Screen.Projects, "Projects"),
     WEEKLY_GOALS(Screen.WeeklyGoals(), "Weekly Goals"),
@@ -41,10 +41,18 @@ fun Screen.section(): Section = when (this) {
     Screen.Projects -> Section.PROJECTS
     Screen.Notes, is Screen.Note, is Screen.NewNote, Screen.AudioNote -> Section.NOTES
     Screen.Trash, Screen.NoteTrash, is Screen.TrashedNote, Screen.EventTrash -> Section.TRASH
-    is Screen.Events, Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.GoalsCalendar -> Section.CALENDAR
+    is Screen.Calendar -> Section.CALENDAR
     is Screen.WeeklyGoals, Screen.Record -> Section.WEEKLY_GOALS
     Screen.Settings, Screen.Account -> Section.SETTINGS
 }
+
+/**
+ * Whether [this] screen is [section]'s first one, opened with something to
+ * show: the Calendar tab's one page, on a reminder's day or with a new event.
+ * It takes that screen's place, instead of opening over it.
+ */
+private fun Screen.isFirstOf(section: Section): Boolean =
+    this == section.root || (section == Section.CALENDAR && this is Screen.Calendar)
 
 /** Whether [entry] is Home. */
 private fun isHome(entry: NavBackStackEntry?): Boolean = entry?.destination?.route == Section.HOME.pattern
@@ -68,13 +76,10 @@ internal fun isTopLevel(entry: NavBackStackEntry, controller: NavController): Bo
  *
  * @param section holds the section in front, so that it can be saved with
  *   [controller]'s screens and come back with them.
- * @param lastCalendar the calendar the person used last, which the Calendar
- *   tab opens on when it has no screens of its own yet, as the medallion did.
  */
 class Sections(
     private val controller: NavController,
     private val section: MutableState<Section> = mutableStateOf(Section.HOME),
-    private val lastCalendar: () -> Screen? = { null },
 ) {
     init {
         // Home shows no section's screens: Back from a section's first screen gets there, too.
@@ -97,9 +102,6 @@ class Sections(
     fun open(section: Section): Boolean {
         if (section == current) return !popToFirst()
         switchTo(section)
-        if (section == Section.CALENDAR && isHome(controller.previousBackStackEntry)) {
-            lastCalendar()?.takeIf { it != Section.CALENDAR.root }?.let { controller.navigate(it.route) }
-        }
         return false
     }
 
@@ -107,13 +109,15 @@ class Sections(
      * Shows [screen] in its [section][Screen.section], as a link from outside
      * the app does: over the screens that section has, unless it is the
      * screen in front already. A section's first screen closes the ones over
-     * it instead.
+     * it instead, and the calendar with something to show is a new first one.
      */
     fun show(screen: Screen) {
         val section = screen.section()
         if (section != current) switchTo(section)
         if (screen == section.root) {
             popToFirst()
+        } else if (screen.isFirstOf(section)) {
+            controller.navigate(screen.route) { popUpTo(Section.HOME.pattern) }
         } else if (controller.currentBackStackEntry?.screen() != screen) {
             controller.navigate(screen.route)
         }
@@ -126,8 +130,8 @@ class Sections(
     fun start(screen: Screen, section: Section) {
         val shown = if (section == Section.HOME && screen != Section.HOME.root) screen.section() else section
         this.section.value = shown
-        if (shown != Section.HOME) controller.navigate(shown.root.route)
-        if (screen != shown.root) controller.navigate(screen.route)
+        if (shown != Section.HOME && !screen.isFirstOf(shown)) controller.navigate(shown.root.route)
+        if (screen != Section.HOME.root) controller.navigate(screen.route)
     }
 
     /**

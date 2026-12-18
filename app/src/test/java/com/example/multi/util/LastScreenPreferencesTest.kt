@@ -2,6 +2,7 @@ package com.example.multi.util
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.Section
 import org.junit.After
@@ -12,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** The last calendar and the last screen, as they're kept between launches. */
+/** The Calendar's last view and the last screen, as they're kept between launches. */
 @RunWith(RobolectricTestRunner::class)
 class LastScreenPreferencesTest {
 
@@ -22,30 +23,37 @@ class LastScreenPreferencesTest {
     @After
     fun tearDown() = Thread.setDefaultUncaughtExceptionHandler(crashHandler)
 
-    private fun saveCalendarAsBefore739(activity: String) =
+    private fun saveCalendarAsBefore761(activity: String) =
         context.getSharedPreferences("last_calendar_activity", Context.MODE_PRIVATE)
             .edit().putString("last_calendar_class", "com.example.multi.$activity").commit()
 
     @Test
-    fun theLastCalendar_isTheOneSaved() {
-        assertNull(LastCalendarPreferences.getLastCalendar(context))
+    fun theCalendarsLastView_isTheOneSaved() {
+        assertNull(LastCalendarPreferences.getLastView(context))
 
-        listOf(Screen.CalendarMenu, Screen.Calendar, Screen.EventsCalendar, Screen.GoalsCalendar).forEach {
-            LastCalendarPreferences.setLastCalendar(context, it)
-            assertEquals(it, LastCalendarPreferences.getLastCalendar(context))
+        CalendarView.entries.forEach {
+            LastCalendarPreferences.setLastView(context, it)
+            assertEquals(it, LastCalendarPreferences.getLastView(context))
         }
     }
 
+    /** The calendars were screens of their own before (#761), kept by the activities they had been before that (#739). */
     @Test
     fun aPhoneThatUpdates_keepsItsLastCalendar() {
-        saveCalendarAsBefore739("KizCalendarActivity")
-        assertEquals(Screen.EventsCalendar, LastCalendarPreferences.getLastCalendar(context))
+        saveCalendarAsBefore761("CalendarMenuActivity")
+        assertEquals(CalendarView.AGENDA, LastCalendarPreferences.getLastView(context))
 
-        saveCalendarAsBefore739("WeeklyGoalsCalendarActivity")
-        assertEquals(Screen.GoalsCalendar, LastCalendarPreferences.getLastCalendar(context))
+        saveCalendarAsBefore761("CalendarActivity")
+        assertEquals(CalendarView.MONTH, LastCalendarPreferences.getLastView(context))
 
-        saveCalendarAsBefore739("SomeOtherActivity")
-        assertNull(LastCalendarPreferences.getLastCalendar(context))
+        saveCalendarAsBefore761("KizCalendarActivity")
+        assertEquals(CalendarView.MONTH, LastCalendarPreferences.getLastView(context))
+
+        saveCalendarAsBefore761("WeeklyGoalsCalendarActivity")
+        assertEquals(CalendarView.GOALS, LastCalendarPreferences.getLastView(context))
+
+        saveCalendarAsBefore761("SomeOtherActivity")
+        assertNull(LastCalendarPreferences.getLastView(context))
     }
 
     @Test
