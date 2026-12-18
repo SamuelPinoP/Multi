@@ -64,9 +64,10 @@ which makes the database and the files late, so a test that doesn't wait for
 them fails every time, and once without it. CI runs them the same way on the
 pull request and then five times more, so a test that fails only now and then
 fails there, before it reaches `master`. Repeating them is CI's job, as in
-larger projects: on a PC it took about 45 minutes of one session (#814). For a
-large class such as `NavigationTest`, CI's emulator job can then take over an
-hour; it may take two (#760).
+larger projects: on a PC it took about 45 minutes of one session (#814). CI
+repeats only the `@Test` functions that the pull request adds or changes, or
+their whole class when it changes something they share, such as a helper or
+`@Before`, and splits the work over four emulators at once (#832).
 
 ```bash
 ./gradlew connectedDebugAndroidTest \
@@ -145,16 +146,18 @@ adb shell run-as com.example.multi am broadcast --user 0 \
 ## Continuous integration
 
 [`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and
-every push to `master`. Each one shows up on its own on the pull request:
+every push to `master`. Each one shows up on its own on the pull request, and
+the emulator tests also show their four parts:
 
 | Check | What it runs | It fails when |
 | --- | --- | --- |
-| **Unit tests** | `testDebugUnitTest` | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was |
+| **Unit tests** | `testDebugUnitTest`, and the tests of the CI scripts in `.github/scripts` | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was; or a CI script's test fails |
 | **Android Lint** | `lintDebug` | lint finds an error that isn't in the baseline |
 | **Build debug APK** | `assembleDebug` | the app doesn't build, or the database changed without its exported schema in `app/schemas/` (see [Room schema changes](#room-schema-changes)) |
-| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` on a fresh emulator. The test classes that a pull request adds or changes run first, once with the app's background work late and then five times ([`ci_emulator_tests.sh`](.github/scripts/ci_emulator_tests.sh)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs |
+| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` in four parts at once, each on a fresh emulator ([`ci_emulator_tests.sh`](.github/scripts/ci_emulator_tests.sh)). Each part runs a quarter of all the tests once. On a pull request, it first runs its share of the tests that the pull request adds or changes, once with the app's background work late and then five times. Those are the changed `@Test` functions, or every test of their class when the pull request changes something they share: a helper, `@Before` or `@After`, a rule, a field, or an import that other code uses ([`ci_changed_tests.py`](.github/scripts/ci_changed_tests.py)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs, or a part is cancelled or runs out of time |
 
-Each run's summary page lists the test results and any new lint findings, and
+Each run's summary page lists the test results, those of each part of the
+emulator tests on their own, and any new lint findings, and
 links the debug APK so you can install a pull request's build on a phone.
 Failed tests and lint errors also appear next to their line in the pull
 request. Reports and the APK are kept for 14 days. CI runs on GitHub's
@@ -171,7 +174,10 @@ A ruleset on `master`, "Protect master", accepts changes only through pull
 requests, blocks force pushes and deleting the branch, and lets a pull request
 merge only once all four checks pass. It matches the checks by job name, so
 renaming a job in `ci.yml` needs the owner to update the ruleset as well;
-otherwise pull requests wait for a check that never reports.
+otherwise pull requests wait for a check that never reports. The emulator
+tests' parts aren't in the ruleset: the job named "Emulator tests (Android 15)"
+passes only when all of them do, so adding or removing a part needs no change
+there.
 
 ## The owner's phone
 
