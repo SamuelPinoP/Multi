@@ -127,6 +127,13 @@ To add a screen, add it to `Screen` and `ScreenTypes`, and its destination to
   This removed the old `onResume { reload() }` workaround.
 * All mutations (`moveToTrash`, `importNote`) run in `viewModelScope` and route
   failures into `errorMessage` instead of crashing.
+* Each note comes as a `NoteItem` (`ui/notes/NoteItem.kt`, #762): its title, or
+  else its first line; the start of its text; its words; when its title or text
+  last changed (`Note.updatedAt`); and the event it belongs to, with that event's
+  title as it is now, from `EventsRepository`. They are worked out off the main
+  thread (`flowOn` an injected dispatcher), so a long note doesn't slow the
+  list. Events that can't be read leave the notes as they are, without the
+  event's title.
 
 ### Data layer — `NotesRepository`
 
@@ -146,7 +153,7 @@ The rest of Notes goes through the same repository:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `NoteEditorViewModel` | `NoteEditorDestination` | opening a note, saving it as you type and when you leave, deleting a note whose title and text were emptied, moving it to the trash, and the cursor and scroll positions it reopens at |
+| `NoteEditorViewModel` | `NoteEditorDestination` | opening a note, saving it as you type and when you leave, deleting a note whose title and text were emptied, moving it to the trash, the cursor and scroll positions it reopens at, when the note was last edited (`edited`) and whether the last save failed (`saveFailed`) |
 | `NoteTrashViewModel` | `NoteTrashDestination` | the trash: restore, delete forever, empty, and the 30-day purge before the list shows |
 
 The editor's text fields hold what you type and hand each change to
@@ -154,6 +161,14 @@ The editor's text fields hold what you type and hand each change to
 is inserted once however fast you type. Each save runs in `NonCancellable`, so
 it finishes even if the screen closes meanwhile. A note opened from the trash
 is read-only, and nothing about it is saved.
+
+The editor says when the note was last edited (#762). `edited` is the note's
+`updatedAt` as it was read, the time of a save that changed its title or text,
+or what sync brought. Moving the cursor and the capitals the editor adds are
+not edits, by the same rule as `syncsAs`. It is null while a new note isn't
+saved yet, once an emptied note is deleted, and for a note in the trash.
+`saveFailed` is true from a save that fails until one works again, and the top
+bar says "Not saved" meanwhile.
 
 The editor gets only a note's ID. `NoteEditorViewModel` reads the note from
 `NotesRepository`, which has every edit, and the editor shows it once it has
@@ -875,8 +890,9 @@ screens, receivers and the widget all go through a repository.
 
 | Test | Type | What it proves |
 | --- | --- | --- |
-| `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge |
-| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open |
+| `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge, each note's title, preview, words and when it was edited, its event's title as it is now, and events that can't be read |
+| `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled and audio notes, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open, and when the note was last edited and whether its last save failed |
 | `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, and an edit put on top of what sync saved meanwhile |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
@@ -932,7 +948,7 @@ screens, receivers and the widget all go through a repository.
 | `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look |
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
-| `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, the Trash's two lists, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; and a note that sync changes while it's open |
+| `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, the Trash's two lists, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; a note that sync changes while it's open; and the Notes tab's ⋯ menu staying open when the notes come late |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
@@ -940,5 +956,6 @@ screens, receivers and the widget all go through a repository.
 | `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its sheet open; Discard, with Undo, and Save leaving the next sheet empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
 | `CalendarTest` | instrumented, on an Android 15 emulator in CI | the Calendar tab's three views turning with swipes and arrows, two quick taps turning two months, what TalkBack reads for a day, an event and a task, tasks on their day until Settings hides them, the event sheet from a new repeating event with a reminder to the trash and Undo, an event's note, and a reminder's link to its day. The calendar library draws on Compose 1.7 (#819) |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
+| `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

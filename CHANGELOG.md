@@ -6,6 +6,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Notes and the note editor in the new design** (#762). Each note is a card
+  with its title, the start of its text, when it was last edited, its words,
+  and a chip for its recording, its file or its event, which opens the event in
+  Calendar. "+ Note", the new audio note button and ⋯ sit by the title, and a
+  long press selects notes, with a bar to share or delete them. The editor's
+  top bar says whether the note is saved and holds the text size, Share and
+  Delete; under the title, a line says when it was edited and how many words it
+  has. TalkBack says whether a note is selected.
 * **One Calendar tab for events, tasks and goals** (#761). Agenda, Month and
   Goals are three views of one page, which opens on the one used last. One
   sheet creates and edits events, with their date or repeat, reminder, address
