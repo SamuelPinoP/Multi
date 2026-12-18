@@ -794,7 +794,7 @@ fun WeeklyGoalRecord.toEntity(uuid: String, updatedAt: Long) = WeeklyGoalRecordE
 )
 
 fun NoteEntity.toModel() =
-    Note(id, header, content, created, lastOpened, scroll, cursor, attachmentUri, audioFile)
+    Note(id, header, content, created, lastOpened, scroll, cursor, attachmentUri, audioFile, updatedAt)
 
 /**
  * The row for this note, with the [uuid] and [updatedAt] its repository gives

@@ -834,4 +834,89 @@ class NoteEditorViewModelTest {
         assertFalse(viewModel.closed.value)
         assertEquals("Tea", repository.currentNotes.single().content)
     }
+
+    // What the editor says about the note under its title, and in its top bar (#762).
+
+    @Test
+    fun aSavedNote_saysWhenItWasLastEdited_andTypingInItMakesThatNow() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList.copy(updatedAt = 150))
+        val viewModel = openEditor(repository, argsFor(bookList))
+
+        assertEquals("Opening it isn't an edit", 150L, viewModel.edited.value)
+
+        viewModel.onContentChange("Dune.\nThe Hobbit.\nEmma.", 22)
+        advanceUntilIdle()
+
+        assertEquals(openedAt, viewModel.edited.value)
+    }
+
+    @Test
+    fun movingTheCursor_orCapitalsTheEditorAdds_areNotEdits() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList.copy(content = "dune.\nthe Hobbit.", updatedAt = 150))
+        val viewModel = openEditor(repository, argsFor(bookList))
+
+        viewModel.onContentChange(viewModel.content, 2)
+        advanceUntilIdle()
+
+        assertEquals("Dune.\nThe Hobbit.", repository.currentNotes.single().content)
+        assertEquals(150L, viewModel.edited.value)
+    }
+
+    @Test
+    fun aNewNote_isEditedOnceItIsSaved_andNoLongerOnceItIsEmptied() = runTest(dispatcher) {
+        val repository = repositoryWith()
+        val viewModel = openEditor(repository, newNote)
+
+        assertNull("A new note isn't saved yet", viewModel.edited.value)
+
+        viewModel.onContentChange("Milk", 4)
+        advanceUntilIdle()
+        assertEquals(openedAt, viewModel.edited.value)
+
+        viewModel.onContentChange("", 0)
+        advanceUntilIdle()
+        assertTrue(repository.currentNotes.isEmpty())
+        assertNull(viewModel.edited.value)
+    }
+
+    @Test
+    fun whatSyncChanges_isWhenTheNoteWasEdited() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList.copy(updatedAt = 150))
+        val viewModel = openEditor(repository, argsFor(bookList))
+
+        repository.sync(3) { copy(content = "Dune.\nThe Hobbit.\nPersuasion.", updatedAt = 777) }
+        advanceUntilIdle()
+
+        assertEquals("Dune.\nThe Hobbit.\nPersuasion.", viewModel.content)
+        assertEquals(777L, viewModel.edited.value)
+    }
+
+    @Test
+    fun aNoteInTheTrash_wasNotEditedHere() = runTest(dispatcher) {
+        val repository = FakeNotesRepository(
+            initialTrash = listOf(TrashedNote(id = 9, header = "Old list", content = "Milk", created = 1, deleted = deletedAt)),
+        )
+        val viewModel = openEditor(repository, NoteEditorArgs(noteId = 9, trashed = true))
+
+        assertNull(viewModel.edited.value)
+        assertFalse(viewModel.saveFailed.value)
+    }
+
+    @Test
+    fun aSaveThatFails_saysSo_untilASaveWorksAgain() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList)
+        val viewModel = openEditor(repository, argsFor(bookList))
+        assertFalse(viewModel.saveFailed.value)
+
+        repository.failWrites = true
+        viewModel.onContentChange("Dune.\nThe Hobbit.\nEmma.", 22)
+        advanceUntilIdle()
+        assertTrue(viewModel.saveFailed.value)
+
+        repository.failWrites = false
+        viewModel.onContentChange("Dune.\nThe Hobbit.\nEmma.\nPersuasion.", 34)
+        advanceUntilIdle()
+        assertFalse(viewModel.saveFailed.value)
+        assertEquals("Dune.\nThe Hobbit.\nEmma.\nPersuasion.", repository.currentNotes.single().content)
+    }
 }

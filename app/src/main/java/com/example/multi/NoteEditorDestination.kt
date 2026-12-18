@@ -10,52 +10,52 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import com.example.multi.ui.components.Pill
-import com.example.multi.ui.components.PillTone
-import com.example.multi.ui.theme.Geist
-import com.example.multi.ui.theme.MultiTheme
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.os.bundleOf
@@ -69,6 +69,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.data.NotesRepository
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.components.Pill
+import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
@@ -76,17 +78,22 @@ import com.example.multi.ui.notes.AudioPlayerCard
 import com.example.multi.ui.notes.NoteEditorArgs
 import com.example.multi.ui.notes.NoteEditorViewModel
 import com.example.multi.ui.notes.NotePlayerViewModel
+import com.example.multi.ui.notes.editedLabel
+import com.example.multi.ui.notes.wordsLabel
+import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.DictationResults
 import com.example.multi.ui.voice.DictationViewModel
 import com.example.multi.ui.voice.ListeningPanel
 import com.example.multi.ui.voice.MicrophoneButton
 import com.example.multi.ui.voice.withDictation
+import com.example.multi.util.TextMetrics
 import com.example.multi.util.capitalizeSentences
-import com.example.multi.util.toDateString
 import com.example.multi.util.shareAsTxt
 import com.example.multi.util.showModernToast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Saved state: the note's ID, to read the note again if Android ends the app's process. */
 private const val STATE_NOTE_ID = "state_note_id"
@@ -94,7 +101,23 @@ private const val STATE_NOTE_ID = "state_note_id"
 /** The note's fields, for where spoken words go: the one last typed in. */
 private enum class NoteField { TITLE, TEXT }
 
-/** The note editor, with the note that [screen] names: a saved one, a new one or one in the trash. */
+/** The text sizes the editor offers, in sp, with their names. The title is 6 sp bigger. */
+private val TEXT_SIZES = listOf(16 to "Small", 20 to "Medium", 24 to "Large", 28 to "Larger", 32 to "Largest")
+
+/** The text size a note opens with: its title is then 26 sp, as DESIGN.md has it. */
+private const val DEFAULT_TEXT_SIZE = 20
+
+private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+
+/** How long a note stays in the trash. */
+private const val TRASH_DAYS = 30L
+
+/**
+ * The note editor, with the note that [screen] names: a saved one, a new one or one in the trash.
+ *
+ * A page over the Notes tab (#762), as DESIGN.md draws it: Back, then whether the note is saved, the microphone, the
+ * text size, Share and ⋯ (Delete) in the top bar; the title, when it was edited and its words, then its text.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
@@ -108,11 +131,13 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
     val readOnly = viewModel.readOnly
     // Whether the microphone button shows: for a note that can be changed, on a phone that can turn speech into text.
     val canDictate = !readOnly && dictation.available
-    var textSize by rememberSaveable { mutableIntStateOf(20) }
-    var showSizeDialog by rememberSaveable { mutableStateOf(false) }
+    var textSize by rememberSaveable { mutableIntStateOf(DEFAULT_TEXT_SIZE) }
     val ready by viewModel.ready.collectAsStateWithLifecycle()
     val revision by viewModel.revision.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
+    val savedId by viewModel.savedId.collectAsStateWithLifecycle()
+    val edited by viewModel.edited.collectAsStateWithLifecycle()
+    val saveFailed by viewModel.saveFailed.collectAsStateWithLifecycle()
 
     LeaveEffect {
         // What was said before leaving goes in when the editor is back.
@@ -148,252 +173,284 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
     SegmentPage(
         title = "Note",
         onBack = navigator::back,
-        // The microphone; the rest is in the overflow menu.
-        actions = { if (ready && canDictate) MicrophoneButton(dictation) },
-        overflowItems = { onDismiss ->
-            DropdownMenuItem(
-                text = { Text("Share") },
-                onClick = {
-                    onDismiss()
-                    viewModel.currentNote().shareAsTxt(context)
+        // The note's title is the page's heading.
+        titleInBar = false,
+        actions = {
+            if (ready) {
+                if (!readOnly) SaveState(saved = savedId != 0L, failed = saveFailed)
+                if (canDictate) MicrophoneButton(dictation)
+                TextSizeButton(size = textSize, onPick = { textSize = it })
+                IconButton(onClick = { viewModel.currentNote().shareAsTxt(context) }) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Share")
                 }
-            )
-            DropdownMenuItem(
-                text = { Text("Text Size") },
-                onClick = {
-                    onDismiss()
-                    showSizeDialog = true
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Delete") },
-                onClick = {
-                    onDismiss()
-                    viewModel.moveToTrash()
-                }
-            )
+            }
+        },
+        overflowItems = if (readOnly) {
+            null
+        } else {
+            { onDismiss ->
+                DropdownMenuItem(
+                    text = { Text("Delete") },
+                    onClick = {
+                        onDismiss()
+                        viewModel.moveToTrash()
+                    },
+                )
+            }
         },
     ) {
-        Surface(modifier = Modifier.fillMaxSize()) {
-            // An editor that Android or the person brought back shows its note once it has read it again.
-            if (!ready) return@Surface
-            val scope = rememberCoroutineScope()
-            val scrollState = key(revision) { rememberScrollState(initial = viewModel.scroll) }
-            val headerBringIntoView = remember { BringIntoViewRequester() }
-            val textBringIntoView = remember { BringIntoViewRequester() }
-            val headerState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.header, TextRange(viewModel.header.length))) }
-            val textState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
-            val textFocusRequester = remember { FocusRequester() }
-            var dictationTarget by remember { mutableStateOf(NoteField.TEXT) }
+        // An editor that Android or the person brought back shows its note once it has read it again.
+        if (!ready) return@SegmentPage
+        val scope = rememberCoroutineScope()
+        val scrollState = key(revision) { rememberScrollState(initial = viewModel.scroll) }
+        val headerBringIntoView = remember { BringIntoViewRequester() }
+        val textBringIntoView = remember { BringIntoViewRequester() }
+        val headerState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.header, TextRange(viewModel.header.length))) }
+        val textState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
+        val textFocusRequester = remember { FocusRequester() }
+        var dictationTarget by remember { mutableStateOf(NoteField.TEXT) }
 
-            val density = LocalDensity.current
-
-            LaunchedEffect(scrollState.value) { viewModel.onScroll(scrollState.value) }
-            LaunchedEffect(Unit) {
-                if (!readOnly) {
-                    textFocusRequester.requestFocus()
-                }
+        LaunchedEffect(scrollState.value) { viewModel.onScroll(scrollState.value) }
+        LaunchedEffect(Unit) {
+            if (!readOnly) {
+                textFocusRequester.requestFocus()
             }
+        }
 
-            // Sync changed the note and that isn't drawn yet: a letter typed into the old text would bring all of it back.
-            fun isOld() = revision != viewModel.revision.value
+        // Sync changed the note and that isn't drawn yet: a letter typed into the old text would bring all of it back.
+        fun isOld() = revision != viewModel.revision.value
 
-            // Typed and spoken words both go through these.
-            fun onHeaderTyped(value: TextFieldValue) {
-                if (value.text.lines().size <= 3 && !isOld()) {
-                    val formatted = value.text.capitalizeSentences()
-                    val changed = formatted != headerState.value.text
-                    headerState.value = value.copy(text = formatted)
-                    if (changed) viewModel.onHeaderChange(formatted)
-                }
-            }
-
-            fun onTextTyped(value: TextFieldValue) {
-                if (isOld()) return
+        // Typed and spoken words both go through these.
+        fun onHeaderTyped(value: TextFieldValue) {
+            if (value.text.lines().size <= 3 && !isOld()) {
                 val formatted = value.text.capitalizeSentences()
-                // The keyboard also reports which word it underlines, even after the person left: that changes nothing.
-                val changed = formatted != textState.value.text || value.selection.start != textState.value.selection.start
-                textState.value = value.copy(text = formatted)
-                if (changed) viewModel.onContentChange(formatted, value.selection.start)
+                val changed = formatted != headerState.value.text
+                headerState.value = value.copy(text = formatted)
+                if (changed) viewModel.onHeaderChange(formatted)
             }
+        }
 
-            if (canDictate) {
-                DictationResults(dictation) { spoken ->
-                    when (dictationTarget) {
-                        NoteField.TITLE -> onHeaderTyped(headerState.value.withDictation(spoken.replace('\n', ' ')))
-                        NoteField.TEXT -> onTextTyped(textState.value.withDictation(spoken))
-                    }
+        fun onTextTyped(value: TextFieldValue) {
+            if (isOld()) return
+            val formatted = value.text.capitalizeSentences()
+            // The keyboard also reports which word it underlines, even after the person left: that changes nothing.
+            val changed = formatted != textState.value.text || value.selection.start != textState.value.selection.start
+            textState.value = value.copy(text = formatted)
+            if (changed) viewModel.onContentChange(formatted, value.selection.start)
+        }
+
+        if (canDictate) {
+            DictationResults(dictation) { spoken ->
+                when (dictationTarget) {
+                    NoteField.TITLE -> onHeaderTyped(headerState.value.withDictation(spoken.replace('\n', ' ')))
+                    NoteField.TEXT -> onTextTyped(textState.value.withDictation(spoken))
                 }
             }
+        }
 
-            val spacing = MultiTheme.spacing
-            Column(Modifier.fillMaxSize()) {
-                Box(
+        val colors = MultiTheme.colors
+        val typography = MultiTheme.typography
+        Column(Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            ) {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.xl)
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .imePadding(),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(scrollState)
-                            .imePadding()
-                    ) {
-                        Spacer(Modifier.height(spacing.sm))
-                        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                            Pill(
-                                text = viewModel.created.toDateString(),
-                                icon = Icons.Default.CalendarToday,
-                            )
-                            if (readOnly && viewModel.deleted != 0L) {
-                                val daysLeft = ((viewModel.deleted + 30L * 24 * 60 * 60 * 1000 - System.currentTimeMillis()) / (24 * 60 * 60 * 1000)).toInt().coerceAtLeast(0)
-                                Pill(
-                                    text = "$daysLeft days left",
-                                    icon = Icons.Default.Schedule,
-                                    tone = PillTone.Warning,
-                                )
-                            }
-                        }
-                        viewModel.audioFile?.let { audioFile ->
-                            val player: NotePlayerViewModel = viewModel(
-                                factory = NotePlayerViewModel.factory(
-                                    audioFile = audioFile,
-                                    files = ServiceLocator.provideAudioFiles(context),
-                                    newPlayer = { ServiceLocator.provideAudioPlayer() },
-                                ),
-                            )
-                            LeaveEffect { player.pause() }
-                            val playerState by player.state.collectAsStateWithLifecycle()
-                            Spacer(Modifier.height(spacing.md))
-                            AudioPlayerCard(
-                                state = playerState,
-                                onToggle = { player.toggle() },
-                                onSeek = { player.seekTo(it) },
-                            )
-                        }
-                        Spacer(Modifier.height(spacing.lg))
-                        Box {
-                            if (headerState.value.text.isEmpty()) {
-                                Text(
-                                    text = "Title",
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontFamily = Geist,
-                                        fontSize = (textSize + 6).sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                )
-                            }
-                            BasicTextField(
-                                value = headerState.value,
-                                onValueChange = { onHeaderTyped(it) },
-                                enabled = !readOnly,
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .bringIntoViewRequester(headerBringIntoView)
-                                    .onFocusEvent {
-                                        if (it.isFocused) {
-                                            dictationTarget = NoteField.TITLE
-                                            scope.launch {
-                                                headerBringIntoView.bringIntoView()
-                                            }
-                                        }
-                                    },
-                                textStyle = TextStyle(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontFamily = Geist,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = (textSize + 6).sp,
-                                    lineHeight = (textSize + 12).sp,
-                                ),
-                                keyboardOptions = KeyboardOptions.Default.copy(
-                                    capitalization = KeyboardCapitalization.Sentences
-                                ),
-                                maxLines = 3
-                            )
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = spacing.md),
-                            color = MaterialTheme.colorScheme.outlineVariant,
+                    Spacer(Modifier.height(14.dp))
+                    viewModel.audioFile?.let { audioFile ->
+                        val player: NotePlayerViewModel = viewModel(
+                            factory = NotePlayerViewModel.factory(
+                                audioFile = audioFile,
+                                files = ServiceLocator.provideAudioFiles(context),
+                                newPlayer = { ServiceLocator.provideAudioPlayer() },
+                            ),
                         )
-
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (textState.value.text.isEmpty()) {
-                                Text(
-                                    text = "Start writing…",
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = textSize.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                )
-                            }
-                            BasicTextField(
-                                value = textState.value,
-                                onValueChange = { onTextTyped(it) },
-                                enabled = !readOnly,
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .focusRequester(textFocusRequester)
-                                    .bringIntoViewRequester(textBringIntoView)
-                                    .onFocusEvent {
-                                        if (it.isFocused) {
-                                            dictationTarget = NoteField.TEXT
-                                            scope.launch {
-                                                textBringIntoView.bringIntoView()
-                                            }
-                                        }
-                                    },
-                                textStyle = TextStyle(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontFamily = Geist,
-                                    fontSize = textSize.sp,
-                                    lineHeight = (textSize * 1.55f).sp,
-                                ),
-                                keyboardOptions = KeyboardOptions.Default.copy(
-                                    capitalization = KeyboardCapitalization.Sentences
-                                )
-                            )
-                        }
-                        Spacer(Modifier.height(spacing.xxl))
+                        LeaveEffect { player.pause() }
+                        val playerState by player.state.collectAsStateWithLifecycle()
+                        AudioPlayerCard(
+                            state = playerState,
+                            onToggle = { player.toggle() },
+                            onSeek = { player.seekTo(it) },
+                        )
+                        Spacer(Modifier.height(16.dp))
                     }
-
-
-                    if (!readOnly) {
-                        // Top bar actions handle share and delete. Only dialog is shown here.
-                        if (showSizeDialog) {
-                            AlertDialog(
-                                onDismissRequest = { showSizeDialog = false },
-                                confirmButton = {
-                                    TextButton(onClick = { showSizeDialog = false }) { Text("Close") }
-                                },
-                                title = { Text("Select Text Size") },
-                                text = {
-                                    Column {
-                                        listOf(16, 20, 24, 28, 32).forEach { size ->
-                                            Button(
-                                                onClick = {
-                                                    textSize = size
-                                                    showSizeDialog = false
-                                                },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(vertical = 4.dp)
-                                            ) {
-                                                Text("${size}sp")
-                                            }
+                    val titleStyle = typography.noteTitle.copy(
+                        color = colors.ink,
+                        fontSize = (textSize + 6).sp,
+                        lineHeight = (textSize + 12).sp,
+                    )
+                    Box {
+                        if (headerState.value.text.isEmpty()) {
+                            Text(text = "Title", style = titleStyle.copy(color = colors.muted))
+                        }
+                        BasicTextField(
+                            value = headerState.value,
+                            onValueChange = { onHeaderTyped(it) },
+                            enabled = !readOnly,
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bringIntoViewRequester(headerBringIntoView)
+                                .onFocusEvent {
+                                    if (it.isFocused) {
+                                        dictationTarget = NoteField.TITLE
+                                        scope.launch {
+                                            headerBringIntoView.bringIntoView()
                                         }
                                     }
-                                }
+                                },
+                            textStyle = titleStyle,
+                            keyboardOptions = KeyboardOptions.Default.copy(
+                                capitalization = KeyboardCapitalization.Sentences,
+                            ),
+                            maxLines = 3,
+                        )
+                    }
+
+                    val text = textState.value.text
+                    // Counted off the main thread, as the person types: a long note has many words.
+                    val words by produceState(initialValue = remember { TextMetrics.wordCount(text) }, text) {
+                        value = withContext(Dispatchers.Default) { TextMetrics.wordCount(text) }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        Text(
+                            text = editorMeta(readOnly = readOnly, edited = edited, words = words),
+                            style = typography.secondary,
+                            color = colors.muted,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (readOnly && viewModel.deleted != 0L) {
+                            val daysLeft = ((viewModel.deleted + TRASH_DAYS * DAY_MILLIS - System.currentTimeMillis()) / DAY_MILLIS)
+                                .toInt().coerceAtLeast(0)
+                            Pill(
+                                text = "$daysLeft days left",
+                                icon = Icons.Default.Schedule,
+                                tone = PillTone.Warning,
                             )
                         }
                     }
+                    Spacer(Modifier.height(18.dp))
 
+                    val textStyle = typography.body.copy(
+                        color = colors.ink,
+                        fontSize = textSize.sp,
+                        lineHeight = (textSize * 1.55f).sp,
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (text.isEmpty()) {
+                            Text(text = "Start writing…", style = textStyle.copy(color = colors.muted))
+                        }
+                        BasicTextField(
+                            value = textState.value,
+                            onValueChange = { onTextTyped(it) },
+                            enabled = !readOnly,
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusRequester(textFocusRequester)
+                                .bringIntoViewRequester(textBringIntoView)
+                                .onFocusEvent {
+                                    if (it.isFocused) {
+                                        dictationTarget = NoteField.TEXT
+                                        scope.launch {
+                                            textBringIntoView.bringIntoView()
+                                        }
+                                    }
+                                },
+                            textStyle = textStyle,
+                            keyboardOptions = KeyboardOptions.Default.copy(
+                                capitalization = KeyboardCapitalization.Sentences,
+                            ),
+                        )
+                    }
+                    Spacer(Modifier.height(32.dp))
                 }
-                // Spoken words show here while the person speaks, above the keyboard.
-                if (canDictate) {
-                    ListeningPanel(dictation, Modifier.padding(horizontal = spacing.md, vertical = spacing.sm))
-                }
+            }
+            // Spoken words show here while the person speaks, above the keyboard.
+            if (canDictate) {
+                ListeningPanel(dictation, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Under the title: "Edited just now · 72 words", or "In the trash · 72 words",
+ * or only the words while a new note isn't saved yet.
+ */
+private fun editorMeta(readOnly: Boolean, edited: Long?, words: Int): String = listOfNotNull(
+    when {
+        readOnly -> "In the trash"
+        edited != null && edited > 0 -> editedLabel(edited, System.currentTimeMillis())
+        else -> null
+    },
+    wordsLabel(words),
+).joinToString(" · ")
+
+/**
+ * "Saved" after a check in `success`, once the note is saved, or "Not saved" in `danger` after a save failed.
+ * TalkBack says it when it changes.
+ */
+@Composable
+private fun SaveState(saved: Boolean, failed: Boolean) {
+    val colors = MultiTheme.colors
+    if (!saved && !failed) return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .padding(horizontal = 4.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Icon(
+            imageVector = if (failed) Icons.Outlined.ErrorOutline else Icons.Default.Check,
+            contentDescription = null,
+            tint = if (failed) colors.danger else colors.success,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = if (failed) "Not saved" else "Saved",
+            style = MultiTheme.typography.secondary,
+            color = if (failed) colors.danger else colors.muted,
+            maxLines = 1,
+        )
+    }
+}
+
+/** AA: the note's text size, from a menu of [TEXT_SIZES] with a check by the one it has. */
+@Composable
+private fun TextSizeButton(size: Int, onPick: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Default.FormatSize, contentDescription = "Text size")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            TEXT_SIZES.forEach { (value, name) ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    trailingIcon = if (value == size) {
+                        { Icon(Icons.Default.Check, contentDescription = null, tint = MultiTheme.colors.accent) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        onPick(value)
+                    },
+                    modifier = Modifier.semantics { selected = value == size },
+                )
             }
         }
     }

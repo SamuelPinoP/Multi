@@ -2,13 +2,11 @@ package com.example.multi.ui.calendar
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,10 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +49,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
 import com.kizitonwose.calendar.compose.CalendarState
@@ -255,26 +252,6 @@ private fun CalendarHead(
             Icon(Icons.Default.ChevronRight, contentDescription = "Next $turns", tint = colors.ink)
         }
     }
-}
-
-/** A small button with a `line` border on `surface`, [height] tall in its 48 dp target, such as Today and + Event. */
-@Composable
-internal fun QuietButton(
-    onClick: () -> Unit,
-    height: Dp,
-    corners: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val colors = MultiTheme.colors
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(corners),
-        border = BorderStroke(1.dp, colors.line),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = modifier.heightIn(min = height),
-    ) { content() }
 }
 
 /** S M T W T F S, in the order of the week. TalkBack says each day's weekday with the day. */
