@@ -1,0 +1,296 @@
+package com.example.multi
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.multi.ui.aibar.AiBarSheet
+import com.example.multi.ui.aibar.AiBarUiState
+import com.example.multi.ui.components.LinkRow
+import com.example.multi.ui.home.HomeActions
+import com.example.multi.ui.home.HomeScreen
+import com.example.multi.ui.home.HomeUiState
+import com.example.multi.ui.navigation.AppMenu
+import com.example.multi.ui.navigation.Section
+import com.example.multi.ui.projects.ProjectsScreen
+import com.example.multi.ui.projects.ProjectsUiState
+import com.example.multi.ui.projects.projectSections
+import com.example.multi.ui.tasks.LabelManagerDialog
+import com.example.multi.ui.tasks.LabelPickerDialog
+import com.example.multi.ui.tasks.TaskOrganizer
+import com.example.multi.ui.tasks.TasksScreen
+import com.example.multi.ui.tasks.TasksUiState
+import com.example.multi.ui.tasks.taskSections
+import com.example.multi.ui.theme.MultiTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalDate
+
+/**
+ * What TalkBack says where it isn't just the text on the screen, each word once (#836): "Upcoming, 14 tasks" for
+ * UPCOMING 14. TalkBack reads a row's description and then every text in the row, so a description that stands for
+ * those texts is heard twice, although the row looks right and takes taps.
+ *
+ * The rows also keep what else TalkBack needs: the click, the heading, and whether it's selected or folded.
+ */
+@RunWith(AndroidJUnit4::class)
+class ReadOnceTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val today = LocalDate.of(2026, 12, 7)
+    private val home = Project("home", "Home", LabelColor.TEAL.value)
+    private val bills = Label("bills", "Bills", LabelColor.BLUE.value)
+
+    /** What a double tap opened, in order. */
+    private val opened = mutableListOf<String>()
+
+    private fun show(content: @Composable () -> Unit) = composeRule.setContent { MultiTheme(content = content) }
+
+    /** What TalkBack reads here: a description in place of this node's own text, then the same of what is inside. */
+    private fun SemanticsNode.words(): List<String> {
+        val own = config.getOrNull(SemanticsProperties.ContentDescription)
+            ?: config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        val inside = if (config.isClearingSemantics) emptyList() else children.flatMap { it.words() }
+        return own.orEmpty() + inside
+    }
+
+    private fun SemanticsNode.said(): String = words().joinToString(", ")
+
+    /** Finds what TalkBack stops at and starts to read as [words], and checks that it says nothing after them. */
+    private fun assertSaid(words: String): SemanticsNodeInteraction {
+        val stop = SemanticsMatcher("TalkBack says \"$words\"") {
+            it.config.isMergingSemanticsOfDescendants && it.said().startsWith(words)
+        }
+        val node = composeRule.onNode(stop, useUnmergedTree = true)
+        assertEquals(words, node.fetchSemanticsNode().said())
+        return node
+    }
+
+    /** A double tap in TalkBack, which presses the click and not a place on the screen. */
+    private fun SemanticsNodeInteraction.press() = performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun assertOpened(vararg what: String) = composeRule.runOnIdle { assertEquals(what.toList(), opened) }
+
+    private fun isButton() = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+
+    private fun hasState(state: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)
+
+    private fun showProjects() = show {
+        ProjectsScreen(
+            state = ProjectsUiState(
+                sections = projectSections(listOf(home), tasks = listOf(task("Pay the rent"), task("Water the plants"))),
+                isLoading = false,
+            ),
+            onNewProject = {},
+            onOpenProject = { opened += it.name },
+            onDraftChange = {},
+            onSave = {},
+            onDiscard = {},
+            onCloseEditor = {},
+            onUndo = {},
+            onMessageShown = {},
+        )
+    }
+
+    private fun task(title: String, due: LocalDate? = null, status: TaskStatus = TaskStatus.TODO) =
+        Task(id = title.hashCode().toLong(), title = title, dueDate = due, status = status, projectUuid = home.uuid)
+
+    private fun showTasks() {
+        val tasks = listOf(
+            task("Pay the rent", due = today.plusDays(3)),
+            task("Water the plants", due = today.plusDays(4)),
+            task("Call Ana", status = TaskStatus.DONE),
+        )
+        show {
+            TasksScreen(
+                state = TasksUiState(
+                    sections = taskSections(tasks, today),
+                    today = today,
+                    isLoading = false,
+                    tasks = tasks,
+                    labels = listOf(bills),
+                    projects = listOf(home),
+                ),
+                onNewTask = {},
+                onOpenTask = {},
+                onToggleDone = {},
+                onProjectFilter = {},
+                onLabelFilter = {},
+                onClearFilters = {},
+            )
+        }
+    }
+
+    @Test
+    fun aProject_saysItsNameAndItsOpenTasks_andOpens() {
+        showProjects()
+
+        assertSaid("Home, 2 open tasks").press()
+
+        assertOpened("Home")
+    }
+
+    @Test
+    fun aTitleOnProjects_saysItsStatusAndHowManyThereAre_asAHeading() {
+        showProjects()
+
+        assertSaid("Active, 1 project").assert(isHeading())
+    }
+
+    @Test
+    fun aTitleOnTasks_saysItsGroupAndHowManyThereAre_asAHeading() {
+        showTasks()
+
+        assertSaid("Upcoming, 2 tasks").assert(isHeading())
+    }
+
+    @Test
+    fun doneOnTasks_saysHowManyThereAre_asAHeadingThatUnfolds() {
+        showTasks()
+
+        assertSaid("Done, 1 task").assert(isHeading()).assert(isButton()).assert(hasState("Folded")).press()
+
+        assertSaid("Done, 1 task").assert(hasState("Shown"))
+    }
+
+    @Test
+    fun theFiltersOnTasks_sayWhatTheyFilterAndWhatTheyShow_andOpen() {
+        showTasks()
+        assertSaid("Filter by project: Project").assert(isButton())
+
+        assertSaid("Filter by label: Labels").assert(isButton()).press()
+
+        composeRule.onNodeWithText("Filter by label").assertExists() // The title of what it opens.
+    }
+
+    @Test
+    fun trashInTheMenu_saysHowManyItemsItHas_andWhetherItIsSelected() {
+        showMenu(current = Section.HOME, trashCount = 3)
+
+        assertSaid("Trash, 3 items").assertIsNotSelected().press()
+
+        assertOpened("Trash")
+    }
+
+    @Test
+    fun anEmptyTrashInTheMenu_saysNoItems_andThatItIsSelected() {
+        showMenu(current = Section.TRASH, trashCount = 0)
+
+        assertSaid("Trash, no items").assertIsSelected()
+    }
+
+    private fun showMenu(current: Section, trashCount: Int) = show {
+        AppMenu(
+            current = current,
+            trashCount = trashCount,
+            isDark = false,
+            onOpen = { opened += it.label },
+            onSwitchTheme = {},
+            onClose = {},
+        )
+    }
+
+    @Test
+    fun notesInTheTrash_sayHowManyThereAre_andOpen() {
+        show { LinkRow(Icons.Outlined.Description, "Notes", onClick = { opened += "Notes" }, count = 3) }
+
+        assertSaid("Notes, 3 items").assert(isButton()).press()
+
+        assertOpened("Notes")
+    }
+
+    @Test
+    fun aLabelInEditLabels_saysItsNameAndItsColor_andOpens() {
+        show { LabelManagerDialog(scopeProject = null, labels = listOf(bills), organizer = NoOrganizer, onDismiss = {}) }
+
+        assertSaid("Bills, Blue").assert(isButton()).press()
+
+        composeRule.onNodeWithText("Delete label").assertExists() // In its name and colors, open to change.
+    }
+
+    @Test
+    fun theFieldThatFindsALabel_saysItsName() {
+        show {
+            LabelPickerDialog(
+                scopeProject = null,
+                labels = listOf(bills),
+                selected = emptySet(),
+                onChange = {},
+                onCreate = { Result.success(bills) },
+                onEditLabels = {},
+                onDismiss = {},
+            )
+        }
+
+        assertSaid("Find or create a label").assert(hasSetTextAction())
+    }
+
+    @Test
+    fun theQuickAddLineOnHome_saysItsName() {
+        show {
+            HomeScreen(
+                state = HomeUiState(today = today, greeting = "Good morning", isLoading = false),
+                quickAddText = "",
+                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}),
+            )
+        }
+
+        assertSaid("Quick add a task").assert(hasSetTextAction())
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class) // rememberModalBottomSheetState
+    @Test
+    fun theAiBarsField_saysItsName() {
+        show {
+            AiBarSheet(
+                state = AiBarUiState(today = today),
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                snackbarHostState = remember { SnackbarHostState() },
+                canMinimize = true,
+                onType = {},
+                onSend = {},
+                onPickDate = {},
+                onPickPriority = {},
+                onEdit = {},
+                onSave = {},
+                onMinimize = {},
+                onHide = {},
+                onClose = {},
+            )
+        }
+
+        assertSaid("Add a task").assert(hasSetTextAction())
+    }
+
+    /** Changes nothing: these tests only read the labels. */
+    private object NoOrganizer : TaskOrganizer {
+        override suspend fun createLabel(name: String, projectUuid: String?) = Result.success(Label("new", name, LabelColor.TEAL.value))
+        override suspend fun renameLabel(uuid: String, name: String) = Result.success(Unit)
+        override fun recolorLabel(uuid: String, color: LabelColor) = Unit
+        override fun deleteLabel(uuid: String) = Unit
+        override suspend fun createProject(name: String) = Result.success(Project("new", name, LabelColor.TEAL.value))
+    }
+}

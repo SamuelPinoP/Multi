@@ -323,7 +323,8 @@ private val TaskStat.emptySubtitle: String
 /**
  * One of the list's filters, as AI Multi's Filter buttons look: `line` and
  * `surface` while it shows every task, and `accent` on `accent-soft` once it
- * filters, with what it shows: "Labels: 2".
+ * filters, with what it shows: "Labels: 2". TalkBack reads what it filters,
+ * the [description], first: "Filter by label: Labels: 2".
  */
 @Composable
 private fun FilterButton(icon: ImageVector, text: String, description: String, active: Boolean, onClick: () -> Unit) {
@@ -339,7 +340,6 @@ private fun FilterButton(icon: ImageVector, text: String, description: String, a
             .border(1.dp, if (active) colors.accent else colors.line, shape)
             .background(if (active) colors.accentSoft else colors.surface)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "$description: $text" }
             .heightIn(min = 36.dp)
             .padding(horizontal = 12.dp),
     ) {
@@ -350,6 +350,7 @@ private fun FilterButton(icon: ImageVector, text: String, description: String, a
             color = content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics { contentDescription = "$description: $text" },
         )
         Icon(Icons.Default.ExpandMore, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
     }
@@ -362,7 +363,7 @@ internal fun summary(openCount: Int, overdueCount: Int): String = when {
     else -> "$openCount open · $overdueCount overdue"
 }
 
-/** A group's label, such as OVERDUE 1, in capitals. Done folds and unfolds with a tap. */
+/** A group's label, such as OVERDUE 1, in capitals. Done folds and unfolds with a tap. TalkBack reads "Overdue, 1 task". */
 @Composable
 private fun TaskSectionHeader(
     section: TaskSection,
@@ -390,10 +391,7 @@ private fun TaskSectionHeader(
                     Modifier
                 }
             )
-            .semantics(mergeDescendants = true) {
-                heading()
-                contentDescription = "${section.kind.title}, $count ${if (count == 1) "task" else "tasks"}"
-            }
+            .semantics(mergeDescendants = true) { heading() }
             .padding(start = 4.dp),
     ) {
         if (foldable) {
@@ -408,9 +406,16 @@ private fun TaskSectionHeader(
             text = section.kind.title.uppercase(),
             style = MultiTheme.typography.label,
             color = color,
-            modifier = Modifier.padding(start = if (foldable) 4.dp else 0.dp, end = 8.dp),
+            modifier = Modifier
+                .padding(start = if (foldable) 4.dp else 0.dp, end = 8.dp)
+                .semantics { contentDescription = section.kind.title },
         )
-        Text(text = count.toString(), style = MultiTheme.typography.numbers, color = color)
+        Text(
+            text = count.toString(),
+            style = MultiTheme.typography.numbers,
+            color = color,
+            modifier = Modifier.semantics { contentDescription = if (count == 1) "1 task" else "$count tasks" },
+        )
     }
 }
 

@@ -59,6 +59,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -455,7 +456,10 @@ private fun Composer(
             maxLines = 5,
             decorationBox = { field ->
                 Box(Modifier.padding(vertical = 10.dp)) {
-                    if (value.text.isEmpty()) Text(AI_BAR_PLACEHOLDER, style = textStyle, color = colors.muted)
+                    if (value.text.isEmpty()) {
+                        // TalkBack would read it after the field's name, which already says it.
+                        Text(AI_BAR_PLACEHOLDER, style = textStyle, color = colors.muted, modifier = Modifier.clearAndSetSemantics {})
+                    }
                     field()
                 }
             },

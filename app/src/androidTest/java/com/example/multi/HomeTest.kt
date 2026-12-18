@@ -32,7 +32,6 @@ import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.data.SharedDraftStore
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.home.QUICK_ADD_LABEL
-import com.example.multi.ui.home.QUICK_ADD_PLACEHOLDER
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -158,7 +157,7 @@ class HomeTest {
         assertEquals(listOf("Call the bank" to today), savedTasks().map { it.title to it.dueDate })
         val called = row("Call the bank, due today")
         waitFor(called)
-        waitFor(quickAdd and hasText(QUICK_ADD_PLACEHOLDER)) // Empty, for the next task.
+        waitFor(quickAdd and hasText("")) // Empty, for the next task.
         waitFor(hasContentDescription("Due today: 1"))
 
         closeKeyboard()

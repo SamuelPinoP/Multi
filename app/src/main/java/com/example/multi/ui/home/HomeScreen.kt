@@ -306,7 +306,10 @@ private fun QuickAddCard(text: String, quickAdd: QuickAddUiState, today: LocalDa
                     keyboardActions = KeyboardActions(onDone = { if (actions.onAdd()) value = TextFieldValue("") }),
                     decorationBox = { field ->
                         Box(Modifier.padding(vertical = 12.dp)) {
-                            if (value.text.isEmpty()) Text(QUICK_ADD_PLACEHOLDER, style = textStyle, color = colors.muted)
+                            if (value.text.isEmpty()) {
+                                // TalkBack would read it after the field's name, which already says it.
+                                Text(QUICK_ADD_PLACEHOLDER, style = textStyle, color = colors.muted, modifier = Modifier.clearAndSetSemantics {})
+                            }
                             field()
                         }
                     },
