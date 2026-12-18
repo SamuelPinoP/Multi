@@ -215,6 +215,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   covers navigation, the AI bar's states, the rules, color, type, shapes,
   motion, components, where today's 13 screens go, and accessibility, with
   mockups of every screen in light and dark in `docs/design/screens/`.
+* **Pull requests wait far less for the emulator tests** (#832). They run in
+  four parts at once, each on its own emulator, and a pull request repeats only
+  the tests it adds or changes, not every test of their classes, unless it
+  changes something those tests share. #831 waited 57 minutes for them.
 * **CI is four checks instead of one**: unit tests, Android Lint, the debug
   build and the emulator tests, each reported on its own on the pull request.
   Each run's summary lists the test results and new lint findings and links the
