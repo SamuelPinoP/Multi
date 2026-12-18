@@ -23,8 +23,19 @@ class GoalBoxesTest {
     }
 
     @Test
-    fun theGoalDialogsFields_keepTheNameAndHowOften() {
-        assertEquals(mapOf("name" to "Run", "frequency" to "3"), goalFields("Run", 3))
-        assertEquals(mapOf("name" to "", "frequency" to ""), goalFields("", null))
+    fun theGoalSheetsFields_keepTheName_theDescription_andHowOften() {
+        val form = GoalForm("Run", "For energy", 5)
+        assertEquals(mapOf("name" to "Run", "description" to "For energy", "frequency" to "5"), form.fields())
+        assertEquals(form, GoalForm().with(form.fields()))
+    }
+
+    @Test
+    fun aFieldThatWasNotKept_orCantBeRead_staysAsItIs() {
+        val form = GoalForm("Run", "For energy", 5)
+        assertEquals(form, form.with(emptyMap()))
+        assertEquals(form.copy(name = ""), form.with(mapOf("name" to "")))
+        // Before #763, a new goal's dialog could be left without a number of days.
+        assertEquals(form, form.with(mapOf("frequency" to "")))
+        assertEquals(form, form.with(mapOf("frequency" to "8")))
     }
 }

@@ -322,9 +322,9 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.eventTrash, shell) { _, navigator -> EventTrashDestination(navigator) }
 
     screen(ScreenTypes.weeklyGoals, shell) { screen, navigator ->
-        WeeklyGoalsDestination(screen as Screen.WeeklyGoals, navigator)
+        WeeklyGoalsDestination(screen as Screen.WeeklyGoals, navigator, shell.snackbars)
     }
-    screen(ScreenTypes.record, shell) { _, _ -> RecordDestination() }
+    screen(ScreenTypes.record, shell) { _, navigator -> RecordDestination(navigator, shell.snackbars) }
 
     screen(ScreenTypes.trash, shell) { _, navigator -> TrashDestination(navigator, shell.shell.trash) }
     screen(ScreenTypes.settings, shell) { _, navigator -> SettingsDestination(navigator, shell.shell) }

@@ -22,8 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.ButtonColors
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -239,18 +237,11 @@ fun Pill(
  * ========================================================================= */
 
 /**
- * Colors for one of a few buttons that pick an option, such as "Every" and
- * "Every other" or how often a goal repeats: `accent` when selected, like a
- * primary button, and `sunken` with `muted` text when not, like DESIGN.md's
- * unselected segments.
+ * The colors of one of a few buttons that pick an option, such as how many
+ * days a week a goal is for: the button's, then its text's. It's `accent`
+ * when selected, like a primary button, and `sunken` with `muted` text when
+ * not, like DESIGN.md's unselected segments.
  */
-@Composable
-fun optionButtonColors(selected: Boolean): ButtonColors {
-    val (container, content) = optionColors(selected, MultiTheme.colors)
-    return ButtonDefaults.buttonColors(containerColor = container, contentColor = content)
-}
-
-/** [optionButtonColors] as a pair: the button's color, then its text's. */
 internal fun optionColors(selected: Boolean, colors: MultiColors): Pair<Color, Color> =
     if (selected) colors.accent to colors.accentInk else colors.sunken to colors.muted
 

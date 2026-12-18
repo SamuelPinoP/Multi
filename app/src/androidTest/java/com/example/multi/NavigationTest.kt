@@ -307,8 +307,8 @@ class NavigationTest {
         openApp()
         openFromMenu("Weekly Goals")
         waitFor(goals)
-        tap("Record")
-        waitFor(hasText("No records yet"))
+        tap("Past weeks")
+        waitFor(hasText("No past weeks yet"))
 
         composeRule.openLink(Screen.Note(note))
         waitFor(editor)
@@ -318,7 +318,7 @@ class NavigationTest {
         waitFor(listed)
 
         openFromMenu("Weekly Goals")
-        waitFor(hasText("No records yet"))
+        waitFor(hasText("No past weeks yet"))
         pressBack()
         waitFor(goals)
         pressBack()
