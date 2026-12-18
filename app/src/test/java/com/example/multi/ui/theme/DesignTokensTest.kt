@@ -170,10 +170,19 @@ class DesignTokensTest {
 
     @Test
     fun dayChipsAreDesignDocPairsAndPassAA() = assertPairs(
-        // DESIGN.md's day chip: `success` when done, `danger-soft` when missed and
-        // `sunken` for days to come, each letter in its contrast row's color.
-        mapOf("done" to ("success-ink" to "success"), "missed" to ("danger" to "danger-soft"), "to come" to ("muted" to "sunken")),
-    ) { case, colors -> dayChipColors(mapOf("done" to 'C', "missed" to 'M').getOrDefault(case, '-'), colors) }
+        // DESIGN.md's day chip: `success` when done, `danger-soft` when missed, `sunken` for days
+        // to come and `surface` for today until it's marked, each letter in its contrast row's color.
+        mapOf(
+            "done" to ("success-ink" to "success"),
+            "missed" to ("danger" to "danger-soft"),
+            "to come" to ("muted" to "sunken"),
+            "today" to ("accent" to "surface"),
+            "today, done" to ("success-ink" to "success"),
+        ),
+    ) { case, colors ->
+        val state = if (case.endsWith("done")) 'C' else if (case == "missed") 'M' else '-'
+        dayChipColors(state, colors, isToday = case.startsWith("today"))
+    }
 
     @Test
     fun optionButtonsAreDesignDocPairsAndPassAA() = assertPairs(

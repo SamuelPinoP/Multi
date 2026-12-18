@@ -64,6 +64,7 @@ sealed interface WeeklyGoalsMessage {
 
 /** Immutable snapshot the Weekly Goals screen renders from. */
 data class WeeklyGoalsUiState(
+    val today: LocalDate,
     /** Mindsets and goals, in the order shown. */
     val cards: List<WeeklyGoalsCard> = emptyList(),
     /** Days left in the week after today. */
@@ -133,7 +134,7 @@ class WeeklyGoalsViewModel(
     }
 
     /**
-     * Marks day [dayIndex] of this week (0 is Sunday) done, from the day's dialog.
+     * Marks day [dayIndex] of this week (0 is Sunday) done, from the day's menu.
      * Like the check, it counts as checking in today.
      */
     fun completeDay(goalId: Long, dayIndex: Int) = changeGoal(goalId) { goal, goals, today ->
@@ -144,16 +145,41 @@ class WeeklyGoalsViewModel(
         celebrate(before = goal, after = updated, goals = goals, today = today)
     }
 
-    /** Marks day [dayIndex] of this week (0 is Sunday) missed, from the day's dialog. */
+    /** Marks day [dayIndex] of this week (0 is Sunday) missed, from the day's menu. */
     fun missDay(goalId: Long, dayIndex: Int) = changeGoal(goalId) { goal, _, today ->
         val wasDone = goal.dayStates[dayIndex] == 'C'
         repository.update(goal.withDay(dayIndex, 'M'))
         if (wasDone) repository.removeCompletion(goal.id, dayOfThisWeek(today, dayIndex))
     }
 
-    /** Adds a goal for this week. It goes at the end of the list. */
-    fun addGoal(header: String, frequency: Int) = launchCatching {
-        repository.insert(
+    /**
+     * Saves what [sheet] finished with: a new goal or mindset, or what the
+     * person changed in one.
+     */
+    fun save(sheet: GoalsSheet) = when (sheet) {
+        is GoalSheet -> saveGoal(sheet)
+        is MindsetSheet -> if (sheet.mindsetId == null) addMindset(sheet.text) else editMindset(sheet.mindsetId, sheet.text)
+    }
+
+    private fun saveGoal(sheet: GoalSheet) {
+        val (_, description, frequency) = sheet.form
+        val name = sheet.form.name.trim()
+        if (sheet.goalId == null) return addGoal(name, frequency, description)
+        if (name != sheet.start.name || frequency != sheet.start.frequency) editGoal(sheet.goalId, name, frequency)
+        if (description != sheet.start.description) saveDescription(sheet.goalId, description)
+    }
+
+    /** Deletes what [sheet] edits, for good: goals and mindsets have no trash. */
+    fun delete(sheet: GoalsSheet) {
+        when (sheet) {
+            is GoalSheet -> sheet.goalId?.let { deleteGoal(it) }
+            is MindsetSheet -> sheet.mindsetId?.let { deleteMindset(it) }
+        }
+    }
+
+    /** Adds a goal for this week, with its [description] if it has one. It goes at the end of the list. */
+    fun addGoal(header: String, frequency: Int, description: String = "") = launchCatching {
+        val id = repository.insert(
             WeeklyGoal(
                 header = header,
                 frequency = frequency,
@@ -163,6 +189,7 @@ class WeeklyGoalsViewModel(
                 dayStates = NEW_GOAL_DAY_STATES,
             )
         )
+        if (description.isNotBlank()) keepDescription(id, description)
     }
 
     /** Renames the goal and changes its target. The days done stay. */
@@ -182,7 +209,9 @@ class WeeklyGoalsViewModel(
     }
 
     /** Saves the goal's description, trimmed, and opens it. */
-    fun saveDescription(goalId: Long, text: String) {
+    fun saveDescription(goalId: Long, text: String) = keepDescription(goalId, text, WeeklyGoalsMessage.DescriptionSaved)
+
+    private fun keepDescription(goalId: Long, text: String, message: WeeklyGoalsMessage? = null) {
         val cleaned = text.trim()
         preferences.setGoalDescription(goalId, cleaned)
         preferences.setGoalExpanded(goalId, true)
@@ -190,7 +219,7 @@ class WeeklyGoalsViewModel(
             it.copy(
                 descriptions = it.descriptions + (goalId to cleaned),
                 descriptionsExpanded = it.descriptionsExpanded + (goalId to true),
-                message = WeeklyGoalsMessage.DescriptionSaved,
+                message = message ?: it.message,
             )
         }
     }
@@ -285,6 +314,7 @@ class WeeklyGoalsViewModel(
         }
         val order = cardOrder(local.order, mindsetCards.keys.toList(), goalCards.keys.toList())
         return WeeklyGoalsUiState(
+            today = today,
             cards = order.map { key -> mindsetCards[key] ?: goalCards.getValue(key) },
             daysRemaining = daysRemainingInWeek(today),
             weekCelebrated = local.weekCelebrated,

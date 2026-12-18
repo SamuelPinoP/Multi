@@ -44,11 +44,11 @@ Light and dark, as the phone or as you choose
 ### Calendar — Goals
 ![Calendar Goals](calendar_goals.jpg)
 
-### Goals List
-![Goals List](goals_list.png.jpg)
-
 ### Weekly Goals
-![Weekly Goals](goals_weekly.jpg)
+![Weekly Goals](goals_list.png.jpg)
+
+### Weekly Goals — Past weeks
+![Past weeks](goals_weekly.jpg)
 
 ### Note Editor
 ![Note Editor](note_editor.jpg)
@@ -94,6 +94,10 @@ Attach notes to events for richer context
 
 🎯 Weekly Goals
 
+Each goal's week on one card: today checked off in one tap, any day marked done or missed
+
+Past weeks, with how each goal went
+
 Drag-and-drop reordering
 
 Persistent “mindset” cards
@@ -126,7 +130,7 @@ Room Database (with migrations)
 
 Coroutines & Flows
 
-Kizitonwose Calendar · Lottie · Konfetti
+Kizitonwose Calendar · Konfetti
 
 JUnit4 · Robolectric · `kotlinx-coroutines-test` (fakes over mocks)
 

@@ -337,13 +337,6 @@
 
     <issue
         id="UnusedResources"
-        message="The resource `R.raw.activity` appears to be unused">
-        <location
-            file="src/main/res/raw/activity.json"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
         message="The resource `R.color.purple_200` appears to be unused"
         errorLine1="    &lt;color name=&quot;purple_200&quot;>#FFBB86FC&lt;/color>"
         errorLine2="           ~~~~~~~~~~~~~~~~~">
@@ -395,13 +388,6 @@
             file="src/main/res/values/colors.xml"
             line="8"
             column="12"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
-        message="The resource `R.raw.time` appears to be unused">
-        <location
-            file="src/main/res/raw/time.json"/>
     </issue>
 
     <issue
@@ -537,28 +523,6 @@
         <location
             file="build.gradle.kts"
             line="54"
-            column="20"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="    implementation(&quot;com.airbnb.android:lottie:6.6.7&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="72"
-            column="20"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use the existing version catalog reference (`libs.lottie.compose`) instead"
-        errorLine1="    implementation(&quot;com.airbnb.android:lottie-compose:6.6.7&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="73"
             column="20"/>
     </issue>
 

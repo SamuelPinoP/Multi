@@ -9,7 +9,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -241,20 +240,23 @@ class DraftsTest {
         waitFor(home)
         openFromMenu("Weekly Goals")
         waitFor(hasText("No goals yet"))
-        composeRule.onNode(hasContentDescription("Add mindset")).performClick()
-        waitFor(isDialog())
-        composeRule.onNode(hasSetTextAction()).performTextInput("Be kind")
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        waitFor(hasText("Add a mindset"))
+        tap("Add a mindset")
+        val mindsetBox = hasContentDescription("Mindset") and hasSetTextAction()
+        waitFor(mindsetBox)
+        composeRule.onNode(mindsetBox).performTextInput("Be kind")
 
         closeApp()
         openApp()
 
         waitFor(typedIn("Be kind"))
-        composeRule.onNode(hasText("Save") and hasClickAction()).performClick()
+        tap("Save")
         waitFor(hasText("Be kind") and !hasSetTextAction())
         closeApp()
         openApp()
         waitFor(hasText("Be kind"))
-        composeRule.onNode(isDialog()).assertDoesNotExist()
+        composeRule.onNode(mindsetBox).assertDoesNotExist()
     }
 
     private companion object {

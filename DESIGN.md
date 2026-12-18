@@ -197,7 +197,7 @@ Motion uses the tokens in `Motion.kt`.
 | **Calendar day** | A circle, 38 dp in the week strip and 34 dp in the month. The selected day is filled with `accent`; today has an `accent` ring. Dots under the day: a filled `accent` dot for an event, a `muted` ring for a task, and a filled `success` dot for a goal done. With big text, the circle grows with its number. |
 | **View tabs** | Agenda, Month and Goals over a `line` hairline, each a 48 dp target. The one in front is bold `ink` over a 2 dp `accent` line; the others are `muted`. |
 | **Date and repeat dialog** | A segmented control, "One day" or "Repeats", over Material's date picker, or over a 40 dp circle for each weekday (`accent` when chosen, and the last one stays), "Every week" or "Every other week", and the next day it's on. Both choices are the same height, so the control stays where it was tapped. |
-| **Day chip** | A 40 dp circle for each day of a goal's week: `success` when done, `danger-soft` when missed, an `accent` ring for today, and `sunken` for days still to come. |
+| **Day chip** (`DayButtonsRow`) | A 40 dp circle for each day of a goal's week: `success` when done, `danger-soft` when missed, an `accent` ring for today, and `sunken` for days still to come. The ring is on the circle's edge until today is marked, then around it, 2 dp apart. On a narrow phone the circles shrink, with 4 dp between them. On Weekly Goals, a tap opens a small menu with the day, Done and Missed; in past weeks, the days only show. |
 | **Toggle** | Material 3's switch, in these colors. |
 | **Empty state** (`EmptyState`) | Centered: a 44 dp icon or the spark in `accent`, a 17.5 sp title, one line in `muted`, and at most one button. The AI sheet before anything is typed is one. |
 | **Snackbar** | Offers Undo after a task is checked off, an item goes to the trash, a draft is discarded or the AI bar is hidden. |
@@ -210,6 +210,12 @@ Motion uses the tokens in `Motion.kt`.
 | **Recording page** (`AudioNotePage`) | Audio notes ([#737](https://github.com/SamuelPinoP/Multi/issues/737)), opened by the notes list's microphone button. Under the top bar: a status line in the card title style ("Recording" or "Listening" in `accent` after a 10 dp `accent` dot, or "Starting…" and "Saving…" in `muted`), the time in the `stat` style at 48 / 56 (`ink` while it records, `muted` otherwise), and the words in a `raised` box with a `line` border and 16 dp corners that fills the space, with "Your words show here as you speak." in `muted` until words come. At the bottom, Record or Stop is a 72 dp `accent` circle with its label under it, and Discard a 56 dp `sunken` circle beside Stop, which asks first; a `muted` line says the recording goes on with the screen off. Before it records, a phone older than Android 13 shows a segmented control, "Keep audio" or "Text only", with a line on what each keeps, and a problem shows in a `raised` box with a crossed-out microphone in a `sunken` circle. |
 | **Player** (`AudioPlayerCard`) | An audio note's player in the editor, above its title: a `surface` card with a `line` border and 16 dp corners, at least 64 dp tall. A 40 dp `accent` circle with play or pause in a 48 dp target, then a slider (`accent` on `sunken`) with the time played and the length under it in the `numbers` style, in `muted`. A recording that isn't on the phone, or can't be played, says so in its place. |
 | **New audio note** | In the Notes header, before "+ Note": a 40 dp `raised` circle with a `line` border and an `accent` microphone, on phones with a microphone; it hides while notes are selected. An audio note's card shows a neutral chip with a microphone, "Audio", in place of the word count. |
+| **Weekly Goals header** | The page's title, then ⋯ (Add a mindset, Goals calendar) and "+ Goal", the same small button as "+ Note". Under them, the week and what's left of it, "Dec 6 – 12 · 5 days left", in `muted`, and "Past weeks ›" in `accent` on the right. Opened from Calendar, the page has its title in the top bar instead. |
+| **Goal card** (`GoalCard`) | A card with the goal's name in the card title style at 16.5 sp and, level with it, the days done, "1 of 3", in the `numbers` style: the first number is bold `ink`, and `success` once the target is reached. Under the name, why the goal matters in 13.5 / 19 `muted`, on one line; when there's more, it ends in a chevron and a tap shows the rest. Then the day chips. Until today is done, a `success` check on a 32 dp `success-soft` circle in the corner marks it in one tap. A tap anywhere else opens the goal's sheet. |
+| **Mindset card** (`MindsetCard`) | A few words to keep in mind, among the goals: `sunken` with 16 dp corners and no border, a 20 dp `accent` quote mark, "MINDSET" in the label style, then the words in 15.5 sp `ink`. A tap hides them behind "Tap to view" or shows them again, and the pencil opens the mindset's sheet. |
+| **Goal and mindset sheets** | Editor sheets. A goal's has its name, why it matters ("Add purpose to this goal") and how often: "3 times a week" over a 40 dp circle for each of 1 to 7, `accent` when chosen. A mindset's has one field. The delete button in the header asks first, because goals, mindsets and past weeks have no trash to come back from. |
+| **A goal done, and the week** | Confetti falls from the page's four sides for 3 seconds when a goal reaches its target, in `accent`, `success`, `warning`, `ai-from` and `ai-spark`, unless "Remove animations" is on. Once every goal has, a dialog with a trophy says "Week Completed!", with "Past weeks" and "Awesome!", and the page's edges glow in `success` until the week ends. |
+| **Past weeks** | A page over Weekly Goals: each week's dates, "Nov 29 – Dec 5", as the title of its goals' cards, the newest first. Each card shows how the goal went, and its only button deletes it after asking. |
 | **AI Multi page** | Signing in to AI Multi ([#740](https://github.com/SamuelPinoP/Multi/issues/740)). One card with a 24 dp cloud icon, the state in the card title style and AI Multi's address under it in `muted`; what that means, in one or two lines; and one full-width button, 48 dp tall. Signed out: "Use your AI Multi account" and Connect to AI Multi, the primary button. Connected: "Connected to AI Multi", what Multi may do, how sync is going, and Sign out, outlined. Sync ([#741](https://github.com/SamuelPinoP/Multi/issues/741)) shows when it last finished ("Synced today at 14:05.") and "Syncing…" in `muted`, and what went wrong in `danger`, always with where the person's changes are: "Your changes are safe here and sync when you open Multi again." The first upload ([#743](https://github.com/SamuelPinoP/Multi/issues/743)) has the second card. It asks "Upload what was on this phone?" over what that is ("212 notes, 40 events and 18 tasks"), with Upload as the primary button. While it runs, an `accent` bar on `sunken` shows how far it is ("100 of 270 done"). If it stops, the card says what isn't on AI Multi yet and that it's safe here, with Try again, and at the end "Uploaded to AI Multi". What AI Multi can't have as it is here is in the last card, "Only on this phone", each title with the reason in `muted`. Below the cards, in `muted`: what syncs and when, and what stays on the phone. Ended from AI Multi: "AI Multi disconnected this phone", with its icon in `warning`, and Connect to AI Multi. What went wrong shows under the button in `danger`; closing the sign-in page isn't an error, so that line is `muted`. AI Multi's own sign-in page opens in a Custom Tab. |
 
 ## Where today's screens go
@@ -233,8 +239,8 @@ Each of today's screens, and the piece of #754 that moves it.
 | `KizCalendarDestination` (the events month) | Calendar's Month view | Done in #761 |
 | `WeeklyGoalsCalendarDestination` | Calendar's Goals view | Done in #761 |
 | `CalendarDestination` | The old one is removed. The Calendar tab's page has its name now. | Done in #761 |
-| `WeeklyGoalsDestination`, in the menu since #758 | Weekly Goals, in the menu, with this week's goals also on Home. Its reminders open it. | #763 |
-| `RecordDestination` (past weeks) | Weekly Goals › Past weeks, a page | #763 |
+| `WeeklyGoalsDestination`, in the menu since #758 | Weekly Goals, in the menu, with this week's goals also on Home. Its reminders open it. | Done in #763 |
+| `RecordDestination` (past weeks) | Weekly Goals › Past weeks, a page | Done in #763 |
 
 ## Accessibility
 
@@ -253,6 +259,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `accent` on `canvas` | Links and the selected view on the page | 5.65:1 | 8.82:1 | 4.5:1 |
 | `accent` on `surface` | The selected tab, links on cards | 6.02:1 | 7.43:1 | 4.5:1 |
 | `accent` on `raised` | Links in sheets, such as "Open in Maps" | 6.02:1 | 6.66:1 | 4.5:1 |
+| `accent` on `sunken` | The quote mark on a mindset | 5.29:1 | 8.15:1 | 3:1 |
 | `accent` on `accent-soft` | The selected menu item, the linked-event chip | 5.04:1 | 6.05:1 | 4.5:1 |
 | `ink` on `accent-soft` | A selected note's title | 14.86:1 | 10.93:1 | 4.5:1 |
 | `muted` on `accent-soft` | A selected note's text and when it was edited | 4.67:1 | 4.84:1 | 4.5:1 |
@@ -267,6 +274,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `warning` on `warning-soft` | The warning chip | 4.74:1 | 7.02:1 | 4.5:1 |
 | `success` on `surface` | Due today | 5.82:1 | 8.58:1 | 4.5:1 |
 | `success` on `canvas` | "Saved", in the note editor | 5.46:1 | 10.18:1 | 4.5:1 |
+| `success` on `success-soft` | The check that marks today done | 4.75:1 | 7.49:1 | 3:1 |
 | `success-ink` on `success` | A day done, a goal done | 5.82:1 | 8.67:1 | 4.5:1 |
 
 **Touch targets** are at least 48 × 48 dp, even where the visible part is smaller. The 22 dp check rings, the tappable chips, the 36 dp small buttons, the 44 dp send button and the icon buttons all sit in 48 dp targets. The +, the tabs, the ✦ button and the rows are 48 dp or more on their own.
@@ -291,7 +299,11 @@ Each of today's screens, and the piece of #754 that moves it.
 | A calendar day | For example, "Monday, December 7, today, 2 events, 1 task", then "Selected" when it is. On Goals: "Tuesday, December 8, 1 goal done". |
 | An event in the agenda | For example, "Team standup, all day, reminder at 10:15 AM, every Monday, at 2 Elm St, with a note". Once events have a start time ([#769](https://github.com/SamuelPinoP/Multi/issues/769)), it takes the place of "all day". |
 | A task on the calendar | "Pay the rent, task, due this day". Its ring says "Mark done". |
-| A day chip | For example, "Sunday, done" or "Monday, today, not done yet" |
+| A day chip | For example, "Sunday, done", "Monday, today, not done yet", "Tuesday, missed" or "Friday, to come", and "Mark it done or missed" for a tap |
+| "+ Goal" | "New goal" |
+| A goal's card | One button with its name, the days done and why it matters: "Run 3× a week, 1 of 3 days done, For energy, and to sleep better", and "Edit" for a tap. Days over the target are said too: "4 of 3 days done, 1 over the target". The check is a button of its own, "Mark today done", and so is why it matters when there's more than a line of it, with "Show all of it" or "Show less" for a tap. In a past week, the card is read in one go with its days, and its button says "Delete". |
+| How often, in the goal sheet | "Once a week", "Twice a week", "3 times a week" and so on to "Every day", as radio buttons |
+| A mindset's card | "Mindset" and its words, or "Tap to view", with "Hide" or "Show" for a tap. Its pencil says "Edit mindset". |
 | The microphone button | "Speak to type", then "Stop listening" while it listens. TalkBack says "Listening" once the microphone is on, and reads a problem in the listening panel, but not the words, so it doesn't talk over the person. |
 | New audio note | "New audio note" |
 | "+ Note" | "New note" |

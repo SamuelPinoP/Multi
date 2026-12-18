@@ -1,6 +1,7 @@
 package com.example.multi.ui.goals
 
 import com.example.multi.WeeklyGoal
+import com.example.multi.completedDays
 import com.example.multi.dailyCompletion
 import com.example.multi.testutil.FakeWeeklyGoalsPreferences
 import com.example.multi.testutil.FakeWeeklyGoalsRepository
@@ -114,6 +115,7 @@ class WeeklyGoalsViewModelTest {
         assertFalse(viewModel.state.isLoading)
         assertTrue(viewModel.state.isEmpty)
         assertEquals(3, viewModel.state.daysRemaining)
+        assertEquals(LocalDate.of(2026, 12, 9), viewModel.state.today)
     }
 
     @Test
@@ -319,6 +321,92 @@ class WeeklyGoalsViewModelTest {
         val edited = goal(1, frequency = 5, days = "CC-----").copy(header = "Run more", remaining = 3)
         assertEquals(edited, repository.currentGoals.single())
         assertEquals(edited, viewModel.card(1).goal)
+    }
+
+    @Test
+    fun addGoal_keepsItsDescription_trimmedAndOpen() = runTest(dispatcher) {
+        val preferences = FakeWeeklyGoalsPreferences()
+        val viewModel = subscribedViewModel(FakeWeeklyGoalsRepository(listOf(goal(1))), preferences)
+
+        viewModel.addGoal("Read", 7, " Two books before the new year. ")
+        viewModel.addGoal("Swim", 2, "  ")
+        advanceUntilIdle()
+
+        val (read, swim) = viewModel.state.goals.drop(1)
+        assertEquals("Two books before the new year.", viewModel.card(read.id).description)
+        assertTrue(viewModel.card(read.id).descriptionExpanded)
+        assertEquals(mapOf(read.id to "Two books before the new year."), preferences.descriptions)
+        assertEquals("", viewModel.card(swim.id).description)
+        assertNull(viewModel.state.message)
+    }
+
+    @Test
+    fun savingAGoalsSheet_savesOnlyWhatChanged() = runTest(dispatcher) {
+        val repository = FakeWeeklyGoalsRepository(listOf(goal(1, days = "CC-----")))
+        val preferences = FakeWeeklyGoalsPreferences().apply { descriptions[1] = "For energy" }
+        val viewModel = subscribedViewModel(repository, preferences)
+        val start = GoalForm("Goal 1", "For energy", 3)
+        fun save(form: GoalForm) {
+            viewModel.save(GoalSheet(goalId = 1, start = start, form = form))
+            advanceUntilIdle()
+        }
+
+        // A goal that can't be written to: saving it as it was writes nothing, so nothing goes wrong.
+        repository.failWrites = true
+        save(start)
+        assertNull(viewModel.state.message)
+        // The description isn't in the database.
+        save(start.copy(description = "To sleep better"))
+        assertEquals(WeeklyGoalsMessage.DescriptionSaved, viewModel.state.message)
+        assertEquals("To sleep better", viewModel.card(1).description)
+        repository.failWrites = false
+        viewModel.consumeMessage()
+
+        save(start.copy(name = " Run ", frequency = 5))
+        assertNull(viewModel.state.message)
+        assertEquals("Run" to 5, repository.currentGoals.single().let { it.header to it.frequency })
+        assertEquals(2, viewModel.card(1).goal.completedDays)
+        assertEquals("To sleep better", viewModel.card(1).description)
+    }
+
+    @Test
+    fun savingANewSheet_addsItsGoalOrItsMindset() = runTest(dispatcher) {
+        val repository = FakeWeeklyGoalsRepository()
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.save(GoalSheet(goalId = null, start = GoalForm(), form = GoalForm("Read ", "Two books", 7)))
+        viewModel.save(MindsetSheet(mindsetId = null, start = "", text = "Be kind"))
+        advanceUntilIdle()
+
+        val goal = viewModel.state.goals.single()
+        assertEquals("Read" to 7, goal.header to goal.frequency)
+        assertEquals("Two books", viewModel.card(goal.id).description)
+        assertEquals(listOf("Be kind"), viewModel.state.mindsets.map { it.text })
+    }
+
+    @Test
+    fun aMindsetsSheet_changesIt_orDeletesIt() = runTest(dispatcher) {
+        val preferences = FakeWeeklyGoalsPreferences(mindsetTexts = listOf("Be kind", "Stay calm"))
+        val viewModel = subscribedViewModel(preferences = preferences)
+        fun sheet(text: String) = MindsetSheet(mindsetId = firstMindsetId + 1, start = "Stay calm", text = text)
+
+        viewModel.save(sheet("Stay calm, always"))
+        assertEquals(listOf("Be kind", "Stay calm, always"), preferences.mindsetTexts)
+
+        viewModel.delete(sheet("Stay calm, always"))
+        assertEquals(listOf("Be kind"), preferences.mindsetTexts)
+    }
+
+    @Test
+    fun aGoalsSheet_deletesItsGoal_andANewOneHasNoneToDelete() = runTest(dispatcher) {
+        val repository = FakeWeeklyGoalsRepository(listOf(goal(1), goal(2)))
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.delete(GoalSheet(goalId = null, start = GoalForm()))
+        viewModel.delete(GoalSheet(goalId = 2, start = GoalForm("Goal 2")))
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L), viewModel.state.goals.map { it.id })
     }
 
     @Test
