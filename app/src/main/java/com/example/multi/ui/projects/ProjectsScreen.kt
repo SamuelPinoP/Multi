@@ -168,7 +168,7 @@ fun ProjectsScreen(
     }
 }
 
-/** A status's label, such as ACTIVE 3, in capitals. */
+/** A status's label, such as ACTIVE 3, in capitals. TalkBack reads "Active, 3 projects". */
 @Composable
 private fun ProjectSectionHeader(section: ProjectSection) {
     val colors = MultiTheme.colors
@@ -179,18 +179,22 @@ private fun ProjectSectionHeader(section: ProjectSection) {
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .padding(start = 4.dp, top = 10.dp)
-            .semantics(mergeDescendants = true) {
-                heading()
-                contentDescription = "${section.status.label}, $count ${if (count == 1) "project" else "projects"}"
-            },
+            .semantics(mergeDescendants = true) { heading() },
     ) {
         Text(
             text = section.status.label.uppercase(),
             style = MultiTheme.typography.label,
             color = colors.muted,
-            modifier = Modifier.padding(end = 8.dp),
+            modifier = Modifier
+                .padding(end = 8.dp)
+                .semantics { contentDescription = section.status.label },
         )
-        Text(text = count.toString(), style = MultiTheme.typography.numbers, color = colors.muted)
+        Text(
+            text = count.toString(),
+            style = MultiTheme.typography.numbers,
+            color = colors.muted,
+            modifier = Modifier.semantics { contentDescription = if (count == 1) "1 project" else "$count projects" },
+        )
     }
 }
 
@@ -206,7 +210,6 @@ private fun ProjectRow(summary: ProjectSummary, onOpen: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(onClickLabel = "Edit", onClick = onOpen)
-            .semantics(mergeDescendants = true) { contentDescription = "${project.name}, $open" }
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Box(Modifier.width(TextStart - 16.dp)) { ColorDot(project.color, size = 12.dp) }

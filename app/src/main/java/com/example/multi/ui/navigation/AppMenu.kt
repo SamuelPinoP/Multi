@@ -156,7 +156,6 @@ private fun MenuItem(icon: ImageVector, label: String, selected: Boolean, count:
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) colors.accentSoft else Color.Transparent)
             .selectable(selected = selected, onClick = onClick)
-            .semantics(mergeDescendants = true) { if (count != null) contentDescription = "$label, ${itemsText(count)}" }
             .padding(horizontal = 12.dp),
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
@@ -165,7 +164,10 @@ private fun MenuItem(icon: ImageVector, label: String, selected: Boolean, count:
             style = MultiTheme.typography.rowTitle,
             fontWeight = if (selected) FontWeight.SemiBold else null,
             color = if (selected) colors.accent else colors.ink,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                // Here and not on the number, which an empty trash doesn't show.
+                .semantics { if (count != null) contentDescription = "$label, ${itemsText(count)}" },
         )
         if (count != null && count > 0) {
             Text(

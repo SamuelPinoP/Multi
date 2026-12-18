@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -273,7 +274,6 @@ private fun LabelManagerRow(label: Label, onClick: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(onClickLabel = "Edit", role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "${label.name}, $colorName" }
             .padding(horizontal = 20.dp),
     ) {
         Box(Modifier.size(12.dp).background(labelColor(label.color), CircleShape))
@@ -599,7 +599,8 @@ private fun FindField(value: String, onValueChange: (String) -> Unit, placeholde
     OutlinedTextField(
         value = value,
         onValueChange = { onValueChange(it.replace('\n', ' ').take(maxLength)) },
-        placeholder = { Text(placeholder, color = MultiTheme.colors.muted) },
+        // TalkBack would read it after the field's name, which already says it.
+        placeholder = { Text(placeholder, color = MultiTheme.colors.muted, modifier = Modifier.clearAndSetSemantics {}) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MultiTheme.colors.muted) },
         singleLine = true,
         shape = MaterialTheme.shapes.small,

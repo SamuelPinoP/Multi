@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -46,9 +45,6 @@ fun LinkRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                if (count != null) contentDescription = listOfNotNull(title, detail, itemsText(count)).joinToString(", ")
-            }
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Icon(icon, contentDescription = null, tint = colors.muted, modifier = Modifier.size(22.dp))
@@ -61,7 +57,7 @@ fun LinkRow(
                 text = count.toString(),
                 style = MultiTheme.typography.numbers,
                 color = colors.muted,
-                modifier = Modifier.clearAndSetSemantics {},
+                modifier = Modifier.semantics { contentDescription = itemsText(count) },
             )
         }
         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = colors.muted)

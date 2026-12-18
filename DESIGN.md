@@ -285,16 +285,22 @@ Each of today's screens, and the piece of #754 that moves it.
 |---|---|
 | A tab | Its name, "Tab, 2 of 4", and "Selected" when it is. The + isn't counted as a tab. |
 | The + | "New task, button" |
-| The AI bar | "Add a task, button". With text kept, the text follows: "Add a task: Buy flowers for Lisa's birthd". |
+| The AI bar | "Add a task, button". With text kept, the text follows: "Add a task: Buy flowers for Lisa's birthd". Once it's open, its text field is "Add a task" too. |
 | Send | "Send". It's disabled until there's text. |
 | The ✦ button | "Add a task" |
 | The bar's ⋯ and ⌄ | "More options", "Close" |
 | ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
+| A section in the menu | "Selected" or "Not selected", then its name. Trash says how much is in it too: "Trash, 3 items", or "Trash, no items". |
+| A row in Trash | "Notes, 3 items" or "Events, no items", as a button |
 | A task row | Its title, due date, priority and whether it's done, as [#734](https://github.com/SamuelPinoP/Multi/issues/734) asks, then its project and labels: "in Home, labels Bills and Urgent". The check ring says "Mark done". |
+| A section title on Tasks and Projects | Its name and how many there are, as a heading: "Upcoming, 14 tasks" or "Active, 2 projects". Done, on Tasks, is a button too, "Folded" or "Shown". |
+| A project | Its name and its open tasks: "Home, 6 open tasks", and "Edit" for a tap |
 | Home's numbers | Each is a button with its number: "Due today: 3", "Overdue: 1", and Done this week with each day so far: "Done this week: 6. Sunday 2, Monday 4". |
 | Home's quick add line | "Quick add a task", so it isn't taken for the AI bar. Its buttons say what they hold: "Due date for the new task: none" and "Priority for the new task: No priority". |
 | A goal on Home | Its name and the days done: "Run 3× a week, 1 of 3 days done this week", as a button that opens Weekly Goals |
 | A filter button | What it filters and what it shows, such as "Filter by label: Labels: 2" |
+| A label in "Edit labels" | Its name and its color: "Bills, Blue", as a button, and "Edit" for a tap |
+| The field that finds a label or a project | "Find or create a label" or "Find or create a project" |
 | "New project", at the bottom of Projects | "New project" |
 | A color swatch | The color's name, such as "Teal", as a radio button |
 | A calendar day | For example, "Monday, December 7, today, 2 events, 1 task", then "Selected" when it is. On Goals: "Tuesday, December 8, 1 goal done". |
@@ -315,6 +321,8 @@ Each of today's screens, and the piece of #754 that moves it.
 | The player | "Play the recording" or "Pause the recording", and the slider as "Position in the recording" with where it is, such as "5 seconds of 1 minute 24 seconds" |
 
 **Button names:** TalkBack says a button's name, then "button". The name goes on what is in the button, its text or its icon: `clearAndSetSemantics` on the button itself also takes away its click, and TalkBack then reads it as plain text. Material hides the text of its `ExtendedFloatingActionButton`, so there the icon has the name ([#800](https://github.com/SamuelPinoP/Multi/issues/800)).
+
+**Each word once:** TalkBack reads a row's description, then every text in the row. So a description goes on the text it stands for, and TalkBack reads it in that text's place, such as "3 items" for a 3. On the row, both are heard ([#836](https://github.com/SamuelPinoP/Multi/issues/836)). A text that only repeats the name of its row or field, such as a placeholder, is cleared with `clearAndSetSemantics {}`.
 
 **Font size:** layouts reflow up to 200%. Titles wrap and rows grow; the tab labels may be shortened, but they never overlap.
 
