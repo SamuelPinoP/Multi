@@ -149,6 +149,23 @@ class SearchTest {
         }
     }
 
+    private fun look(at: String) {
+        val list = composeRule.onNode(hasScrollToIndexAction()).fetchSemanticsNode()
+        val window = (list.root as androidx.compose.ui.platform.ViewRootForTest).view
+        var says = ""
+        instrumentation.runOnMainSync {
+            val i = androidx.core.view.ViewCompat.getRootWindowInsets(window)!!
+            says = "ime=${i.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom} shown=${i.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())} bars=${i.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())} windowFocus=${window.hasWindowFocus()}"
+        }
+        val rows = list.children.map { "${it.boundsInWindow.top.toInt()}-${it.boundsInWindow.bottom.toInt()}" }
+        val tabs = composeRule.onAllNodes(tab("Home")).fetchSemanticsNodes().size
+        val focused = composeRule.onAllNodes(field and androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().size
+        android.util.Log.i("LOOK", "$at list=${list.boundsInWindow.top.toInt()}-${list.boundsInWindow.bottom.toInt()} rows=$rows all=${composeRule.onAllNodes(hasText("Show all 500 notes")).fetchSemanticsNodes().size} tabs=$tabs focused=$focused $says")
+        java.io.FileInputStream(instrumentation.uiAutomation.executeShellCommand("dumpsys window displays").fileDescriptor).bufferedReader().readLines()
+            .filter { "InsetsSource id" in it }.distinct().forEach { android.util.Log.i("LOOK", "$at ${it.trim()}") }
+        File(context.externalCacheDir, "look-$at.png").outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
     private fun waitUntilGone(node: SemanticsMatcher) = composeRule.waitUntil(TIMEOUT_MS) {
         composeRule.onAllNodes(node).fetchSemanticsNodes().isEmpty()
     }
@@ -340,7 +357,8 @@ class SearchTest {
         "lighthouse".forEach { type(it.toString()) }
 
         waitFor(says("500 results for lighthouse"))
-        waitFor(hasText("Show all 500 notes"))
+        look("before")
+        try { waitFor(hasText("Show all 500 notes")) } catch (e: Throwable) { look("timeout"); throw e }
         composeRule.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
         // The keyboard makes room for the results, and the tabs are back.
         waitFor(tab("Home"))

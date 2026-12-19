@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -199,6 +200,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     // activity again while the task sheet's was up (#818): that one leaves them be.
     val stepAside = WindowInsets.isImeVisible && pageHasFocus
     val dockPlace = if (stepAside) AiBarPlace.HIDDEN else aiBarPlace
+    val lookShell = "shell ime=${WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)} visible=${WindowInsets.isImeVisible} pageHasFocus=$pageHasFocus stepAside=$stepAside"
+    LaunchedEffect(lookShell) { android.util.Log.i("LOOK", lookShell) }
 
     ModalNavigationDrawer(
         drawerState = drawerState,

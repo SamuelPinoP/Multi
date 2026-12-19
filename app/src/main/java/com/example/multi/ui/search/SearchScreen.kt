@@ -255,6 +255,11 @@ private fun Results(state: SearchUiState, onOpen: (SearchResult) -> Unit, onShow
             listState.requestScrollToItem(0)
         }
     }
+    LaunchedEffect(listState) {
+        androidx.compose.runtime.snapshotFlow {
+            listState.layoutInfo.let { "list end=${it.viewportEndOffset} items=${it.visibleItemsInfo.map { i -> "${i.key}@${i.offset}+${i.size}" }} of ${it.totalItemsCount} first=${listState.firstVisibleItemIndex}+${listState.firstVisibleItemScrollOffset}" }
+        }.collect { android.util.Log.i("LOOK", it) }
+    }
     val focusManager = LocalFocusManager.current
     val dragged by listState.interactionSource.collectIsDraggedAsState()
     // The keyboard makes room for the results once the person looks through them.
