@@ -9,7 +9,6 @@ import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
@@ -78,7 +77,7 @@ class NoteEditorDictationTest {
 
     private fun openNewNote() = openNotes().also {
         waitFor("No notes yet")
-        composeRule.onNodeWithText("New note").performClick()
+        composeRule.onNodeWithText("New note").tap()
         waitFor("Start writing…")
     }
 
@@ -86,7 +85,7 @@ class NoteEditorDictationTest {
 
     /** Taps the microphone and lets the recognizer start. */
     private fun speak() {
-        composeRule.onNodeWithContentDescription("Speak to type").performClick()
+        composeRule.onNodeWithContentDescription("Speak to type").tap()
         composeRule.waitForIdle()
     }
 
@@ -110,7 +109,7 @@ class NoteEditorDictationTest {
     @Test
     fun theWordsGoInTheTitle_whenItWasLastTypedIn() {
         openNewNote().use {
-            composeRule.onNodeWithText("Title").performClick()
+            composeRule.onNodeWithText("Title").tap()
             speak()
             speech.hear(SpeechEvent.Final("groceries"))
 
@@ -146,11 +145,11 @@ class NoteEditorDictationTest {
             notes.moveToTrash(listOf(checkNotNull(notes.getNote(id))))
         }
         openNotes().use {
-            composeRule.onNodeWithContentDescription("More options").performClick()
-            composeRule.onNodeWithText("Trash").performClick()
+            composeRule.onNodeWithContentDescription("More options").tap()
+            composeRule.onNodeWithText("Trash").tap()
             val trashed = hasText("Old list")
             composeRule.waitUntilAtLeastOneExists(trashed, TIMEOUT_MS) // The trash opens before it has read its notes.
-            composeRule.onNode(trashed).performClick()
+            composeRule.onNode(trashed).tap()
             composeRule.waitUntilAtLeastOneExists(hasText("Old list") and isNotEnabled(), TIMEOUT_MS)
             composeRule.onNodeWithText("Old list").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Speak to type").assertDoesNotExist()

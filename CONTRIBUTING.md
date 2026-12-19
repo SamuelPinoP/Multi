@@ -57,6 +57,19 @@ CI now and then. `waitForIdle()` waits only for Compose:
   `composeRule.openLink(…)`, which waits for that.
 - The keyboard tells a text field things on its own, such as which word it
   underlines, and sometimes late.
+- The keyboard comes up a moment after a field gets the focus, and moves a
+  sheet's buttons up. `performClick()` can then press where a button was. So in a
+  test that opens a sheet or a text field, press with `tap()`
+  ([`Keyboard.kt`](app/src/androidTest/java/com/example/multi/Keyboard.kt)).
+- A flow that the test itself changes is changed on the main thread
+  (`runOnUiThread { … }`), as the app does. From the test's own thread, a change
+  now and then never reaches the screen.
+
+The keyboard also covers more of CI's screen than of most others, and a list
+draws only its rows on screen. So scroll to a row before you look for it
+(`performScrollToNode(…)`), also when yours shows it. `adb shell wm size
+1080x2300` leaves a Pixel 6 emulator as little room as CI's has, and `adb shell
+wm size reset` undoes it.
 
 Before you open a pull request, run new and changed tests twice: once with
 [`SlowBackgroundWork`](app/src/androidTest/java/com/example/multi/SlowBackgroundWork.kt),

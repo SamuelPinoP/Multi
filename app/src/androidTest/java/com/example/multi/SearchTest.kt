@@ -20,8 +20,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -183,18 +183,21 @@ class SearchTest {
 
     private fun openSearch() {
         waitFor(searchButton)
-        composeRule.onNode(searchButton).performClick()
+        composeRule.onNode(searchButton).tap()
         waitFor(nothingTyped)
     }
 
     private fun type(words: String) = composeRule.onNode(field).performTextInput(words)
 
+    /** Brings a result on screen: above a tall keyboard, or on a small phone, there is room for only the first few. */
+    private fun scrollTo(node: SemanticsMatcher) = composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(node)
+
     private fun open(result: String) {
-        waitFor(result(result))
-        composeRule.onNode(result(result)).performClick()
+        composeRule.waitUntil(TIMEOUT_MS) { runCatching { scrollTo(result(result)) }.isSuccess }
+        composeRule.onNode(result(result)).tap()
     }
 
-    private fun tap(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).performClick()
+    private fun tap(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).tap()
 
     private fun pressBack() {
         composeRule.waitForIdle()
@@ -213,11 +216,12 @@ class SearchTest {
         type("milk")
 
         waitFor(says("4 results for milk"))
-        val headings = composeRule.onAllNodes(isHeading()).fetchSemanticsNodes().map { it.config[SemanticsProperties.ContentDescription] }
-        assertEquals(listOf("Tasks", "Events", "Notes", "Goals").map { listOf(it, "1 result") }, headings)
+        val headings = mutableSetOf<List<String>>()
         listOf("Buy MILK, due today", "Milk tasting, tomorrow", "Groceries", "Drink water, 0 of 3 days done. Instead of milk").forEach {
-            composeRule.onNode(result(it)).assertExists()
+            scrollTo(result(it))
+            headings += composeRule.onAllNodes(isHeading()).fetchSemanticsNodes().map { node -> node.config[SemanticsProperties.ContentDescription] }
         }
+        assertEquals(listOf("Tasks", "Events", "Notes", "Goals").map { listOf(it, "1 result") }, headings.toList())
         composeRule.onNode(result("Old milk")).assertDoesNotExist()
 
         type(" eggs")
@@ -229,7 +233,7 @@ class SearchTest {
         waitFor(says("No results for milk eggs"))
         waitFor(hasText("Nothing matches “milk eggs”"))
 
-        composeRule.onNode(hasContentDescription("Clear")).performClick()
+        composeRule.onNode(hasContentDescription("Clear")).tap()
         waitFor(nothingTyped)
         composeRule.onNode(field).assertTextEquals("")
         composeRule.onNode(field).assertIsFocused()
@@ -240,7 +244,7 @@ class SearchTest {
         saveItems()
         openApp()
         waitFor(tab("Notes"))
-        composeRule.onNode(tab("Notes")).performClick()
+        composeRule.onNode(tab("Notes")).tap()
         waitFor(hasText("Groceries"))
         openSearch()
         type("milk")
@@ -274,17 +278,18 @@ class SearchTest {
         tap("Save")
         waitUntilGone(titleBox)
 
-        open("Milk tasting")
-        waitFor(titleBox and hasText("Milk tasting"))
-        composeRule.onNode(titleBox).performTextReplacement("Cheese and milk tasting")
-        tap("Save event")
-        waitUntilGone(titleBox)
-
         open("Drink water")
         waitFor(nameBox and hasText("Drink water"))
         composeRule.onNode(nameBox).performTextReplacement("Drink tea")
         tap("Save")
         waitUntilGone(nameBox)
+
+        // Last, since "Event saved" can cover the goal below it.
+        open("Milk tasting")
+        waitFor(titleBox and hasText("Milk tasting"))
+        composeRule.onNode(titleBox).performTextReplacement("Cheese and milk tasting")
+        tap("Save event")
+        waitUntilGone(titleBox)
 
         listOf("Buy oat milk", "Cheese and milk tasting", "Drink tea").forEach { waitFor(result(it)) }
         composeRule.onNode(says("4 results for milk")).assertExists()
@@ -312,7 +317,7 @@ class SearchTest {
         waitFor(titleBox and hasText("Milk and cheese"))
         waitFor(says("4 results for milk"))
         composeRule.onNode(field).assertTextEquals("milk")
-        composeRule.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
+        composeRule.onNode(hasContentDescription("Close") and hasClickAction()).tap()
         waitUntilGone(titleBox)
 
         pressBack()
@@ -340,12 +345,13 @@ class SearchTest {
         "lighthouse".forEach { type(it.toString()) }
 
         waitFor(says("500 results for lighthouse"))
-        waitFor(hasText("Show all 500 notes"))
-        composeRule.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
+        composeRule.waitForTheKeyboard()
+        composeRule.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp(startY = centerY) }
         // The keyboard makes room for the results, and the tabs are back.
         waitFor(tab("Home"))
         composeRule.onNode(field).assertIsNotFocused()
 
+        scrollTo(hasText("Show all 500 notes"))
         tap("Show all 500 notes")
         waitUntilGone(hasText("Show all 500 notes"))
         composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(500) // After the heading, the last of them.

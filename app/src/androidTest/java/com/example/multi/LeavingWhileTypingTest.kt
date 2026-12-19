@@ -11,7 +11,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -97,7 +96,7 @@ class LeavingWhileTypingTest {
             ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Note(note)))
             waitFor(hasText("Groceries") and hasSetTextAction())
             val text = composeRule.onAllNodes(hasSetTextAction())[1] // The first one is the title.
-            text.performClick()
+            text.tap()
             text.performTextInput(" and eggs")
             followTheCursor()
             waitForTheKeyboard()

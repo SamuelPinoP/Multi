@@ -15,7 +15,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -164,20 +163,20 @@ class AiBarTest {
     private fun tapTab(name: String) {
         closeKeyboard()
         waitFor(tab(name))
-        composeRule.onNode(tab(name)).performClick()
+        composeRule.onNode(tab(name)).tap()
     }
 
     /** Opens the bar with a tap on it, or on the ✦. */
     private fun openBar(text: String = "") {
         waitFor(bar(text))
-        composeRule.onNode(bar(text)).performClick()
+        composeRule.onNode(bar(text)).tap()
         waitFor(box)
     }
 
     /** Taps [text] on a button or a menu. */
     private fun tap(text: String) {
         waitFor(hasText(text) and hasClickAction())
-        composeRule.onNode(hasText(text) and hasClickAction() and !tab(text)).performClick()
+        composeRule.onNode(hasText(text) and hasClickAction() and !tab(text)).tap()
     }
 
     private fun savedTasks() = runBlocking { tasks.observeTasks().first() }
@@ -216,7 +215,7 @@ class AiBarTest {
         }
         openBar("Call the bank")
         waitFor(boxWith("Call the bank"))
-        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.onNodeWithContentDescription("Close").tap()
         waitUntilGone(box)
         waitFor(noNotes)
         waitFor(bar("Call the bank"))
@@ -230,7 +229,7 @@ class AiBarTest {
         openBar()
         composeRule.onNode(send).assertIsNotEnabled()
         composeRule.onNode(box).performTextInput("Buy flowers for Lisa's birthday")
-        composeRule.onNode(send).performClick()
+        composeRule.onNode(send).tap()
         waitFor(hasText("Save task"))
         waitFor(hasText("Buy flowers for Lisa's birthday") and !hasSetTextAction())
         // A chip says what it is to TalkBack, which reads "No date" and "No priority" as these.
@@ -262,12 +261,12 @@ class AiBarTest {
         waitFor(home)
         openBar()
         composeRule.onNode(box).performTextInput("Pay the rent")
-        composeRule.onNode(send).performClick()
+        composeRule.onNode(send).tap()
         tap("Edit")
 
         waitFor(hasText("Create task"))
         waitFor(hasText("Pay the rent") and hasSetTextAction())
-        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.onNodeWithContentDescription("Close").tap()
         waitUntilGone(hasText("Create task"))
         waitFor(bar())
         assertTrue(savedTasks().isEmpty())
@@ -278,7 +277,7 @@ class AiBarTest {
         openApp()
         waitFor(home)
         openBar()
-        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithContentDescription("More options").tap()
         tap("Minimize to a button")
         waitUntilGone(box)
         waitFor(bar())
@@ -288,7 +287,7 @@ class AiBarTest {
         assertEquals(AiBarPlace.BUTTON, AiBarPreferences.place(context))
 
         openBar()
-        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithContentDescription("More options").tap()
         waitFor(hasText("Hide from pages"))
         composeRule.onNode(hasText("Minimize to a button")).assertDoesNotExist()
         tap("Hide from pages")
@@ -301,13 +300,13 @@ class AiBarTest {
         waitFor(home)
         composeRule.onNode(bar()).assertDoesNotExist()
 
-        composeRule.onNodeWithContentDescription("Open the menu").performClick()
+        composeRule.onNodeWithContentDescription("Open the menu").tap()
         val settingsItem = hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
         waitFor(settingsItem)
-        composeRule.onNode(settingsItem).performClick()
+        composeRule.onNode(settingsItem).tap()
         waitFor(settings)
         composeRule.onNode(hasText("Hidden") and hasClickAction()).assertIsSelected()
-        composeRule.onNode(hasText("Bar") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("Bar") and hasClickAction()).tap()
         waitFor(bar())
         assertEquals(AiBarPlace.BAR, AiBarPreferences.place(context))
     }
@@ -330,7 +329,7 @@ class AiBarTest {
         tapTab("Notes")
         waitFor(noNotes)
         waitFor(bar())
-        composeRule.onNodeWithText("New note").performClick()
+        composeRule.onNodeWithText("New note").tap()
         waitFor(hasText("Start writing…"))
         composeRule.waitForIdle()
         composeRule.onAllNodes(hasSetTextAction())[1].performTextInput("Gamma") // The first one is the title.

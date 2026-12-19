@@ -9,7 +9,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -97,7 +96,7 @@ class VoiceCommandHomeTest {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         // After the launch: opening an activity sets the language back to the device's.
         Locale.setDefault(language)
-        composeRule.onNodeWithContentDescription("Say what to create").performClick()
+        composeRule.onNodeWithContentDescription("Say what to create").tap()
         composeRule.waitForIdle()
         speech.hear(SpeechEvent.Ready)
         speech.hear(SpeechEvent.Final(sentence))
@@ -136,14 +135,14 @@ class VoiceCommandHomeTest {
     fun aSpokenEvent_opensItsSheetOnlyOnce() {
         val scenario = say("create an event camping trip tomorrow at 5 pm")
         waitFor("Camping trip")
-        composeRule.onNodeWithText("Discard").performClick()
+        composeRule.onNodeWithText("Discard").tap()
         composeRule.waitUntilDoesNotExist(hasText("Save event"), TIMEOUT_MS)
 
         scenario.recreate() // As when Android brings the app back.
         waitFor("No events yet")
         composeRule.onNodeWithText("Camping trip").assertDoesNotExist()
 
-        composeRule.onNodeWithText("Event").performClick()
+        composeRule.onNodeWithText("Event").tap()
         waitFor("Save event")
         waitFor("Event title") // What an empty title says.
         composeRule.onNodeWithText("Camping trip").assertDoesNotExist()
@@ -159,10 +158,10 @@ class VoiceCommandHomeTest {
         val month = date.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
         val note = "You said ${name(said)}, but $month ${date.dayOfMonth} is a ${name(date.dayOfWeek)}. Check the date."
         waitFor(note)
-        composeRule.onNodeWithText("Doesn't repeat").performClick()
+        composeRule.onNodeWithText("Doesn't repeat").tap()
         waitFor("Repeats")
-        composeRule.onNodeWithText("Repeats").performClick()
-        composeRule.onNodeWithText("OK").performClick()
+        composeRule.onNodeWithText("Repeats").tap()
+        composeRule.onNodeWithText("OK").tap()
         composeRule.waitUntilDoesNotExist(hasText(note), TIMEOUT_MS)
     }
 
@@ -172,7 +171,7 @@ class VoiceCommandHomeTest {
 
         waitFor("What should Multi make?")
         composeRule.onNodeWithText("“dentist tomorrow at 5”").assertIsDisplayed()
-        composeRule.onNodeWithText("Event").performClick()
+        composeRule.onNodeWithText("Event").tap()
 
         waitFor("Dentist")
         composeRule.onNodeWithText(fivePm()).assertIsDisplayed()
