@@ -39,6 +39,18 @@ AI Multi runs on Vercel's Hobby plan, which allows 4 hours of function CPU in an
 - The owner creates the signing key. It never goes in the repository, a commit, a log or an issue: builds read it from git-ignored files or CI secrets.
 - Every merge to `master` updates the app on the owner's phone: CI's publish job releases it and Obtainium installs it ([how](CONTRIBUTING.md#the-owners-phone)). Keep that job working: a failure there is a CI failure like any other.
 
+## Keep sessions short
+
+Aim for an hour per request, and never go past two unless the owner gives you more time. The session for #765 took eight: six of them went on waiting for test runs, many of which hunted failures nobody had reported.
+
+- **Watch the clock.** You don't notice time passing, so run `date` when you start and with every long command. At one hour, start nothing new: finish what is open, push it and report. At two, stop: push what works and open an issue for the rest.
+- **Take work that fits.** If an issue won't fit in that time, split it before you write code, and do the first piece.
+- **Do only what the issue asks.** It's done when its acceptance criteria are met, the three checks pass and the pull request is open. A bug, a test that fails now and then, or an idea you find on the way gets its own issue, unless yours can't be finished without it.
+- **Test only what [Building](#building) asks for.** CI runs every test and repeats the new ones. Don't run them all, repeat runs to catch rare failures or try other screen sizes, unless the issue is about that.
+- **When CI fails,** find the cause in its log and test report, prove it with one failing test, fix it and push. Other tests that could fail the same way get an issue.
+- **Don't sit and wait.** Start long runs in the background, and write the docs or the pull request meanwhile. Once the pull request is open, report and end the session without waiting for CI.
+- **Pick the effort.** Whoever starts a session sets it: high for most issues, medium for small ones such as docs or wording, and max only for a problem that high couldn't solve.
+
 ## Keep sessions small
 
 Every step resends the whole conversation, so the number of steps and their size are the cost.
@@ -82,7 +94,7 @@ Every issue is a ticket someone else could pick up without asking questions.
   - One or more `area:` (notes, events, goals, calendar, tasks, voice, database, architecture, sync, design, ci, release).
   - Exactly one `priority:` (high, medium, low).
   - `status: needs info` while the issue waits on a decision or on the owner.
-- **Size:** one issue fits in one PR. Bigger work is an epic (`type: epic`) whose pieces are sub-issues. Split an issue that bundles unrelated problems, and link the pieces to each other.
+- **Size:** one issue fits in one PR and in one session of about an hour. Bigger work is an epic (`type: epic`) whose pieces are sub-issues. Split an issue that bundles unrelated problems, and link the pieces to each other.
 - **Owner:** every open issue has an assignee.
 - **Closing:**
   - A PR that finishes an issue says `Fixes #N`; one that does part of it says `Part of #N`.
