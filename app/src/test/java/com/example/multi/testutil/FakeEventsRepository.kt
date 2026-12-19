@@ -42,7 +42,7 @@ class FakeEventsRepository(
     var purgeCallCount = 0
         private set
 
-    /** When true, [observeEvents] fails, to exercise the error message. */
+    /** When true, [observeEvents] and [observeTrash] fail, to exercise the error messages. */
     var failObserve = false
 
     /** When true, every write fails, to exercise the error messages. */
@@ -80,7 +80,10 @@ class FakeEventsRepository(
         trash.value = listOf(Trashed(event, deleted = now())) + trash.value
     }
 
-    override fun observeTrash(): Flow<List<TrashedEvent>> = trash.map { it.map(Trashed::toTrashedEvent) }
+    override fun observeTrash(): Flow<List<TrashedEvent>> {
+        if (failObserve) return flow { throw IllegalStateException("boom") }
+        return trash.map { it.map(Trashed::toTrashedEvent) }
+    }
 
     override suspend fun restore(event: TrashedEvent): Event? {
         checkWrite()

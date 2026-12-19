@@ -9,6 +9,7 @@ import androidx.navigation.navArgument
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.tasks.TaskDraft
 import com.example.multi.ui.tasks.TaskStat
+import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.voice.EventPrefill
 import java.time.LocalDate
 import java.time.LocalTime
@@ -31,10 +32,6 @@ sealed interface Screen {
 
     data object Notes : Screen {
         override val route = "notes"
-    }
-
-    data object NoteTrash : Screen {
-        override val route = "note-trash"
     }
 
     /** The editor with the saved note [id]. */
@@ -104,10 +101,6 @@ sealed interface Screen {
         )
     }
 
-    data object EventTrash : Screen {
-        override val route = "event-trash"
-    }
-
     /** Weekly Goals. It starts with goal [goalId] open. */
     data class WeeklyGoals(val goalId: Long? = null) : Screen {
         override val route = filled("goals", GOAL_ID to goalId)
@@ -123,9 +116,9 @@ sealed interface Screen {
         override val route = "account"
     }
 
-    /** The menu's Trash: the deleted notes and the deleted events, until one Trash lists them together (#764). */
-    data object Trash : Screen {
-        override val route = "trash"
+    /** The Trash (#764): the deleted notes, events and tasks, or only those of one [kind] at first. */
+    data class Trash(val kind: TrashKind? = null) : Screen {
+        override val route = filled("trash", KIND to kind?.name)
     }
 
     /** The menu's Settings: the theme, AI Multi and what version this is. */
@@ -146,6 +139,7 @@ private const val DATE_NOTE = "dateNote"
 private const val STAT = "stat"
 private const val VIEW = "view"
 private const val DAY = "day"
+private const val KIND = "kind"
 
 /** [path] with the [arguments] that have a value. */
 private fun filled(path: String, vararg arguments: Pair<String, Any?>): String {
@@ -213,7 +207,6 @@ private fun Bundle.date(name: String = DATE): LocalDate? = getString(name)?.let(
 internal object ScreenTypes {
     val home = ScreenType("home") { Screen.Home }
     val notes = ScreenType("notes") { Screen.Notes }
-    val noteTrash = ScreenType("note-trash") { Screen.NoteTrash }
     val note = ScreenType("note/{$NOTE_ID}", listOf(id(NOTE_ID))) { Screen.Note(it.getLong(NOTE_ID)) }
     val newNote = ScreenType("new-note", listOf(text(TITLE), text(DESCRIPTION))) {
         Screen.NewNote(it.getString(TITLE).orEmpty(), it.getString(DESCRIPTION).orEmpty())
@@ -260,28 +253,31 @@ internal object ScreenTypes {
             },
         )
     }
-    val eventTrash = ScreenType("event-trash") { Screen.EventTrash }
     val weeklyGoals = ScreenType("goals", listOf(optionalId(GOAL_ID))) { Screen.WeeklyGoals(it.idOrNull(GOAL_ID)) }
     val record = ScreenType("record") { Screen.Record }
     val account = ScreenType("account") { Screen.Account }
-    val trash = ScreenType("trash") { Screen.Trash }
+    val trash = ScreenType("trash", listOf(text(KIND))) {
+        Screen.Trash(TrashKind.entries.firstOrNull { kind -> kind.name == it.getString(KIND) })
+    }
     val settings = ScreenType("settings") { Screen.Settings }
 
     val all = listOf(
-        home, notes, noteTrash, note, newNote, trashedNote, audioNote, tasks, projects, calendar,
-        eventTrash, weeklyGoals, record, account, trash, settings,
+        home, notes, note, newNote, trashedNote, audioNote, tasks, projects, calendar, weeklyGoals, record,
+        account, trash, settings,
     )
 
     /** The kind of [screen]. */
     fun of(screen: Screen): ScreenType = all.first { it.at(screen.route.substringBefore('?')) != null }
 }
 
-/** The screens that one Calendar took the place of (#761), for a phone that updates with one of them open. */
+/** The screens that one Calendar (#761) and one Trash (#764) took the place of, for a phone that updates with one of them open. */
 private val replaced = mapOf(
     "events" to Screen.Calendar(view = CalendarView.AGENDA),
     "calendar-menu" to Screen.Calendar(),
     "events-calendar" to Screen.Calendar(view = CalendarView.MONTH),
     "goals-calendar" to Screen.Calendar(view = CalendarView.GOALS),
+    "note-trash" to Screen.Trash(),
+    "event-trash" to Screen.Trash(),
 )
 
 /**

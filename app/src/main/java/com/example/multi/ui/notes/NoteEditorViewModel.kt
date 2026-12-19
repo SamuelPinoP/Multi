@@ -3,8 +3,11 @@ package com.example.multi.ui.notes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.multi.Note
+import com.example.multi.TrashedNote
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.syncsAs
+import com.example.multi.ui.trash.TrashKind
+import com.example.multi.ui.trash.TrashMessage
 import com.example.multi.util.capitalizeSentences
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -24,7 +27,7 @@ import kotlinx.coroutines.withContext
 data class NoteEditorArgs(
     /** The saved note to open, or 0 for a new note. */
     val noteId: Long = 0L,
-    /** Whether the note is in the trash: it's shown, never saved. */
+    /** Whether the note is in the trash: it's shown, never saved, until it's restored or deleted forever. */
     val trashed: Boolean = false,
     /** Whether Android ended the app and brought this editor back. The note can be [NoteEditorViewModel.gone] by then. */
     val broughtBack: Boolean = false,
@@ -68,6 +71,9 @@ private val editorTurns = Mutex()
  * The editor also says when the note was [edited], and whether a save
  * [failed][saveFailed] (#762).
  *
+ * A note in the trash can only be read here, [restore]d, or [deleted
+ * forever][deleteForever] (#764).
+ *
  * @param turns lets one editor at a time read or write, in the order they
  *   asked, so an editor reads its note again after the other one's last save.
  *   All the app's editors share one.
@@ -86,9 +92,16 @@ class NoteEditorViewModel(
     var created: Long = now()
         private set
 
+    /** The note as it is in the trash, once this has read it; null for other notes. */
+    private var trashed: TrashedNote? = null
+
     /** When a trashed note was deleted, to show the days it has left; 0 for other notes. */
-    var deleted: Long = 0L
+    val deleted: Long get() = trashed?.deleted ?: 0L
+
+    /** What the person did with a trashed note, to tell them once the screen [closed]; null if it closed by itself. */
+    var trashMessage: TrashMessage? = null
         private set
+
     private var attachmentUri: String? = null
     private val lastOpened: Long = now()
 
@@ -144,7 +157,7 @@ class NoteEditorViewModel(
 
     /**
      * True once the note was moved to the trash or is gone for another reason,
-     * or a trashed one is gone from the trash, so the screen closes.
+     * or a trashed one was restored, deleted forever or is gone, so the screen closes.
      */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
@@ -257,6 +270,23 @@ class NoteEditorViewModel(
             _closed.value = true
         }
     }
+
+    /** Puts a trashed note back among the notes, then sets [closed]. */
+    fun restore() = leaveTrash(TrashMessage.Restored(TrashKind.NOTE)) { repository.restore(it) }
+
+    /** Deletes a trashed note forever, then sets [closed]. */
+    fun deleteForever() = leaveTrash(TrashMessage.DeletedForever) { repository.deleteForever(it) }
+
+    private fun leaveTrash(message: TrashMessage, change: suspend (TrashedNote) -> Unit) =
+        write(failed = "Could not change the trash") {
+            val note = trashed
+            // Checked here, after what was asked before it: only one of the two happens.
+            if (note != null && !_closed.value) {
+                change(note)
+                trashMessage = message
+                _closed.value = true
+            }
+        }
 
     /** The note as it is on screen, for sharing. */
     fun currentNote(): Note = Note(
@@ -398,16 +428,16 @@ class NoteEditorViewModel(
 
     /** Takes the note with this [id] from the trash, or closes if it isn't there any more. */
     private suspend fun openTrashed(id: Long) {
-        val trashed = repository.observeTrash().first().firstOrNull { it.id == id }
-        if (trashed == null) {
+        val note = repository.observeTrash().first().firstOrNull { it.id == id }
+        if (note == null) {
             _closed.value = true
             return
         }
-        header = trashed.header
-        content = trashed.content
-        created = trashed.created
-        deleted = trashed.deleted
-        audioFile = trashed.audioFile
+        trashed = note
+        header = note.header
+        content = note.content
+        created = note.created
+        audioFile = note.audioFile
         _ready.value = true
     }
 
@@ -449,14 +479,15 @@ class NoteEditorViewModel(
 
     /**
      * Runs [block] once the writes before it are done, and to its end even if
-     * the screen closes meanwhile. A failure shows as [errorMessage].
+     * the screen closes meanwhile. A failure shows as [errorMessage], which
+     * says what [failed] when the failure doesn't say it itself.
      */
-    private fun write(block: suspend () -> Unit) {
+    private fun write(failed: String = "Could not save the note", block: suspend () -> Unit) {
         viewModelScope.launch {
             withContext(NonCancellable) {
                 turns.withLock {
                     runCatching { block() }
-                        .onFailure { _errorMessage.value = it.message ?: "Could not save the note" }
+                        .onFailure { _errorMessage.value = it.message ?: failed }
                 }
             }
         }

@@ -1,7 +1,5 @@
 package com.example.multi
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -25,7 +23,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.multi.ui.aibar.AiBarSheet
 import com.example.multi.ui.aibar.AiBarUiState
-import com.example.multi.ui.components.LinkRow
 import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeScreen
 import com.example.multi.ui.home.HomeUiState
@@ -41,6 +38,11 @@ import com.example.multi.ui.tasks.TasksScreen
 import com.example.multi.ui.tasks.TasksUiState
 import com.example.multi.ui.tasks.taskSections
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.trash.TrashActions
+import com.example.multi.ui.trash.TrashKind
+import com.example.multi.ui.trash.TrashScreen
+import com.example.multi.ui.trash.TrashUiState
+import com.example.multi.ui.trash.trashItems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -69,12 +71,15 @@ class ReadOnceTest {
 
     private fun show(content: @Composable () -> Unit) = composeRule.setContent { MultiTheme(content = content) }
 
-    /** What TalkBack reads here: a description in place of this node's own text, then the same of what is inside. */
+    /**
+     * What TalkBack reads here: a description in place of this node's own text, then the same of what is inside. A
+     * button inside, such as Restore in a row of the trash, is a stop of its own.
+     */
     private fun SemanticsNode.words(): List<String> {
         val own = config.getOrNull(SemanticsProperties.ContentDescription)
             ?: config.getOrNull(SemanticsProperties.Text)?.map { it.text }
-        val inside = if (config.isClearingSemantics) emptyList() else children.flatMap { it.words() }
-        return own.orEmpty() + inside
+        val inside = if (config.isClearingSemantics) emptyList() else children.filterNot { it.config.isMergingSemanticsOfDescendants }
+        return own.orEmpty() + inside.flatMap { it.words() }
     }
 
     private fun SemanticsNode.said(): String = words().joinToString(", ")
@@ -213,13 +218,64 @@ class ReadOnceTest {
         )
     }
 
+    private fun showTrash() {
+        val day = 24 * 60 * 60 * 1000L
+        show {
+            TrashScreen(
+                state = TrashUiState(
+                    items = trashItems(
+                        notes = listOf(TrashedNote(id = 5, header = "Summer recipes", content = "Gazpacho", created = 0, deleted = 3 * day)),
+                        events = listOf(TrashedEvent(id = 6, title = "Piano lessons", description = "", date = null, deleted = 20 * day)),
+                        tasks = emptyList(),
+                    ),
+                    isLoading = false,
+                ),
+                actions = TrashActions(
+                    onOpenNote = { opened += "Note $it" },
+                    onRestore = { opened += "Restored ${it.title}" },
+                    onDeleteForever = {},
+                    onEmpty = { opened += "Emptied ${it?.plural}" },
+                    onOpenMaps = {},
+                ),
+                now = 30 * day,
+            )
+        }
+    }
+
     @Test
-    fun notesInTheTrash_sayHowManyThereAre_andOpen() {
-        show { LinkRow(Icons.Outlined.Description, "Notes", onClick = { opened += "Notes" }, count = 3) }
+    fun aRowInTheTrash_saysItsTitleItsKindAndTheDaysLeft_andOpens() {
+        showTrash()
 
-        assertSaid("Notes, 3 items").assert(isButton()).press()
+        assertSaid("Piano lessons, Event, 20 days left").assert(isButton())
+        assertSaid("Summer recipes, Note, 3 days left").assert(isButton()).press()
 
-        assertOpened("Notes")
+        assertOpened("Note 5")
+    }
+
+    @Test
+    fun theButtonOfARowInTheTrash_saysWhatItRestores() {
+        showTrash()
+
+        assertSaid("Restore Summer recipes").assert(isButton()).press()
+
+        assertOpened("Restored Summer recipes")
+    }
+
+    @Test
+    fun theTrashsFilter_saysWhichKindShows() {
+        showTrash()
+
+        assertSaid("All").assertIsSelected()
+        assertSaid("Events").assertIsNotSelected().press()
+
+        assertSaid("Events").assertIsSelected()
+        assertSaid("Piano lessons, Event, 20 days left")
+        composeRule.onNodeWithText("Summer recipes").assertDoesNotExist()
+        // What the button at the top deletes is what shows.
+        assertSaid("Delete all").assert(isButton()).press()
+        composeRule.onNodeWithText("Delete 1 event forever?").assertExists()
+        assertSaid("Delete forever").assert(isButton()).press()
+        assertOpened("Emptied ${TrashKind.EVENT.plural}")
     }
 
     @Test

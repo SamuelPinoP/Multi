@@ -8,6 +8,7 @@ import com.example.multi.ThemeChoice
 import com.example.multi.ThemePreferences
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.TasksRepository
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
@@ -20,11 +21,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-
-/** How many deleted notes and events wait in the trash. */
-data class TrashCounts(val notes: Int = 0, val events: Int = 0) {
-    val total: Int get() = notes + events
-}
 
 /**
  * Owns what the app's shell shows around every screen (#758): the theme,
@@ -42,6 +38,7 @@ class ShellViewModel(
     private val saveTheme: (ThemeChoice) -> Unit,
     notesRepository: NotesRepository,
     eventsRepository: EventsRepository,
+    tasksRepository: TasksRepository,
     readAiBar: () -> AiBarPlace,
     private val saveAiBar: (AiBarPlace) -> Unit,
     readCalendarTasks: () -> Boolean,
@@ -53,16 +50,16 @@ class ShellViewModel(
     /** Light or dark, or as the phone is set. */
     val theme: StateFlow<ThemeChoice> = _theme.asStateFlow()
 
-    /** What the trash holds. A kind that can't be read counts nothing, instead of closing the app. */
-    val trash: StateFlow<TrashCounts> =
+    /** How many notes, events and tasks the trash holds. A kind that can't be read counts nothing, instead of closing the app. */
+    val trashCount: StateFlow<Int> =
         combine(
             notesRepository.observeTrash().map { it.size }.catch { emit(0) },
             eventsRepository.observeTrash().map { it.size }.catch { emit(0) },
-            ::TrashCounts,
-        ).stateIn(
+            tasksRepository.observeTrash().map { it.size }.catch { emit(0) },
+        ) { counts -> counts.sum() }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = TrashCounts(),
+            initialValue = 0,
         )
 
     fun choose(theme: ThemeChoice) {
@@ -109,6 +106,7 @@ class ShellViewModel(
                         saveTheme = { ThemePreferences.setChoice(appContext, it) },
                         notesRepository = ServiceLocator.provideNotesRepository(appContext),
                         eventsRepository = ServiceLocator.provideEventsRepository(appContext),
+                        tasksRepository = ServiceLocator.provideTasksRepository(appContext),
                         readAiBar = { AiBarPreferences.place(appContext) },
                         saveAiBar = { AiBarPreferences.setPlace(appContext, it) },
                         readCalendarTasks = { CalendarPreferences.showsTasks(appContext) },

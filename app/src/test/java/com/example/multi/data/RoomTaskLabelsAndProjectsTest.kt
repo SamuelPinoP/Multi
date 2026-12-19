@@ -283,6 +283,34 @@ class RoomTaskLabelsAndProjectsTest {
     }
 
     @Test
+    fun deletingForever_andEmptyingTheTrash_takeTheLabelsAndProjectOffTheTasksTheyDelete() = runBlocking {
+        val work = projectNamed("Work")
+        val label = repository.createLabel("Client", projectUuid = work.uuid)
+        val (one, two, kept) = listOf("One", "Two", "Kept").map { title ->
+            repository.insert(Task(title = title, projectUuid = work.uuid, labelUuids = setOf(label.uuid)))
+        }
+        val (_, twoUuid, keptUuid) = listOf(one, two, kept).map { db.row("tasks", it, "uuid")["uuid"] }
+        repository.moveToTrash(one)
+        repository.moveToTrash(two)
+        clock = 2_000_000L
+
+        // In the trash, they still have them.
+        val trashed = repository.observeTrash().first().map { it.task }
+        assertEquals(listOf(work.uuid, work.uuid), trashed.map { it.projectUuid })
+        assertEquals(listOf(setOf(label.uuid), setOf(label.uuid)), trashed.map { it.labelUuids })
+
+        repository.deleteForever(kept) // Not in the trash, so it keeps its own.
+        repository.deleteForever(one)
+        assertEquals(setOf(twoUuid, keptUuid), labelRows().map { it.first }.toSet())
+        assertEquals(mapOf("projectUuid" to null, "updatedAt" to 2_000_000L, "purged" to 1L), savedTask(one))
+
+        repository.emptyTrash()
+        assertEquals(listOf(keptUuid), labelRows().map { it.first })
+        assertEquals(mapOf("projectUuid" to null, "updatedAt" to 2_000_000L, "purged" to 1L), savedTask(two))
+        assertEquals(work.uuid, repository.getTask(kept)!!.projectUuid)
+    }
+
+    @Test
     fun insertProject_savesItsNameColorAndStatus_withAUuidAndWhenItWasCreated() = runBlocking {
         val project = repository.insertProject(Project(uuid = "ignored", name = "  Home  ", color = "#2563EB"))
 

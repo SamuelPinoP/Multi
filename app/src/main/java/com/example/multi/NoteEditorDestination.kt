@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.DropdownMenu
@@ -69,8 +68,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.data.NotesRepository
 import com.example.multi.di.ServiceLocator
-import com.example.multi.ui.components.Pill
-import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
@@ -81,6 +78,10 @@ import com.example.multi.ui.notes.NotePlayerViewModel
 import com.example.multi.ui.notes.editedLabel
 import com.example.multi.ui.notes.wordsLabel
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.trash.DaysLeftChip
+import com.example.multi.ui.trash.DeleteForeverDialog
+import com.example.multi.ui.trash.TrashKind
+import com.example.multi.ui.trash.text
 import com.example.multi.ui.voice.DictationResults
 import com.example.multi.ui.voice.DictationViewModel
 import com.example.multi.ui.voice.ListeningPanel
@@ -107,20 +108,16 @@ private val TEXT_SIZES = listOf(16 to "Small", 20 to "Medium", 24 to "Large", 28
 /** The text size a note opens with: its title is then 26 sp, as DESIGN.md has it. */
 private const val DEFAULT_TEXT_SIZE = 20
 
-private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
-
-/** How long a note stays in the trash. */
-private const val TRASH_DAYS = 30L
-
 /**
  * The note editor, with the note that [screen] names: a saved one, a new one or one in the trash.
  *
  * A page over the Notes tab (#762), as DESIGN.md draws it: Back, then whether the note is saved, the microphone, the
- * text size, Share and ⋯ (Delete) in the top bar; the title, when it was edited and its words, then its text.
+ * text size, Share and ⋯ (Delete) in the top bar; the title, when it was edited and its words, then its text. For a
+ * note in the trash, ⋯ has Restore and Delete forever (#764), and [say] tells the person which one it did.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
+fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) -> Unit = {}) {
     val context = LocalContext.current
     val viewModel: NoteEditorViewModel = viewModel(
         factory = noteEditorFactory(screen, ServiceLocator.provideNotesRepository(context)),
@@ -132,6 +129,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
     // Whether the microphone button shows: for a note that can be changed, on a phone that can turn speech into text.
     val canDictate = !readOnly && dictation.available
     var textSize by rememberSaveable { mutableIntStateOf(DEFAULT_TEXT_SIZE) }
+    var deletingForever by rememberSaveable { mutableStateOf(false) }
     val ready by viewModel.ready.collectAsStateWithLifecycle()
     val revision by viewModel.revision.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
@@ -156,8 +154,9 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
         }
     }
     LaunchedEffect(viewModel) {
-        // Delete moved the note to the trash: close the editor.
+        // The note went to the trash, or left it: close the editor.
         viewModel.closed.first { it }
+        viewModel.trashMessage?.let { say(it.text) }
         navigator.back()
     }
     LaunchedEffect(viewModel, navigator) {
@@ -185,10 +184,23 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
                 }
             }
         },
-        overflowItems = if (readOnly) {
-            null
-        } else {
-            { onDismiss ->
+        overflowItems = { onDismiss ->
+            if (readOnly) {
+                DropdownMenuItem(
+                    text = { Text("Restore") },
+                    onClick = {
+                        onDismiss()
+                        viewModel.restore()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete forever") },
+                    onClick = {
+                        onDismiss()
+                        deletingForever = true
+                    },
+                )
+            } else {
                 DropdownMenuItem(
                     text = { Text("Delete") },
                     onClick = {
@@ -330,15 +342,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
                             color = colors.muted,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (readOnly && viewModel.deleted != 0L) {
-                            val daysLeft = ((viewModel.deleted + TRASH_DAYS * DAY_MILLIS - System.currentTimeMillis()) / DAY_MILLIS)
-                                .toInt().coerceAtLeast(0)
-                            Pill(
-                                text = "$daysLeft days left",
-                                icon = Icons.Default.Schedule,
-                                tone = PillTone.Warning,
-                            )
-                        }
+                        if (readOnly) DaysLeftChip(deleted = viewModel.deleted, now = System.currentTimeMillis())
                     }
                     Spacer(Modifier.height(18.dp))
 
@@ -382,6 +386,13 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator) {
                 ListeningPanel(dictation, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
             }
         }
+    }
+    if (deletingForever) {
+        DeleteForeverDialog(
+            kind = TrashKind.NOTE,
+            onConfirm = { viewModel.deleteForever() },
+            onDismiss = { deletingForever = false },
+        )
     }
 }
 

@@ -1,60 +1,72 @@
 package com.example.multi
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.multi.ui.components.LinkRow
-import com.example.multi.ui.components.MultiCard
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
-import com.example.multi.ui.navigation.ScrollsToTopOnReselect
-import com.example.multi.ui.navigation.TrashCounts
-import com.example.multi.ui.theme.MultiTheme
-import kotlinx.coroutines.flow.StateFlow
+import com.example.multi.ui.trash.TrashActions
+import com.example.multi.ui.trash.TrashScreen
+import com.example.multi.ui.trash.TrashViewModel
+import com.example.multi.ui.trash.text
+import com.example.multi.util.openAddressInMaps
 
 /**
- * The menu's Trash (#758): the deleted notes and the deleted events, each
- * with how many there are, until one Trash lists them together (#764).
+ * The Trash (#764), in the menu, and over the Notes tab from its ⋯ with only
+ * the notes at first ([Screen.Trash.kind]). It only renders: the list and
+ * every change go through [TrashViewModel], and [say] tells the person what
+ * was done, in the shell's snackbar.
  */
 @Composable
-fun TrashDestination(navigator: Navigator, trash: StateFlow<TrashCounts>) {
-    val counts by trash.collectAsStateWithLifecycle()
-    val scrollState = rememberScrollState()
-    ScrollsToTopOnReselect(scrollState)
-    SegmentPage(title = "Trash", onBack = navigator::back) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)),
-        ) {
-            Text(
-                text = "Deleted items stay here for 30 days, then they're gone for good.",
-                style = MultiTheme.typography.secondary,
-                color = MultiTheme.colors.muted,
-            )
-            MultiCard(contentPadding = PaddingValues(0.dp)) {
-                Column {
-                    LinkRow(Icons.Outlined.Description, "Notes", { navigator.open(Screen.NoteTrash) }, count = counts.notes)
-                    HorizontalDivider(color = MultiTheme.colors.line, modifier = Modifier.padding(start = 52.dp))
-                    LinkRow(Icons.Outlined.Event, "Events", { navigator.open(Screen.EventTrash) }, count = counts.events)
-                }
-            }
+fun TrashDestination(screen: Screen.Trash, navigator: Navigator, say: (String) -> Unit) {
+    val context = LocalContext.current
+    val viewModel: TrashViewModel = viewModel(
+        factory = TrashViewModel.factory(
+            ServiceLocator.provideNotesRepository(context),
+            ServiceLocator.provideEventsRepository(context),
+            ServiceLocator.provideTasksRepository(context),
+            ServiceLocator.provideEventReminders(context),
+        ),
+    )
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    state.message?.let { message ->
+        LaunchedEffect(message) {
+            viewModel.consumeMessage()
+            say(message.text)
         }
+    }
+
+    // Now, for the days left: read again as the list changes and when the page is back in front.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = System.currentTimeMillis() }
+    LaunchedEffect(state.items) { now = System.currentTimeMillis() }
+
+    val actions = remember(viewModel, navigator) {
+        TrashActions(
+            onOpenNote = { navigator.open(Screen.TrashedNote(it)) },
+            onRestore = { viewModel.restore(it) },
+            onDeleteForever = { viewModel.deleteForever(it) },
+            onEmpty = { viewModel.empty(it) },
+            onOpenMaps = { openAddressInMaps(context, it) },
+        )
+    }
+    SegmentPage(title = "Trash", onBack = navigator::back, showsTitle = false) {
+        TrashScreen(
+            state = state,
+            actions = actions,
+            now = now,
+            startKind = screen.kind,
+            showsTitle = LocalPageChrome.current.isTopLevel,
+        )
     }
 }

@@ -101,6 +101,7 @@ import com.example.multi.ui.notes.notesCount
 import com.example.multi.ui.notes.wordsLabel
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.trash.TrashKind
 import com.example.multi.util.shareNotesAsDocx
 import com.example.multi.util.shareNotesAsPdf
 import com.example.multi.util.shareNotesAsTxt
@@ -210,7 +211,7 @@ fun NotesDestination(navigator: Navigator) {
                 onNewNote = { navigator.open(Screen.NewNote()) },
                 onNewAudioNote = { navigator.open(Screen.AudioNote) },
                 onImport = { importLauncher.launch(arrayOf("*/*")) },
-                onOpenTrash = { navigator.open(Screen.NoteTrash) },
+                onOpenTrash = { navigator.open(Screen.Trash(TrashKind.NOTE)) },
             )
         }
         Box(modifier = Modifier.fillMaxSize()) {

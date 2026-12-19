@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.tasks.TaskDraft
 import com.example.multi.ui.tasks.TaskStat
+import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.voice.EventPrefill
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -42,9 +43,8 @@ class ScreenTest {
     @Test
     fun everyScreenWithoutArguments_opens() {
         listOf(
-            Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.AudioNote, Screen.Projects, Screen.EventTrash,
-            Screen.Calendar(), Screen.Record, Screen.Account, Screen.Tasks(), Screen.WeeklyGoals(), Screen.NewNote(),
-            Screen.Trash, Screen.Settings,
+            Screen.Home, Screen.Notes, Screen.AudioNote, Screen.Projects, Screen.Calendar(), Screen.Record, Screen.Account,
+            Screen.Tasks(), Screen.WeeklyGoals(), Screen.NewNote(), Screen.Trash(), Screen.Settings,
         ).forEach(::assertOpens)
     }
 
@@ -52,9 +52,9 @@ class ScreenTest {
     @Test
     fun aRoute_namesItsScreen() {
         val screens = listOf(
-            Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.Note(5), Screen.NewNote(), Screen.TrashedNote(6),
-            Screen.AudioNote, Screen.Tasks(), Screen.Projects, Screen.EventTrash, Screen.Calendar(), Screen.WeeklyGoals(),
-            Screen.Record, Screen.Account, Screen.Trash, Screen.Settings,
+            Screen.Home, Screen.Notes, Screen.Note(5), Screen.NewNote(), Screen.TrashedNote(6), Screen.AudioNote,
+            Screen.Tasks(), Screen.Projects, Screen.Calendar(), Screen.WeeklyGoals(), Screen.Record, Screen.Account,
+            Screen.Trash(), Screen.Settings,
         )
         assertEquals(screens, screens.map { screenAt(it.route) })
         assertEquals("A screen is missing here", ScreenTypes.all.size, screens.size)
@@ -67,6 +67,13 @@ class ScreenTest {
         assertEquals(Screen.Calendar(), screenAt("calendar-menu"))
         assertEquals(Screen.Calendar(view = CalendarView.MONTH), screenAt("events-calendar"))
         assertEquals(Screen.Calendar(view = CalendarView.GOALS), screenAt("goals-calendar"))
+    }
+
+    /** The same for the notes' and the events' own trash (#764). */
+    @Test
+    fun aRouteFromBeforeThereWasOneTrash_namesTheTrash() {
+        assertEquals(Screen.Trash(), screenAt("note-trash"))
+        assertEquals(Screen.Trash(), screenAt("event-trash"))
     }
 
     @Test
@@ -93,6 +100,11 @@ class ScreenTest {
             assertOpens(Screen.Tasks(TaskDraft(title = words, description = words, dueDate = date, dateNote = words)))
             assertOpens(Screen.Calendar(newEvent = EventPrefill(words, words, date, LocalTime.of(17, 30), words)))
         }
+    }
+
+    @Test
+    fun theTrashsKind_isKept() {
+        TrashKind.entries.forEach { assertOpens(Screen.Trash(it)) }
     }
 
     @Test

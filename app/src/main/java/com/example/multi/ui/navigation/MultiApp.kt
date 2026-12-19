@@ -55,10 +55,8 @@ import androidx.navigation.createGraph
 import com.example.multi.AccountDestination
 import com.example.multi.AudioNoteDestination
 import com.example.multi.CalendarDestination
-import com.example.multi.EventTrashDestination
 import com.example.multi.HomeDestination
 import com.example.multi.NoteEditorDestination
-import com.example.multi.NoteTrashDestination
 import com.example.multi.NotesDestination
 import com.example.multi.ProjectsDestination
 import com.example.multi.RecordDestination
@@ -159,6 +157,12 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             shell = shell,
             openMenu = { scope.launch { drawerState.open() } },
             snackbars = snackbarHostState,
+            say = { text ->
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(text)
+                }
+            },
             scrollToTop = scrollToTop,
             keep = { screen -> LastVisitedPreferences.setLastVisited(context, screen, sections.current) },
         )
@@ -208,10 +212,10 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             ) {
                 // Drawn only while it shows, so that TalkBack never finds it off the screen.
                 if (drawerState.isOpen || drawerState.isAnimationRunning) {
-                    val trash by shell.trash.collectAsStateWithLifecycle()
+                    val trashCount by shell.trashCount.collectAsStateWithLifecycle()
                     AppMenu(
                         current = current,
-                        trashCount = trash.total,
+                        trashCount = trashCount,
                         isDark = isDark,
                         onOpen = { section ->
                             scope.launch { drawerState.close() }
@@ -285,6 +289,8 @@ private class ShellActions(
     val shell: ShellViewModel,
     val openMenu: () -> Unit,
     val snackbars: SnackbarHostState,
+    /** Tells the person something, in place of what the snackbar still says. The page that asks can close meanwhile. */
+    val say: (String) -> Unit,
     val scrollToTop: MutableSharedFlow<Unit>,
     val keep: (Screen) -> Unit,
 ) {
@@ -307,10 +313,9 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.home, shell) { _, navigator -> HomeDestination(navigator, shell.tasks, shell.snackbars) }
 
     screen(ScreenTypes.notes, shell) { _, navigator -> NotesDestination(navigator) }
-    screen(ScreenTypes.noteTrash, shell) { _, navigator -> NoteTrashDestination(navigator) }
     screen(ScreenTypes.note, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
     screen(ScreenTypes.newNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
-    screen(ScreenTypes.trashedNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
+    screen(ScreenTypes.trashedNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator, shell.say) }
     screen(ScreenTypes.audioNote, shell) { _, navigator -> AudioNoteDestination(navigator) }
 
     screen(ScreenTypes.tasks, shell) { screen, navigator -> TasksDestination(screen as Screen.Tasks, navigator, shell.tasks) }
@@ -319,14 +324,13 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.calendar, shell) { screen, navigator ->
         CalendarDestination(screen as Screen.Calendar, navigator, shell.tasks, shell.shell, shell.snackbars)
     }
-    screen(ScreenTypes.eventTrash, shell) { _, navigator -> EventTrashDestination(navigator) }
 
     screen(ScreenTypes.weeklyGoals, shell) { screen, navigator ->
         WeeklyGoalsDestination(screen as Screen.WeeklyGoals, navigator, shell.snackbars)
     }
     screen(ScreenTypes.record, shell) { _, navigator -> RecordDestination(navigator, shell.snackbars) }
 
-    screen(ScreenTypes.trash, shell) { _, navigator -> TrashDestination(navigator, shell.shell.trash) }
+    screen(ScreenTypes.trash, shell) { screen, navigator -> TrashDestination(screen as Screen.Trash, navigator, shell.say) }
     screen(ScreenTypes.settings, shell) { _, navigator -> SettingsDestination(navigator, shell.shell) }
     screen(ScreenTypes.account, shell) { _, navigator -> AccountDestination(navigator) }
 }

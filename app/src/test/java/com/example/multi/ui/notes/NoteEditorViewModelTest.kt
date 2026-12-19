@@ -8,6 +8,8 @@ import com.example.multi.Note
 import com.example.multi.TrashedNote
 import com.example.multi.data.NotesRepository
 import com.example.multi.testutil.FakeNotesRepository
+import com.example.multi.ui.trash.TrashKind
+import com.example.multi.ui.trash.TrashMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.sync.Mutex
@@ -143,6 +145,76 @@ class NoteEditorViewModelTest {
 
         assertTrue(viewModel.closed.value)
         assertFalse(viewModel.ready.value)
+        assertNull(viewModel.trashMessage)
+    }
+
+    private val recipes = TrashedNote(id = 4, header = "Summer recipes", content = "Gazpacho", created = 100, deleted = 50)
+
+    @Test
+    fun restoringATrashedNote_putsItBack_andCloses_sayingSo() = runTest(dispatcher) {
+        val repository = FakeNotesRepository(initialTrash = listOf(recipes), now = { deletedAt })
+        val viewModel = openEditor(repository, NoteEditorArgs(noteId = 4, trashed = true))
+
+        viewModel.restore()
+        viewModel.deleteForever() // As if asked for just before the page closes: the note is back, and stays.
+        viewModel.cover()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.closed.value)
+        assertEquals(TrashMessage.Restored(TrashKind.NOTE), viewModel.trashMessage)
+        assertEquals("Summer recipes", repository.currentNotes.single().header)
+        assertTrue(repository.currentTrash.isEmpty())
+    }
+
+    @Test
+    fun deletingATrashedNoteForever_removesOnlyThatOne_andCloses_sayingSo() = runTest(dispatcher) {
+        val other = recipes.copy(id = 5, header = "Winter recipes")
+        val repository = FakeNotesRepository(initialTrash = listOf(recipes, other), now = { deletedAt })
+        val viewModel = openEditor(repository, NoteEditorArgs(noteId = 4, trashed = true))
+
+        viewModel.deleteForever()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.closed.value)
+        assertEquals(TrashMessage.DeletedForever, viewModel.trashMessage)
+        assertEquals(listOf(other), repository.currentTrash)
+        assertTrue(repository.currentNotes.isEmpty())
+    }
+
+    @Test
+    fun aTrashedNoteThatCannotBeRestoredOrDeleted_staysOpen_andSaysWhy() = runTest(dispatcher) {
+        val repository = FakeNotesRepository(initialTrash = listOf(recipes), now = { deletedAt })
+        val viewModel = openEditor(repository, NoteEditorArgs(noteId = 4, trashed = true))
+        repository.failWrites = true
+
+        listOf({ viewModel.restore() }, { viewModel.deleteForever() }).forEach { change ->
+            change()
+            advanceUntilIdle()
+
+            assertEquals("disk full", viewModel.errorMessage.value)
+            viewModel.consumeError()
+            assertFalse(viewModel.closed.value)
+            assertNull(viewModel.trashMessage)
+        }
+        assertEquals(listOf(recipes), repository.currentTrash)
+
+        repository.failWrites = false
+        viewModel.restore()
+        advanceUntilIdle()
+        assertTrue(viewModel.closed.value)
+    }
+
+    @Test
+    fun aNoteThatIsNotInTheTrash_isNeitherRestoredNorDeletedForever() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        viewModel.restore()
+        viewModel.deleteForever()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.closed.value)
+        assertEquals(listOf(7L), repository.currentNotes.map { it.id })
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.TrashedTask
 import com.example.multi.cleanLabelName
 import com.example.multi.cleanProjectName
 import com.example.multi.labelNameKey
@@ -66,8 +67,17 @@ interface TasksRepository {
     /** Moves the task [id] to the trash, with the time it was deleted. It keeps its ID and `uuid`. */
     suspend fun moveToTrash(id: Long)
 
+    /** Emits the trash, most recently deleted first, and re-emits on every change. */
+    fun observeTrash(): Flow<List<TrashedTask>>
+
     /** Puts the task [id] back among the tasks, as it was. A task no longer in the trash stays as it is. */
     suspend fun restore(id: Long)
+
+    /** Deletes the task [id], which is in the trash, for good. */
+    suspend fun deleteForever(id: Long)
+
+    /** Deletes everything in the trash for good. */
+    suspend fun emptyTrash()
 
     /** Deletes for good the tasks that have been in the trash longer than [retentionMillis]. */
     suspend fun purgeExpiredTrash(retentionMillis: Long = DEFAULT_TRASH_RETENTION_MILLIS)
@@ -238,16 +248,33 @@ class RoomTasksRepository(
         taskDao.moveToTrash(id, time = now())
     }
 
+    override fun observeTrash(): Flow<List<TrashedTask>> =
+        taskDao.observeTrash().map { rows -> rows.map(TaskWithLabels::toTrashedTask) }
+
     override suspend fun restore(id: Long): Unit = withContext(ioDispatcher) {
         taskDao.restore(id, time = now())
     }
 
-    override suspend fun purgeExpiredTrash(retentionMillis: Long): Unit = withContext(ioDispatcher) {
+    override suspend fun deleteForever(id: Long): Unit = withContext(ioDispatcher) {
         database.withTransaction {
-            val time = now()
-            taskDao.clearLabelsOfExpiredTrash(deletedBefore = time - retentionMillis)
-            taskDao.purgeTrash(deletedBefore = time - retentionMillis, time = time)
+            taskDao.clearLabelsInTrash(id)
+            taskDao.purge(id, time = now())
         }
+    }
+
+    override suspend fun emptyTrash(): Unit = withContext(ioDispatcher) {
+        purgeTrash(deletedBefore = Long.MAX_VALUE, time = now())
+    }
+
+    override suspend fun purgeExpiredTrash(retentionMillis: Long): Unit = withContext(ioDispatcher) {
+        val time = now()
+        purgeTrash(deletedBefore = time - retentionMillis, time = time)
+    }
+
+    /** Deletes for good the tasks in the trash deleted before [deletedBefore], with which labels they had. */
+    private suspend fun purgeTrash(deletedBefore: Long, time: Long) = database.withTransaction {
+        taskDao.clearLabelsOfTrash(deletedBefore)
+        taskDao.purgeTrash(deletedBefore, time)
     }
 
     override fun observeLabels(): Flow<List<Label>> =

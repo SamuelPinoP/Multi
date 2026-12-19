@@ -148,8 +148,7 @@ class NoteEditorDictationTest {
         openNotes().use {
             composeRule.onNodeWithContentDescription("More options").performClick()
             composeRule.onNodeWithText("Trash").performClick()
-            waitFor("Clear trash")
-            val trashed = hasText("Old list", substring = true)
+            val trashed = hasText("Old list")
             composeRule.waitUntilAtLeastOneExists(trashed, TIMEOUT_MS) // The trash opens before it has read its notes.
             composeRule.onNode(trashed).performClick()
             composeRule.waitUntilAtLeastOneExists(hasText("Old list") and isNotEnabled(), TIMEOUT_MS)

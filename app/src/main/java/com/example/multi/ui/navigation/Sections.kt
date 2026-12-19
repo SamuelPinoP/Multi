@@ -17,7 +17,7 @@ enum class Section(val root: Screen, val label: String, val isTab: Boolean = fal
     NOTES(Screen.Notes, "Notes", isTab = true),
     PROJECTS(Screen.Projects, "Projects"),
     WEEKLY_GOALS(Screen.WeeklyGoals(), "Weekly Goals"),
-    TRASH(Screen.Trash, "Trash"),
+    TRASH(Screen.Trash(), "Trash"),
     SETTINGS(Screen.Settings, "Settings"),
     ;
 
@@ -40,7 +40,7 @@ fun Screen.section(): Section = when (this) {
     is Screen.Tasks -> Section.TASKS
     Screen.Projects -> Section.PROJECTS
     Screen.Notes, is Screen.Note, is Screen.NewNote, Screen.AudioNote -> Section.NOTES
-    Screen.Trash, Screen.NoteTrash, is Screen.TrashedNote, Screen.EventTrash -> Section.TRASH
+    is Screen.Trash, is Screen.TrashedNote -> Section.TRASH
     is Screen.Calendar -> Section.CALENDAR
     is Screen.WeeklyGoals, Screen.Record -> Section.WEEKLY_GOALS
     Screen.Settings, Screen.Account -> Section.SETTINGS
