@@ -30,6 +30,11 @@ sealed interface Screen {
         override val route = "home"
     }
 
+    /** Search (#765), which opens over the screen that has its button, in the same section. */
+    data object Search : Screen {
+        override val route = "search"
+    }
+
     data object Notes : Screen {
         override val route = "notes"
     }
@@ -206,6 +211,7 @@ private fun Bundle.date(name: String = DATE): LocalDate? = getString(name)?.let(
 /** Every screen of the app, by kind: what [MultiApp]'s navigation graph is made of. */
 internal object ScreenTypes {
     val home = ScreenType("home") { Screen.Home }
+    val search = ScreenType("search") { Screen.Search }
     val notes = ScreenType("notes") { Screen.Notes }
     val note = ScreenType("note/{$NOTE_ID}", listOf(id(NOTE_ID))) { Screen.Note(it.getLong(NOTE_ID)) }
     val newNote = ScreenType("new-note", listOf(text(TITLE), text(DESCRIPTION))) {
@@ -262,8 +268,8 @@ internal object ScreenTypes {
     val settings = ScreenType("settings") { Screen.Settings }
 
     val all = listOf(
-        home, notes, note, newNote, trashedNote, audioNote, tasks, projects, calendar, weeklyGoals, record,
-        account, trash, settings,
+        home, search, notes, note, newNote, trashedNote, audioNote, tasks, projects, calendar, weeklyGoals,
+        record, account, trash, settings,
     )
 
     /** The kind of [screen]. */

@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.multi.data.SearchWords
 import com.example.multi.ui.aibar.AiBarSheet
 import com.example.multi.ui.aibar.AiBarUiState
 import com.example.multi.ui.home.HomeActions
@@ -31,6 +33,12 @@ import com.example.multi.ui.navigation.Section
 import com.example.multi.ui.projects.ProjectsScreen
 import com.example.multi.ui.projects.ProjectsUiState
 import com.example.multi.ui.projects.projectSections
+import com.example.multi.ui.search.SearchField
+import com.example.multi.ui.search.SearchGroup
+import com.example.multi.ui.search.SearchKind
+import com.example.multi.ui.search.SearchScreen
+import com.example.multi.ui.search.SearchUiState
+import com.example.multi.ui.search.TaskResult
 import com.example.multi.ui.tasks.LabelManagerDialog
 import com.example.multi.ui.tasks.LabelPickerDialog
 import com.example.multi.ui.tasks.TaskOrganizer
@@ -315,6 +323,52 @@ class ReadOnceTest {
         }
 
         assertSaid("Quick add a task").assert(hasSetTextAction())
+    }
+
+    private fun showSearch() = show {
+        val rent = TaskResult(task("Pay the rent", due = today.plusDays(3)), home, excerpt = "…to the office on Elm St…")
+        SearchScreen(
+            state = SearchUiState(
+                today = today,
+                now = 0,
+                words = SearchWords.of("rent office"),
+                groups = listOf(SearchGroup(SearchKind.TASKS, listOf(rent), count = 23)),
+            ),
+            onOpen = { opened += it.title },
+            onShowAll = { opened += "All ${it.title}" },
+        )
+    }
+
+    @Test
+    fun aSearchResult_saysItsTitle_itsDetailsAndTheWordsFound_andOpens() {
+        showSearch()
+
+        assertSaid("Pay the rent, due Thursday, December 10, no priority, to do, in Home. to the office on Elm St").press()
+
+        assertOpened("Pay the rent")
+    }
+
+    @Test
+    fun aTitleInSearch_saysItsKindAndHowManyThereAre_asAHeading() {
+        showSearch()
+
+        assertSaid("Tasks, 23 results").assert(isHeading())
+    }
+
+    @Test
+    fun showAllInSearch_saysWhatItLists_andListsIt() {
+        showSearch()
+
+        assertSaid("Show all 23 tasks").assert(isButton()).press()
+
+        assertOpened("All Tasks")
+    }
+
+    @Test
+    fun theSearchField_saysItsName() {
+        show { SearchField(text = "", onType = {}, focus = remember { FocusRequester() }) }
+
+        assertSaid("Search").assert(hasSetTextAction())
     }
 
     @OptIn(ExperimentalMaterial3Api::class) // rememberModalBottomSheetState

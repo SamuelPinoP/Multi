@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.emptyFlow
  *   the Notes tab's list is: its top bar opens the menu and shows Multi's mark
  *   instead of Back.
  * @property openMenu slides the menu in.
+ * @property openSearch opens Search over the screen (#765).
  * @property scrollToTop says when the person taps the tab that's lit while
  *   this screen is in front, to go back to its top.
  */
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.emptyFlow
 class PageChrome(
     val isTopLevel: Boolean = false,
     val openMenu: () -> Unit = {},
+    val openSearch: () -> Unit = {},
     val scrollToTop: Flow<Unit> = emptyFlow(),
 )
 

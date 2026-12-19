@@ -32,6 +32,8 @@ A + on every screen for a new task
 
 A menu with every section: Projects, Weekly Goals, Trash and Settings
 
+Search in the top bar, for the words in your tasks, events, notes and goals
+
 Opens on the screen you left
 
 Light and dark, as the phone or as you choose

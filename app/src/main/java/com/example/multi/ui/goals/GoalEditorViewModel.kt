@@ -2,6 +2,7 @@ package com.example.multi.ui.goals
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.example.multi.WeeklyGoal
 import com.example.multi.data.DraftStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -114,8 +115,11 @@ data class GoalEditorUiState(
  * too, so it comes back after the app closes or the phone restarts (#757).
  * Closing the sheet keeps it for the next time that sheet opens; only saving,
  * Discard and deleting the item drop it.
+ *
+ * @param screen the name in [drafts] of the page the sheet opens over, which
+ *   keeps the sheet left open there: Weekly Goals, or Search (#765).
  */
-class GoalEditorViewModel(private val drafts: DraftStore) : ViewModel() {
+class GoalEditorViewModel(private val drafts: DraftStore, private val screen: String = SCREEN) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GoalEditorUiState())
     val uiState: StateFlow<GoalEditorUiState> = _uiState.asStateFlow()
@@ -126,10 +130,12 @@ class GoalEditorViewModel(private val drafts: DraftStore) : ViewModel() {
     fun newGoal() = openWithDraft(GoalSheet(goalId = null, start = GoalForm()))
 
     /** Opens [card]'s sheet, with the changes typed before if it was closed without saving. */
-    fun openGoal(card: WeeklyGoalsCard.GoalCard) {
-        val goal = card.goal
+    fun openGoal(card: WeeklyGoalsCard.GoalCard) = openGoal(card.goal, card.description)
+
+    /** Opens [goal]'s sheet, with why it matters, its [description]. */
+    fun openGoal(goal: WeeklyGoal, description: String) {
         moveOldDescription(goal.id)
-        openWithDraft(GoalSheet(goal.id, start = GoalForm(goal.header, card.description, goal.frequency)))
+        openWithDraft(GoalSheet(goal.id, start = GoalForm(goal.header, description, goal.frequency)))
     }
 
     /** Opens the sheet of a new mindset, with what was typed in it before if it was closed without saving. */
@@ -138,10 +144,13 @@ class GoalEditorViewModel(private val drafts: DraftStore) : ViewModel() {
     /** Opens [mindset]'s sheet, with the changes typed before if it was closed without saving. */
     fun openMindset(mindset: Mindset) = openWithDraft(MindsetSheet(mindset.id, start = mindset.text))
 
+    /** The goal whose sheet was open when the app closed, for a page that has no cards to [reopen] it from. */
+    val goalLeftOpen: Long? get() = if (_uiState.value.sheet == null) drafts.openBox(screen)?.let(::goalIdOf) else null
+
     /** Opens the sheet that was open when the app closed, as it was, if what it edits is still among [cards]. */
     fun reopen(cards: List<WeeklyGoalsCard>) {
         if (_uiState.value.sheet != null) return
-        val box = drafts.openBox(SCREEN) ?: return
+        val box = drafts.openBox(screen) ?: return
         val goalId = goalIdOf(box) ?: descriptionGoalOf(box)
         val text = mindsetTextOf(box)
         when {
@@ -150,7 +159,7 @@ class GoalEditorViewModel(private val drafts: DraftStore) : ViewModel() {
             else -> when (val card = cards.firstOrNull { it.isOf(goalId, text) }) {
                 is WeeklyGoalsCard.GoalCard -> openGoal(card)
                 is WeeklyGoalsCard.MindsetCard -> openMindset(card.mindset)
-                null -> drafts.setOpenBox(SCREEN, null)
+                null -> drafts.setOpenBox(screen, null)
             }
         }
     }
@@ -164,7 +173,7 @@ class GoalEditorViewModel(private val drafts: DraftStore) : ViewModel() {
 
     private fun open(sheet: GoalsSheet) {
         _uiState.update { it.copy(sheet = sheet.openedAs(++openings)) }
-        drafts.setOpenBox(SCREEN, sheet.box)
+        drafts.setOpenBox(screen, sheet.box)
         keep(sheet)
     }
 
@@ -205,7 +214,7 @@ class GoalEditorViewModel(private val drafts: DraftStore) : ViewModel() {
     private fun takeSheet(): GoalsSheet? {
         val sheet = _uiState.value.sheet ?: return null
         _uiState.update { it.copy(sheet = null) }
-        drafts.setOpenBox(SCREEN, null)
+        drafts.setOpenBox(screen, null)
         return sheet
     }
 
@@ -222,14 +231,14 @@ class GoalEditorViewModel(private val drafts: DraftStore) : ViewModel() {
         const val SCREEN = "goals"
 
         /** Factory so the screen can hand in the store from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(drafts: DraftStore): ViewModelProvider.Factory =
+        fun factory(drafts: DraftStore, screen: String = SCREEN): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(GoalEditorViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return GoalEditorViewModel(drafts) as T
+                    return GoalEditorViewModel(drafts, screen) as T
                 }
             }
     }

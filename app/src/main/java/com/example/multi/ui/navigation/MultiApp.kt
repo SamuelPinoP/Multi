@@ -60,6 +60,7 @@ import com.example.multi.NoteEditorDestination
 import com.example.multi.NotesDestination
 import com.example.multi.ProjectsDestination
 import com.example.multi.RecordDestination
+import com.example.multi.SearchDestination
 import com.example.multi.SettingsDestination
 import com.example.multi.TasksDestination
 import com.example.multi.ThemeChoice
@@ -72,6 +73,7 @@ import com.example.multi.ui.aibar.AiBarSheetHost
 import com.example.multi.ui.aibar.AiBarViewModel
 import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.aibar.space
+import com.example.multi.ui.search.startNewSearch
 import com.example.multi.ui.tasks.TaskSheetHost
 import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.ui.theme.MultiMotion
@@ -311,6 +313,7 @@ private class ShellActions(
 
 private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.home, shell) { _, navigator -> HomeDestination(navigator, shell.tasks, shell.snackbars) }
+    screen(ScreenTypes.search, shell) { _, navigator -> SearchDestination(navigator, shell.tasks, shell.snackbars, shell.say) }
 
     screen(ScreenTypes.notes, shell) { _, navigator -> NotesDestination(navigator) }
     screen(ScreenTypes.note, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
@@ -346,21 +349,24 @@ private fun NavGraphBuilder.screen(
     content: @Composable (Screen, Navigator) -> Unit,
 ) {
     composable(route = type.pattern, arguments = type.arguments) { entry ->
+        val context = LocalContext.current
+        val navigator = remember(shell, entry) {
+            Navigator(shell.controller, entry, shell.sections, shell.keep, show = { shell.show(it) })
+        }
         val chrome = remember(entry) {
             val isTopLevel = isTopLevel(entry, shell.controller)
             PageChrome(
                 isTopLevel = isTopLevel,
                 openMenu = shell.openMenu,
+                openSearch = {
+                    ServiceLocator.provideDraftStore(context).startNewSearch()
+                    navigator.open(Screen.Search)
+                },
                 scrollToTop = if (isTopLevel) shell.scrollToTop else emptyFlow(),
             )
         }
         CompositionLocalProvider(LocalPageChrome provides chrome) {
-            content(
-                remember(entry) { entry.screen() },
-                remember(shell, entry) {
-                    Navigator(shell.controller, entry, shell.sections, shell.keep, show = { shell.show(it) })
-                },
-            )
+            content(remember(entry) { entry.screen() }, navigator)
         }
     }
 }
@@ -377,8 +383,9 @@ private const val SLIDE_FRACTION = 10
 private fun ScreenChange.isPush(controller: NavHostController): Boolean =
     controller.previousBackStackEntry?.id == initialState.id
 
-/** Whether Back, or the Home tab, goes to Home. */
-private fun ScreenChange.isToHome(): Boolean = targetState.destination.route == ScreenTypes.home.pattern
+/** Whether Back, or the Home tab, goes to Home from another section: over Home itself, there's only Search. */
+private fun ScreenChange.isToHome(): Boolean =
+    targetState.destination.route == ScreenTypes.home.pattern && initialState.destination.route != ScreenTypes.search.pattern
 
 private fun appear(): EnterTransition = fadeIn(tween(MultiMotion.DurationFast))
 

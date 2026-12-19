@@ -22,6 +22,13 @@ interface EventsRepository {
     /** Emits every event, in the order they were added, and re-emits on every change. */
     fun observeEvents(): Flow<List<Event>>
 
+    /**
+     * Emits the events with every one of [words] in their title, their
+     * description or their address (#765), in no particular order, and re-emits
+     * on every change. There has to be a word to look for.
+     */
+    fun search(words: SearchWords): Flow<List<Event>>
+
     /** One-shot read, for background work such as rescheduling reminders after a reboot. */
     suspend fun getEvents(): List<Event>
 
@@ -92,6 +99,10 @@ class RoomEventsRepository(
 
     override fun observeEvents(): Flow<List<Event>> =
         eventDao.observeEvents().map { entities -> entities.map(EventEntity::toModel) }
+
+    override fun search(words: SearchWords): Flow<List<Event>> =
+        eventDao.search(words.query("*", "events", listOf("title", "description", "address")))
+            .map { entities -> entities.map(EventEntity::toModel) }
 
     override suspend fun getEvents(): List<Event> = withContext(ioDispatcher) {
         eventDao.getEvents().map(EventEntity::toModel)

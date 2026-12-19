@@ -9,13 +9,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.Event
-import com.example.multi.Note
 import com.example.multi.Task
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.di.ServiceLocator
-import com.example.multi.ui.events.attachedNotes
+import com.example.multi.ui.events.attachedNoteTitles
 import com.example.multi.ui.home.everyMinute
 import com.example.multi.util.EventDate
 import com.example.multi.util.toDayOrNull
@@ -115,7 +114,7 @@ class CalendarViewModel(
     ) { events: List<Event>, tasks: List<Task>, showsTasks -> CalendarDays(events, if (showsTasks) tasks else emptyList()) }
 
     private val noteTitles: Flow<Map<Long, String>> =
-        notes.observeNotes().map { all -> attachedNotes(all).mapValues { (_, note) -> titleOf(note) } }.catch { emit(emptyMap()) }
+        notes.observeNotes().map(::attachedNoteTitles).catch { emit(emptyMap()) }
 
     val uiState: StateFlow<CalendarUiState> =
         combine(place, days, noteTitles, errorMessage) { place, days, noteTitles, errorMessage ->
@@ -179,9 +178,6 @@ class CalendarViewModel(
     }
 
     private fun today(): LocalDate = LocalDate.now(clock)
-
-    /** [note]'s title, or its first words when it has none. */
-    private fun titleOf(note: Note): String = note.header.ifBlank { note.content.trim().lineSequence().first() }
 
     private fun viewOf(saved: String): CalendarView = CalendarView.entries.firstOrNull { it.name == saved } ?: CalendarView.AGENDA
 

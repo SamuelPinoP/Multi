@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,10 +52,11 @@ import com.example.multi.ui.theme.MultiTheme
  * A screen with the app's top bar, [actions] and, with [overflowItems], a ⋯ menu.
  *
  * The first screen of a section, such as the Notes tab's list, has ☰, which
- * opens the menu, and Multi's mark in its top bar, with [title] under it,
- * unless [showsTitle] is false. A screen opened from another one has Back
+ * opens the menu, Multi's mark and Search in its top bar, with [title] under
+ * it, unless [showsTitle] is false. A screen opened from another one has Back
  * and [title] instead ([LocalPageChrome]), or only Back when [titleInBar] is
- * false, as the note editor, whose note's title is its heading.
+ * false, as the note editor, whose note's title is its heading. Search has
+ * its [field] there, in place of the title.
  *
  * The page ends above the AI bar ([LocalAiBarSpace]), so the bar never
  * covers its last row, a field or a button at its bottom.
@@ -67,6 +69,7 @@ fun SegmentPage(
     overflowItems: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
     showsTitle: Boolean = true,
     titleInBar: Boolean = true,
+    field: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val chrome = LocalPageChrome.current
@@ -77,8 +80,10 @@ fun SegmentPage(
         openMenu = chrome.openMenu,
         showsTitle = showsTitle,
         titleInBar = titleInBar,
+        field = field,
         actions = {
             actions()
+            if (chrome.isTopLevel) SearchAction(chrome.openSearch)
             if (overflowItems != null) OverflowAction(overflowItems)
         },
         content = content,
@@ -94,6 +99,7 @@ private fun SegmentScreen(
     openMenu: () -> Unit,
     showsTitle: Boolean,
     titleInBar: Boolean,
+    field: (@Composable () -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -119,6 +125,16 @@ private fun SegmentScreen(
                     },
                     actions = actions,
                 )
+            } else if (field != null) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = colors.canvas,
+                        scrolledContainerColor = colors.canvas,
+                        navigationIconContentColor = colors.ink,
+                    ),
+                    title = field,
+                    navigationIcon = { BackAction(onBack) },
+                )
             } else {
                 CenterAlignedTopAppBar(
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -136,11 +152,7 @@ private fun SegmentScreen(
                             )
                         }
                     },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
+                    navigationIcon = { BackAction(onBack) },
                     actions = actions,
                 )
             }
@@ -197,6 +209,20 @@ private fun MultiMark() {
             Text("M", color = colors.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
         Text("Multi", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight(650))
+    }
+}
+
+@Composable
+private fun BackAction(onBack: () -> Unit) {
+    IconButton(onClick = onBack) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+    }
+}
+
+@Composable
+private fun SearchAction(onOpen: () -> Unit) {
+    IconButton(onClick = onOpen) {
+        Icon(Icons.Default.Search, contentDescription = "Search")
     }
 }
 

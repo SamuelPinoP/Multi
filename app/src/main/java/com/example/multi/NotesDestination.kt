@@ -1,5 +1,6 @@
 package com.example.multi
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -97,6 +98,7 @@ import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.notes.NoteItem
 import com.example.multi.ui.notes.NotesViewModel
 import com.example.multi.ui.notes.editedLabel
+import com.example.multi.ui.notes.fileUri
 import com.example.multi.ui.notes.notesCount
 import com.example.multi.ui.notes.wordsLabel
 import com.example.multi.ui.theme.MultiMotion
@@ -106,6 +108,14 @@ import com.example.multi.util.shareNotesAsDocx
 import com.example.multi.util.shareNotesAsPdf
 import com.example.multi.util.shareNotesAsTxt
 import com.example.multi.util.showModernToast
+
+/** Opens note [id], or the file that it is, [fileUri], in the app that the phone opens such a file with. */
+internal fun Navigator.openNote(id: Long, fileUri: String?, context: Context) {
+    if (fileUri == null) return open(Screen.Note(id))
+    val file = fileUri.toUri()
+    context.contentResolver.takePersistableUriPermission(file, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent(Intent.ACTION_VIEW, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+}
 
 /** Room at the bottom of the list for the selection bar, which floats over it. */
 private val SELECTION_BAR_SPACE = 88.dp
@@ -182,22 +192,6 @@ fun NotesDestination(navigator: Navigator) {
         }
     }
 
-    fun open(item: NoteItem) {
-        val attachment = item.note.attachmentUri
-        if (item.isFile && attachment != null) {
-            val fileUri = attachment.toUri()
-            context.contentResolver.takePersistableUriPermission(fileUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW).apply {
-                    data = fileUri
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                },
-            )
-        } else {
-            navigator.open(Screen.Note(item.id))
-        }
-    }
-
     BackHandler(enabled = selectionMode) { exitSelection() }
 
     val showsTitle = LocalPageChrome.current.isTopLevel
@@ -244,7 +238,7 @@ fun NotesDestination(navigator: Navigator) {
                         now = now,
                         selectionMode = selectionMode,
                         selected = item.id in selectedIds,
-                        onClick = { if (selectionMode) toggle(item.id) else open(item) },
+                        onClick = { if (selectionMode) toggle(item.id) else navigator.openNote(item.id, item.note.fileUri, context) },
                         onLongClick = {
                             if (!selectionMode) selectionMode = true
                             toggle(item.id)

@@ -2,7 +2,9 @@ package com.example.multi.testutil
 
 import com.example.multi.Note
 import com.example.multi.TrashedNote
+import com.example.multi.data.FoundNotes
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.SearchWords
 import com.example.multi.data.conflictCopy
 import com.example.multi.data.rebased
 import kotlinx.coroutines.delay
@@ -56,7 +58,7 @@ class FakeNotesRepository(
     var purgeCallCount = 0
         private set
 
-    /** When true, [observeNotes], [observeCount] and [observeTrash] fail, to exercise the error messages. */
+    /** When true, [observeNotes], [observeCount], [search] and [observeTrash] fail, to exercise the error messages. */
     var failObserve = false
 
     /** When true, every write fails, to exercise the error messages. */
@@ -73,6 +75,14 @@ class FakeNotesRepository(
     override fun observeCount(): Flow<Int> {
         if (failObserve) return flow { throw IllegalStateException("boom") }
         return notes.map { it.size }
+    }
+
+    override fun search(words: SearchWords, limit: Int): Flow<FoundNotes> = observeNotes().map { notes ->
+        // Takes (virtual) time like a real database read, so code that doesn't wait for it fails tests.
+        delay(1)
+        val found = notes.filter { words.areIn(it.header, it.content) }
+            .sortedWith(compareByDescending<Note> { words.areIn(it.header) }.thenByDescending { it.updatedAt }.thenByDescending { it.id })
+        FoundNotes(found.take(limit), found.size)
     }
 
     override suspend fun getNotes(): List<Note> = notes.value
