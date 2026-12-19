@@ -3,7 +3,7 @@ package com.example.multi.ui.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -256,9 +256,11 @@ private fun Results(state: SearchUiState, onOpen: (SearchResult) -> Unit, onShow
         }
     }
     val focusManager = LocalFocusManager.current
-    val dragged by listState.interactionSource.collectIsDraggedAsState()
-    // The keyboard makes room for the results once the person looks through them.
-    LaunchedEffect(dragged) { if (dragged) focusManager.clearFocus() }
+    // The keyboard makes room for the results once the person looks through them. Each drag's start is listened to: a
+    // state of whether the list is dragged misses a flick that begins and ends between two frames, as on a slow phone.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) focusManager.clearFocus() }
+    }
 
     LazyColumn(
         state = listState,

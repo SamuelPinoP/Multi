@@ -27,6 +27,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -46,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -190,6 +193,14 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     }
     LaunchedEffect(controller) {
         controller.currentBackStackEntryFlow.collect { shellActions.keep(it.screen()) }
+    }
+    // A page gives up its focus, and its keyboard, as soon as another one comes in front. Compose doesn't say so when a
+    // page that's gone still had the focus, and the tabs would step aside for the next sheet's keyboard.
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(controller) {
+        val inFrontChanged = NavController.OnDestinationChangedListener { _, _, _ -> focusManager.clearFocus() }
+        controller.addOnDestinationChangedListener(inFrontChanged)
+        onDispose { controller.removeOnDestinationChangedListener(inFrontChanged) }
     }
     val current = sections.current
     // Whether a field of the page in front has the focus: then the keyboard, if it's up, is the page's own.

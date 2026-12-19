@@ -1,21 +1,29 @@
 package com.example.multi
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.multi.data.SearchWords
+import com.example.multi.ui.search.SearchField
 import com.example.multi.ui.search.SearchGroup
 import com.example.multi.ui.search.SearchKind
 import com.example.multi.ui.search.SearchScreen
@@ -69,6 +77,31 @@ class SearchScreenTest {
         composeRule.onNode(isHeading()).assertIsDisplayed()
         composeRule.onNode(row(1)).assertIsDisplayed()
         composeRule.onNode(row(25)).assertIsNotDisplayed()
+    }
+
+    /** However quick it is: on a slow phone, a whole flick can come between two frames. */
+    @Test
+    fun aFlickThroughTheResults_putsTheKeyboardAway() {
+        state = found("milk", 40)
+        val focus = FocusRequester()
+        composeRule.setContent {
+            MultiTheme {
+                Column {
+                    SearchField("milk", onType = {}, focus = focus)
+                    SearchScreen(state, onOpen = {}, onShowAll = {})
+                }
+            }
+        }
+        composeRule.runOnIdle { focus.requestFocus() }
+        composeRule.onNode(hasSetTextAction()).assertIsFocused()
+
+        composeRule.onNode(hasScrollToIndexAction()).performTouchInput {
+            down(center)
+            repeat(3) { moveBy(Offset(0f, -100f), delayMillis = 1) }
+            up()
+        }
+
+        composeRule.onNode(hasSetTextAction()).assertIsNotFocused()
     }
 
     /** TalkBack says the line when it changes: not for each letter typed, and not a count that is already over. */

@@ -181,11 +181,14 @@ private fun SegmentScreen(
                         .semantics { heading() },
                 )
             }
+            // While the keyboard closes, the bar is already back behind it, and needs only the room that the keyboard
+            // doesn't take. With more, the page's last rows would go blank until the keyboard has gone.
+            val keyboard = innerPadding.calculateBottomPadding()
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(bottom = LocalAiBarSpace.current),
+                    .padding(bottom = (LocalAiBarSpace.current - keyboard).coerceAtLeast(0.dp)),
             ) { content() }
         }
     }

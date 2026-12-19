@@ -31,7 +31,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -50,6 +49,7 @@ import com.example.multi.data.NotesRepository
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.RoomWeeklyGoalsRepository
+import com.example.multi.data.SharedDraftStore
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.navigation.Screen
@@ -129,6 +129,8 @@ class NavigationTest {
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
         ServiceLocator.setTasksRepository(RoomTasksRepository(database))
+        context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
+        ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))
     }
 
     @After
@@ -143,6 +145,7 @@ class NavigationTest {
         ServiceLocator.setEventsRepository(null)
         ServiceLocator.setWeeklyGoalsRepository(null)
         ServiceLocator.setTasksRepository(null)
+        ServiceLocator.setDraftStore(null)
         ThemePreferences.setChoice(context, themeBefore)
         database.close()
     }
@@ -201,22 +204,22 @@ class NavigationTest {
     private fun tapTab(name: String) {
         closeKeyboard()
         waitFor(tab(name))
-        composeRule.onNode(tab(name)).performClick()
+        composeRule.onNode(tab(name)).tap()
     }
 
     /** Opens the menu with ☰, and one of its sections. */
     private fun openFromMenu(section: String) {
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Open the menu").performClick()
+        composeRule.onNodeWithContentDescription("Open the menu").tap()
         val item = hasText(section) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and !tab(section)
         waitFor(item)
-        composeRule.onNode(item).performClick()
+        composeRule.onNode(item).tap()
     }
 
     /** Taps a card on Home, or a button of the screen in front, that has [text]. */
     private fun tap(text: String) {
         composeRule.waitForIdle()
-        composeRule.onNode(hasText(text) and hasClickAction() and !tab(text)).performClick()
+        composeRule.onNode(hasText(text) and hasClickAction() and !tab(text)).tap()
     }
 
     /** Checks that the tab [name] is lit, and no other; none, for a section from the menu. */
@@ -230,13 +233,13 @@ class NavigationTest {
     private fun tapPlus() {
         closeKeyboard()
         waitFor(hasContentDescription("New task"))
-        composeRule.onNodeWithContentDescription("New task").performClick()
+        composeRule.onNodeWithContentDescription("New task").tap()
         waitFor(hasText("Create task"))
     }
 
     /** Closes the task sheet with ×, which keeps what was typed in it. */
     private fun closeTaskSheet() {
-        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.onNodeWithContentDescription("Close").tap()
         composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasText("Create task")).fetchSemanticsNodes().isEmpty() }
     }
 
@@ -397,7 +400,7 @@ class NavigationTest {
     private fun writeNewNote(text: String): Long {
         openClosedAppOn(Screen.Notes)
         waitFor(hasText("New note"))
-        composeRule.onNodeWithText("New note").performClick()
+        composeRule.onNodeWithText("New note").tap()
         waitFor(hasText("Start writing…"))
         type(text)
         assertSaved(text)
@@ -443,8 +446,8 @@ class NavigationTest {
 
         composeRule.openLink(Screen.Note(note))
         waitFor(hasText("Gamma")) // Delete does nothing before the editor has read the note.
-        composeRule.onNodeWithContentDescription("More options").performClick()
-        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.onNodeWithContentDescription("More options").tap()
+        composeRule.onNodeWithText("Delete").tap()
 
         waitFor(hasText("No notes yet"))
     }
@@ -535,7 +538,7 @@ class NavigationTest {
         openApp()
         tapTab("Notes")
         waitFor(listed)
-        composeRule.onNode(listed).performClick()
+        composeRule.onNode(listed).tap()
         waitFor(editor)
         tapTab("Calendar")
         waitFor(calendar)
@@ -600,16 +603,16 @@ class NavigationTest {
     @Test
     fun theMenusSwitch_changesTheTheme_andSettingsHasIt() {
         openApp()
-        composeRule.onNodeWithContentDescription("Open the menu").performClick()
+        composeRule.onNodeWithContentDescription("Open the menu").tap()
         waitFor(hasContentDescription("Dark theme") or hasContentDescription("Light theme"))
         val toDark = composeRule.onAllNodes(hasContentDescription("Dark theme")).fetchSemanticsNodes().isNotEmpty()
-        composeRule.onNode(hasContentDescription(if (toDark) "Dark theme" else "Light theme")).performClick()
+        composeRule.onNode(hasContentDescription(if (toDark) "Dark theme" else "Light theme")).tap()
         waitFor(hasContentDescription(if (toDark) "Light theme" else "Dark theme"))
-        composeRule.onNode(hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
+        composeRule.onNode(hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).tap()
         waitFor(settings)
         composeRule.onNode(hasText(if (toDark) "Dark" else "Light") and hasClickAction()).assertIsSelected()
 
-        composeRule.onNode(hasText("System") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("System") and hasClickAction()).tap()
         composeRule.onNode(hasText("System") and hasClickAction()).assertIsSelected()
         assertEquals(ThemeChoice.SYSTEM, ThemePreferences.choice(context))
     }
@@ -665,11 +668,29 @@ class NavigationTest {
         composeRule.onNode(tab("Notes")).assertIsSelected()
 
         closeTaskSheet()
-        composeRule.onNodeWithText("New note").performClick()
+        composeRule.onNodeWithText("New note").tap()
         waitFor(hasText("Start writing…"))
         type("Gamma")
         assumeTrue("No keyboard came up on this phone", keyboardComesUp())
         composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(tab("Notes")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** A note that closes takes its focus with it. If not, the tabs step aside for the next sheet's keyboard too (#765). */
+    @Test
+    fun theTabs_stayUnderTheTaskSheets_afterBackFromANoteThatWasTypedIn() {
+        openApp()
+        tapTab("Notes")
+        waitFor(noNotes)
+        composeRule.onNodeWithText("New note").tap()
+        waitFor(hasText("Start writing…"))
+        assumeTrue("No keyboard came up on this phone", keyboardComesUp())
+        pressBack()
+        waitFor(noNotes)
+
+        tapPlus()
+        composeRule.onNode(hasText("Task title") and hasSetTextAction()).performTextInput("Call the bank")
+        assumeTrue("No keyboard came up on this phone", keyboardComesUp())
+        composeRule.onNode(tab("Notes")).assertIsSelected()
     }
 
     /**
@@ -685,7 +706,7 @@ class NavigationTest {
         })
         openApp()
         tapTab("Notes")
-        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithContentDescription("More options").tap()
         waitFor(hasText("Trash"))
 
         notesCome.complete(Unit)
@@ -733,9 +754,9 @@ class NavigationTest {
     fun aNewNoteThatWasTyped_isTheSameNote_afterAndroidBringsTheEditorBack() {
         val scenario = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Notes))
         waitFor(hasText("New note"))
-        composeRule.onNodeWithText("New note").performClick()
+        composeRule.onNodeWithText("New note").tap()
         waitFor(hasText("Start writing…"))
-        composeRule.onNodeWithText("Title").performClick()
+        composeRule.onNodeWithText("Title").tap()
         composeRule.onAllNodes(hasSetTextAction())[0].performTextInput("Groceries")
         composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNotes() }.singleOrNull()?.header == "Groceries" }
         composeRule.waitForTheKeyboard()
@@ -867,7 +888,7 @@ class NavigationTest {
         pressBack()
         composeRule.openLink(Screen.Notes)
         waitFor(notesList)
-        composeRule.onNodeWithContentDescription("New note").performClick()
+        composeRule.onNodeWithContentDescription("New note").tap()
         waitFor(hasText("Start writing…"))
         closeApp()
 
@@ -916,5 +937,9 @@ class NavigationTest {
         app.recreate()
         waitFor(home)
         composeRule.onNode(home).assertIsDisplayed()
+    }
+
+    private companion object {
+        const val DRAFTS_FILE = "navigation-test"
     }
 }
