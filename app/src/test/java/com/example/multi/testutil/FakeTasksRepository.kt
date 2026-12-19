@@ -11,6 +11,7 @@ import com.example.multi.TrashedTask
 import com.example.multi.cleanLabelName
 import com.example.multi.cleanProjectName
 import com.example.multi.data.NameRejectedException
+import com.example.multi.data.SearchWords
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.rebased
 import com.example.multi.labelNameKey
@@ -53,7 +54,7 @@ class FakeTasksRepository(
     var purgeCallCount = 0
         private set
 
-    /** When true, [observeTasks] and [observeTrash] fail, to exercise the error messages. */
+    /** When true, [observeTasks], [search] and [observeTrash] fail, to exercise the error messages. */
     var failObserve = false
 
     /** When true, every write fails, to exercise the error messages. */
@@ -62,6 +63,12 @@ class FakeTasksRepository(
     override fun observeTasks(): Flow<List<Task>> {
         if (failObserve) return flow { throw IllegalStateException("boom") }
         return tasks.asStateFlow()
+    }
+
+    override fun search(words: SearchWords): Flow<List<Task>> = observeTasks().map { tasks ->
+        // Takes (virtual) time like a real database read, so code that doesn't wait for it fails tests.
+        delay(1)
+        tasks.filter { words.areIn(it.title, it.description) }
     }
 
     override suspend fun getTask(id: Long): Task? {

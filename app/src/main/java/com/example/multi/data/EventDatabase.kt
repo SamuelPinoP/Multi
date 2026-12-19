@@ -12,12 +12,14 @@ import androidx.room.PrimaryKey
 import androidx.room.Dao
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Insert
 import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteQuery
 import com.example.multi.DailyCompletionDao
 import com.example.multi.DailyCompletionEntity
 import com.example.multi.Event
@@ -89,7 +91,7 @@ import java.util.UUID
 internal fun newUuid(): String = UUID.randomUUID().toString()
 
 /** The rows in use: neither in the trash nor deleted for good. */
-private const val NOT_DELETED = "deletedAt IS NULL"
+internal const val NOT_DELETED = "deletedAt IS NULL"
 
 /** The rows in the trash: deleted, but not for good yet. */
 private const val IN_TRASH = "deletedAt IS NOT NULL AND purged = 0"
@@ -264,6 +266,10 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE $NOT_DELETED")
     fun observeEvents(): Flow<List<EventEntity>>
 
+    /** The events a [query] of [SearchWords.query] finds (#765). */
+    @RawQuery(observedEntities = [EventEntity::class])
+    fun search(query: SupportSQLiteQuery): Flow<List<EventEntity>>
+
     /** The event with this [id], or null if there is none or it is deleted. */
     @Query("SELECT * FROM events WHERE id = :id AND $NOT_DELETED")
     suspend fun getEvent(id: Long): EventEntity?
@@ -345,6 +351,14 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE $NOT_DELETED ORDER BY lastOpened DESC")
     fun observeNotes(): Flow<List<NoteEntity>>
 
+    /** The IDs of the notes a [query] of [SearchWords.query] finds, in its order (#765). */
+    @RawQuery(observedEntities = [NoteEntity::class])
+    fun search(query: SupportSQLiteQuery): Flow<List<Long>>
+
+    /** Those of the notes [ids] that are in use, in no particular order. */
+    @Query("SELECT * FROM notes WHERE id IN (:ids) AND $NOT_DELETED")
+    suspend fun getNotes(ids: List<Long>): List<NoteEntity>
+
     @Query("SELECT COUNT(*) FROM notes WHERE $NOT_DELETED")
     fun observeCount(): Flow<Int>
 
@@ -408,6 +422,11 @@ interface TaskDao {
     @Transaction
     @Query("SELECT * FROM tasks WHERE $NOT_DELETED")
     fun observeTasks(): Flow<List<TaskWithLabels>>
+
+    /** The tasks a [query] of [SearchWords.query] finds, with their labels (#765). */
+    @Transaction
+    @RawQuery(observedEntities = [TaskEntity::class, TaskLabelEntity::class])
+    fun search(query: SupportSQLiteQuery): Flow<List<TaskWithLabels>>
 
     /** The task with this [id], or null if there is none or it is deleted. */
     @Query("SELECT * FROM tasks WHERE id = :id AND $NOT_DELETED")

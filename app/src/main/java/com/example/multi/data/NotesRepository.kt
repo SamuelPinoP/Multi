@@ -26,6 +26,14 @@ interface NotesRepository {
     /** Emits how many notes there are and re-emits on every change. */
     fun observeCount(): Flow<Int>
 
+    /**
+     * Emits the notes with every one of [words] in their title or their text
+     * (#765), and re-emits on every change: the first [limit] of them, and how
+     * many there are. Those with all the words in their title come first, and
+     * then the most recently edited. There has to be a word to look for.
+     */
+    fun search(words: SearchWords, limit: Int): Flow<FoundNotes>
+
     /** One-shot read, primarily for widgets and background work. */
     suspend fun getNotes(): List<Note>
 
@@ -91,6 +99,12 @@ interface NotesRepository {
     }
 }
 
+/** The first [notes] of the [count] that a search found. */
+data class FoundNotes(val notes: List<Note>, val count: Int)
+
+/** How many notes to ask for at once: SQLite takes 999 values in a query on Android 11 and earlier. */
+private const val NOTES_PER_READ = 500
+
 /**
  * Room-backed [NotesRepository].
  *
@@ -123,6 +137,14 @@ class RoomNotesRepository(
         noteDao.observeNotes().map { entities -> entities.map(NoteEntity::toModel) }
 
     override fun observeCount(): Flow<Int> = noteDao.observeCount()
+
+    override fun search(words: SearchWords, limit: Int): Flow<FoundNotes> =
+        noteDao.search(words.query("id", "notes", listOf("header", "content"), order = "updatedAt DESC, id DESC")).map { ids ->
+            // A common word can be in thousands of notes, so only those asked for are read.
+            val first = ids.take(limit)
+            val notes = first.chunked(NOTES_PER_READ).flatMap { noteDao.getNotes(it) }.associateBy { it.id }
+            FoundNotes(first.mapNotNull { notes[it]?.toModel() }, count = ids.size)
+        }
 
     override suspend fun getNotes(): List<Note> = withContext(ioDispatcher) {
         noteDao.getNotes().map(NoteEntity::toModel)
