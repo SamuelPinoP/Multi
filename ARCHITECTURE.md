@@ -76,10 +76,12 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   one, and there scrolls its list to the top (`ScrollsToTopOnReselect`). Back
   on a section's first screen goes Home, and Back on Home leaves the app.
   Home keeps no screens of its own: what it opens goes in the section it
-  belongs to (`Screen.section()`). The section in front is kept apart from
-  the back stack, which the library doesn't let the app read. The Calendar
-  tab is one page (#761): a link to a day, or a new event to fill in, takes
-  its place instead of opening over it.
+  belongs to (`Screen.section()`). [Search](#search) is the exception: it
+  opens over the screen in front, Home too, in the same section, and over
+  Home it closes when another section opens. The section in front is kept
+  apart from the back stack, which the library doesn't let the app read. The
+  Calendar tab is one page (#761): a link to a day, or a new event to fill
+  in, takes its place instead of opening over it.
 * **The shell** (`MultiApp`) holds what the sections share: the tab bar, the
   menu, the snackbars, the theme and where the AI bar rests
   (`ShellViewModel`), the task sheet that the + opens over any screen
@@ -792,8 +794,9 @@ swiped away and a restart of the phone. `DraftStore` (`SharedDraftStore` in
 the app, `FakeDraftStore` in tests) keeps each box's fields under the box's
 name: `event:new`, `event:<id>`, `goal:new`, `goal:<id>`, `mindset:new` and
 `mindset:edit:<text>`, as mindsets have no lasting ID, `ai-bar` for the
-[AI bar](#ai-bar), and `quick-add` for Home's quick add line
-([Home screen](#home-screen)). It also keeps which box each screen had open, by the
+[AI bar](#ai-bar), `quick-add` for Home's quick add line
+([Home screen](#home-screen)), and `search` for the words in
+[Search](#search). It also keeps which box each screen had open, by the
 screen's route. Each change is written at once, with SharedPreferences'
 `apply()`. A draft or an open box untouched for 7 days is dropped, as on AI
 Multi: the old ones all together the first time the store is read.
@@ -844,6 +847,42 @@ A new person, with no task and no goal, is welcomed instead of the cards. A
 slice that can't be read shows its empty value. The next event and the one
 after it wait on events' start times (#769). `LastNoteWidget` opens the last
 opened note through `NotesRepository`.
+
+### Search
+
+`SearchDestination` is Search (#765), which the top bar's button opens over the
+screen in front. `SearchViewModel` asks each repository for the items that have
+the words typed, `ui/search/SearchResults.kt` puts them in order as plain code,
+and `SearchScreen` draws them. All of it runs on the phone: no network, and
+nothing on AI Multi's server.
+
+* **What is found:** an item with every word in its title or its text, in any
+  order, whatever their case, and inside longer words too (`SearchWords`).
+  Events are found by their address as well, and goals by why they matter. What
+  is in the trash is never found.
+* **The queries:** `SearchWords.query()` writes one for each table, for Room's
+  `@RawQuery`. They are plain `LIKE`s, which read every row: an index can't
+  find a part of a word, and a full-text one would need a migration, while
+  5,000 notes take a few hundredths of a second (`RoomSearchTest` has a limit).
+  SQLite's `LIKE` only knows the case of A to Z, so a word with other letters,
+  such as "café", also gets a `GLOB` with both cases of those. The notes come as
+  IDs, in order, and only the ones that are listed are read. There are few
+  goals, and why they matter is in preferences, so `goalGroup()` filters them.
+* **While typing:** the queries wait for 120 ms without a new letter, and the
+  results before stay until the new ones of every kind are here. They are
+  flows, so what sync or a sheet changes shows at once. When a kind can't be
+  read, the page says which, and the others still show. Each kind lists five
+  until "Show all", which lasts until other words are typed.
+* **Opening a result:** a task opens in the shell's sheet, and an event or a
+  goal in the Calendar's and Weekly Goals' own sheets, over the results. Those
+  two keep which sheet was left open under `search-event` and `search-goal`.
+  A note opens as its page, and Back returns to the same words and place.
+* **Keeping the words:** `SavedStateHandle` has them for when Android ends the
+  process, and the [drafts](#drafts) for when the app reopens on Search. The
+  button starts over with `startNewSearch()`.
+* **TalkBack** says how many results there are once the typing stops.
+  [DESIGN.md](DESIGN.md#accessibility) has the words, and why that text and the
+  list are made as they are.
 
 ### IDs that sync: `uuid` and `updatedAt`
 
@@ -935,6 +974,9 @@ screens, receivers and the widget all go through a repository.
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the Goals view starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, as far as the calendar goes; the goals done on a day, with how far each is that week; error messages |
 | `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a spoken task opening its sheet filled in and saved only on Create task, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected, and an open sheet that keeps what sync changed |
 | `ProjectsViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the projects by status with their open tasks, creating a project in the next palette color, a name needed to save, renaming, recoloring, completing and archiving, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, error messages |
+| `SearchWordsTest`, `SearchResultsTest` | pure JVM | the words typed and where a text has them, whatever their case; each kind's order, its first few and how many there are; the part of a long text that shows; what each result says on the page and to TalkBack |
+| `RoomSearchTest` | Robolectric + in-memory Room | tasks, events and notes found by words in their title or text, in any order and case, accented letters too, and by `%` and `_` as plain characters; nothing in the trash; title matches first; results that follow every change; and a word deep in 5,000 notes in under 2 seconds |
+| `SearchViewModelTest` | pure JVM + `kotlinx-coroutines-test` | every kind found while typing, one search for letters typed fast, the results before staying until the new ones are here, "Show all" until other words, a kind that can't be read, the day changing, the words back after Android ends the app or it opens again and a new search empty, and goals saved and deleted from their sheet |
 | `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, what TalkBack reads for a row with its project and labels, what the filters match and say, the label groups and the projects by status, and the tasks each of Home's numbers counts, the week from Sunday in the phone's time zone |
 | `LabelsAndProjectsTest` | pure JVM | AI Multi's rules for label and project names, which names are the same label, and which palette color comes next |
 | `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the list of what is in it, deleting one forever or all of them, and the 30-day purge, into tombstones that nothing shows or brings back, and an edit put on top of what sync saved meanwhile |
@@ -982,6 +1024,8 @@ screens, receivers and the widget all go through a repository.
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
 | `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; what is typed on the quick add line there again after the app is closed |
+| `SearchTest` | instrumented, on an Android 15 emulator in CI | Search from the top bar: the words found in every kind and nothing in the trash, with how many results TalkBack says; a note opened, and Back to the same results; a task, an event and a goal changed over them; the app opening again on the search with its sheet, and the next search empty; and typing with 5,000 notes |
+| `SearchScreenTest` | instrumented, on an Android 15 emulator in CI | the results starting from the top for other words and staying where they are for the same ones, and TalkBack told how many there are once, when the typing stops |
 | `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its sheet open; Discard, with Undo, and Save leaving the next sheet empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
 | `CalendarTest` | instrumented, on an Android 15 emulator in CI | the Calendar tab's three views turning with swipes and arrows, two quick taps turning two months, what TalkBack reads for a day, an event and a task, tasks on their day until Settings hides them, the event sheet from a new repeating event with a reminder to the trash and Undo, an event's note, and a reminder's link to its day. The calendar library draws on Compose 1.7 (#819) |
 | `WeeklyGoalsTest` | instrumented, on an Android 15 emulator in CI | a new goal from its sheet to the page, where today is checked off or marked missed; its name changed, and deleting it asking first; the last goal done celebrating the week once and leading to Past weeks; a week that ended in Past weeks, where it can be deleted, while its goal starts over; a mindset added, hidden, changed and deleted; and the goals calendar opening from ⋯ |

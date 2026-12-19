@@ -6,6 +6,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Search** (#765). The search button in the top bar finds tasks, events,
+  notes and goals by the words in their titles and text, whatever their case,
+  while you type. Each kind shows its first five and can list them all, with the
+  words marked, and what is in the Trash never shows. A tap opens the item, and
+  Back returns to the same results. It all happens on the phone, so it works
+  with no connection, and it stays quick with 5,000 notes. TalkBack says how
+  many results there are once you stop typing.
 * **One Trash for notes, events and tasks** (#764). The menu's Trash lists
   everything deleted in the last 30 days, the last one first, with the days it
   has left, and Restore puts it back. Deleted tasks are there for the first
