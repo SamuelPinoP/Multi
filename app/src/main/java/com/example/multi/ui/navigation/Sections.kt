@@ -36,7 +36,7 @@ enum class Section(val root: Screen, val label: String, val isTab: Boolean = fal
  * section kept for it. Inside a section, a screen opens over the one in front.
  */
 fun Screen.section(): Section = when (this) {
-    Screen.Home -> Section.HOME
+    Screen.Home, Screen.Search -> Section.HOME
     is Screen.Tasks -> Section.TASKS
     Screen.Projects -> Section.PROJECTS
     Screen.Notes, is Screen.Note, is Screen.NewNote, Screen.AudioNote -> Section.NOTES
@@ -59,17 +59,19 @@ private fun isHome(entry: NavBackStackEntry?): Boolean = entry?.destination?.rou
 
 /**
  * Whether [entry], the screen in front of [controller], is the first screen of
- * its section, or Home: those show the menu's ☰ instead of ←.
+ * its section, or Home: those show the menu's ☰ instead of ←. Over Home, only
+ * Search isn't the first one of another section.
  */
-internal fun isTopLevel(entry: NavBackStackEntry, controller: NavController): Boolean =
-    isHome(entry) || (controller.currentBackStackEntry?.id == entry.id && isHome(controller.previousBackStackEntry))
+internal fun isTopLevel(entry: NavBackStackEntry, controller: NavController): Boolean = isHome(entry) ||
+    (controller.currentBackStackEntry?.id == entry.id && isHome(controller.previousBackStackEntry) && entry.screen() != Screen.Search)
 
 /**
  * Moves between the [Section]s, in [controller]'s one back stack (#758). It
- * always starts with Home, followed by the screens of the section in front,
- * if that isn't Home. The screens of the other sections wait apart: the
- * navigation library saves them, with their state and ViewModels, and brings
- * them back when their section opens again, scrolled where they were.
+ * always starts with Home, followed by the screens of the section in front:
+ * while that is Home, only Search and what opens from it (#765). The screens
+ * of the other sections wait apart: the navigation library saves them, with
+ * their state and ViewModels, and brings them back when their section opens
+ * again, scrolled where they were.
  *
  * Back pops the screens of the section in front, then goes to Home, then
  * leaves the app.
@@ -125,7 +127,7 @@ class Sections(
 
     /**
      * Opens [screen] in [section] over Home, as the app does when it starts.
-     * Home has no screens over it, so a screen kept as Home's opens in its own section.
+     * A screen kept as Home's, such as a note opened from Search, opens in its own section.
      */
     fun start(screen: Screen, section: Section) {
         val shown = if (section == Section.HOME && screen != Section.HOME.root) screen.section() else section
@@ -162,7 +164,7 @@ class Sections(
      */
     private fun popToFirst(): Boolean {
         var popped = false
-        while (!isHome(controller.currentBackStackEntry) && !isHome(controller.previousBackStackEntry)) {
+        while (controller.currentBackStackEntry?.let { isTopLevel(it, controller) } == false) {
             if (!controller.popBackStack()) break
             popped = true
         }

@@ -123,6 +123,14 @@ class WeeklyGoalsViewModel(
                 initialValue = uiState(goals = emptyList(), local.value, isLoading = true),
             )
 
+    /**
+     * The page is in front again. Search (#765) can have changed why a goal
+     * matters meanwhile, so that's read again from where it's saved.
+     */
+    fun shown() {
+        local.update { it.copy(descriptions = emptyMap(), descriptionsExpanded = emptyMap(), timesShown = it.timesShown + 1) }
+    }
+
     /** Marks today done, from the check on the goal's card. */
     fun checkToday(goalId: Long) = changeGoal(goalId) { goal, goals, today ->
         val day = dayIndex(today)
@@ -383,10 +391,12 @@ class WeeklyGoalsViewModel(
     /** What the screen changes outside Room. */
     private data class LocalState(
         val mindsets: List<Mindset>,
-        /** Descriptions saved since the screen opened, by goal ID. The rest are read from preferences. */
+        /** Descriptions saved since the screen was last [shown], by goal ID. The rest are read from preferences. */
         val descriptions: Map<Long, String> = emptyMap(),
-        /** Descriptions opened or closed since the screen opened, by goal ID. */
+        /** Descriptions opened or closed since then, by goal ID. */
         val descriptionsExpanded: Map<Long, Boolean> = emptyMap(),
+        /** Goes up each time the screen is [shown], so the cards are made again. */
+        val timesShown: Int = 0,
         /** The order last set on this screen. Cards not in it go after it (see [cardOrder]). */
         val order: List<String>,
         val weekCelebrated: Boolean,

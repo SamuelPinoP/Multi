@@ -76,6 +76,28 @@ class EventEditorViewModelTest {
         Dispatchers.resetMain()
     }
 
+    /** An event's sheet can open over Search too (#765): the one left open comes back there, and not over the Calendar. */
+    @Test
+    fun theSheetLeftOpenOverSearch_isSearchsOwn() = runTest(dispatcher) {
+        fun overSearch() = EventEditorViewModel(events, notes, reminders, drafts, clock, screen = "search-event")
+        overSearch().openEvent(party)
+
+        viewModel.reopen()
+        advanceUntilIdle()
+        assertNull(sheet)
+
+        viewModel = overSearch()
+        viewModel.reopen()
+        advanceUntilIdle()
+        assertEquals(party, sheet?.event)
+
+        viewModel.close()
+        viewModel = overSearch()
+        viewModel.reopen()
+        advanceUntilIdle()
+        assertNull(sheet)
+    }
+
     // A new event
 
     @Test

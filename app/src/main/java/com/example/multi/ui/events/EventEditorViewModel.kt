@@ -91,6 +91,8 @@ data class EventEditorUiState(
  * rest as it is now.
  *
  * @param clock injected, so tests choose the moment.
+ * @param screen the name in [drafts] of the page the sheet opens over, which
+ *   keeps the sheet left open there: the Calendar, or Search (#765).
  */
 class EventEditorViewModel(
     private val events: EventsRepository,
@@ -98,6 +100,7 @@ class EventEditorViewModel(
     private val reminders: EventReminders,
     private val drafts: DraftStore,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val screen: String = SCREEN,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EventEditorUiState())
@@ -134,7 +137,7 @@ class EventEditorViewModel(
     fun openEvent(id: Long, onFound: (Event) -> Unit = {}) = launchCatching("Couldn't open the event") {
         val event = events.getEvents().firstOrNull { it.id == id }
         if (event == null) {
-            if (drafts.openBox(SCREEN) == eventBox(id)) drafts.setOpenBox(SCREEN, null)
+            if (drafts.openBox(screen) == eventBox(id)) drafts.setOpenBox(screen, null)
         } else {
             onFound(event)
             openEvent(event)
@@ -147,13 +150,13 @@ class EventEditorViewModel(
      * typed in it waits for the next time it opens.
      */
     fun leaveClosed() {
-        if (_uiState.value.sheet == null) drafts.setOpenBox(SCREEN, null)
+        if (_uiState.value.sheet == null) drafts.setOpenBox(screen, null)
     }
 
     /** Opens the sheet that was open when the app closed, as it was. */
     fun reopen() {
         if (_uiState.value.sheet != null) return
-        val box = drafts.openBox(SCREEN) ?: return
+        val box = drafts.openBox(screen) ?: return
         val id = eventIdOf(box)
         if (id != null) {
             openEvent(id)
@@ -173,7 +176,7 @@ class EventEditorViewModel(
 
     private fun open(sheet: EventSheet) {
         _uiState.update { it.copy(sheet = sheet.copy(opening = ++openings)) }
-        drafts.setOpenBox(SCREEN, sheet.box)
+        drafts.setOpenBox(screen, sheet.box)
         keepOpen(sheet)
     }
 
@@ -212,7 +215,7 @@ class EventEditorViewModel(
     private fun takeSheet(): EventSheet? {
         val sheet = _uiState.value.sheet ?: return null
         _uiState.update { it.copy(sheet = null) }
-        drafts.setOpenBox(SCREEN, null)
+        drafts.setOpenBox(screen, null)
         return sheet
     }
 
@@ -349,6 +352,7 @@ class EventEditorViewModel(
             notes: NotesRepository,
             reminders: EventReminders,
             drafts: DraftStore,
+            screen: String = SCREEN,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -356,7 +360,7 @@ class EventEditorViewModel(
                     require(modelClass.isAssignableFrom(EventEditorViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return EventEditorViewModel(events, notes, reminders, drafts) as T
+                    return EventEditorViewModel(events, notes, reminders, drafts, screen = screen) as T
                 }
             }
     }
@@ -373,3 +377,7 @@ internal fun attachedNotes(notes: List<Note>): Map<Long, Note> =
     notes.filter { it.content.isNotBlank() }
         .mapNotNull { note -> note.attachmentUri?.let(::eventIdOf)?.let { id -> id to note } }
         .toMap()
+
+/** What each event's sheet calls its attached note, by event ID: the note's title, or its first words when it has none. */
+internal fun attachedNoteTitles(notes: List<Note>): Map<Long, String> =
+    attachedNotes(notes).mapValues { (_, note) -> note.header.ifBlank { note.content.trim().lineSequence().first() } }

@@ -101,3 +101,6 @@ fun notesCount(count: Int): String = if (count == 1) "1 note" else "$count notes
 
 /** "1 word" or "72 words". */
 fun wordsLabel(count: Int): String = if (count == 1) "1 word" else "$count words"
+
+/** The imported file that this note is, which opens in another app, or null when it's a note like any other. */
+internal val Note.fileUri: String? get() = attachmentUri?.takeIf { eventIdOf(it) == null }

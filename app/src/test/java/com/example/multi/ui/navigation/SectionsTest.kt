@@ -319,6 +319,66 @@ class SectionsTest {
         assertEquals(Screen.Notes, below)
     }
 
+    // Search (#765), which opens over the screen in front, in its section.
+
+    @Test
+    fun searchOverHome_staysInHome_andTheHomeTabClosesIt() {
+        push(Screen.Search)
+        assertEquals(Section.HOME, sections.current)
+        assertFalse("It has Back, and not the menu", isTopLevel(checkNotNull(controller.currentBackStackEntry), controller))
+
+        push(Screen.Note(5))
+        assertEquals(Section.HOME, sections.current)
+        controller.popBackStack()
+        assertEquals("Back returns to the results", Screen.Search, inFront)
+
+        push(Screen.Note(5))
+        assertFalse(sections.open(Section.HOME))
+        assertEquals(Screen.Home, inFront)
+        assertNull(below)
+        assertTrue("Home goes back to its top", sections.open(Section.HOME))
+    }
+
+    @Test
+    fun searchOverHome_isClosed_byAnotherSection() {
+        push(Screen.Search)
+
+        sections.open(Section.TASKS)
+        assertEquals(Screen.Home, below)
+
+        sections.open(Section.HOME)
+        assertEquals(Screen.Home, inFront)
+    }
+
+    @Test
+    fun searchOverATabsScreen_waitsThere_andTheTabClosesIt() {
+        sections.open(Section.NOTES)
+        push(Screen.Search)
+        push(Screen.Note(5))
+
+        sections.open(Section.TASKS)
+        sections.open(Section.NOTES)
+        assertEquals(Screen.Note(5), inFront)
+        assertEquals(Screen.Search, below)
+
+        assertFalse(sections.open(Section.NOTES))
+        assertEquals(Screen.Notes, inFront)
+        assertEquals(Screen.Home, below)
+    }
+
+    @Test
+    fun theAppStarts_onTheSearchItWasLeftOn_inItsSection() {
+        sections.start(Screen.Search, Section.HOME)
+        assertEquals(Section.HOME, sections.current)
+        assertEquals(Screen.Search, inFront)
+        assertEquals(Screen.Home, below)
+
+        val other = testController()
+        Sections(other).start(Screen.Search, Section.CALENDAR)
+        assertEquals(Screen.Search, other.currentBackStackEntry?.screen())
+        assertEquals(Screen.Calendar(), other.previousBackStackEntry?.screen())
+    }
+
     @Test
     fun theFirstScreenOfEachSection_andHome_areTopLevel() {
         val home = checkNotNull(controller.currentBackStackEntry)
@@ -343,6 +403,7 @@ class SectionsTest {
 
     @Test
     fun eachScreen_hasASection() {
+        assertEquals(Section.HOME, Screen.Search.section())
         assertEquals(Section.NOTES, Screen.AudioNote.section())
         assertEquals(Section.NOTES, Screen.NewNote().section())
         assertEquals(Section.TRASH, Screen.TrashedNote(5).section())
