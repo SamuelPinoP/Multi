@@ -6,6 +6,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **One Trash for notes, events and tasks** (#764). The menu's Trash lists
+  everything deleted in the last 30 days, the last one first, with the days it
+  has left, and Restore puts it back. Deleted tasks are there for the first
+  time. A filter shows one kind, and the button at the top then deletes only
+  that kind. A tap opens an event or a task to read what it had, and a note on
+  its page; that is also where one is deleted forever, after asking. ⋯ › Trash
+  on the Notes tab opens it on the notes. The two old trash screens are gone.
 * **Weekly Goals in the new design** (#763). Each goal is a card with the days
   done, why it matters and a circle for each day, with a ring around today. One
   tap checks today off, and a tap on a day marks it done or missed. "+ Goal",
@@ -205,7 +212,8 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
     first screen lists the calendars and the events list.
   * Settings has the theme, which now follows the phone until the person
     picks Light or Dark, the AI Multi page and the app's version.
-  * Trash opens the deleted notes and the deleted events, with how many each.
+  * Trash opens the deleted notes and the deleted events (#764 makes them one
+    list, with the tasks).
   * The medallion, its quick actions, its images and `LegacyMultiTheme` are
     gone.
 * **One activity instead of 15** (#739). `MainActivity` hosts every screen in a
