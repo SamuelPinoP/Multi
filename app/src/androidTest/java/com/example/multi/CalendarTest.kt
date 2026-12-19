@@ -13,7 +13,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -153,7 +152,7 @@ class CalendarTest {
     fun theMonth_turnsWithASwipe_andWithItsArrows_andTodayComesBack() {
         val thisMonth = YearMonth.from(today)
         openCalendar()
-        composeRule.onNode(tab("Month")).performClick()
+        composeRule.onNode(tab("Month")).tap()
         waitFor(hasText(title(thisMonth)))
         waitFor(hasText(dayTitle(today, today)))
 
@@ -161,7 +160,7 @@ class CalendarTest {
         waitFor(hasText(title(thisMonth.plusMonths(1))))
         waitFor(hasText(dayTitle(thisMonth.plusMonths(1).atDay(1), today)))
 
-        composeRule.onNodeWithContentDescription("Previous month").performClick()
+        composeRule.onNodeWithContentDescription("Previous month").tap()
         waitFor(hasText(title(thisMonth)))
         waitFor(hasText(dayTitle(today, today))) // Not the month's first day.
     }
@@ -170,14 +169,14 @@ class CalendarTest {
     fun twoQuickTapsOnAnArrow_turnTwoMonths() {
         val inTwoMonths = YearMonth.from(today).plusMonths(2)
         openCalendar()
-        composeRule.onNode(tab("Month")).performClick()
+        composeRule.onNode(tab("Month")).tap()
         waitFor(hasContentDescription("Next month"))
         composeRule.waitForIdle()
 
         composeRule.mainClock.autoAdvance = false
-        composeRule.onNodeWithContentDescription("Next month").performClick()
+        composeRule.onNodeWithContentDescription("Next month").tap()
         composeRule.mainClock.advanceTimeBy(100) // The first month is still coming in.
-        composeRule.onNodeWithContentDescription("Next month").performClick()
+        composeRule.onNodeWithContentDescription("Next month").tap()
         composeRule.mainClock.autoAdvance = true
 
         composeRule.waitForIdle()
@@ -189,7 +188,7 @@ class CalendarTest {
     fun theGoals_turnWithASwipe_andLeadToWeeklyGoals_andBack() {
         val thisMonth = YearMonth.from(today)
         openCalendar()
-        composeRule.onNode(tab("Goals")).performClick()
+        composeRule.onNode(tab("Goals")).tap()
         waitFor(hasText(title(thisMonth)))
         waitFor(hasText("No goals done on this day"))
 
@@ -210,11 +209,11 @@ class CalendarTest {
         insert(Event(title = "Dentist", description = "", date = "$day", address = "2 Elm St").apply { setNotificationTime(16, 0) })
         runBlocking { tasks.insert(Task(title = "Pay the rent", dueDate = day)) }
         openCalendar()
-        composeRule.onNode(tab("Month")).performClick()
+        composeRule.onNode(tab("Month")).tap()
 
         val onTheCalendar = hasContentDescription(dayDescription(day, today, events = 1, tasks = 1))
         waitFor(onTheCalendar)
-        composeRule.onNode(onTheCalendar).performClick().assertIsSelected()
+        composeRule.onNode(onTheCalendar).tap().assertIsSelected()
 
         waitFor(hasText(dayTitle(day, today)))
         waitFor(hasContentDescription("Dentist, all day, reminder at ", substring = true) and hasClickAction())
@@ -231,23 +230,23 @@ class CalendarTest {
         openCalendar()
         waitFor(onItsDay)
 
-        composeRule.onNode(onItsDay).performClick()
+        composeRule.onNode(onItsDay).tap()
         waitFor(hasText("Pay the rent") and hasSetTextAction())
-        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.onNodeWithContentDescription("Close").tap()
         waitUntilGone(hasText("Pay the rent") and hasSetTextAction())
 
-        composeRule.onNodeWithContentDescription("Mark done").performClick()
+        composeRule.onNodeWithContentDescription("Mark done").tap()
         composeRule.waitUntil(TIMEOUT_MS) { runBlocking { tasks.getTask(id) }?.isDone == true }
         waitFor(onItsDay) // Still there, struck through.
 
-        composeRule.onNodeWithContentDescription("Open the menu").performClick()
+        composeRule.onNodeWithContentDescription("Open the menu").tap()
         val settings = hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
         waitFor(settings)
-        composeRule.onNode(settings).performClick()
+        composeRule.onNode(settings).tap()
         val showTasks = hasText("Show tasks on the calendar") and isToggleable()
         waitFor(showTasks)
-        composeRule.onNode(showTasks).performScrollTo().performClick()
-        composeRule.onNode(tab("Calendar")).performClick()
+        composeRule.onNode(showTasks).performScrollTo().tap()
+        composeRule.onNode(tab("Calendar")).tap()
         waitFor(hasText("No events yet"))
         composeRule.onNode(onItsDay).assertDoesNotExist()
     }
@@ -267,11 +266,11 @@ class CalendarTest {
         waitFor(hasText("Repeats"))
         tap("Repeats")
         // It starts on the weekday it was on: tomorrow's instead. One weekday always stays.
-        listOf(tomorrow, today).forEach { composeRule.onNodeWithContentDescription(weekday(it)).performClick() }
+        listOf(tomorrow, today).forEach { composeRule.onNodeWithContentDescription(weekday(it)).tap() }
         tap("OK")
         waitFor(hasText("Every ${weekday(tomorrow)}"))
 
-        composeRule.onNode(hasContentDescription("Reminder") and isToggleable()).performClick()
+        composeRule.onNode(hasContentDescription("Reminder") and isToggleable()).tap()
         waitFor(hasText("Remind me at"))
         tap("OK")
         waitUntilGone(hasText("Remind me at"))
@@ -290,16 +289,16 @@ class CalendarTest {
         insert(Event(title = "Dentist", description = "", date = "$today"))
         openCalendar()
         waitFor(event("Dentist"))
-        composeRule.onNode(event("Dentist")).performClick()
+        composeRule.onNode(event("Dentist")).tap()
         waitFor(titleBox and hasText("Dentist"))
         composeRule.onNode(titleBox).performTextReplacement("Dentist at 5")
         tap("Save event")
         waitFor(event("Dentist at 5"))
 
         waitUntilGone(titleBox)
-        composeRule.onNode(event("Dentist at 5")).performClick()
+        composeRule.onNode(event("Dentist at 5")).tap()
         waitFor(titleBox)
-        composeRule.onNodeWithContentDescription("Move to the trash").performClick()
+        composeRule.onNodeWithContentDescription("Move to the trash").tap()
         waitUntilGone(event("Dentist at 5"))
         assertEquals(emptyList<Event>(), savedEvents())
 
@@ -313,7 +312,7 @@ class CalendarTest {
         insert(Event(title = "Dentist", description = "", date = "$today"))
         openCalendar()
         waitFor(event("Dentist"))
-        composeRule.onNode(event("Dentist")).performClick()
+        composeRule.onNode(event("Dentist")).tap()
         waitFor(hasText("Add a note"))
         tap("Add a note")
 
@@ -331,7 +330,7 @@ class CalendarTest {
         val day = today.plusDays(3)
         insert(Event(title = "Dentist", description = "", date = "$day"))
         openCalendar()
-        composeRule.onNode(tab("Month")).performClick()
+        composeRule.onNode(tab("Month")).tap()
         waitFor(hasText(title(YearMonth.from(today))))
 
         composeRule.openLink(Screen.Calendar(day = day))
@@ -347,7 +346,7 @@ class CalendarTest {
     private fun openCalendar() {
         ActivityScenario.launch(MainActivity::class.java)
         waitFor(home)
-        composeRule.onNode(tab("Calendar")).performClick()
+        composeRule.onNode(tab("Calendar")).tap()
         waitFor(tab("Agenda"))
     }
 
@@ -362,7 +361,7 @@ class CalendarTest {
     private fun event(title: String) = hasContentDescription("$title, all day", substring = true) and hasClickAction()
 
     /** Taps a button or a row of the page or the sheet in front. */
-    private fun tap(text: String) = composeRule.onNode(hasText(text) and hasClickAction()).performClick()
+    private fun tap(text: String) = composeRule.onNode(hasText(text) and hasClickAction()).tap()
 
     /** The month as the calendar's title shows it. */
     private fun title(month: YearMonth) = "${month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${month.year}"

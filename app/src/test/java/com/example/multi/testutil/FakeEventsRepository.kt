@@ -3,6 +3,7 @@ package com.example.multi.testutil
 import com.example.multi.Event
 import com.example.multi.TrashedEvent
 import com.example.multi.data.EventsRepository
+import com.example.multi.data.SearchWords
 import com.example.multi.data.rebased
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -42,7 +43,7 @@ class FakeEventsRepository(
     var purgeCallCount = 0
         private set
 
-    /** When true, [observeEvents] and [observeTrash] fail, to exercise the error messages. */
+    /** When true, [observeEvents], [search] and [observeTrash] fail, to exercise the error messages. */
     var failObserve = false
 
     /** When true, every write fails, to exercise the error messages. */
@@ -51,6 +52,12 @@ class FakeEventsRepository(
     override fun observeEvents(): Flow<List<Event>> {
         if (failObserve) return flow { throw IllegalStateException("boom") }
         return events.asStateFlow()
+    }
+
+    override fun search(words: SearchWords): Flow<List<Event>> = observeEvents().map { events ->
+        // Takes (virtual) time like a real database read, so code that doesn't wait for it fails tests.
+        delay(1)
+        events.filter { words.areIn(it.title, it.description, it.address) }
     }
 
     override suspend fun getEvents(): List<Event> = events.value

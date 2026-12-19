@@ -35,6 +35,13 @@ interface TasksRepository {
     /** Emits the tasks in use, with their labels, in no particular order, and re-emits on every change. */
     fun observeTasks(): Flow<List<Task>>
 
+    /**
+     * Emits the tasks with every one of [words] in their title or their
+     * description (#765), in no particular order, and re-emits on every change.
+     * There has to be a word to look for.
+     */
+    fun search(words: SearchWords): Flow<List<Task>>
+
     /** The task with this [id] as it is saved, or null if there is none or it is deleted. */
     suspend fun getTask(id: Long): Task?
 
@@ -173,6 +180,9 @@ class RoomTasksRepository(
 
     override fun observeTasks(): Flow<List<Task>> =
         taskDao.observeTasks().map { rows -> rows.map(TaskWithLabels::toModel) }
+
+    override fun search(words: SearchWords): Flow<List<Task>> =
+        taskDao.search(words.query("*", "tasks", listOf("title", "description"))).map { rows -> rows.map(TaskWithLabels::toModel) }
 
     override suspend fun getTask(id: Long): Task? = withContext(ioDispatcher) {
         database.withTransaction {

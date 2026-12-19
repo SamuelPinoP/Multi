@@ -1,7 +1,14 @@
 package com.example.multi
 
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -34,5 +41,38 @@ internal fun ComposeTestRule.waitForTheKeyboard() {
         }
     } catch (e: ComposeTimeoutException) {
         // No keyboard came, so none can still be coming.
+    }
+}
+
+/**
+ * Taps the node, as `performClick()` does, but where it is at that moment, also while the keyboard comes up and moves
+ * it. `performClick()` looks where the node is and then waits for the main thread to tap there: on CI's slow emulator
+ * the keyboard came in between, so it tapped where a sheet's Save had been, and the sheet stayed open (#765).
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun SemanticsNodeInteraction.tap(): SemanticsNodeInteraction {
+    var isTapped = false
+    while (!isTapped) {
+        val node = fetchSemanticsNode("Failed to tap.")
+        val root = node.root as ViewRootForTest
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            root.measureAndLayoutForTest()
+            if (!node.layoutInfo.isAttached) return@runOnMainSync // The screen changed meanwhile: look for it again.
+            root.view.tap(node.boundsInRoot.center)
+            isTapped = true
+        }
+    }
+    return this
+}
+
+private fun View.tap(place: Offset) {
+    val (left, top) = IntArray(2).also { getLocationOnScreen(it) }.map { it.toFloat() }
+    val time = SystemClock.uptimeMillis()
+    listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { action ->
+        val event = MotionEvent.obtain(time, time, action, left + place.x, top + place.y, 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        event.offsetLocation(-left, -top) // Where it is in the view; the event still knows where it was on the screen.
+        dispatchTouchEvent(event)
+        event.recycle()
     }
 }

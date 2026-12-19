@@ -11,7 +11,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
@@ -137,7 +136,7 @@ class DraftsTest {
     private fun openCalendar(what: SemanticsMatcher = noEvents) {
         openApp()
         waitFor(home)
-        composeRule.onNode(tab("Calendar")).performClick()
+        composeRule.onNode(tab("Calendar")).tap()
         waitFor(what)
     }
 
@@ -149,22 +148,22 @@ class DraftsTest {
     /** Opens the menu with ☰, and one of its sections. */
     private fun openFromMenu(section: String) {
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Open the menu").performClick()
+        composeRule.onNodeWithContentDescription("Open the menu").tap()
         val item = hasText(section) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and !tab(section)
         waitFor(item)
-        composeRule.onNode(item).performClick()
+        composeRule.onNode(item).tap()
     }
 
     private fun typedIn(text: String) = hasText(text) and hasSetTextAction()
 
     /** Opens the sheet of a new event, which comes with [what] in its title. */
     private fun addEvent(what: SemanticsMatcher = emptyTitle) {
-        composeRule.onNode(hasText("Event") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("Event") and hasClickAction()).tap()
         waitFor(titleBox)
         waitFor(what)
     }
 
-    private fun tap(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).performClick()
+    private fun tap(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).tap()
 
     @Test
     fun aNewEventsText_isThereAgain_whenTheSheetClosedWithBackOpensAgain() {
@@ -217,7 +216,7 @@ class DraftsTest {
     fun anEventsChanges_areThereAgain_afterTheAppIsClosed_onTopOfWhatChangedMeanwhile() {
         runBlocking { events.insert(Event(title = "Dentist", description = "Check-up", date = "${LocalDate.now()}")) }
         openCalendar(event("Dentist"))
-        composeRule.onNode(event("Dentist")).performClick()
+        composeRule.onNode(event("Dentist")).tap()
         waitFor(typedIn("Dentist"))
         composeRule.onNode(typedIn("Dentist")).performTextReplacement("Dentist at 5")
         waitFor(typedIn("Dentist at 5"))
@@ -240,7 +239,7 @@ class DraftsTest {
         waitFor(home)
         openFromMenu("Weekly Goals")
         waitFor(hasText("No goals yet"))
-        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithContentDescription("More options").tap()
         waitFor(hasText("Add a mindset"))
         tap("Add a mindset")
         val mindsetBox = hasContentDescription("Mindset") and hasSetTextAction()

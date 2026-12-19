@@ -21,6 +21,15 @@ part=${PART:-1}
 parts=${PARTS:-1}
 runner=-Pandroid.testInstrumentationRunnerArguments
 
+# When another app, such as the home screen, is too slow for this emulator,
+# Android says that it isn't responding, over the app under test. The app then
+# gets no keyboard, on some emulators for the whole run: a test that failed with
+# the keyboard up passed there and failed on the others (#765). With this
+# setting Android closes the slow app instead. The broadcast closes a dialog
+# that is already open.
+adb shell settings put global hide_error_dialogs 1
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
+
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
   # GitHub checks out the pull request merged into its base branch, HEAD^1.
   changed=$(python3 .github/scripts/ci_changed_tests.py --base HEAD^1 --head HEAD --part "$part" --parts "$parts")

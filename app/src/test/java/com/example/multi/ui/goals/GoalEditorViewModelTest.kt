@@ -45,6 +45,27 @@ class GoalEditorViewModelTest {
         viewModel.reopen(cards)
     }
 
+    /** A goal's sheet can open over Search too (#765): the one left open comes back there, and not over Weekly Goals. */
+    @Test
+    fun theSheetLeftOpenOverSearch_isSearchsOwn() {
+        val overSearch = GoalEditorViewModel(drafts, screen = "search-goal")
+        overSearch.openGoal(run.goal, run.description)
+        overSearch.change((overSearch.uiState.value.sheet as GoalSheet).let { it.copy(form = it.form.copy(name = "Run far")) })
+
+        viewModel.reopen(cards)
+        assertNull(sheet)
+        assertNull(viewModel.goalLeftOpen)
+
+        val later = GoalEditorViewModel(drafts, screen = "search-goal")
+        assertEquals(1L, later.goalLeftOpen)
+        later.openGoal(run.goal, run.description)
+        assertEquals(GoalForm("Run far", "For energy", 3), (later.uiState.value.sheet as GoalSheet).form)
+        assertNull("It's open already", later.goalLeftOpen)
+
+        later.close()
+        assertNull(GoalEditorViewModel(drafts, screen = "search-goal").goalLeftOpen)
+    }
+
     // What a sheet opens with, and what it hands over
 
     @Test

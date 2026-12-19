@@ -17,7 +17,6 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
@@ -132,10 +131,10 @@ class WeeklyGoalsTest {
     private fun openWeeklyGoals(what: SemanticsMatcher = noGoals) {
         ActivityScenario.launch(MainActivity::class.java)
         waitFor(hasText("Good ", substring = true))
-        composeRule.onNodeWithContentDescription("Open the menu").performClick()
+        composeRule.onNodeWithContentDescription("Open the menu").tap()
         val item = hasText("Weekly Goals") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
         waitFor(item)
-        composeRule.onNode(item).performClick()
+        composeRule.onNode(item).tap()
         waitFor(what)
     }
 
@@ -146,13 +145,13 @@ class WeeklyGoalsTest {
     /** The card of the goal [name], with [daysDone] on it as TalkBack reads them. */
     private fun card(name: String, daysDone: String) = hasText(name) and hasContentDescription("$daysDone days done") and hasClickAction()
 
-    private fun tap(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).performClick()
+    private fun tap(button: String) = composeRule.onNode(hasText(button) and hasClickAction()).tap()
 
     /** Presses the button that TalkBack calls [name], which fails when TalkBack couldn't press it. */
-    private fun tapIcon(name: String) = composeRule.onNode(hasContentDescription(name) and hasClickAction()).performClick()
+    private fun tapIcon(name: String) = composeRule.onNode(hasContentDescription(name) and hasClickAction()).tap()
 
     /** Taps a goal's name, which is where a person taps its card: the middle of the card is a day. */
-    private fun tapName(name: String) = composeRule.onNodeWithText(name, useUnmergedTree = true).performClick()
+    private fun tapName(name: String) = composeRule.onNodeWithText(name, useUnmergedTree = true).tap()
 
     private fun pressBack() {
         composeRule.waitForIdle()
@@ -182,7 +181,7 @@ class WeeklyGoalsTest {
         waitFor(todayDone)
         waitUntilGone(hasContentDescription("Mark today done"))
 
-        composeRule.onNode(todayDone).performClick()
+        composeRule.onNode(todayDone).tap()
         waitFor(hasText("Missed"))
         tap("Missed")
         waitFor(card("Run", daysDone = "0 of 2"))
@@ -221,7 +220,7 @@ class WeeklyGoalsTest {
         tapIcon("Mark today done")
 
         waitFor(hasText("Week Completed!"))
-        composeRule.onNode(hasText("Past weeks") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        composeRule.onNode(hasText("Past weeks") and hasClickAction() and hasAnyAncestor(isDialog())).tap()
         waitFor(hasText("No past weeks yet"))
         pressBack()
         waitFor(card("Run", daysDone = "1 of 1"))

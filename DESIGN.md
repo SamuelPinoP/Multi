@@ -32,7 +32,8 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 
 | Part | What it is |
 |---|---|
-| **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is Multi's mark, an "M" on a 26 dp teal square, followed by "Multi". Search sits on the right ([#765](https://github.com/SamuelPinoP/Multi/issues/765)). A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
+| **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is Multi's mark, an "M" on a 26 dp teal square, followed by "Multi". Search sits on the right, after the page's own actions. A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
+| **Search** | The top bar's search button opens it over the page in front ([#765](https://github.com/SamuelPinoP/Multi/issues/765)), in the same tab, with the keyboard up. Its field is in the top bar, after ←. Back from something it opened returns to the same words and results, where they were scrolled, and a new search starts empty. |
 | **Tabs** | Home, Tasks, +, Calendar and Notes, at the bottom of every screen. Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
 | **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)) comes before Weekly Goals, and the AI page joins it in Phase 2. The light and dark switch is in its header, next to ×. On a page from the menu, no tab is lit. |
@@ -179,6 +180,9 @@ Motion uses the tokens in `Motion.kt`.
 | Component | Spec |
 |---|---|
 | **Top bar** | 56 dp on `canvas`, with no shadow. Its icon buttons are 48 dp, with 21 to 22 dp icons in `ink`. |
+| **Search field** (`SearchField`) | In Search's top bar, from ← to the right edge: 48 dp tall with 12 dp corners, on `surface` with a `line` border. A 20 dp search icon in `muted`, then the words in the row title style, or "Search tasks, events, notes, goals" in `muted` while there are none. With words, a `muted` × empties it. |
+| **Search results** (`SearchScreen`) | How many there are, such as "12 results", in `muted`. Then a card for each kind found, always in this order: Tasks, Events, Notes, Goals. Over each card, the kind in the label style and how many it has. A card lists five, the ones with the words in their title first, and ends with "Show all 23 notes" in `accent`. While nothing is typed, and when nothing is found, an empty state says so. |
+| **Search result** | A row of at least 56 dp: its kind's 20 dp icon in `muted` (for a task, a box that is checked once it's done), the title on up to two lines, then its details in `muted`: a task's due date and project as on Tasks, an event's day and place, when a note was edited, or a goal's days done. When the words aren't in what shows, up to two lines of the text that has them follow. The words are bold in `accent` wherever they show. |
 | **Tab bar** | `surface`, with a `line` hairline on top. Five equal slots, each a 22 dp icon over an 11.5 sp label. The selected tab is `accent` with a bold label and a heavier icon stroke; the others are `muted`. |
 | **The +** | A 48 dp `accent` square with 12 dp corners and a 24 dp `accent-ink` plus. |
 | **AI bar** | A `raised` pill with a `line` border and full corners. It holds a 22 dp spark, 15 sp text and a 44 dp send button inside a 48 dp target. The send button is `sunken` and `muted` while the box is empty, and the AI gradient with an `accent-ink` arrow once there's text. The whole bar is one button that opens the sheet. |
@@ -260,7 +264,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `muted` on `raised` | Placeholders in the AI bar and sheets | 5.58:1 | 5.32:1 | 4.5:1 |
 | `muted` on `sunken` | Unselected segments, empty day chips | 4.90:1 | 6.52:1 | 4.5:1 |
 | `accent` on `canvas` | Links and the selected view on the page | 5.65:1 | 8.82:1 | 4.5:1 |
-| `accent` on `surface` | The selected tab, links on cards | 6.02:1 | 7.43:1 | 4.5:1 |
+| `accent` on `surface` | The selected tab, links on cards, the words found by Search | 6.02:1 | 7.43:1 | 4.5:1 |
 | `accent` on `raised` | Links in sheets, such as "Open in Maps" | 6.02:1 | 6.66:1 | 4.5:1 |
 | `accent` on `sunken` | The quote mark on a mindset | 5.29:1 | 8.15:1 | 3:1 |
 | `accent` on `accent-soft` | The selected menu item, the linked-event chip | 5.04:1 | 6.05:1 | 4.5:1 |
@@ -293,6 +297,10 @@ Each of today's screens, and the piece of #754 that moves it.
 | The ✦ button | "Add a task" |
 | The bar's ⋯ and ⌄ | "More options", "Close" |
 | ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
+| Search's field | "Search", and its × "Clear" |
+| How many results Search has | "12 results for oat milk", or "No results for oat milk", said a second after the last letter |
+| A kind's title in Search | Its name and how many there are, as a heading: "Tasks, 7 results" |
+| A search result | Its title, its details and the text with the words: "Pack the bags, due Friday, December 18, medium priority, to do, in Winter. Two days before the trip: gloves, boots, and the charger.", and "Open" for a tap. The last row is a button: "Show all 7 tasks". |
 | A section in the menu | "Selected" or "Not selected", then its name. Trash says how much is in it too: "Trash, 3 items", or "Trash, no items". |
 | A row in Trash | One button with its title, its kind and the days it has left: "Piano lessons, Event, 20 days left", and "Open" for a tap. Its Restore is a button of its own: "Restore Piano lessons". |
 | A task row | Its title, due date, priority and whether it's done, as [#734](https://github.com/SamuelPinoP/Multi/issues/734) asks, then its project and labels: "in Home, labels Bills and Urgent". The check ring says "Mark done". |
@@ -326,6 +334,10 @@ Each of today's screens, and the piece of #754 that moves it.
 **Button names:** TalkBack says a button's name, then "button". The name goes on what is in the button, its text or its icon: `clearAndSetSemantics` on the button itself also takes away its click, and TalkBack then reads it as plain text. Material hides the text of its `ExtendedFloatingActionButton`, so there the icon has the name ([#800](https://github.com/SamuelPinoP/Multi/issues/800)).
 
 **Each word once:** TalkBack reads a row's description, then every text in the row. So a description goes on the text it stands for, and TalkBack reads it in that text's place, such as "3 items" for a 3. On the row, both are heard ([#836](https://github.com/SamuelPinoP/Multi/issues/836)). A text that only repeats the name of its row or field, such as a placeholder, is cleared with `clearAndSetSemantics {}`.
+
+**Said without being touched:** TalkBack says a text with a `liveRegion` each time it changes, such as how many results Search has ([#765](https://github.com/SamuelPinoP/Multi/issues/765)). It only looks at the last few changes of a moment, so a text that changes together with a list is often not said: change it alone, a second after the last letter typed, as `SearchScreen` does. Give it a size that stays, such as the page's width, since TalkBack says it again when its size changes.
+
+**Lists that change:** keep one `LazyListState` for a list whose rows change as the person types. With another one, the list no longer tells TalkBack that it scrolls, and TalkBack goes from the last row on the screen back to the top bar ([#765](https://github.com/SamuelPinoP/Multi/issues/765)).
 
 **Font size:** layouts reflow up to 200%. Titles wrap and rows grow, and a segmented control's words stay whole; the tab labels may be shortened, but they never overlap.
 

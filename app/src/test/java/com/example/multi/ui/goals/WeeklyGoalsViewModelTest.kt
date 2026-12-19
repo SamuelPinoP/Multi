@@ -71,6 +71,24 @@ class WeeklyGoalsViewModelTest {
         Dispatchers.resetMain()
     }
 
+    /** Search changes a goal in its sheet too (#765), while this page waits below it. */
+    @Test
+    fun whatSearchChangedInAGoal_shows_whenThePageIsBack() = runTest(dispatcher) {
+        val preferences = FakeWeeklyGoalsPreferences()
+        val viewModel = subscribedViewModel(FakeWeeklyGoalsRepository(listOf(goal(1))), preferences)
+        viewModel.saveDescription(1, "For energy")
+        fun card() = viewModel.uiState.value.cards.single() as WeeklyGoalsCard.GoalCard
+        advanceUntilIdle()
+        assertEquals("For energy", card().description)
+
+        preferences.setGoalDescription(1, "For strong bones")
+        viewModel.shown()
+        advanceUntilIdle()
+
+        assertEquals("For strong bones", card().description)
+        assertTrue("It stays open", card().descriptionExpanded)
+    }
+
     private fun TestScope.subscribedViewModel(
         repository: FakeWeeklyGoalsRepository = FakeWeeklyGoalsRepository(),
         preferences: FakeWeeklyGoalsPreferences = FakeWeeklyGoalsPreferences(),

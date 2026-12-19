@@ -54,6 +54,7 @@ fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator, sna
         factory = GoalEditorViewModel.factory(ServiceLocator.provideDraftStore(context)),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.shown() }
 
     // Once: after that, the sheet that was open comes back.
     var opened by rememberSaveable { mutableStateOf(false) }

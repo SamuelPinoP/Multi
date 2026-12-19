@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.Label
 import com.example.multi.LabelColor
 import com.example.multi.Project
+import com.example.multi.tap
 import com.example.multi.ui.tasks.TaskDraft
 import com.example.multi.ui.tasks.TaskEditorSheet
 import com.example.multi.ui.tasks.TaskOrganizer
@@ -73,6 +73,12 @@ class TaskSheetDictationTest {
         }
     }
 
+    /**
+     * What the phone hears, set on the main thread as the app does. Of 12,400 changes made on the test's own thread, 7
+     * never showed: CI's emulator missed "Stop listening" that way (#765).
+     */
+    private fun dictate(state: DictationState) = composeRule.runOnUiThread { dictation.state.value = state }
+
     private val rent = TaskDraft(taskId = 4, title = "Pay rent", description = "Before Friday")
 
     @Test
@@ -95,13 +101,13 @@ class TaskSheetDictationTest {
     fun theMicrophone_startsListening_thenStopsIt() {
         showSheet(rent)
 
-        composeRule.onNodeWithContentDescription("Speak to type").performClick()
+        composeRule.onNodeWithContentDescription("Speak to type").tap()
         composeRule.runOnIdle { assertEquals(1, dictation.toggles) }
 
-        dictation.state.value = DictationState.Listening(words = "ask for a receipt", ready = true)
+        dictate(DictationState.Listening(words = "ask for a receipt", ready = true))
 
         composeRule.onNodeWithText("ask for a receipt").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Stop listening").performClick()
+        composeRule.onNodeWithContentDescription("Stop listening").tap()
         composeRule.runOnIdle { assertEquals(2, dictation.toggles) }
     }
 
@@ -109,7 +115,7 @@ class TaskSheetDictationTest {
     fun beforeAnyWords_thePanelSaysItsListening() {
         showSheet(rent)
 
-        dictation.state.value = DictationState.Listening(ready = true)
+        dictate(DictationState.Listening(ready = true))
 
         composeRule.onNodeWithText("Listening…").assertIsDisplayed()
     }
@@ -118,7 +124,7 @@ class TaskSheetDictationTest {
     fun aProblem_showsInThePanel() {
         showSheet(rent)
 
-        dictation.state.value = DictationState.Error("Didn't catch that. Tap the microphone and try again.")
+        dictate(DictationState.Error("Didn't catch that. Tap the microphone and try again."))
 
         composeRule.onNodeWithText("Didn't catch that. Tap the microphone and try again.").assertIsDisplayed()
     }
@@ -127,7 +133,7 @@ class TaskSheetDictationTest {
     fun aNewTasksWords_goInTheTitle() {
         showSheet(TaskDraft())
 
-        dictation.state.value = DictationState.Result("buy milk")
+        dictate(DictationState.Result("buy milk"))
 
         composeRule.onNodeWithText("Buy milk").assertIsDisplayed()
         composeRule.runOnIdle {
@@ -140,7 +146,7 @@ class TaskSheetDictationTest {
     fun beforeEitherFieldWasTypedIn_aTasksWordsGoAtTheEndOfTheDescription() {
         showSheet(rent)
 
-        dictation.state.value = DictationState.Result("ask for a receipt")
+        dictate(DictationState.Result("ask for a receipt"))
 
         composeRule.runOnIdle {
             assertEquals("Pay rent", drafts.last().title)
@@ -152,10 +158,10 @@ class TaskSheetDictationTest {
     @Test
     fun theWords_goInAtTheCursor_ofTheFieldLastTypedIn() {
         showSheet(rent)
-        composeRule.onNodeWithContentDescription("Title").performClick()
+        composeRule.onNodeWithContentDescription("Title").tap()
         composeRule.onNodeWithContentDescription("Title").performTextInputSelection(TextRange(3))
 
-        dictation.state.value = DictationState.Result("the")
+        dictate(DictationState.Result("the"))
 
         composeRule.runOnIdle {
             assertEquals("Pay the rent", drafts.last().title)
@@ -166,7 +172,7 @@ class TaskSheetDictationTest {
     @Test
     fun closingTheSheet_stopsListening() {
         showSheet(rent)
-        dictation.state.value = DictationState.Listening(words = "ask", ready = true)
+        dictate(DictationState.Listening(words = "ask", ready = true))
 
         sheetShown = false
 

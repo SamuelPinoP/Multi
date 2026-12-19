@@ -463,38 +463,7 @@ fun TaskRow(
                 color = if (task.isDone) colors.muted else colors.ink,
                 textDecoration = if (task.isDone) TextDecoration.LineThrough else null,
             )
-            if (due != null || task.status == TaskStatus.IN_PROGRESS || project != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (due != null) {
-                        Text(
-                            text = due.text,
-                            style = MultiTheme.typography.secondary.copy(
-                                fontWeight = if (due.tone == DueTone.LATER) FontWeight.Normal else FontWeight(550),
-                            ),
-                            color = due.tone.color(),
-                        )
-                    }
-                    if (task.status == TaskStatus.IN_PROGRESS) {
-                        Text(
-                            text = TaskStatus.IN_PROGRESS.label,
-                            style = MultiTheme.typography.secondary.copy(fontWeight = FontWeight(550)),
-                            color = colors.accent,
-                        )
-                    }
-                    if (project != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            ColorDot(project.color)
-                            Text(
-                                text = project.name,
-                                style = MultiTheme.typography.secondary,
-                                color = colors.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
+            TaskDetails(task, due, project)
             if (labels.isNotEmpty()) {
                 // Two at most, then how many more, as AI Multi's rows show them.
                 FlowRow(
@@ -517,6 +486,48 @@ fun TaskRow(
         if (task.priority != TaskPriority.NONE) {
             Box(Modifier.padding(start = 8.dp).clearAndSetSemantics {}) {
                 Pill(text = task.priority.label, tone = if (task.isDone) PillTone.Neutral else task.priority.tone)
+            }
+        }
+    }
+}
+
+/**
+ * The line under a task's title: its [due] date in the color of what it means,
+ * whether it's in progress, and its [project]. There's none when the task has
+ * none of these.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TaskDetails(task: Task, due: DueLabel?, project: Project?) {
+    if (due == null && task.status != TaskStatus.IN_PROGRESS && project == null) return
+    val colors = MultiTheme.colors
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (due != null) {
+            Text(
+                text = due.text,
+                style = MultiTheme.typography.secondary.copy(
+                    fontWeight = if (due.tone == DueTone.LATER) FontWeight.Normal else FontWeight(550),
+                ),
+                color = due.tone.color(),
+            )
+        }
+        if (task.status == TaskStatus.IN_PROGRESS) {
+            Text(
+                text = TaskStatus.IN_PROGRESS.label,
+                style = MultiTheme.typography.secondary.copy(fontWeight = FontWeight(550)),
+                color = colors.accent,
+            )
+        }
+        if (project != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                ColorDot(project.color)
+                Text(
+                    text = project.name,
+                    style = MultiTheme.typography.secondary,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

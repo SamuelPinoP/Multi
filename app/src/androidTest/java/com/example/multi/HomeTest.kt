@@ -12,7 +12,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.WindowCompat
@@ -161,14 +160,14 @@ class HomeTest {
         waitFor(hasContentDescription("Due today: 1"))
 
         closeKeyboard()
-        composeRule.onNode(hasContentDescription("Mark done")).performClick()
+        composeRule.onNode(hasContentDescription("Mark done")).tap()
         waitFor(hasText("Task done"))
         waitUntilGone(called)
         composeRule.waitUntil(TIMEOUT_MS) { savedTasks().single().isDone }
         waitFor(hasContentDescription("Done this week: 1", substring = true))
         waitFor(hasText("All clear. Nice work."))
 
-        composeRule.onNode(hasText("Undo") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("Undo") and hasClickAction()).tap()
         waitFor(called)
         composeRule.waitUntil(TIMEOUT_MS) { !savedTasks().single().isDone }
         waitFor(hasContentDescription("Done this week: 0", substring = true))
@@ -183,7 +182,7 @@ class HomeTest {
         openApp()
         val overdue = hasContentDescription("Overdue: 1") and hasClickAction()
         waitFor(overdue)
-        composeRule.onNode(overdue).performClick()
+        composeRule.onNode(overdue).tap()
 
         waitUntilGone(home) // Its Focus lists both tasks.
         waitFor(hasText("Overdue"))

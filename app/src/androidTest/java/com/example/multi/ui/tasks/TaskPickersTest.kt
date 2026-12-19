@@ -3,13 +3,13 @@ package com.example.multi.ui.tasks
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.multi.Label
 import com.example.multi.LabelColor
 import com.example.multi.Project
+import com.example.multi.tap
 import com.example.multi.ui.theme.MultiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -55,7 +55,7 @@ class TaskPickersTest {
         showLabelPicker()
 
         typeInPieces("Find or create a label", "P", "lumbing")
-        composeRule.onNodeWithText("Create label “Plumbing”").performClick()
+        composeRule.onNodeWithText("Create label “Plumbing”").tap()
 
         composeRule.runOnIdle { assertEquals(listOf("Plumbing"), created) }
     }
@@ -88,7 +88,7 @@ class TaskPickersTest {
         }
 
         typeInPieces("Find or create a project", "G", "arden")
-        composeRule.onNodeWithText("Create project “Garden”").performClick()
+        composeRule.onNodeWithText("Create project “Garden”").tap()
 
         composeRule.runOnIdle { assertEquals(listOf("Garden"), created) }
     }

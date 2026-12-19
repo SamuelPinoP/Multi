@@ -27,6 +27,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -46,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -60,6 +63,7 @@ import com.example.multi.NoteEditorDestination
 import com.example.multi.NotesDestination
 import com.example.multi.ProjectsDestination
 import com.example.multi.RecordDestination
+import com.example.multi.SearchDestination
 import com.example.multi.SettingsDestination
 import com.example.multi.TasksDestination
 import com.example.multi.ThemeChoice
@@ -72,6 +76,7 @@ import com.example.multi.ui.aibar.AiBarSheetHost
 import com.example.multi.ui.aibar.AiBarViewModel
 import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.aibar.space
+import com.example.multi.ui.search.startNewSearch
 import com.example.multi.ui.tasks.TaskSheetHost
 import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.ui.theme.MultiMotion
@@ -188,6 +193,14 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     }
     LaunchedEffect(controller) {
         controller.currentBackStackEntryFlow.collect { shellActions.keep(it.screen()) }
+    }
+    // A page gives up its focus, and its keyboard, as soon as another one comes in front. Compose doesn't say so when a
+    // page that's gone still had the focus, and the tabs would step aside for the next sheet's keyboard.
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(controller) {
+        val inFrontChanged = NavController.OnDestinationChangedListener { _, _, _ -> focusManager.clearFocus() }
+        controller.addOnDestinationChangedListener(inFrontChanged)
+        onDispose { controller.removeOnDestinationChangedListener(inFrontChanged) }
     }
     val current = sections.current
     // Whether a field of the page in front has the focus: then the keyboard, if it's up, is the page's own.
@@ -311,6 +324,7 @@ private class ShellActions(
 
 private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.home, shell) { _, navigator -> HomeDestination(navigator, shell.tasks, shell.snackbars) }
+    screen(ScreenTypes.search, shell) { _, navigator -> SearchDestination(navigator, shell.tasks, shell.snackbars, shell.say) }
 
     screen(ScreenTypes.notes, shell) { _, navigator -> NotesDestination(navigator) }
     screen(ScreenTypes.note, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
@@ -346,21 +360,24 @@ private fun NavGraphBuilder.screen(
     content: @Composable (Screen, Navigator) -> Unit,
 ) {
     composable(route = type.pattern, arguments = type.arguments) { entry ->
+        val context = LocalContext.current
+        val navigator = remember(shell, entry) {
+            Navigator(shell.controller, entry, shell.sections, shell.keep, show = { shell.show(it) })
+        }
         val chrome = remember(entry) {
             val isTopLevel = isTopLevel(entry, shell.controller)
             PageChrome(
                 isTopLevel = isTopLevel,
                 openMenu = shell.openMenu,
+                openSearch = {
+                    ServiceLocator.provideDraftStore(context).startNewSearch()
+                    navigator.open(Screen.Search)
+                },
                 scrollToTop = if (isTopLevel) shell.scrollToTop else emptyFlow(),
             )
         }
         CompositionLocalProvider(LocalPageChrome provides chrome) {
-            content(
-                remember(entry) { entry.screen() },
-                remember(shell, entry) {
-                    Navigator(shell.controller, entry, shell.sections, shell.keep, show = { shell.show(it) })
-                },
-            )
+            content(remember(entry) { entry.screen() }, navigator)
         }
     }
 }
@@ -377,8 +394,9 @@ private const val SLIDE_FRACTION = 10
 private fun ScreenChange.isPush(controller: NavHostController): Boolean =
     controller.previousBackStackEntry?.id == initialState.id
 
-/** Whether Back, or the Home tab, goes to Home. */
-private fun ScreenChange.isToHome(): Boolean = targetState.destination.route == ScreenTypes.home.pattern
+/** Whether Back, or the Home tab, goes to Home from another section: over Home itself, there's only Search. */
+private fun ScreenChange.isToHome(): Boolean =
+    targetState.destination.route == ScreenTypes.home.pattern && initialState.destination.route != ScreenTypes.search.pattern
 
 private fun appear(): EnterTransition = fadeIn(tween(MultiMotion.DurationFast))
 
