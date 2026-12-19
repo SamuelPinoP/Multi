@@ -339,6 +339,23 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Going back from a note closes its keyboard at once** (#765). It stayed up
+  over the notes list for about a second. The app also went on as if the note
+  were still being typed in, so the tabs then stepped aside for the task sheet's
+  keyboard too. Now a screen gives up its focus as soon as another one comes in
+  front.
+* **The end of a page no longer goes blank while the keyboard closes** (#765).
+  The page left room for the keyboard and for the AI bar behind it at the same
+  time. `SegmentPageTest` checks how much it leaves.
+* **The keyboard no longer makes CI's emulator tests pass or fail by chance**
+  (#765). On about half of CI's emulators the home screen hung at the start, and
+  Android's "isn't responding" message over the app kept the keyboard away, so a
+  test that failed with the keyboard up passed there. Android now closes the home
+  screen instead. Tests press with `tap()`, which finds a button also while the
+  keyboard moves it, and `SearchTest` scrolls to what the keyboard covers.
+* **`TaskSheetDictationTest` no longer misses what the phone hears** (#765). It
+  changed that on the test's own thread, and about one change in two thousand
+  never reached the sheet. It now does so on the main thread, as the app does.
 * **TalkBack says each row once** (#836). It read what Multi tells it to say, and
   then the text on the screen that those words stand for: "Upcoming, 14 tasks,
   UPCOMING, 14". It did so for a project, the section titles on Tasks and
