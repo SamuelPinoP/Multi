@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.multi.ui.components.itemsText
 import com.example.multi.ui.theme.MultiTheme
 
 /** The menu's items, in groups: the tabs; then Projects, Weekly Goals and Trash; then Settings. */
@@ -137,6 +136,13 @@ fun AppMenu(
             }
         }
     }
+}
+
+/** "no items", "1 item" or "3 items", as TalkBack reads a count. */
+private fun itemsText(count: Int): String = when (count) {
+    0 -> "no items"
+    1 -> "1 item"
+    else -> "$count items"
 }
 
 /**

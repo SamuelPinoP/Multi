@@ -404,17 +404,21 @@ private fun AddressRow(address: TextFieldValue, onType: (TextFieldValue) -> Unit
                 .weight(1f)
                 .semantics { contentDescription = "Address" },
         )
-        if (address.text.isNotBlank()) {
-            TextButton(onClick = onOpenMaps, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                Text("Open in Maps", style = MultiTheme.typography.body.copy(fontSize = 14.sp, fontWeight = FontWeight(600)))
-                Icon(
-                    Icons.AutoMirrored.Outlined.OpenInNew,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(start = 5.dp)
-                        .size(15.dp),
-                )
-            }
-        }
+        if (address.text.isNotBlank()) OpenInMapsButton(onOpenMaps)
+    }
+}
+
+/** "Open in Maps", beside an event's address. */
+@Composable
+internal fun OpenInMapsButton(onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp)) {
+        Text("Open in Maps", style = MultiTheme.typography.body.copy(fontSize = 14.sp, fontWeight = FontWeight(600)))
+        Icon(
+            Icons.AutoMirrored.Outlined.OpenInNew,
+            contentDescription = null,
+            modifier = Modifier
+                .padding(start = 5.dp)
+                .size(15.dp),
+        )
     }
 }

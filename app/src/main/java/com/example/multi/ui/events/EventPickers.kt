@@ -239,9 +239,13 @@ private const val LAST_HOUR = 23
 
 /** The sheet's date line: "Monday, December 7", "Every Monday", or what to do when there is no date yet. */
 internal fun EventForm.dateText(today: LocalDate, locale: Locale = Locale.getDefault()): String =
-    when (val date = EventDate.of(shownDate)) {
-        is EventDate.OneDay -> formatDate(date.day, today, DAY_PATTERN, locale)
-        else -> shownDate ?: "Add a date"
+    eventDateText(shownDate, today, locale) ?: "Add a date"
+
+/** An event's saved [date] in words: "Monday, December 7", or "Every Monday" as it was saved. Null without one. */
+internal fun eventDateText(date: String?, today: LocalDate, locale: Locale = Locale.getDefault()): String? =
+    when (val day = EventDate.of(date)) {
+        is EventDate.OneDay -> formatDate(day.day, today, DAY_PATTERN, locale)
+        else -> date?.takeIf { it.isNotBlank() }
     }
 
 /** What's under the date line: "Doesn't repeat", or the next day of an event that does. */

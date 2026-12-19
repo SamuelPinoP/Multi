@@ -244,7 +244,6 @@ fun TaskEditorSheet(
  *
  * @param footerNote what the footer says beside the buttons, such as that closing keeps the draft.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun EditorSheet(
     title: String,
@@ -257,6 +256,57 @@ internal fun EditorSheet(
     headerActions: @Composable RowScope.() -> Unit = {},
     aboveFooter: @Composable ColumnScope.() -> Unit = {},
     footerNote: String? = null,
+    content: @Composable ColumnScope.(hideThen: (action: () -> Unit) -> Unit) -> Unit,
+) {
+    val colors = MultiTheme.colors
+    SheetFrame(
+        title = title,
+        onClose = onClose,
+        headerActions = { hideThen ->
+            headerActions()
+            if (onMoveToTrash != null) {
+                IconButton(onClick = { hideThen(onMoveToTrash) }) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Move to the trash", tint = colors.muted)
+                }
+            }
+        },
+        aboveFooter = aboveFooter,
+        footerNote = footerNote,
+        buttons = { hideThen ->
+            OutlinedButton(
+                onClick = { hideThen(onDiscard) },
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(1.dp, colors.line),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
+            ) { Text("Discard") }
+            Button(
+                onClick = { hideThen(onSave) },
+                enabled = canSave,
+                shape = MaterialTheme.shapes.small,
+            ) { Text(saveText) }
+        },
+        content = content,
+    )
+}
+
+/**
+ * What DESIGN.md's sheets share: a `raised` sheet with rounded top corners and
+ * a drag handle, its [title], any [headerActions] and ×; then the scrolling
+ * [content] and what goes [aboveFooter]; then, under a hairline, the
+ * [footerNote] and the [buttons].
+ *
+ * Closing it with ×, Back, a swipe down or a tap outside calls [onClose]. What
+ * a part hands to the function it's given runs once the sheet has slid away.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun SheetFrame(
+    title: String,
+    onClose: () -> Unit,
+    headerActions: @Composable RowScope.(hideThen: (action: () -> Unit) -> Unit) -> Unit = {},
+    aboveFooter: @Composable ColumnScope.() -> Unit = {},
+    footerNote: String? = null,
+    buttons: @Composable (hideThen: (action: () -> Unit) -> Unit) -> Unit,
     content: @Composable ColumnScope.(hideThen: (action: () -> Unit) -> Unit) -> Unit,
 ) {
     val colors = MultiTheme.colors
@@ -291,12 +341,7 @@ internal fun EditorSheet(
                         .weight(1f)
                         .semantics { heading() },
                 )
-                headerActions()
-                if (onMoveToTrash != null) {
-                    IconButton(onClick = { hideThen(onMoveToTrash) }) {
-                        Icon(Icons.Outlined.Delete, contentDescription = "Move to the trash", tint = colors.muted)
-                    }
-                }
+                headerActions { action -> hideThen(action) }
                 IconButton(onClick = { hideThen(onClose) }) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.muted)
                 }
@@ -329,18 +374,8 @@ internal fun EditorSheet(
                             .align(Alignment.CenterVertically),
                     )
                 }
-                FlowRow(horizontalArrangement = arrangement) {
-                    OutlinedButton(
-                        onClick = { hideThen(onDiscard) },
-                        shape = MaterialTheme.shapes.small,
-                        border = BorderStroke(1.dp, colors.line),
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
-                    ) { Text("Discard") }
-                    Button(
-                        onClick = { hideThen(onSave) },
-                        enabled = canSave,
-                        shape = MaterialTheme.shapes.small,
-                    ) { Text(saveText) }
+                FlowRow(horizontalArrangement = arrangement, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    buttons { action -> hideThen(action) }
                 }
             }
         }

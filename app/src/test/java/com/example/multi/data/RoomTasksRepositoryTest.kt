@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.TrashedTask
 import com.example.multi.testutil.UUID_V4
 import com.example.multi.testutil.row
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +58,8 @@ class RoomTasksRepositoryTest {
     )
 
     private suspend fun tasks() = repository.observeTasks().first()
+
+    private suspend fun trash() = repository.observeTrash().first()
 
     @Test
     fun insert_savesEveryField_withAiMultisNamesForStatusAndPriority() = runBlocking {
@@ -227,6 +230,82 @@ class RoomTasksRepositoryTest {
     }
 
     @Test
+    fun observeTrash_listsTheDeletedTasksAsTheyWere_theLastOneDeletedFirst() = runBlocking {
+        val first = repository.insert(bills)
+        val second = repository.insert(Task(title = "Buy groceries"))
+        repository.insert(Task(title = "Renew the car insurance"))
+        assertTrue(trash().isEmpty())
+        clock = 2_000_000L
+        repository.moveToTrash(first)
+        clock = 3_000_000L
+        repository.moveToTrash(second)
+
+        assertEquals(
+            listOf(
+                TrashedTask(Task(id = second, title = "Buy groceries", createdAt = 1_000_000L), deleted = 3_000_000L),
+                TrashedTask(bills.copy(id = first, createdAt = 1_000_000L), deleted = 2_000_000L),
+            ),
+            trash(),
+        )
+
+        repository.restore(second)
+        assertEquals(listOf(first), trash().map { it.task.id })
+    }
+
+    @Test
+    fun deleteForever_leavesATombstoneOfThatTask_andKeepsTheRestOfTheTrash() = runBlocking {
+        val id = repository.insert(bills.copy(status = TaskStatus.DONE))
+        val other = repository.insert(Task(title = "Buy groceries"))
+        val uuid = saved(id)["uuid"]
+        clock = 2_000_000L
+        repository.moveToTrash(id)
+        repository.moveToTrash(other)
+        clock = 3_000_000L
+
+        repository.deleteForever(id)
+
+        // Its uuid and when it was deleted stay, so sync can tell AI Multi; nothing else does.
+        assertEquals(
+            mapOf(
+                "title" to "", "description" to "", "status" to "TODO", "priority" to "NONE", "dueDate" to null,
+                "completedAt" to null, "createdAt" to 1_000_000L, "uuid" to uuid, "updatedAt" to 3_000_000L,
+                "deletedAt" to 2_000_000L, "purged" to 1L,
+            ),
+            saved(id),
+        )
+        assertEquals(listOf(other), trash().map { it.task.id })
+    }
+
+    @Test
+    fun deleteForever_leavesATaskThatIsNotInTheTrashAsItIs() = runBlocking {
+        val id = repository.insert(bills)
+        val before = saved(id)
+        clock = 2_000_000L
+
+        // As when sync took it out of the trash just before the person deleted it.
+        repository.deleteForever(id)
+
+        assertEquals(before, saved(id))
+        assertEquals(listOf(id), tasks().map { it.id })
+    }
+
+    @Test
+    fun emptyTrash_deletesForGoodEveryTaskInTheTrash_andNoneInUse() = runBlocking {
+        val first = repository.insert(bills)
+        val second = repository.insert(Task(title = "Buy groceries"))
+        val inUse = repository.insert(Task(title = "Renew the car insurance"))
+        repository.moveToTrash(first)
+        clock += day
+        repository.moveToTrash(second)
+
+        repository.emptyTrash()
+
+        assertTrue(trash().isEmpty())
+        listOf(first, second).forEach { assertEquals(mapOf("title" to "", "purged" to 1L), db.row("tasks", it, "title", "purged")) }
+        assertEquals(listOf(inUse), tasks().map { it.id })
+    }
+
+    @Test
     fun purgeExpiredTrash_deletesForGoodTheTasksInTheTrashForOver30Days_asTombstones() = runBlocking {
         val old = repository.insert(bills.copy(status = TaskStatus.DONE))
         val recent = repository.insert(Task(title = "Buy groceries"))
@@ -249,6 +328,7 @@ class RoomTasksRepositoryTest {
             saved(old),
         )
         assertEquals(0L, saved(recent)["purged"])
+        assertEquals(listOf(recent), trash().map { it.task.id })
         assertEquals(listOf(inUse), tasks().map { it.id })
     }
 
@@ -265,8 +345,11 @@ class RoomTasksRepositoryTest {
         repository.update(bills.copy(id = id), from = bills)
         repository.setStatus(id, TaskStatus.DONE)
         repository.purgeExpiredTrash()
+        repository.deleteForever(id)
+        repository.emptyTrash()
 
         assertEquals(tombstone, saved(id))
         assertTrue(tasks().isEmpty())
+        assertTrue(trash().isEmpty())
     }
 }

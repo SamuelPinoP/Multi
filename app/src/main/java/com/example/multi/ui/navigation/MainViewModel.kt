@@ -74,7 +74,7 @@ class MainViewModel(
                 null -> Screen.Home
                 is Screen.Note -> if (notesRepository.getNote(last.id) != null) last else Screen.Notes
                 is Screen.TrashedNote ->
-                    if (notesRepository.observeTrash().first().any { it.id == last.id }) last else Screen.NoteTrash
+                    if (notesRepository.observeTrash().first().any { it.id == last.id }) last else Screen.Trash()
                 is Screen.NewNote -> Screen.Notes
                 Screen.AudioNote -> if (isMakingAudioNote()) last else Screen.Notes
                 Screen.Account -> if (offersAccount) last else Screen.Settings

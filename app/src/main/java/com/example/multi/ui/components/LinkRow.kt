@@ -17,16 +17,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.multi.ui.theme.MultiTheme
 
 /**
  * A list row that opens a page, at least 56 dp: an [icon] in `muted`, the
- * [title] and an optional [detail] under it, a [count] in the numbers style
- * when there is one, and ›. TalkBack reads the count with its noun, as in
- * "Notes, 3 items".
+ * [title] and an optional [detail] under it, and ›.
  */
 @Composable
 fun LinkRow(
@@ -35,7 +31,6 @@ fun LinkRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     detail: String? = null,
-    count: Int? = null,
 ) {
     val colors = MultiTheme.colors
     Row(
@@ -52,21 +47,6 @@ fun LinkRow(
             Text(title, style = MultiTheme.typography.rowTitle, color = colors.ink)
             if (detail != null) Text(detail, style = MultiTheme.typography.secondary, color = colors.muted)
         }
-        if (count != null) {
-            Text(
-                text = count.toString(),
-                style = MultiTheme.typography.numbers,
-                color = colors.muted,
-                modifier = Modifier.semantics { contentDescription = itemsText(count) },
-            )
-        }
         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = colors.muted)
     }
-}
-
-/** "no items", "1 item" or "3 items", as TalkBack reads a count. */
-fun itemsText(count: Int): String = when (count) {
-    0 -> "no items"
-    1 -> "1 item"
-    else -> "$count items"
 }

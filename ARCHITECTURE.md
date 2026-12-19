@@ -147,20 +147,20 @@ An interface with two implementations:
 `RoomNotesRepository` injects its `CoroutineDispatcher` and a `now: () -> Long`
 clock so trash retention and `updatedAt` are deterministic under test.
 
-### Note editor and notes trash
+### Note editor
 
 The rest of Notes goes through the same repository:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
 | `NoteEditorViewModel` | `NoteEditorDestination` | opening a note, saving it as you type and when you leave, deleting a note whose title and text were emptied, moving it to the trash, the cursor and scroll positions it reopens at, when the note was last edited (`edited`) and whether the last save failed (`saveFailed`) |
-| `NoteTrashViewModel` | `NoteTrashDestination` | the trash: restore, delete forever, empty, and the 30-day purge before the list shows |
 
 The editor's text fields hold what you type and hand each change to
 `NoteEditorViewModel`, which saves the note one save at a time, so a new note
 is inserted once however fast you type. Each save runs in `NonCancellable`, so
-it finishes even if the screen closes meanwhile. A note opened from the trash
-is read-only, and nothing about it is saved.
+it finishes even if the screen closes meanwhile. A note opened from the
+[Trash](#trash) is read-only, and nothing about it is saved. Its ⋯ restores it
+or deletes it forever; the editor then closes and says which.
 
 The editor says when the note was last edited (#762). `edited` is the note's
 `updatedAt` as it was read, the time of a save that changed its title or text,
@@ -193,13 +193,12 @@ each save looks at the saved note first, and never replaces a newer one.
 ### Events
 
 Events follow the same pattern. `EventsRepository` (`RoomEventsRepository`
-in the app, `FakeEventsRepository` in tests) owns the events and the events
-trash. Three ViewModels use it:
+in the app, `FakeEventsRepository` in tests) owns the events and their trash,
+which the [Trash](#trash) shows. Two ViewModels have the rest:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
 | `CalendarViewModel` | `CalendarDestination`, the Calendar tab | the view and the day in front, and what is on each day ([Calendar](#calendar)) |
-| `EventTrashViewModel` | `EventTrashDestination` | the trash: restore with the event's reminder, delete forever, empty, and the 30-day purge before the list shows |
 | `EventEditorViewModel` | `EventEditorHost`, the event sheet on the Calendar tab | creating and editing an event, its reminder and its note, moving it to the trash, Undo, and the text kept until it's saved ([Drafts](#drafts)) |
 
 Saving is plain code in `ui/events/SaveEvent.kt`. `createEvent()` keeps a new
@@ -310,9 +309,31 @@ repository decides `completedAt` as AI Multi does: now when a task becomes done,
 unchanged while it stays done, and cleared when it is open again. The sheet
 keeps what was typed in it when it is closed without saving, the new task's and
 each task's apart, while the screen is open; only Discard throws it away, and
-its Undo brings it back. A deleted task stays in the trash for 30 days, and
-the snackbar's Undo brings it back; the trash screen that lists tasks comes
-with #764.
+its Undo brings it back. A deleted task stays in the [Trash](#trash) for 30
+days, and the snackbar's Undo brings it back too.
+
+### Trash
+
+The deleted notes, events and tasks show in one list (#764). Each kind still
+belongs to its own repository, and one ViewModel puts them together:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `TrashViewModel` | `TrashDestination`, which the menu opens, and the Notes tab's ⋯ | the 30-day purge before the list shows, the list, restoring an item (an event with its reminder), deleting one forever, and emptying the trash, or only one kind of it |
+
+What is the same for every kind is plain code in `ui/trash/TrashItem.kt`.
+`trashItems()` makes one list of `TrashItem`s, the last one deleted first, and
+gives each task its project and labels. `ofKind()` is the filter, `counted()`
+says how many of each kind there are ("2 notes and 1 task"), and `daysLeft()`
+counts the days until the purge, from 30 down to 1. When one kind can't be
+read, the person is told, and the others still show.
+
+The screen remembers which kind shows and which item is open.
+`Screen.Trash(kind)` only says what shows at first, such as the notes for the
+Notes tab. A tap opens a note in the [editor](#note-editor), and an event or a
+task in `TrashItemSheet`, which shows what it had. Deleting forever is there,
+not on the rows, and always asks first. The button at the top deletes what the
+filter shows and nothing else.
 
 ### Speech to text
 
@@ -859,8 +880,8 @@ was deleted:
   is. The trash is the notes, events and tasks with a `deletedAt`, kept for 30
   days, so an item keeps its `id` and `uuid` in the trash and when it comes
   back. A
-  trashed event keeps its reminder time too, and `EventTrashViewModel` sets
-  the reminder again when the event is restored.
+  trashed event keeps its reminder time too, and `restoreEvent()` sets the
+  reminder again when the event is restored.
 * `purged` becomes true when a row is deleted for good: "Delete forever",
   "Empty trash", the 30-day purge, and deleting without the trash (a note whose
   title and text were emptied, a new event whose reminder couldn't be set, a
@@ -868,10 +889,10 @@ was deleted:
   keeps its `uuid` and `deletedAt`, its `updatedAt` is when it became one, and
   its text, attachment link and recording's name are cleared.
 
-Every list, count, calendar and reminder reads only the rows in use, the trash
-screens read the trash, and nothing shows a tombstone. Each write checks where
-the row is in the same statement or transaction, so a note moved to the trash
-while its editor saves stays in the trash. Migration 17 → 18 moved
+Every list, count, calendar and reminder reads only the rows in use, the
+[Trash](#trash) reads the deleted ones, and nothing shows a tombstone. Each
+write checks where the row is in the same statement or transaction, so a note
+moved to the trash while its editor saves stays in the trash. Migration 17 → 18 moved
 `trashed_notes` and `trashed_events` into `notes` and `events`, with their
 uuids and the time each was deleted, and dropped them. Migration 18 → 19 added
 the `tasks` table, which has these columns from the start, and 19 → 20 the
@@ -898,11 +919,10 @@ screens, receivers and the widget all go through a repository.
 | --- | --- | --- |
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge, each note's title, preview, words and when it was edited, its event's title as it is now, and events that can't be read |
 | `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled and audio notes, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
-| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open, and when the note was last edited and whether its last save failed |
-| `NoteTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge before the trash shows, restore, delete forever, empty, error messages |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open, and when the note was last edited and whether its last save failed |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, and an edit put on top of what sync saved meanwhile |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
-| `EventEditorViewModelTest`, `SaveEventTest`, `EventTrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | creating and editing events, what a closed sheet keeps, Discard and the trash with their Undo, an event's note, a reminder that follows the event's date, weekdays, time and words (#771) or can't be set, an edit that keeps what sync changed meanwhile, the trash's purge, a restored event's reminder, error messages |
+| `EventEditorViewModelTest`, `SaveEventTest` | pure JVM + `kotlinx-coroutines-test` | creating and editing events, what a closed sheet keeps, Discard and the trash with their Undo, an event's note, a reminder that follows the event's date, weekdays, time and words (#771) or can't be set, an edit that keeps what sync changed meanwhile, error messages |
 | `CalendarDaysTest`, `CalendarViewModelTest`, `EventPickersTest` | pure JVM + `kotlinx-coroutines-test` | what is on each day, the agenda and its later days, the dots, the weeks and months, the words the page and TalkBack say, the view and the day kept after Android ends the app, a new day after midnight, tasks shown or hidden, what can't be read, and the sheet's date and reminder rows |
 | `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event and goal sheets back from what their box keeps, what can't be read left empty, the date that weekdays make, the sheet as its event is saved, a spoken request filling it in, and which item each box edits |
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write, and an edit put on top of what sync saved meanwhile |
@@ -917,8 +937,10 @@ screens, receivers and the widget all go through a repository.
 | `ProjectsViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the projects by status with their open tasks, creating a project in the next palette color, a name needed to save, renaming, recoloring, completing and archiving, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, error messages |
 | `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, what TalkBack reads for a row with its project and labels, what the filters match and say, the label groups and the projects by status, and the tasks each of Home's numbers counts, the week from Sunday in the phone's time zone |
 | `LabelsAndProjectsTest` | pure JVM | AI Multi's rules for label and project names, which names are the same label, and which palette color comes next |
-| `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the 30-day purge into tombstones that nothing shows or brings back, and an edit put on top of what sync saved meanwhile |
-| `RoomTaskLabelsAndProjectsTest` | Robolectric + in-memory Room | labels in their scope with a uuid and the next palette color, names cleaned, unique in a scope ignoring case and free again once deleted, at most 100 per scope, a task given only the labels in use in its scope and at most one project in use, project and labels kept through the trash, deleting a label taking it off every task and marking them changed, projects saved, renamed, recolored, completed and archived |
+| `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the list of what is in it, deleting one forever or all of them, and the 30-day purge, into tombstones that nothing shows or brings back, and an edit put on top of what sync saved meanwhile |
+| `RoomTaskLabelsAndProjectsTest` | Robolectric + in-memory Room | labels in their scope with a uuid and the next palette color, names cleaned, unique in a scope ignoring case and free again once deleted, at most 100 per scope, a task given only the labels in use in its scope and at most one project in use, project and labels kept through the trash, and gone with a task deleted forever, deleting a label taking it off every task and marking them changed, projects saved, renamed, recolored, completed and archived |
+| `TrashItemTest` | pure JVM | the three kinds in one list, the last one deleted first, the filter by kind, how many of each kind in words, a task's project and labels, also when they are gone, and the days left, from 30 down to 1 |
+| `TrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge of every kind before the list shows, restoring each kind, an event with its reminder, deleting one forever, emptying everything or one kind, what each says, and one kind that can't be read while the others still show |
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `SharedDraftStoreTest` | Robolectric, on a fixed clock | a draft kept for its box until it's dropped, also for the app started again; new fields in place of the old ones, a deleted text kept as empty, and nothing kept as no draft; a draft and an open box kept for 7 days from their last change, reading not counting as one, then dropped; the box open on each screen; and the first use dropping every old or unreadable entry and leaving the rest |
@@ -955,7 +977,7 @@ screens, receivers and the widget all go through a repository.
 | `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look |
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
-| `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, the Trash's two lists, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; a note that sync changes while it's open; and the Notes tab's ⋯ menu staying open when the notes come late |
+| `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, a deleted note opening over the Trash, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; a note that sync changes while it's open; and the Notes tab's ⋯ menu staying open when the notes come late |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
@@ -963,10 +985,12 @@ screens, receivers and the widget all go through a repository.
 | `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its sheet open; Discard, with Undo, and Save leaving the next sheet empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
 | `CalendarTest` | instrumented, on an Android 15 emulator in CI | the Calendar tab's three views turning with swipes and arrows, two quick taps turning two months, what TalkBack reads for a day, an event and a task, tasks on their day until Settings hides them, the event sheet from a new repeating event with a reminder to the trash and Undo, an event's note, and a reminder's link to its day. The calendar library draws on Compose 1.7 (#819) |
 | `WeeklyGoalsTest` | instrumented, on an Android 15 emulator in CI | a new goal from its sheet to the page, where today is checked off or marked missed; its name changed, and deleting it asking first; the last goal done celebrating the week once and leading to Past weeks; a week that ended in Past weeks, where it can be deleted, while its goal starts over; a mindset added, hidden, changed and deleted; and the goals calendar opening from ⋯ |
+| `TrashTest` | instrumented, on an Android 15 emulator in CI | the Trash from the menu: notes, events and tasks in one list, the last one deleted first, with their days left; each restored, until it's empty; the filter, whose button deletes only what shows; a deleted task and event opened to read, also after Android makes the activity again, and deleted forever only after asking; a deleted note restored or deleted forever from its page; and, from the Notes tab, only the notes at first |
+| `SegmentedControlTest` | instrumented, on an Android 15 emulator in CI | the segments as wide as each other, and no word cut with the biggest font on a small phone |
 | `GoalCardsTest` | instrumented, on an Android 15 emulator in CI | what TalkBack finds on a goal's card, a mindset's and a past week's, and what a tap does on each of their parts: the goal opening from its card, its check marking only today, a day asking whether it was done or missed, a long description unfolding, the days of a past week only showing, and 48 dp to tap |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 | `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
 | `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, and those that share or delete the notes selected, have their name and their click for TalkBack |
-| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash in the menu and its rows, a label in "Edit labels", the quick add line on Home, and the text fields of the label picker and the AI bar; and that each still has its click, its heading, and whether it's selected or folded |
+| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash in the menu, its rows and its filter, a label in "Edit labels", the quick add line on Home, and the text fields of the label picker and the AI bar; and that each still has its click, its heading, and whether it's selected or folded |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

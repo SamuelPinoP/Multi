@@ -7,6 +7,7 @@ import com.example.multi.LabelColor
 import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskStatus
+import com.example.multi.TrashedTask
 import com.example.multi.cleanLabelName
 import com.example.multi.cleanProjectName
 import com.example.multi.data.NameRejectedException
@@ -26,34 +27,33 @@ import kotlinx.coroutines.flow.map
  * in the trash with its ID, leaves a task that is no longer where a write
  * expects it as it is, and keeps a task's project and labels as Room does:
  * a project in use, and the labels in use in the task's scope. New labels and
- * projects get the uuids `label-1`, `project-1` and so on.
+ * projects get the uuids `label-1`, `project-1` and so on. Give the tasks and
+ * the trash different IDs, and the trash the last one deleted first.
  */
 class FakeTasksRepository(
     initial: List<Task> = emptyList(),
     private val now: () -> Long = { 0L },
     labels: List<Label> = emptyList(),
     projects: List<Project> = emptyList(),
+    initialTrash: List<TrashedTask> = emptyList(),
 ) : TasksRepository {
 
-    /** A task in the trash, as Room keeps it, and when it was deleted. */
-    data class Trashed(val task: Task, val deleted: Long)
-
     private val tasks = MutableStateFlow(initial)
-    private val trash = MutableStateFlow<List<Trashed>>(emptyList())
+    private val trash = MutableStateFlow(initialTrash)
     private val labels = MutableStateFlow(labels)
     private val projects = MutableStateFlow(projects)
-    private var nextId = (initial.maxOfOrNull { it.id } ?: 0L) + 1
+    private var nextId = ((initial.map { it.id } + initialTrash.map { it.task.id }).maxOrNull() ?: 0L) + 1
     private var nextUuid = 1
 
     val currentTasks: List<Task> get() = tasks.value
-    val currentTrash: List<Trashed> get() = trash.value
+    val currentTrash: List<TrashedTask> get() = trash.value
     val currentLabels: List<Label> get() = labels.value
     val currentProjects: List<Project> get() = projects.value
 
     var purgeCallCount = 0
         private set
 
-    /** When true, [observeTasks] fails, to exercise the error messages. */
+    /** When true, [observeTasks] and [observeTrash] fail, to exercise the error messages. */
     var failObserve = false
 
     /** When true, every write fails, to exercise the error messages. */
@@ -109,7 +109,12 @@ class FakeTasksRepository(
         write()
         val task = tasks.value.firstOrNull { it.id == id } ?: return
         tasks.value = tasks.value - task
-        trash.value = listOf(Trashed(task, now())) + trash.value
+        trash.value = listOf(TrashedTask(task, now())) + trash.value
+    }
+
+    override fun observeTrash(): Flow<List<TrashedTask>> {
+        if (failObserve) return flow { throw IllegalStateException("boom") }
+        return trash.asStateFlow()
     }
 
     override suspend fun restore(id: Long) {
@@ -117,6 +122,16 @@ class FakeTasksRepository(
         val trashed = trash.value.firstOrNull { it.task.id == id } ?: return
         trash.value = trash.value - trashed
         tasks.value = tasks.value + trashed.task
+    }
+
+    override suspend fun deleteForever(id: Long) {
+        write()
+        trash.value = trash.value.filterNot { it.task.id == id }
+    }
+
+    override suspend fun emptyTrash() {
+        write()
+        trash.value = emptyList()
     }
 
     override suspend fun purgeExpiredTrash(retentionMillis: Long) {

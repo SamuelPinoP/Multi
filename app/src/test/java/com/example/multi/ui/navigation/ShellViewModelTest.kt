@@ -1,11 +1,14 @@
 package com.example.multi.ui.navigation
 
 import com.example.multi.Event
+import com.example.multi.Task
 import com.example.multi.ThemeChoice
 import com.example.multi.TrashedEvent
 import com.example.multi.TrashedNote
+import com.example.multi.TrashedTask
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
+import com.example.multi.testutil.FakeTasksRepository
 import com.example.multi.ui.aibar.AiBarPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +39,10 @@ class ShellViewModelTest {
         initialEvents = listOf(dentist),
         initialTrash = listOf(TrashedEvent(id = 4, title = "Party", description = "", date = null, deleted = 1)),
     )
+    private val tasks = FakeTasksRepository(
+        initial = listOf(Task(id = 5, title = "Book the hotel")),
+        initialTrash = listOf(TrashedTask(Task(id = 6, title = "Buy milk"), deleted = 1)),
+    )
 
     /** The themes kept, in order. */
     private val saved = mutableListOf<ThemeChoice>()
@@ -51,7 +58,8 @@ class ShellViewModelTest {
         aiBar: AiBarPlace = AiBarPlace.BAR,
         showsCalendarTasks: Boolean = true,
     ) = ShellViewModel(
-        { theme }, { saved += it }, notes, events, { aiBar }, { placed += it }, { showsCalendarTasks }, { calendarTasks += it },
+        { theme }, { saved += it }, notes, events, tasks, { aiBar }, { placed += it }, { showsCalendarTasks },
+        { calendarTasks += it },
     )
 
     @Before
@@ -120,25 +128,28 @@ class ShellViewModelTest {
     }
 
     @Test
-    fun theTrash_countsTheDeletedNotesAndEvents_asTheyChange() = runTest(dispatcher) {
+    fun theTrash_countsTheDeletedNotesEventsAndTasks_asTheyChange() = runTest(dispatcher) {
         val shell = shell()
-        shell.trash.launchIn(backgroundScope)
+        shell.trashCount.launchIn(backgroundScope)
         advanceUntilIdle()
-        assertEquals(TrashCounts(notes = 2, events = 1), shell.trash.value)
-        assertEquals(3, shell.trash.value.total)
+        assertEquals(4, shell.trashCount.value)
 
         events.moveToTrash(dentist)
         advanceUntilIdle()
-        assertEquals(TrashCounts(notes = 2, events = 2), shell.trash.value)
+        assertEquals(5, shell.trashCount.value)
+
+        tasks.moveToTrash(5)
+        advanceUntilIdle()
+        assertEquals(6, shell.trashCount.value)
     }
 
     @Test
-    fun aKindThatCannotBeRead_countsNothing_andTheOtherStill() = runTest(dispatcher) {
+    fun aKindThatCannotBeRead_countsNothing_andTheOthersStill() = runTest(dispatcher) {
         notes.failObserve = true
         val shell = shell()
-        shell.trash.launchIn(backgroundScope)
+        shell.trashCount.launchIn(backgroundScope)
         advanceUntilIdle()
 
-        assertEquals(TrashCounts(notes = 0, events = 1), shell.trash.value)
+        assertEquals(2, shell.trashCount.value)
     }
 }

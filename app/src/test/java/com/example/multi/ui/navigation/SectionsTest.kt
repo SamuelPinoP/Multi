@@ -1,6 +1,7 @@
 package com.example.multi.ui.navigation
 
 import com.example.multi.ui.calendar.CalendarView
+import com.example.multi.ui.trash.TrashKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -345,7 +346,7 @@ class SectionsTest {
         assertEquals(Section.NOTES, Screen.AudioNote.section())
         assertEquals(Section.NOTES, Screen.NewNote().section())
         assertEquals(Section.TRASH, Screen.TrashedNote(5).section())
-        assertEquals(Section.TRASH, Screen.EventTrash.section())
+        assertEquals(Section.TRASH, Screen.Trash(TrashKind.EVENT).section())
         assertEquals(Section.CALENDAR, Screen.Calendar(view = CalendarView.GOALS).section())
         assertEquals(Section.WEEKLY_GOALS, Screen.Record.section())
         assertEquals(Section.SETTINGS, Screen.Account.section())

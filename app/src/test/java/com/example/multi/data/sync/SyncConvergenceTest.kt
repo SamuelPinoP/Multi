@@ -181,7 +181,7 @@ class SyncConvergenceTest {
         }
 
         suspend fun onPhone(phone: SyncedPhone) {
-            when (random.nextInt(12)) {
+            when (random.nextInt(13)) {
                 0 -> phone.notes.insert(Note(header = name(), content = word()))
                 1 -> phone.notes.getNotes().any()?.let { phone.edit(it) { copy(content = word()) } }
                 2 -> phone.notes.getNotes().any()?.let { if (random.nextBoolean()) phone.notes.moveToTrash(listOf(it)) else phone.notes.delete(it) }
@@ -195,6 +195,13 @@ class SyncConvergenceTest {
                 8 -> phone.tasks.insert(anyTask(phone, Task(title = word())))
                 9 -> phone.tasks.observeTasks().first().any()?.let { phone.tasks.update(anyTask(phone, it), from = it) }
                 10 -> phone.tasks.observeTasks().first().any()?.let { phone.tasks.moveToTrash(it.id) }
+                11 -> phone.tasks.observeTrash().first().any()?.let { (task) ->
+                    when (random.nextInt(4)) {
+                        0 -> phone.tasks.emptyTrash()
+                        1 -> phone.tasks.deleteForever(task.id)
+                        else -> phone.tasks.restore(task.id)
+                    }
+                }
                 else -> {
                     val event = phone.events.getEvents().any()
                     when (if (event == null) 0 else random.nextInt(4)) {

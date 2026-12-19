@@ -30,6 +30,7 @@ import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.TrashedNote
 import com.example.multi.TrashedEvent
+import com.example.multi.TrashedTask
 import com.example.multi.WeeklyGoal
 import com.example.multi.WeeklyGoalRecord
 import com.example.multi.data.sync.SyncDao
@@ -431,9 +432,13 @@ interface TaskDao {
     @Query("DELETE FROM task_labels WHERE labelUuid = :labelUuid")
     suspend fun removeLabelFromTasks(labelUuid: String)
 
+    /** Takes its labels off the task [id] in the trash, which [purge] is about to delete for good. */
+    @Query("DELETE FROM task_labels WHERE taskUuid IN (SELECT uuid FROM tasks WHERE id = :id AND $IN_TRASH)")
+    suspend fun clearLabelsInTrash(id: Long)
+
     /** Takes their labels off the tasks that [purgeTrash] is about to delete for good. */
     @Query("DELETE FROM task_labels WHERE taskUuid IN (SELECT uuid FROM tasks WHERE $IN_TRASH AND deletedAt < :deletedBefore)")
-    suspend fun clearLabelsOfExpiredTrash(deletedBefore: Long)
+    suspend fun clearLabelsOfTrash(deletedBefore: Long)
 
     @Insert
     suspend fun insert(task: TaskEntity): Long
@@ -445,9 +450,18 @@ interface TaskDao {
     @Query("UPDATE tasks SET deletedAt = :time, updatedAt = :time WHERE id = :id AND $NOT_DELETED")
     suspend fun moveToTrash(id: Long, time: Long)
 
+    /** The trash with the tasks' labels, most recently deleted first. */
+    @Transaction
+    @Query("SELECT * FROM tasks WHERE $IN_TRASH ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<TaskWithLabels>>
+
     /** Takes the task [id] out of the trash. A task no longer in the trash stays as it is. */
     @Query("UPDATE tasks SET deletedAt = NULL, updatedAt = :time WHERE id = :id AND $IN_TRASH")
     suspend fun restore(id: Long, time: Long)
+
+    /** Deletes the task [id] in the trash for good: it becomes a tombstone. */
+    @Query("UPDATE tasks SET $TASK_TOMBSTONE, updatedAt = :time WHERE id = :id AND $IN_TRASH")
+    suspend fun purge(id: Long, time: Long)
 
     /** Deletes for good every task in the trash that was deleted before [deletedBefore]. */
     @Query("UPDATE tasks SET $TASK_TOMBSTONE, updatedAt = :time WHERE $IN_TRASH AND deletedAt < :deletedBefore")
@@ -828,6 +842,10 @@ fun TaskEntity.toModel(labelUuids: Collection<String> = emptyList()) = Task(
 )
 
 fun TaskWithLabels.toModel() = task.toModel(labelUuids)
+
+/** This task in the trash. Only for rows in the trash, which always have a `deletedAt`. */
+fun TaskWithLabels.toTrashedTask() =
+    TrashedTask(toModel(), deleted = checkNotNull(task.deletedAt) { "Task ${task.id} isn't deleted" })
 
 /**
  * The row for this task, with the [uuid], [createdAt], [completedAt],

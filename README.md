@@ -66,7 +66,7 @@ Import & export to DOCX, TXT, and PDF
 
 Bulk actions (multi-select delete/restore/move)
 
-Integrated Trash Bin with 30-day retention
+Deleted notes stay in the Trash for 30 days, with the deleted events and tasks
 
 🎙 Speech to Text
 
@@ -169,9 +169,9 @@ Run tests:
 APK output:
 app/build/outputs/apk/debug/
 
-🗑 Trash Bin
+🗑 Trash
 
-Deleted notes and items move to a temporary Trash Bin and stay there for 30 days unless restored or permanently deleted earlier.
+Deleted notes, events and tasks are in one list for 30 days, unless you restore them or delete them forever earlier. Each shows the days it has left.
 
 📍 Project Link
 

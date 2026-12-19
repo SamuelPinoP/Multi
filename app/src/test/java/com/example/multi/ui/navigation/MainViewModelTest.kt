@@ -76,8 +76,8 @@ class MainViewModelTest {
     @Test
     fun theScreenThePersonLeft_opensAgain_withoutWaiting() {
         listOf(
-            Screen.Home, Screen.Notes, Screen.NoteTrash, Screen.Tasks(), Screen.Projects, Screen.EventTrash, Screen.Calendar(),
-            Screen.WeeklyGoals(), Screen.Record, Screen.Account, Screen.Trash, Screen.Settings,
+            Screen.Home, Screen.Notes, Screen.Tasks(), Screen.Projects, Screen.Calendar(), Screen.WeeklyGoals(),
+            Screen.Record, Screen.Account, Screen.Trash(), Screen.Settings,
         ).forEach { assertEquals(it, open(lastRoute = it.route).first) }
     }
 
@@ -85,6 +85,12 @@ class MainViewModelTest {
     fun aScreenThatTheCalendarTabReplaced_opensItsView() {
         assertEquals(Screen.Calendar(view = CalendarView.AGENDA), open(lastRoute = "events").first)
         assertEquals(Screen.Calendar(view = CalendarView.GOALS), open(lastRoute = "goals-calendar").first)
+    }
+
+    @Test
+    fun aTrashOfOneKind_fromBeforeThereWasOneTrash_opensTheTrash() {
+        assertEquals(Screen.Trash(), open(lastRoute = "note-trash").first)
+        assertEquals(Screen.Trash(), open(lastRoute = "event-trash").first)
     }
 
     @Test
@@ -126,7 +132,7 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         assertEquals(Screen.TrashedNote(6), there.first)
-        assertEquals(Screen.NoteTrash, broughtBack.first)
+        assertEquals(Screen.Trash(), broughtBack.first)
     }
 
     @Test

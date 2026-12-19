@@ -108,6 +108,7 @@ class NavigationTest {
     /** The note in the notes list, which opens before it has read its notes. */
     private val listed = hasText("Groceries") and !hasSetTextAction()
     private val goals = hasText("No goals yet")
+    private val trash = hasText("Deleted items stay 30 days", substring = true)
 
     /** The Calendar tab on its Month view, which isn't the one it opens on in these tests. */
     private val month = hasText("Month") and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
@@ -564,7 +565,7 @@ class NavigationTest {
         listOf(
             "Projects" to hasText("No projects yet"),
             "Weekly Goals" to goals,
-            "Trash" to hasText("Deleted items stay here", substring = true),
+            "Trash" to trash,
             "Settings" to settings,
         ).forEach { (section, screen) ->
             openFromMenu(section)
@@ -581,18 +582,19 @@ class NavigationTest {
     }
 
     @Test
-    fun theTrash_opensTheDeletedNotesAndEvents_andBackGoesToIt() {
-        val trash = hasText("Deleted items stay here", substring = true)
+    fun aNoteInTheTrash_opensOverIt_andBackGoesToIt() {
+        saveNote()
+        runBlocking { notes.moveToTrash(notes.getNotes()) }
         openApp()
         openFromMenu("Trash")
+        waitFor(listed)
+        tap("Groceries")
+        waitFor(hasContentDescription("Back")) // A page opened from the trash.
+        waitFor(hasText("In the trash", substring = true))
+        assertTabLit(null)
+        pressBack()
         waitFor(trash)
-        listOf("Notes", "Events").forEach { kind ->
-            tap(kind)
-            waitFor(hasContentDescription("Back")) // A page opened from the trash.
-            assertTabLit(null)
-            pressBack()
-            waitFor(trash)
-        }
+        waitFor(listed)
     }
 
     @Test

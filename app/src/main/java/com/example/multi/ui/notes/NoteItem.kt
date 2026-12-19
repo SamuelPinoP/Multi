@@ -22,7 +22,7 @@ data class LinkedEvent(val id: Long, val title: String?)
 @Immutable
 data class NoteItem(
     val note: Note,
-    /** The note's title, or else its first line, or "Audio note" or "Untitled note". */
+    /** See [noteTitle]. */
     val title: String,
     /** The text after the line [title] came from, on one line. */
     val preview: String,
@@ -44,19 +44,22 @@ data class NoteItem(
 /** [note] as the list shows it, with its event's title from [eventTitles], by event ID. */
 fun noteItem(note: Note, eventTitles: Map<Long, String> = emptyMap()): NoteItem {
     val lines = note.content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
-    val header = note.header.trim()
-    val title = header.ifEmpty { lines.firstOrNull().orEmpty() }
-        .ifEmpty { if (note.audioFile != null) "Audio note" else "Untitled note" }
     val eventId = note.attachmentUri?.let(::eventIdOf)
     return NoteItem(
         note = note,
-        title = title,
-        preview = preview(if (header.isEmpty()) lines.drop(1) else lines),
+        title = noteTitle(note.header, note.content, isAudio = note.audioFile != null),
+        preview = preview(if (note.header.isBlank()) lines.drop(1) else lines),
         words = TextMetrics.wordCount(note.content),
         event = eventId?.let { LinkedEvent(it, eventTitles[it]) },
         isFile = note.attachmentUri != null && eventId == null,
     )
 }
+
+/** What a list calls a note: its title, the [header], or else its first line, or "Audio note" or "Untitled note". */
+fun noteTitle(header: String, content: String, isAudio: Boolean): String =
+    header.trim()
+        .ifEmpty { content.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty() }
+        .ifEmpty { if (isAudio) "Audio note" else "Untitled note" }
 
 /** [lines] on one line, up to [PREVIEW_LENGTH] characters: only as many lines are read as that takes. */
 private fun preview(lines: Sequence<String>): String {

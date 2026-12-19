@@ -28,8 +28,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.calendar.DayHeader
+import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.EmptyState
-import com.example.multi.ui.goals.DeleteForeverDialog
 import com.example.multi.ui.goals.PastGoalCard
 import com.example.multi.ui.goals.PastWeek
 import com.example.multi.ui.goals.RecordUiState
