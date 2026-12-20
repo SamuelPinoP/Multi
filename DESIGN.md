@@ -183,6 +183,7 @@ Motion uses the tokens in `Motion.kt`.
 | Component | Spec |
 |---|---|
 | **Top bar** | 56 dp on `canvas`, with no shadow. Its icon buttons are 48 dp, with 21 to 22 dp icons in `ink`. |
+| **Multi's mark** (`MultiMark`) | In the top bar and the menu's header: a 26 dp `accent` square with 8 dp corners and a bold "M" in `accent-ink` in its middle, then "Multi" at 17 sp. With big text the word grows, but the "M" is part of the picture: it stays 14 dp, as its square stays 26 dp ([#830](https://github.com/SamuelPinoP/Multi/issues/830)). |
 | **Search field** (`SearchField`) | In Search's top bar, from ← to the right edge: 48 dp tall with 12 dp corners, on `surface` with a `line` border. A 20 dp search icon in `muted`, then the words in the row title style, or "Search tasks, events, notes, goals" in `muted` while there are none. With words, a `muted` × empties it. |
 | **Search results** (`SearchScreen`) | How many there are, such as "12 results", in `muted`. Then a card for each kind found, always in this order: Tasks, Events, Notes, Goals. Over each card, the kind in the label style and how many it has. A card lists five, the ones with the words in their title first, and ends with "Show all 23 notes" in `accent`. While nothing is typed, and when nothing is found, an empty state says so. |
 | **Search result** | A row of at least 56 dp: its kind's 20 dp icon in `muted` (for a task, a box that is checked once it's done), the title on up to two lines, then its details in `muted`: a task's due date and project as on Tasks, an event's day and place, when a note was edited, or a goal's days done. When the words aren't in what shows, up to two lines of the text that has them follow. The words are bold in `accent` wherever they show. |
@@ -306,6 +307,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | The ✦ button | "Add a task" |
 | The bar's ⋯ and ⌄ | "More options", "Close" |
 | ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
+| Multi's mark | "Multi", once |
 | Search's field | "Search", and its × "Clear" |
 | How many results Search has | "12 results for oat milk", or "No results for oat milk", said a second after the last letter |
 | A kind's title in Search | Its name and how many there are, as a heading: "Tasks, 7 results" |
