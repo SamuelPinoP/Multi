@@ -12,6 +12,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.ui.assistant.AssistantViewModel
+import com.example.multi.ui.assistant.rememberChatActions
+import com.example.multi.ui.components.collectTyped
 import com.example.multi.util.requestExactAlarmPermission
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,19 +24,24 @@ import kotlinx.coroutines.launch
  * open and not hidden (#759). Also shows in [snackbarHostState] what was
  * saved, and that the bar was hidden, with Undo.
  *
+ * @param chat the chat with AI Multi's assistant (#766), which the bar shows when there is one.
  * @param place where the bar rests, which ⋯ changes through [onPlace].
  * @param onEdit opens the editor of what Edit hands over, filled in.
+ * @param onOpenPage opens the AI page, with the same chat.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiBarSheetHost(
     viewModel: AiBarViewModel,
+    chat: AssistantViewModel,
     place: AiBarPlace,
     snackbarHostState: SnackbarHostState,
     onPlace: (AiBarPlace) -> Unit,
     onEdit: (AiBarItem) -> Unit,
+    onOpenPage: () -> Unit,
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectTyped()
+    val chatState by chat.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // The sheet's own, since it covers the page's: what went wrong while saving shows over it.
@@ -46,8 +54,9 @@ fun AiBarSheetHost(
                 AiBarMessage.AlarmPermissionNeeded -> context.requestExactAlarmPermission()
                 // Shown apart from this effect, so the next message doesn't cut it short.
                 is AiBarMessage.Error -> scope.launch {
-                    sheetSnackbars.currentSnackbarData?.dismiss()
-                    sheetSnackbars.showSnackbar(message.text)
+                    val snackbars = if (state.isOpen) sheetSnackbars else snackbarHostState
+                    snackbars.currentSnackbarData?.dismiss()
+                    snackbars.showSnackbar(message.text)
                 }
                 is AiBarMessage.Saved -> scope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
@@ -65,19 +74,29 @@ fun AiBarSheetHost(
     if (shows || sheetState.isVisible) {
         AiBarSheet(
             state = state,
+            chat = chatState,
+            chatActions = rememberChatActions(viewModel, chat),
             sheetState = sheetState,
             snackbarHostState = sheetSnackbars,
             canMinimize = place == AiBarPlace.BAR,
             onType = viewModel::type,
-            onSend = viewModel::send,
-            onPickDate = viewModel::pickDate,
-            onPickPriority = viewModel::pickPriority,
-            onEdit = {
-                // The sheet slides away before the editor comes up, rather than under it. On the main thread, where the
-                // editor opens, as a test's clock can go on elsewhere.
-                scope.launch(Dispatchers.Main) { sheetState.hide() }.invokeOnCompletion { viewModel.edit()?.let(onEdit) }
+            onSend = { viewModel.send() },
+            onAddOnPhone = viewModel::addOnPhone,
+            card = PhoneCardActions(
+                onPickDate = viewModel::pickDate,
+                onPickPriority = viewModel::pickPriority,
+                onEdit = {
+                    // The sheet slides away before the editor comes up, rather than under it. On the main thread, where the
+                    // editor opens, as a test's clock can go on elsewhere.
+                    scope.launch(Dispatchers.Main) { sheetState.hide() }.invokeOnCompletion { viewModel.edit()?.let(onEdit) }
+                },
+                onSave = viewModel::save,
+            ),
+            onNewChat = chat::startNewChat,
+            onOpenPage = {
+                viewModel.close()
+                onOpenPage()
             },
-            onSave = viewModel::save,
             onMinimize = {
                 onPlace(AiBarPlace.BUTTON)
                 viewModel.close()

@@ -1,15 +1,21 @@
 package com.example.multi.ui.aibar
 
 import com.example.multi.TaskPriority
+import com.example.multi.data.assistant.Availability
+import com.example.multi.data.assistant.Notice
+import com.example.multi.data.assistant.Sent
 import com.example.multi.ui.voice.EnglishVoiceWords
 import com.example.multi.ui.voice.VoiceTarget
+import com.example.multi.testutil.FakeAssistant
 import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakeEventReminders
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.testutil.FakeTasksRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -43,6 +49,9 @@ class AiBarViewModelTest {
     private val events = FakeEventsRepository()
     private val reminders = FakeEventReminders()
 
+    /** AI Multi's (#766), in the tests that have it. */
+    private var assistant: FakeAssistant? = null
+
     private val tuesday = LocalDate.of(2026, 12, 8)
 
     private fun clockOn(day: LocalDate): Clock =
@@ -50,7 +59,7 @@ class AiBarViewModelTest {
 
     /** The bar as the app makes it, with what the phone kept: also when it starts again, as after Multi was closed. */
     private fun bar(day: LocalDate = tuesday) =
-        AiBarViewModel(store, tasks, notes, events, reminders, clockOn(day)) { EnglishVoiceWords }
+        AiBarViewModel(store, tasks, notes, events, reminders, assistant, clockOn(day)) { EnglishVoiceWords }
 
     private lateinit var viewModel: AiBarViewModel
     private val state get() = viewModel.uiState.value
@@ -318,6 +327,109 @@ class AiBarViewModelTest {
         viewModel.taskSheetClosed()
 
         assertEquals("Buy flowers", bar().uiState.value.text)
+    }
+
+    // With AI Multi's assistant (#766).
+
+    private fun withAssistant(): FakeAssistant {
+        val assistant = FakeAssistant()
+        this.assistant = assistant
+        viewModel = bar()
+        return assistant
+    }
+
+    @Test
+    fun withTheAssistant_sendAsksIt_andTheTextGoesOnceItHasAnswered() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        val answers = CompletableDeferred<Unit>()
+        assistant.gate = answers
+        send("What's overdue?")
+        advanceUntilIdle()
+
+        viewModel.type("What's overdue? And then")
+        assertEquals("What's overdue?", state.text)
+        assertEquals("It's still there if Android ends the app now", "What's overdue?", bar().uiState.value.text)
+        answers.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("send: What's overdue?"), assistant.asked)
+        assertEquals("", state.text)
+        assertEquals("", bar().uiState.value.text)
+        assertTrue(state.isOpen)
+        assertNull("The phone makes nothing of it", state.item)
+    }
+
+    @Test
+    fun aMessageWithoutAnAnswer_stays_andIsntSentAgainByItself() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        assistant.sent = Sent.NOT_ANSWERED
+        send("What's overdue?")
+        advanceUntilIdle()
+
+        assertEquals("What's overdue?", state.text)
+        assertTrue(state.canSend)
+        assertEquals(1, assistant.asked.size)
+    }
+
+    @Test
+    fun agreeingToTheNotice_sendsTheTextThatWaits() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        assistant.sent = Sent.NOT_ANSWERED
+        send("What's overdue?")
+        advanceUntilIdle()
+
+        viewModel.send(agreesTo = Notice("2026-11-16", "Before your first question", emptyList(), null))
+        advanceUntilIdle()
+
+        assertEquals(listOf("send: What's overdue?", "agree to 2026-11-16, send: What's overdue?"), assistant.asked)
+    }
+
+    @Test
+    fun withoutAnAssistantForTheApp_sendMakesATaskOnThePhone() = runTest(dispatcher) {
+        withAssistant().sent = Sent.NO_ASSISTANT
+        send("Pay the rent tomorrow")
+        advanceUntilIdle()
+
+        assertEquals("Pay the rent" to tuesday.plusDays(1), state.item?.let { it.title to it.date })
+    }
+
+    @Test
+    fun addedOnThePhoneInstead_nothingIsAsked() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        viewModel.open()
+        viewModel.type("Pay the rent tomorrow")
+
+        viewModel.addOnPhone()
+        viewModel.save()
+        advanceUntilIdle()
+
+        assertEquals(listOf("Pay the rent"), tasks.observeTasks().first().map { it.title })
+        assertEquals("", state.text)
+        assertEquals(emptyList<String>(), assistant.asked)
+    }
+
+    @Test
+    fun theAiPage_hasTheSameText_withTheBarClosed() = runTest(dispatcher) {
+        withAssistant()
+        viewModel.typeOnPage("Pay the rent")
+        assertEquals("Pay the rent", state.text)
+        viewModel.addOnPhone()
+        tasks.failWrites = true
+
+        viewModel.save()
+        advanceUntilIdle()
+
+        assertEquals(AiBarMessage.Error("Couldn't save the task"), state.message)
+        assertEquals("Pay the rent" to "Pay the rent", state.text to state.item?.title)
+        assertFalse("The bar doesn't come up over the page", state.isOpen)
+    }
+
+    @Test
+    fun theBarsWords_sayWhatSendDoes() {
+        assertEquals(AiBarWords.ASSISTANT, AiBarWords.of(Availability.ON))
+        assertEquals(AiBarWords.PHONE, AiBarWords.of(Availability.NOT_CONNECTED))
+        assertEquals(AiBarWords.PHONE, AiBarWords.of(Availability.MISSING))
+        assertEquals("It doesn't change its mind in front of the person", "", AiBarWords.of(Availability.UNKNOWN).placeholder)
     }
 
     @Test

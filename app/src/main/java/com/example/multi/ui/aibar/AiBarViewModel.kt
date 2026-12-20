@@ -10,6 +10,9 @@ import com.example.multi.data.EventReminders
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
+import com.example.multi.data.assistant.Assistant
+import com.example.multi.data.assistant.Notice
+import com.example.multi.data.assistant.Sent
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.events.REMINDER_FAILED
 import com.example.multi.ui.events.SaveEventResult
@@ -60,9 +63,12 @@ data class AiBarUiState(
 }
 
 /**
- * Owns the AI bar (#759): one text for the whole app, which Send turns into a
- * task, an event or a note, understood on the phone (#738). Nothing leaves
- * the phone.
+ * Owns the AI bar (#759): one text for the whole app, which the AI page shows
+ * in its own box too. On a phone that is connected to AI Multi, Send asks its
+ * assistant (#766), and the text stays until the AI has answered it.
+ * Otherwise, or when the person would rather add it on this phone, it becomes
+ * a task, an event or a note, understood on the phone (#738), and nothing
+ * leaves it.
  *
  * What is typed, whether the bar is open, and what was sent are kept in
  * [store] as each changes, as the box [BOX], so switching screens, closing
@@ -74,6 +80,7 @@ data class AiBarUiState(
  * own until that sheet closes: if Android ends the app first, the bar has it
  * again.
  *
+ * @param assistant AI Multi's, or null in a build without AI Multi's address.
  * @param clock injected, so tests choose the day that "tomorrow" counts from.
  * @param words the phone's language, which the sentence is understood in.
  */
@@ -83,6 +90,7 @@ class AiBarViewModel(
     private val notes: NotesRepository,
     private val events: EventsRepository,
     private val reminders: EventReminders,
+    private val assistant: Assistant? = null,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val words: () -> VoiceWords = { voiceWordsFor(Locale.getDefault()) },
 ) : ViewModel() {
@@ -133,15 +141,41 @@ class AiBarViewModel(
      * bar has closed, or once the text was sent, changes nothing (#818).
      */
     fun type(text: String) {
+        if (_uiState.value.isOpen) typeOnPage(text)
+    }
+
+    /** The text typed in the AI page's box. */
+    fun typeOnPage(text: String) {
         val state = _uiState.value
-        if (!state.isOpen || state.item != null || state.text == text) return
+        if (state.item != null || state.text == text || assistant?.state?.value?.isAnswering == true) return
         change { it.copy(text = text) }
     }
 
-    /** Shows what the text makes, on a card, without saving anything. Empty text can't be sent. */
-    fun send() {
+    /**
+     * Sends the text to AI Multi's assistant, or without one shows what it
+     * makes, on a card, without saving anything. Empty text can't be sent.
+     *
+     * @param agreesTo what AI Multi asks before the first question, when the person has just agreed to it.
+     */
+    fun send(agreesTo: Notice? = null) {
         val state = _uiState.value
         if (!state.canSend) return
+        if (assistant == null) return addOnPhone()
+        _uiState.update { it.copy(today = LocalDate.now(clock)) }
+        viewModelScope.launch {
+            when (assistant.send(state.text, agreesTo)) {
+                Sent.ANSWERED -> change { it.copy(text = "") }
+                Sent.NOT_ANSWERED -> Unit
+                Sent.NO_ASSISTANT -> addOnPhone()
+            }
+        }
+    }
+
+    /** Shows what the phone makes of the text by itself, on a card. */
+    fun addOnPhone() {
+        val state = _uiState.value
+        if (!state.canSend) return
+        assistant?.dismissProblem()
         change { it.copy(item = AiBarItem.of(state.text, LocalDate.now(clock), words())) }
     }
 
@@ -154,7 +188,7 @@ class AiBarViewModel(
     /**
      * Saves what was sent, and only then drops the text. The sheet closes at
      * once; if the item can't be saved, it opens again with everything, and
-     * says why.
+     * says why. On the AI page, the card just stays.
      */
     fun save() {
         val state = _uiState.value
@@ -176,7 +210,7 @@ class AiBarViewModel(
             if (error == null) {
                 change { AiBarUiState(message = AiBarMessage.Saved(item.target), today = it.today) }
             } else {
-                change { it.copy(isOpen = true, isSaving = false, message = AiBarMessage.Error(error)) }
+                change { it.copy(isOpen = state.isOpen, isSaving = false, message = AiBarMessage.Error(error)) }
             }
         }
     }
@@ -238,6 +272,7 @@ class AiBarViewModel(
                         notes = ServiceLocator.provideNotesRepository(appContext),
                         events = ServiceLocator.provideEventsRepository(appContext),
                         reminders = ServiceLocator.provideEventReminders(appContext),
+                        assistant = ServiceLocator.provideAssistant(appContext),
                     ) as T
                 }
             }

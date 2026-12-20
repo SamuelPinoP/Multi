@@ -53,9 +53,11 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.createGraph
 import com.example.multi.AccountDestination
+import com.example.multi.AssistantDestination
 import com.example.multi.AudioNoteDestination
 import com.example.multi.CalendarDestination
 import com.example.multi.HomeDestination
@@ -74,8 +76,10 @@ import com.example.multi.ui.aibar.AiBarDock
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarSheetHost
 import com.example.multi.ui.aibar.AiBarViewModel
+import com.example.multi.ui.aibar.AiBarWords
 import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.aibar.space
+import com.example.multi.ui.assistant.AssistantViewModel
 import com.example.multi.ui.search.startNewSearch
 import com.example.multi.ui.tasks.TaskSheetHost
 import com.example.multi.ui.tasks.TasksViewModel
@@ -95,7 +99,8 @@ import kotlinx.coroutines.launch
  * the + between them opens New task over the screen in front; and ☰ in a
  * section's first screen slides in the menu, which reaches every section.
  * Above the tabs, the AI bar (#759) adds a task, an event or a note from
- * any screen, and keeps what is typed in it.
+ * any screen, asks AI Multi's assistant once the phone is connected to it
+ * (#766), and keeps what is typed in it.
  * The theme is the person's choice in Settings or the menu, or the phone's.
  *
  * @param first the screen to open on ([MainViewModel.firstScreen]), in its
@@ -138,6 +143,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val aiBar: AiBarViewModel = viewModel(factory = AiBarViewModel.factory(context))
     val aiBarState by aiBar.uiState.collectAsStateWithLifecycle()
     val aiBarPlace by shell.aiBar.collectAsStateWithLifecycle()
+    val assistant: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(context))
+    val chat by assistant.uiState.collectAsStateWithLifecycle()
     // What Edit handed the task sheet is the sheet's own once it closes.
     val taskSheetOpen = tasks.uiState.collectAsStateWithLifecycle().value.editor != null
     LaunchedEffect(taskSheetOpen) { if (!taskSheetOpen) aiBar.taskSheetClosed() }
@@ -159,6 +166,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             controller = controller,
             sections = sections,
             tasks = tasks,
+            aiBar = aiBar,
+            assistant = assistant,
             shell = shell,
             openMenu = { scope.launch { drawerState.open() } },
             snackbars = snackbarHostState,
@@ -209,7 +218,10 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     // covers them with its own, and Android can leave a keyboard up with no field to type in, as after it made the
     // activity again while the task sheet's was up (#818): that one leaves them be.
     val stepAside = WindowInsets.isImeVisible && pageHasFocus
-    val dockPlace = if (stepAside) AiBarPlace.HIDDEN else aiBarPlace
+    // The AI page has a box of its own.
+    val inFront by controller.currentBackStackEntryAsState()
+    val isAiPage = inFront?.destination?.route == ScreenTypes.assistant.pattern
+    val dockPlace = if (stepAside || isAiPage) AiBarPlace.HIDDEN else aiBarPlace
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -228,6 +240,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                     val trashCount by shell.trashCount.collectAsStateWithLifecycle()
                     AppMenu(
                         current = current,
+                        offersAi = assistant.isOffered,
                         trashCount = trashCount,
                         isDark = isDark,
                         onOpen = { section ->
@@ -244,8 +257,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         Scaffold(
             contentWindowInsets = WindowInsets(0),
             containerColor = colors.canvas,
-            // Above the AI bar, which is above the tabs.
-            snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = dockPlace.space())) },
+            // Above the AI bar, which is above the tabs. The AI page shows them above its own box.
+            snackbarHost = { if (!isAiPage) SnackbarHost(snackbarHostState, Modifier.padding(bottom = dockPlace.space())) },
             bottomBar = {
                 if (!stepAside) {
                     TabBar(
@@ -276,6 +289,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                 AiBarDock(
                     place = dockPlace,
                     text = aiBarState.shownText,
+                    words = AiBarWords.of(chat.assistant.availability),
                     onOpen = { aiBar.open() },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
@@ -285,10 +299,12 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     TaskSheetHost(viewModel = tasks, snackbarHostState = snackbarHostState, dictation = dictation.takeIf { it.available })
     AiBarSheetHost(
         viewModel = aiBar,
+        chat = assistant,
         place = aiBarPlace,
         snackbarHostState = snackbarHostState,
         onPlace = { shell.placeAiBar(it) },
         onEdit = { shellActions.show(it.editor()) },
+        onOpenPage = { shellActions.show(Screen.Assistant) },
     )
     // After the NavHost, so that Back closes the menu before it goes back a screen.
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
@@ -299,6 +315,8 @@ private class ShellActions(
     val controller: NavHostController,
     val sections: Sections,
     val tasks: TasksViewModel,
+    val aiBar: AiBarViewModel,
+    val assistant: AssistantViewModel,
     val shell: ShellViewModel,
     val openMenu: () -> Unit,
     val snackbars: SnackbarHostState,
@@ -347,6 +365,16 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.trash, shell) { screen, navigator -> TrashDestination(screen as Screen.Trash, navigator, shell.say) }
     screen(ScreenTypes.settings, shell) { _, navigator -> SettingsDestination(navigator, shell.shell) }
     screen(ScreenTypes.account, shell) { _, navigator -> AccountDestination(navigator) }
+    screen(ScreenTypes.assistant, shell) { _, navigator ->
+        AssistantDestination(
+            navigator = navigator,
+            bar = shell.aiBar,
+            chat = shell.assistant,
+            onEdit = { shell.show(it.editor()) },
+            snackbars = shell.snackbars,
+            say = shell.say,
+        )
+    }
 }
 
 /**

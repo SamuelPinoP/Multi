@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,23 +58,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.example.multi.TaskPriority
+import com.example.multi.ui.assistant.AssistantUiState
+import com.example.multi.ui.assistant.Bubble
+import com.example.multi.ui.assistant.ChatActions
+import com.example.multi.ui.assistant.ChatBody
+import com.example.multi.ui.assistant.NewChatButton
 import com.example.multi.ui.components.MultiCard
+import com.example.multi.ui.components.rememberTyped
 import com.example.multi.ui.tasks.DueDateChip
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.OPEN_DELAY_MS
@@ -93,30 +100,34 @@ import java.util.Locale
  * hide it, and ⌄, which closes it, as Back and a swipe down do; what is
  * typed stays either way.
  *
- * Before Send, it says what the bar does. After it, it shows what was sent,
- * and the card of the task, event or note it makes, which Save saves and Edit
- * opens in its editor. [snackbarHostState] is the sheet's own, for what went
- * wrong while it was saved.
+ * On a phone that is connected to AI Multi, it has the chat with AI Multi's
+ * assistant (#766). Otherwise, before Send, it says what the bar does. After
+ * it, it shows what was sent, and the card of the task, event or note it
+ * makes, which Save saves and Edit opens in its editor. [snackbarHostState] is
+ * the sheet's own, for what went wrong while it was saved.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AiBarSheet(
     state: AiBarUiState,
+    chat: AssistantUiState,
+    chatActions: ChatActions,
     sheetState: SheetState,
     snackbarHostState: SnackbarHostState,
     canMinimize: Boolean,
     onType: (String) -> Unit,
     onSend: () -> Unit,
-    onPickDate: (LocalDate?) -> Unit,
-    onPickPriority: (TaskPriority) -> Unit,
-    onEdit: () -> Unit,
-    onSave: () -> Unit,
+    onAddOnPhone: () -> Unit,
+    card: PhoneCardActions,
+    onNewChat: () -> Unit,
+    onOpenPage: () -> Unit,
     onMinimize: () -> Unit,
     onHide: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = MultiTheme.colors
     val item = state.item
+    val hasAssistant = chat.assistant.isOn
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = sheetState,
@@ -132,27 +143,49 @@ internal fun AiBarSheet(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            Header(canMinimize = canMinimize, onMinimize = onMinimize, onHide = onHide, onClose = onClose)
+            Header(
+                title = if (hasAssistant) chat.assistant.chat.title ?: AiBarWords.ASSISTANT.label else AiBarWords.PHONE.label,
+                canMinimize = canMinimize,
+                onNewChat = onNewChat.takeIf { hasAssistant && chat.assistant.chat.turns.isNotEmpty() },
+                onOpenPage = onOpenPage.takeIf { hasAssistant },
+                onMinimize = onMinimize,
+                onHide = onHide,
+                onClose = onClose,
+            )
+            if (hasAssistant) {
+                ChatBody(
+                    bar = state,
+                    chat = chat,
+                    actions = chatActions,
+                    // A chat with something to read or to confirm comes up without the keyboard over it.
+                    focusesBox = chat.assistant.chat.turns.isEmpty(),
+                    onType = onType,
+                    onSend = onSend,
+                    onAddOnPhone = onAddOnPhone,
+                    phoneCard = item?.let { { PhoneCard(state, it, card) } },
+                    aboveBox = { SnackbarHost(snackbarHostState) },
+                )
+                return@Column
+            }
             if (item == null) {
                 Intro(Modifier.weight(1f))
             } else {
-                Thread(
-                    text = state.text,
-                    item = item,
-                    today = state.today,
-                    isSaving = state.isSaving,
-                    onPickDate = onPickDate,
-                    onPickPriority = onPickPriority,
-                    onEdit = onEdit,
-                    onSave = onSave,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) { PhoneCard(state, item, card) }
             }
             SnackbarHost(snackbarHostState)
             Composer(
                 text = if (item == null) state.text else "",
+                label = AiBarWords.PHONE.label,
+                placeholder = AiBarWords.PHONE.placeholder,
                 enabled = item == null && !state.isSaving,
                 canSend = state.canSend,
+                focusesOnOpen = true,
                 onType = onType,
                 onSend = onSend,
             )
@@ -161,9 +194,22 @@ internal fun AiBarSheet(
     }
 }
 
-/** ✦ "Add a task", then ⋯ and ⌄. */
+/**
+ * ✦ and the [title]: "Add a task", or the chat's. Then New chat, ⋯ and ⌄.
+ *
+ * @param onNewChat null when there is no chat to leave.
+ * @param onOpenPage opens the AI page, or null without one.
+ */
 @Composable
-private fun Header(canMinimize: Boolean, onMinimize: () -> Unit, onHide: () -> Unit, onClose: () -> Unit) {
+private fun Header(
+    title: String,
+    canMinimize: Boolean,
+    onNewChat: (() -> Unit)?,
+    onOpenPage: (() -> Unit)?,
+    onMinimize: () -> Unit,
+    onHide: () -> Unit,
+    onClose: () -> Unit,
+) {
     val colors = MultiTheme.colors
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -180,16 +226,29 @@ private fun Header(canMinimize: Boolean, onMinimize: () -> Unit, onHide: () -> U
         ) {
             Spark(20.dp)
             Text(
-                text = AI_BAR_LABEL,
+                text = title,
                 style = MultiTheme.typography.cardTitle.copy(fontSize = 16.sp, fontWeight = FontWeight(650)),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
         }
+        if (onNewChat != null) NewChatButton(onNewChat)
         Box {
             IconButton(onClick = { menuOpen = true }) {
                 Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = colors.muted)
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (onOpenPage != null) {
+                    DropdownMenuItem(
+                        text = { Text("Open on the AI page") },
+                        leadingIcon = { Icon(Icons.Outlined.OpenInFull, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onOpenPage()
+                        },
+                    )
+                }
                 if (canMinimize) {
                     DropdownMenuItem(
                         text = { Text("Minimize to a button") },
@@ -248,43 +307,22 @@ private fun Intro(modifier: Modifier) {
     }
 }
 
-/** What was sent, in a bubble on the right, then the card of what it makes. */
+/** What the person can do with the card of what the phone made of the text. */
+internal class PhoneCardActions(
+    val onPickDate: (LocalDate?) -> Unit,
+    val onPickPriority: (TaskPriority) -> Unit,
+    val onEdit: () -> Unit,
+    val onSave: () -> Unit,
+)
+
+/** What was sent, in a bubble on the right, then the card of the [item] that the phone made of it. */
 @Composable
-private fun Thread(
-    text: String,
-    item: AiBarItem,
-    today: LocalDate,
-    isSaving: Boolean,
-    onPickDate: (LocalDate?) -> Unit,
-    onPickPriority: (TaskPriority) -> Unit,
-    onEdit: () -> Unit,
-    onSave: () -> Unit,
-    modifier: Modifier,
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            Text(
-                text = text,
-                style = MultiTheme.typography.body.copy(lineHeight = 21.sp),
-                color = MultiTheme.colors.ink,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .widthIn(max = maxWidth * 0.8f)
-                    .background(MultiTheme.colors.sunken, BubbleShape)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            )
-        }
-        ItemCard(item, today, isSaving, onPickDate, onPickPriority, onEdit, onSave)
+internal fun PhoneCard(state: AiBarUiState, item: AiBarItem, actions: PhoneCardActions) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Bubble(state.text)
+        ItemCard(item, state.today, state.isSaving, actions.onPickDate, actions.onPickPriority, actions.onEdit, actions.onSave)
     }
 }
-
-private val BubbleShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
 
 /**
  * The card of what Send makes: "New task", "New event" or "New note", its
@@ -402,30 +440,29 @@ private fun Reminder(time: LocalTime) {
 
 /**
  * The box to type in, and Send. A line break goes in as a space, since the
- * text becomes a title, and the keyboard's action key sends. It comes up with
- * the keyboard once the sheet is on screen.
+ * text becomes a title, and the keyboard's action key sends.
+ *
+ * @param focusesOnOpen whether it comes up with the keyboard, once the sheet is on screen.
  */
 @Composable
-private fun Composer(
+internal fun Composer(
     text: String,
+    label: String,
+    placeholder: String,
     enabled: Boolean,
     canSend: Boolean,
+    focusesOnOpen: Boolean,
     onType: (String) -> Unit,
     onSend: () -> Unit,
 ) {
     val colors = MultiTheme.colors
-    var value by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
-    // What the bar has, when it changes other than by typing here.
-    LaunchedEffect(text) {
-        if (value.text != text) value = TextFieldValue(text, TextRange(text.length))
-    }
+    var value by rememberTyped(text)
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    if (enabled) {
-        LaunchedEffect(Unit) {
-            delay(OPEN_DELAY_MS)
-            runCatching { focus.requestFocus() }
-        }
+    LaunchedEffect(Unit) {
+        if (!enabled || !focusesOnOpen) return@LaunchedEffect
+        delay(OPEN_DELAY_MS)
+        runCatching { focus.requestFocus() }
     }
     val shape = RoundedCornerShape(16.dp)
     val textStyle = MultiTheme.typography.body.copy(fontSize = 16.sp, lineHeight = 24.sp, color = colors.ink)
@@ -436,7 +473,7 @@ private fun Composer(
             .padding(horizontal = 9.dp)
             .fillMaxWidth()
             // The focus ring, 3 dp around the box.
-            .border(3.dp, if (focused) colors.accent.copy(alpha = 0.15f) else colors.raised, RoundedCornerShape(19.dp))
+            .border(3.dp, if (focused) colors.accent.copy(alpha = 0.15f) else Color.Transparent, RoundedCornerShape(19.dp))
             .padding(3.dp)
             .background(colors.surface, shape)
             .border(1.dp, if (focused) colors.accent.copy(alpha = 0.45f) else colors.line, shape)
@@ -458,7 +495,7 @@ private fun Composer(
                 Box(Modifier.padding(vertical = 10.dp)) {
                     if (value.text.isEmpty()) {
                         // TalkBack would read it after the field's name, which already says it.
-                        Text(AI_BAR_PLACEHOLDER, style = textStyle, color = colors.muted, modifier = Modifier.clearAndSetSemantics {})
+                        Text(placeholder, style = textStyle, color = colors.muted, modifier = Modifier.clearAndSetSemantics {})
                     }
                     field()
                 }
@@ -467,7 +504,7 @@ private fun Composer(
                 .weight(1f)
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = AI_BAR_LABEL },
+                .semantics { contentDescription = label },
         )
         SendCircle(ready = canSend, onClick = onSend)
     }

@@ -163,7 +163,7 @@ class SectionsTest {
 
     @Test
     fun theMenusSections_lightNoTab() {
-        for (section in listOf(Section.PROJECTS, Section.WEEKLY_GOALS, Section.TRASH, Section.SETTINGS)) {
+        for (section in listOf(Section.AI, Section.PROJECTS, Section.WEEKLY_GOALS, Section.TRASH, Section.SETTINGS)) {
             sections.open(section)
             assertEquals(section.root, inFront)
             assertEquals(Screen.Home, below)
