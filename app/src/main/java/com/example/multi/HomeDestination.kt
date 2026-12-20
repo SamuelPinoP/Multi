@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.components.collectTyped
 import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeMessage
 import com.example.multi.ui.home.HomeScreen
@@ -58,7 +59,7 @@ fun HomeDestination(navigator: Navigator, tasks: TasksViewModel, snackbars: Snac
     )
     val voice = dictation.takeIf { it.available }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val quickAddText by viewModel.quickAddText.collectAsStateWithLifecycle()
+    val quickAddText by viewModel.quickAddText.collectTyped()
     // Each time Home shows: the day, the greeting and the goals' order may have changed meanwhile.
     LaunchedEffect(Unit) { viewModel.shown() }
     // What was said before leaving opens its editor when Home is back.

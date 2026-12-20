@@ -41,7 +41,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,7 +58,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -78,6 +76,7 @@ import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
+import com.example.multi.ui.components.rememberTyped
 import com.example.multi.ui.tasks.ChoiceMenu
 import com.example.multi.ui.tasks.DueDateDialog
 import com.example.multi.ui.tasks.PRIORITY_MENU_ORDER
@@ -273,11 +272,7 @@ private val BarsHeight = 18.dp
 @Composable
 private fun QuickAddCard(text: String, quickAdd: QuickAddUiState, today: LocalDate, actions: HomeActions) {
     val colors = MultiTheme.colors
-    var value by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
-    // What the line has, when it changes other than by typing here.
-    LaunchedEffect(text) {
-        if (value.text != text) value = TextFieldValue(text, TextRange(text.length))
-    }
+    var value by rememberTyped(text)
     var pickingDate by remember { mutableStateOf(false) }
     var pickingPriority by remember { mutableStateOf(false) }
     val textStyle = MultiTheme.typography.rowTitle.copy(color = colors.ink)
