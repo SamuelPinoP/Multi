@@ -211,6 +211,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   runs, for now (#816).
 
 ### Changed
+* **A new logo** (#844): five light teal arrows that circle counterclockwise,
+  on near-black. It's the app's icon, with a one-color version for themed
+  icons on Android 13 and later, and it shows in the top bar, the menu,
+  reminders and the Last Note widget. It looks the same in light and dark. The
+  old icon, Android's default green one, is gone.
 * **Tabs at the bottom, a menu and a + instead of the medallion** (#758).
   Multi opens on Home, with four tabs at the bottom: Home, Tasks, Calendar and
   Notes. Each tab keeps its own screens and where its list was scrolled, and
