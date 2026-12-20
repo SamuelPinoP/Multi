@@ -6,24 +6,25 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Every picture in the app is what its ending says. A release build stops at a JPEG named .png, but a debug build takes
- * it as it is, and CI only makes debug builds (#810).
+ * Every picture in the app's sources is what its ending says: in the resources of every source set, and the Play
+ * Store's icon. A release build stops at a JPEG named .png, but a debug build takes it as it is, and CI only makes debug
+ * builds (#810). Since the app's icon became a drawing (#844), the Play Store's icon may be the only picture.
  */
 class PictureFormatTest {
 
-    private val res: File = generateSequence(File("").absoluteFile) { it.parentFile }
-        .map { File(it, "app/src/main/res") }
-        .firstOrNull { it.isDirectory }
+    private val src: File = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "app/src") }
+        .firstOrNull { File(it, "main/res").isDirectory }
         ?: error("app/src/main/res not found above ${File("").absolutePath}")
 
     @Test
     fun everyPictureIsWhatItsEndingSays() {
-        val pictures = res.walk().filter { it.extension.lowercase() in FORMATS }.toList()
-        assertTrue("No pictures in $res", pictures.isNotEmpty())
+        val pictures = src.walk().filter { it.extension.lowercase() in FORMATS }.toList()
+        assertTrue("No pictures in $src", pictures.isNotEmpty())
 
         val misnamed = pictures
             .filter { formatOf(it) != FORMATS[it.extension.lowercase()] }
-            .map { "${it.relativeTo(res).invariantSeparatorsPath} is ${formatOf(it)}" }
+            .map { "${it.relativeTo(src).invariantSeparatorsPath} is ${formatOf(it)}" }
         assertEquals("Pictures with the wrong ending", emptyList<String>(), misnamed)
     }
 
