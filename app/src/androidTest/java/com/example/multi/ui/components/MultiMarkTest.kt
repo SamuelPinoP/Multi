@@ -25,10 +25,10 @@ import com.example.multi.ui.navigation.Section
 import com.example.multi.ui.theme.LightMultiColors
 import com.example.multi.ui.theme.MultiTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -77,11 +77,14 @@ class MultiMarkTest {
     }
 
     /**
-     * What the logo's square shows: how much of it is the arrows' light teal, how many
-     * pixels are neither of the logo's two colors nor a blend of them at an arrow's
-     * edge, and the color in its middle.
+     * What the logo's square shows: how much of it the arrows cover, how many pixels
+     * are neither of the logo's two colors nor a blend of them at an arrow's edge, and
+     * the color in its middle.
      */
     private data class Logo(val arrows: Float, val otherColors: Int, val middle: Color)
+
+    /** The circle inside the logo's 26 dp square, which its round corners leave whole, in pixels. */
+    private val radius get() = 13 * composeRule.density.density - 1
 
     private fun logo(): Logo {
         // The mark is the logo's 26 dp square, then the word, in a row centered from top to bottom.
@@ -89,34 +92,40 @@ class MultiMarkTest {
         val side = 26 * composeRule.density.density
         val square = Rect(mark.left, mark.center.y - side / 2, mark.left + side, mark.center.y + side / 2)
         val picture = composeRule.runOnIdle { screen.drawToBitmap() }
-        // Only the circle inside the square, which its round corners leave whole.
-        val radius = side / 2 - 1
         var inside = 0
-        var arrows = 0
+        var arrows = 0f
         var other = 0
         for (y in square.top.roundToInt() until square.bottom.roundToInt()) {
             for (x in square.left.roundToInt() until square.right.roundToInt()) {
                 if (hypot(x + 0.5f - square.center.x, y + 0.5f - square.center.y) > radius) continue
                 inside++
-                val pixel = Color(picture.getPixel(x, y))
-                if (pixel == LightMultiColors.logo) arrows++ else if (!pixel.isLogoBlend()) other++
+                val share = Color(picture.getPixel(x, y)).logoShare()
+                if (share == null) other++ else arrows += share
             }
         }
         val middle = Color(picture.getPixel(square.center.x.toInt(), square.center.y.toInt()))
-        return Logo(arrows / inside.toFloat(), other, middle)
+        return Logo(arrows / inside, other, middle)
     }
 
-    /** A pixel at an arrow's edge mixes the logo's two colors, so it lies on the line between them. */
-    private fun Color.isLogoBlend(): Boolean {
+    /**
+     * How far a pixel is from the logo's ground to its arrows' teal: 0 on the ground, 1 on an
+     * arrow, and between at an arrow's edge, where the two mix. Null for any other color.
+     */
+    private fun Color.logoShare(): Float? {
         val from = LightMultiColors.logoGround
         val to = LightMultiColors.logo
-        val share = (red - from.red) / (to.red - from.red)
-        return share in -0.02f..1.02f &&
-            abs(from.green + (to.green - from.green) * share - green) < 0.03f &&
-            abs(from.blue + (to.blue - from.blue) * share - blue) < 0.03f
+        val share = (green - from.green) / (to.green - from.green)
+        val mixed = share in -0.01f..1.01f &&
+            abs(from.red + (to.red - from.red) * share - red) < 0.02f &&
+            abs(from.blue + (to.blue - from.blue) * share - blue) < 0.02f
+        return if (mixed) share.coerceIn(0f, 1f) else null
     }
 
     private fun assertTheLogoIsTheSameInBothThemes_withAnySizeOfText() {
+        // The five arrows are 2,905 of the 10,000 square units of their 100 × 100 drawing,
+        // and the drawing is 21 dp wide.
+        val unit = 21 * composeRule.density.density / 100
+        val drawn = 2905 * unit * unit / (PI.toFloat() * radius * radius)
         val seen = mutableListOf<Pair<String, Logo>>()
         for (dark in listOf(false, true)) {
             for (scale in listOf(1f, 1.3f, 2f)) {
@@ -130,8 +139,8 @@ class MultiMarkTest {
         for ((where, logo) in seen) {
             assertEquals("$where. Pixels in colors that aren't the logo's", 0, logo.otherColors)
             assertEquals("$where. The middle, between the arrows", LightMultiColors.logoGround, logo.middle)
-            assertTrue("$where. The arrows cover ${logo.arrows} of the square", logo.arrows in 0.2f..0.45f)
-            assertEquals("$where. The arrows, as in light at 100%", seen.first().second.arrows, logo.arrows, 0.02f)
+            assertEquals("$where. The arrows' share of the circle, as drawn", drawn, logo.arrows, 0.02f)
+            assertEquals("$where. The arrows, as in light at 100%", seen.first().second.arrows, logo.arrows, 0.01f)
         }
     }
 
