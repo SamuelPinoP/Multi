@@ -353,6 +353,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **What was sent no longer comes back in the AI bar** (#845). A keyboard says
+  which word it underlines a moment after the last letter. When that came after
+  the answer had emptied the box and before the box showed it, the box took it
+  for typing, and the text that was sent came back. Now only a change to the
+  text counts. `AssistantTest` underlines a word at that moment.
 * **The logo keeps its "M" with big text** (#830), in the top bar and in the
   menu. The letter grew with the phone's font size while its square stayed as
   it was, so it slid down from 130% and was cut off at 200%. Both places now
