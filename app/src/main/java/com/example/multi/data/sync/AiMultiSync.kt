@@ -97,6 +97,13 @@ interface AiMultiSync {
 
     /** Syncs now, once the sync under way is over if there is one. */
     suspend fun sync()
+
+    /**
+     * Syncs if the phone has something that AI Multi doesn't, so its assistant
+     * knows about that too (#766). Returns once that's over, with why it didn't
+     * work, or null if it did or there was nothing to send.
+     */
+    suspend fun sendChanges(): SyncProblem?
 }
 
 /**
@@ -213,7 +220,11 @@ internal class RoomAiMultiSync(
         }.join()
     }
 
-    override suspend fun sync() = lock.withLock { run(unless = { false }) }
+    override suspend fun sync() {
+        lock.withLock { run(unless = { false }) }
+    }
+
+    override suspend fun sendChanges(): SyncProblem? = lock.withLock { run(unless = { !hasSomethingToSend() }) }
 
     /** A message is about changes from before it was sent, so the phone may have synced them by now. */
     private fun isNews(sentAt: Long): Boolean = sentAt == 0L || sentAt > upToDateAt
@@ -231,11 +242,16 @@ internal class RoomAiMultiSync(
 
     private fun canSend(): Boolean = (account.status.value as? AccountStatus.Connected)?.canWrite == true
 
-    private suspend fun run(unless: suspend () -> Boolean) = withContext(io) {
+    /** A sync, with why it didn't finish, or null if it did or there was none. */
+    private suspend fun run(unless: suspend () -> Boolean): SyncProblem? = withContext(io) {
         val problem = try {
-            if (unless()) return@withContext
+            if (unless()) return@withContext null
             // Null without a connection, and then there is nothing to say about sync either.
-            val token = accessToken() ?: return@withContext forgetConnection()
+            val token = accessToken()
+            if (token == null) {
+                forgetConnection()
+                return@withContext null
+            }
             if (!isRegistered) messages.register()
             progress.value = Progress(running = true)
             exchangeEverything(token)
@@ -251,6 +267,7 @@ internal class RoomAiMultiSync(
             SyncProblem.Failed
         }
         progress.value = Progress(problem = problem)
+        problem
     }
 
     /** Each time that a phone without a connection would sync, in case it was offline when it signed out. */

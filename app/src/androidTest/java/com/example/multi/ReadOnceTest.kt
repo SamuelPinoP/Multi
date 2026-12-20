@@ -4,7 +4,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -15,6 +18,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isHeading
@@ -23,8 +28,18 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.multi.data.SearchWords
+import com.example.multi.data.assistant.ExistingTask
+import com.example.multi.data.assistant.Proposal
+import com.example.multi.data.assistant.ProposalState
+import com.example.multi.data.assistant.ProposalStep
+import com.example.multi.data.assistant.TaskEdit
+import com.example.multi.data.assistant.toggled
 import com.example.multi.ui.aibar.AiBarSheet
 import com.example.multi.ui.aibar.AiBarUiState
+import com.example.multi.ui.aibar.PhoneCardActions
+import com.example.multi.ui.assistant.AssistantUiState
+import com.example.multi.ui.assistant.ChatActions
+import com.example.multi.ui.assistant.ProposalCard
 import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeScreen
 import com.example.multi.ui.home.HomeUiState
@@ -218,6 +233,7 @@ class ReadOnceTest {
     private fun showMenu(current: Section, trashCount: Int) = show {
         AppMenu(
             current = current,
+            offersAi = true,
             trashCount = trashCount,
             isDark = false,
             onOpen = { opened += it.label },
@@ -377,15 +393,17 @@ class ReadOnceTest {
         show {
             AiBarSheet(
                 state = AiBarUiState(today = today),
+                chat = AssistantUiState(),
+                chatActions = ChatActions({ _, _ -> }, {}, {}, {}, {}, {}),
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 snackbarHostState = remember { SnackbarHostState() },
                 canMinimize = true,
                 onType = {},
                 onSend = {},
-                onPickDate = {},
-                onPickPriority = {},
-                onEdit = {},
-                onSave = {},
+                onAddOnPhone = {},
+                card = PhoneCardActions(onPickDate = {}, onPickPriority = {}, onEdit = {}, onSave = {}),
+                onNewChat = {},
+                onOpenPage = {},
                 onMinimize = {},
                 onHide = {},
                 onClose = {},
@@ -393,6 +411,41 @@ class ReadOnceTest {
         }
 
         assertSaid("Add a task").assert(hasSetTextAction())
+    }
+
+    private fun showProposal(vararg steps: ProposalStep) {
+        val proposal = Proposal("p1", ProposalState.PENDING, steps.toList(), applied = emptyList(), error = null, json = "{}")
+        var leftOut by mutableStateOf(emptySet<Int>())
+        show {
+            ProposalCard(
+                proposal = proposal,
+                leftOut = leftOut,
+                decision = null,
+                canWrite = true,
+                today = today,
+                onToggle = { leftOut = proposal.steps.toggled(leftOut, it) },
+                onApply = { opened += "Apply" },
+                onCancel = { opened += "Cancel" },
+            )
+        }
+    }
+
+    @Test
+    fun aChangeToConfirm_saysWhatItDoes_andIsACheckbox() {
+        showProposal(
+            ProposalStep.NewTask("t", "Buy milk", null, today.plusDays(1), TaskPriority.HIGH, project = null, parent = null, isSuggested = false),
+            ProposalStep.EditTask(
+                ExistingTask("Pay the rent", "Home", today),
+                listOf(TaskEdit.DueDate(today, today.plusDays(1))),
+            ),
+        )
+
+        assertSaid("Change, Pay the rent, Home · Due today, Due date, from Today to Tomorrow").assertIsOn()
+        assertSaid("New task, Buy milk, Personal · Due tomorrow · High priority").assertIsOn().press()
+
+        assertSaid("New task, Buy milk, Personal · Due tomorrow · High priority").assertIsOff()
+        assertSaid("Apply 1 of 2").assert(isButton()).press()
+        assertOpened("Apply")
     }
 
     /** Changes nothing: these tests only read the labels. */

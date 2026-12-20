@@ -118,6 +118,23 @@ class AiMultiSyncTest {
         assertEquals("Milk. Eggs. Bread.", server.item("note", phone.uuid("notes", noteId))!!["content"])
     }
 
+    /** Before a question to the assistant (#766), which reads what AI Multi has. */
+    @Test
+    fun onlyWhatChangedOnThePhone_isWorthARequestBeforeAQuestion() = runBlocking {
+        phone.sync.sync()
+        assertNull(phone.sync.sendChanges())
+        assertEquals("There was nothing to send", 1, server.syncs.size)
+
+        phone.tasks.insert(Task(title = "Call Mom"))
+        assertNull(phone.sync.sendChanges())
+        assertEquals(2 to 1, server.syncs.size to changesIn(server.syncs.last()))
+
+        phone.tasks.insert(Task(title = "Buy milk"))
+        server.isOn = false
+        assertEquals(SyncProblem.Unavailable, phone.sync.sendChanges())
+        assertEquals(SyncProblem.Unavailable, phone.problem())
+    }
+
     @Test
     fun aSyncWithNothingNew_isOneRequest_withNothingInIt() = runBlocking {
         server.put("note", "n1", "title" to "Groceries", "content" to "milk")

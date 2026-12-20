@@ -38,14 +38,35 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.multi.data.assistant.Availability
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.theme.MultiTheme
 
-/** What the bar, the ✦ and the open bar's text box are called, and what TalkBack says for them. */
-internal const val AI_BAR_LABEL = "Add a task"
+/**
+ * What the bar does with what is sent, in words.
+ *
+ * @property label what the bar, the ✦ and the open bar's text box are called, and what TalkBack says for them.
+ * @property placeholder what the bar says while nothing is typed.
+ */
+enum class AiBarWords(val label: String, val placeholder: String) {
+    /** The phone makes a task, an event or a note of it by itself (#759). */
+    PHONE("Add a task", "Add a task…"),
 
-/** What the bar says while nothing is typed: what it does today. AI Multi's assistant comes with #766. */
-internal const val AI_BAR_PLACEHOLDER = "Add a task…"
+    /** AI Multi's assistant answers it (#766). */
+    ASSISTANT("Ask AI Multi", "Create a task, ask, or create an event"),
+
+    /** Not known yet, for a moment after the app starts. */
+    UNKNOWN("Add a task", ""),
+    ;
+
+    companion object {
+        fun of(assistant: Availability): AiBarWords = when (assistant) {
+            Availability.UNKNOWN -> UNKNOWN
+            Availability.ON -> ASSISTANT
+            Availability.NOT_CONNECTED, Availability.MISSING -> PHONE
+        }
+    }
+}
 
 /**
  * How much of the bottom of the page the AI bar or its ✦ takes, above the
@@ -67,17 +88,24 @@ fun AiBarPlace.space(): Dp = when (this) {
  * in it, or the ✦ button, as the person put it. A tap opens it.
  */
 @Composable
-fun AiBarDock(place: AiBarPlace, text: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun AiBarDock(
+    place: AiBarPlace,
+    text: String,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    words: AiBarWords = AiBarWords.PHONE,
+) {
     when (place) {
-        AiBarPlace.BAR -> RestingBar(text, onOpen, modifier.fillMaxWidth())
-        AiBarPlace.BUTTON -> Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) { SparkButton(onOpen) }
+        AiBarPlace.BAR -> RestingBar(text, words, onOpen, modifier.fillMaxWidth())
+        AiBarPlace.BUTTON ->
+            Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) { SparkButton(words.label, onOpen) }
         AiBarPlace.HIDDEN -> Unit
     }
 }
 
 /** The bar: ✦, the text kept in it on one line or the placeholder, and Send, which lights up once there is text. */
 @Composable
-private fun RestingBar(text: String, onOpen: () -> Unit, modifier: Modifier) {
+private fun RestingBar(text: String, words: AiBarWords, onOpen: () -> Unit, modifier: Modifier) {
     val colors = MultiTheme.colors
     val shape = RoundedCornerShape(28.dp)
     val shown = text.replace(LINE_BREAK, ' ').trim()
@@ -92,13 +120,13 @@ private fun RestingBar(text: String, onOpen: () -> Unit, modifier: Modifier) {
             .background(colors.raised)
             .border(1.dp, colors.line, shape)
             .clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = if (shown.isEmpty()) AI_BAR_LABEL else "$AI_BAR_LABEL: $shown" }
+            .semantics { contentDescription = if (shown.isEmpty()) words.label else "${words.label}: $shown" }
             .padding(start = 17.dp, end = 6.dp)
             .clearAndSetSemantics {},
     ) {
         Spark(22.dp)
         Text(
-            text = shown.ifEmpty { AI_BAR_PLACEHOLDER },
+            text = shown.ifEmpty { words.placeholder },
             style = MultiTheme.typography.body,
             color = if (shown.isEmpty()) colors.muted else colors.ink,
             maxLines = 1,
@@ -111,7 +139,7 @@ private fun RestingBar(text: String, onOpen: () -> Unit, modifier: Modifier) {
 
 /** The bar minimized: a 56 dp ✦ at the bottom right. */
 @Composable
-private fun SparkButton(onOpen: () -> Unit) {
+private fun SparkButton(label: String, onOpen: () -> Unit) {
     val colors = MultiTheme.colors
     Box(
         contentAlignment = Alignment.Center,
@@ -123,7 +151,7 @@ private fun SparkButton(onOpen: () -> Unit) {
             .background(colors.raised)
             .border(1.dp, colors.line, CircleShape)
             .clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = AI_BAR_LABEL },
+            .semantics { contentDescription = label },
     ) {
         Spark(26.dp)
     }
@@ -188,6 +216,7 @@ private fun AiBarDockPreview() {
     MultiTheme {
         Column {
             AiBarDock(AiBarPlace.BAR, "", onOpen = {})
+            AiBarDock(AiBarPlace.BAR, "", onOpen = {}, words = AiBarWords.ASSISTANT)
             AiBarDock(AiBarPlace.BAR, "Buy flowers for Lisa's birthday", onOpen = {})
             AiBarDock(AiBarPlace.BUTTON, "", onOpen = {})
         }

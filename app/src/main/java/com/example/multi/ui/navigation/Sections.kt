@@ -7,14 +7,16 @@ import androidx.navigation.NavController
 
 /**
  * A part of the app with a back stack of its own (#758). Home, Tasks,
- * Calendar and Notes are the tabs at the bottom; Projects, Weekly Goals, Trash
- * and Settings are in the menu, and light no tab. Each starts on its [root].
+ * Calendar and Notes are the tabs at the bottom; AI, Projects, Weekly Goals,
+ * Trash and Settings are in the menu, and light no tab. Each starts on its
+ * [root].
  */
 enum class Section(val root: Screen, val label: String, val isTab: Boolean = false) {
     HOME(Screen.Home, "Home", isTab = true),
     TASKS(Screen.Tasks(), "Tasks", isTab = true),
     CALENDAR(Screen.Calendar(), "Calendar", isTab = true),
     NOTES(Screen.Notes, "Notes", isTab = true),
+    AI(Screen.Assistant, "AI"),
     PROJECTS(Screen.Projects, "Projects"),
     WEEKLY_GOALS(Screen.WeeklyGoals(), "Weekly Goals"),
     TRASH(Screen.Trash(), "Trash"),
@@ -38,6 +40,7 @@ enum class Section(val root: Screen, val label: String, val isTab: Boolean = fal
 fun Screen.section(): Section = when (this) {
     Screen.Home, Screen.Search -> Section.HOME
     is Screen.Tasks -> Section.TASKS
+    Screen.Assistant -> Section.AI
     Screen.Projects -> Section.PROJECTS
     Screen.Notes, is Screen.Note, is Screen.NewNote, Screen.AudioNote -> Section.NOTES
     is Screen.Trash, is Screen.TrashedNote -> Section.TRASH

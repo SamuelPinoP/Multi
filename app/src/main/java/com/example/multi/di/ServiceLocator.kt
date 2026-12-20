@@ -35,6 +35,9 @@ import com.example.multi.data.account.AuthServer
 import com.example.multi.data.account.EncryptedAccountStore
 import com.example.multi.data.account.KeystoreTokenCipher
 import com.example.multi.data.account.OAuthAiMultiAccount
+import com.example.multi.data.assistant.AiMultiAssistant
+import com.example.multi.data.assistant.Assistant
+import com.example.multi.data.assistant.AssistantServer
 import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.FirebasePushMessages
 import com.example.multi.data.sync.RoomAiMultiSync
@@ -52,8 +55,8 @@ import kotlinx.coroutines.SupervisorJob
  * (see [setNotesRepository], [setEventsRepository], [setEventReminders],
  * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences],
  * [setTasksRepository], [setSpeechToText], [setAudioFiles],
- * [setAudioRecorder], [setAudioPlayer], [setAiMultiAccount], [setAiMultiSync]
- * and [setDraftStore])
+ * [setAudioRecorder], [setAudioPlayer], [setAiMultiAccount], [setAiMultiSync],
+ * [setAssistant] and [setDraftStore])
  * let instrumentation tests substitute fakes.
  */
 object ServiceLocator {
@@ -117,6 +120,12 @@ object ServiceLocator {
 
     @Volatile
     private var aiMultiSyncInstance: AiMultiSync? = null
+
+    @Volatile
+    private var assistantOverride: Assistant? = null
+
+    @Volatile
+    private var assistantInstance: Assistant? = null
 
     @Volatile
     private var draftStoreOverride: DraftStore? = null
@@ -251,6 +260,25 @@ object ServiceLocator {
         }
     }
 
+    /**
+     * The chat with AI Multi's assistant (#766), one for the whole app: the AI bar and the AI page show the same one.
+     * Null in a build without AI Multi's address.
+     */
+    fun provideAssistant(context: Context): Assistant? {
+        assistantOverride?.let { return it }
+        val account = provideAiMultiAccount(context) ?: return null
+        val sync = provideAiMultiSync(context) ?: return null
+        return assistantInstance ?: synchronized(this) {
+            assistantInstance ?: AiMultiAssistant(
+                account = account,
+                server = AssistantServer(BuildConfig.AI_MULTI_URL),
+                sync = sync,
+                store = SharedDraftStore(context.applicationContext, name = "ai_multi_chat"),
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            ).also { assistantInstance = it }
+        }
+    }
+
     /** What is typed in the boxes that don't save as you type (#757): one for the app, so it drops old drafts once. */
     fun provideDraftStore(context: Context): DraftStore {
         draftStoreOverride?.let { return it }
@@ -323,6 +351,11 @@ object ServiceLocator {
         aiMultiSyncOverride = sync
     }
 
+    /** Test hook: replace AI Multi's assistant, for example with a fake. */
+    fun setAssistant(assistant: Assistant?) {
+        assistantOverride = assistant
+    }
+
     /** Test hook: keep drafts somewhere else, for example in a test's own file. */
     fun setDraftStore(store: DraftStore?) {
         draftStoreOverride = store
@@ -350,6 +383,8 @@ object ServiceLocator {
         aiMultiAccountInstance = null
         aiMultiSyncOverride = null
         aiMultiSyncInstance = null
+        assistantOverride = null
+        assistantInstance = null
         draftStoreOverride = null
         draftStoreInstance = null
     }

@@ -48,6 +48,7 @@ class SyncVisitsTest {
         override fun onPushAddress(address: String) = Unit
         override suspend fun onChanged(sentAt: Long) = Unit
         override suspend fun sync() = Unit
+        override suspend fun sendChanges() = null
     }
 
     @Before

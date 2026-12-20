@@ -77,7 +77,7 @@ class MainViewModelTest {
     fun theScreenThePersonLeft_opensAgain_withoutWaiting() {
         listOf(
             Screen.Home, Screen.Notes, Screen.Tasks(), Screen.Projects, Screen.Calendar(), Screen.WeeklyGoals(),
-            Screen.Record, Screen.Account, Screen.Trash(), Screen.Settings,
+            Screen.Record, Screen.Account, Screen.Assistant, Screen.Trash(), Screen.Settings,
         ).forEach { assertEquals(it, open(lastRoute = it.route).first) }
     }
 
@@ -103,6 +103,7 @@ class MainViewModelTest {
     @Test
     fun theAiMultiPage_inABuildWithoutIt_opensSettings() {
         assertEquals(Screen.Settings, open(lastRoute = "account", offersAccount = false).first)
+        assertEquals(Screen.Home, open(lastRoute = "assistant", offersAccount = false).first)
     }
 
     @Test

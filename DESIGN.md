@@ -36,22 +36,25 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 | **Search** | The top bar's search button opens it over the page in front ([#765](https://github.com/SamuelPinoP/Multi/issues/765)), in the same tab, with the keyboard up. Its field is in the top bar, after ←. Back from something it opened returns to the same words and results, where they were scrolled, and a new search starts empty. |
 | **Tabs** | Home, Tasks, +, Calendar and Notes, at the bottom of every screen. Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
-| **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)) comes before Weekly Goals, and the AI page joins it in Phase 2. The light and dark switch is in its header, next to ×. On a page from the menu, no tab is lit. |
+| **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)) comes before Weekly Goals, and AI ([#766](https://github.com/SamuelPinoP/Multi/issues/766)) before Projects, in a build that connects to AI Multi. The light and dark switch is in its header, next to ×. On a page from the menu, no tab is lit. |
 | **The AI bar** | One line above the tabs on every screen except the AI page ([#759](https://github.com/SamuelPinoP/Multi/issues/759)). Its states are below. |
 | **Sheets and pages** | Tasks, events and goals open in a sheet over the page they came from. A note opens as its own page, because notes are long. |
-| **The AI page** | Phase 2 ([#766](https://github.com/SamuelPinoP/Multi/issues/766)): the chat with AI Multi's assistant. It opens from the menu, and from "Open on the AI page" in the bar's ⋯ menu. The page has its own box above the tabs, so the AI bar hides there. Its header holds the chat history, the chat's title, New chat and ⋯, as on AI Multi. |
+| **The AI page** | The chat with AI Multi's assistant ([#766](https://github.com/SamuelPinoP/Multi/issues/766)), the same one that the AI bar shows. It opens from the menu, and from "Open on the AI page" in the bar's ⋯ menu. The page has its own box above the tabs, so the AI bar hides there. Its header holds the chat history, the chat's title, New chat and ⋯ (Rename, Delete chat), as on AI Multi. The keyboard stays away until the person taps the box. Without a connection to AI Multi, the page offers to connect. |
 
 ### The AI bar's states
 
-In Phase 1 the bar adds tasks on the phone alone. Its placeholder says so: "Add a task…". In Phase 2 it becomes AI Multi's "Create a task, ask, or create an event".
+On its own, the phone adds tasks, and the bar's placeholder says so: "Add a task…". Connected to AI Multi, the bar writes to its assistant, and the placeholder is AI Multi's: "Create a task, ask, or create an event". The last three rows are for that.
 
 | State | What it looks like | How you get there |
 |---|---|---|
-| **Resting** | A 56 dp pill, 8 dp above the tabs. It shows the spark, then "Add a task…" or the text kept from before, then the send button. The send button turns teal when there's text. | The default on every screen. |
+| **Resting** | A 56 dp pill, 8 dp above the tabs. It shows the spark, then the placeholder or the text kept from before, then the send button. The send button turns teal when there's text. | The default on every screen. |
 | **Open, typing** | The bar opens as a sheet over the page, up to the status bar, with the keyboard below it. The header shows "Add a task", ⋯ (Minimize to a button, Hide from pages) and ⌄ (close). Before anything is typed, it says what the bar does. | Tap the bar or the ✦ button. |
 | **Sent** | Send shows the text in a bubble and, on a card, what it makes, with Edit and Save task: a task with the text as its title, or, when the sentence says so, an event or a note, understood on the phone ([#738](https://github.com/SamuelPinoP/Multi/issues/738)) with its date. A task's date and priority, and an event's date, can be set on the card. Nothing is saved until Save; Edit opens it in its editor filled in (New task, the event sheet or a new note), and the bar is empty again. | Send, with text in the box. Empty text can't be sent. |
 | **Minimized** | A 56 dp ✦ button at the bottom right, above the tabs. | ⋯ › Minimize to a button, or Settings › AI bar › Button. |
 | **Hidden** | Gone from every page, with "AI bar hidden · Undo" in a snackbar. The + still adds tasks. | ⋯ › Hide from pages, or Settings › AI bar › Hidden. Settings brings it back. |
+| **Chatting** | The open sheet holds the chat, the same one as the AI page, with its title in the header, New chat and "Open on the AI page" in ⋯. The answer shows as it arrives: first what the assistant looks at ("Checking your open tasks…"), then its words. Under the box, "Nothing changes until you confirm" and how many messages are left today. An empty chat has two questions to start from, which only fill the box. | Send, on a phone connected to AI Multi. Nothing else sends anything. |
+| **To confirm** | The changes the assistant proposes, on a card in the chat. Each has a box to leave it out; what goes in it, such as a task in a new project, goes with it. Apply says how many ("Apply 4 of 6"). Then the card says what became of them: "Applied 4 of 6 changes", with what was left out. | Ask for something to be created or changed. |
+| **Not answered** | Why, in the chat: no connection, no messages left today, or AI Multi's own words. The text is back in the box, and so it is when AI Multi's planner answered because the AI couldn't. | Send, when it doesn't work. "Add it on this phone instead", over the box whenever it has text, makes the task, event or note on the phone, as without AI Multi. |
 
 ## Rules
 
@@ -59,7 +62,7 @@ In Phase 1 the bar adds tasks on the phone alone. Its placeholder says so: "Add 
 2. **Every box keeps its text until it's saved or discarded** ([#757](https://github.com/SamuelPinoP/Multi/issues/757)), even if the app closes or the phone restarts.
    - Closing a sheet with ×, Back or a swipe down keeps its draft, and opening it again brings the draft back.
    - Only Discard throws a draft away, and a snackbar offers Undo.
-   - The AI bar's text clears only once what it makes is saved, or Edit has handed it to its editor.
+   - The AI bar's text clears only once what it makes is saved, Edit has handed it to its editor, or AI Multi's assistant has answered it.
 3. **The AI bar never covers a field being typed in, or a list's last row.**
    - Every page ends 72 dp above the tabs, or 76 dp with the ✦ button, so its last row, its fields and its buttons stay above the bar.
    - While the keyboard is up for any other field, the tabs and the AI bar step aside.
@@ -187,6 +190,8 @@ Motion uses the tokens in `Motion.kt`.
 | **The +** | A 48 dp `accent` square with 12 dp corners and a 24 dp `accent-ink` plus. |
 | **AI bar** | A `raised` pill with a `line` border and full corners. It holds a 22 dp spark, 15 sp text and a 44 dp send button inside a 48 dp target. The send button is `sunken` and `muted` while the box is empty, and the AI gradient with an `accent-ink` arrow once there's text. The whole bar is one button that opens the sheet. |
 | **✦ button** | A 56 dp `raised` circle with a 26 dp spark. |
+| **Chat** (`ChatThread`) | A question is a `sunken` bubble on the right, up to 80% as wide as the chat, with 18 dp corners and a 6 dp one at the bottom right. Its answer is plain text after a 22 dp spark: what the assistant looked at in `muted`, then its words in the body style, with their paragraphs, lists and bold, and "Used to answer" with the names of the items it used. A notice, such as why the planner answered, is a `surface` box with a `line` border and 12 dp corners; what went wrong is `danger` text. While it arrives, the end of the answer stays in view until the person scrolls. |
+| **Proposal card** (`ProposalCard`) | A card: "Choose what to apply" with how many are selected, or "To confirm" for one. Each change is a row of at least 48 dp with an 18 dp box to check, unless it's the only one, a 28 dp square with its kind's icon, then what it does in `muted`, its name in `ink` and its details. What goes inside another is 20 dp further in. The square is `sunken` for something new, `warning-soft` for a change to what exists, `success-soft` for a task to mark as done and `danger-soft` for one to move to the Trash. A text longer than three lines ends with "Show all". At the bottom right, Cancel and Apply. |
 | **Sheet** | `raised`, with 24 dp top corners, a 40 × 4 dp handle, a 52 dp header (the title, then actions) and a scrim behind. An editor sheet holds the item's title and description, property chips and detail rows, then a footer with "Closing keeps your draft.", Discard and the primary button. The AI sheet reaches up to the status bar. |
 | **Card** (`MultiCard`) | `surface` with a `line` border and 16 dp corners. An optional header row has a title and a link on the right. |
 | **List row** | At least 56 dp. It has a 22 dp check ring (`muted`, or `danger` when overdue), the title and a second line in which the due date takes its meaning's color, with an optional priority badge on the right. Dividers start where the text does. |
@@ -293,6 +298,10 @@ Each of today's screens, and the piece of #754 that moves it.
 | A tab | Its name, "Tab, 2 of 4", and "Selected" when it is. The + isn't counted as a tab. |
 | The + | "New task, button" |
 | The AI bar | "Add a task, button". With text kept, the text follows: "Add a task: Buy flowers for Lisa's birthd". Once it's open, its text field is "Add a task" too. |
+| The AI bar, connected to AI Multi | "Ask AI Multi" in place of "Add a task", for its ✦ and its text field too |
+| A question and its answer | "You: Plan my garden", then "AI Multi" and the answer's words. TalkBack says the answer once it has all arrived, and then what became of its changes. |
+| A change to confirm | One checkbox with what it does: "New task, Buy milk, Personal · Due tomorrow", and whether it's checked. The only change of a proposal says the same without a box. "Show all of Buy milk" is a button of its own. |
+| The chat's buttons | "Chat history", "New chat" and "Chat options". The chat's title is a heading. |
 | Send | "Send". It's disabled until there's text. |
 | The ✦ button | "Add a task" |
 | The bar's ⋯ and ⌄ | "More options", "Close" |
@@ -335,7 +344,7 @@ Each of today's screens, and the piece of #754 that moves it.
 
 **Each word once:** TalkBack reads a row's description, then every text in the row. So a description goes on the text it stands for, and TalkBack reads it in that text's place, such as "3 items" for a 3. On the row, both are heard ([#836](https://github.com/SamuelPinoP/Multi/issues/836)). A text that only repeats the name of its row or field, such as a placeholder, is cleared with `clearAndSetSemantics {}`.
 
-**Said without being touched:** TalkBack says a text with a `liveRegion` each time it changes, such as how many results Search has ([#765](https://github.com/SamuelPinoP/Multi/issues/765)). It only looks at the last few changes of a moment, so a text that changes together with a list is often not said: change it alone, a second after the last letter typed, as `SearchScreen` does. Give it a size that stays, such as the page's width, since TalkBack says it again when its size changes.
+**Said without being touched:** TalkBack says a text with a `liveRegion` each time it changes, such as how many results Search has ([#765](https://github.com/SamuelPinoP/Multi/issues/765)). It only looks at the last few changes of a moment, so a text that changes together with a list is often not said: change it alone, a second after the last letter typed, as `SearchScreen` does. Give it a size that stays, such as the page's width, since TalkBack says it again when its size changes. An answer of AI Multi's assistant comes in pieces, so `ChatThread` has TalkBack say all of it at once, when it's over ([#766](https://github.com/SamuelPinoP/Multi/issues/766)).
 
 **Lists that change:** keep one `LazyListState` for a list whose rows change as the person types. With another one, the list no longer tells TalkBack that it scrolls, and TalkBack goes from the last row on the screen back to the top bar ([#765](https://github.com/SamuelPinoP/Multi/issues/765)).
 

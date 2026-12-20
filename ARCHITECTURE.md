@@ -85,7 +85,8 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
 * **The shell** (`MultiApp`) holds what the sections share: the tab bar, the
   menu, the snackbars, the theme and where the AI bar rests
   (`ShellViewModel`), the task sheet that the + opens over any screen
-  (`TaskSheetHost`), and the [AI bar](#ai-bar) above the tabs. One
+  (`TaskSheetHost`), and the [AI bar](#ai-bar) above the tabs, with the chat
+  it shares with the AI page (`AssistantViewModel`). One
   `TasksViewModel` serves the sheet and the Tasks tab, so the sheet keeps its
   text while the person moves around. A screen learns from `LocalPageChrome` whether it is a
   section's first screen, which shows ☰ and Multi's mark, or one opened over
@@ -400,8 +401,10 @@ the sentence doesn't say.
 The AI bar (#759, `ui/aibar`) adds a task, an event or a note from any
 screen. It understands what is typed with the same `parseVoiceCommand()` as a
 spoken request, and a sentence that doesn't say what to make is a task, as its
-placeholder, "Add a task…", says. Nothing leaves the phone: AI Multi's
-assistant comes with the AI page (#766).
+placeholder, "Add a task…", says, and nothing leaves the phone. Once the phone
+is connected to AI Multi, the bar writes to
+[its assistant](#ai-multis-assistant) instead (#766), and the rest stays as
+the way to add something without it: "Add it on this phone instead".
 
 * **One text for the whole app.** `AiBarViewModel` belongs to the shell, so
   every screen shows the same text, and it keeps the text, whether the bar is
@@ -433,6 +436,12 @@ assistant comes with the AI page (#766).
   which ⌄, Back and a swipe down close, keeping the text. What went wrong
   while saving shows in the sheet's own snackbar, since the sheet covers the
   page's.
+* **The box shows each letter at once.** Its text goes to the ViewModel and
+  comes back from its state. Collected with `collectAsStateWithLifecycle()`
+  alone, it comes back a moment late, and someone who types fast lost letters,
+  as the box took the older text for a change from outside. A box like this,
+  and Home's quick add line, uses `collectTyped()` and `rememberTyped()`
+  (`ui/components/TypedText.kt`).
 
 ### Audio notes
 
@@ -784,6 +793,99 @@ sequenceDiagram
   without Firebase's settings ([how to get
   them](CONTRIBUTING.md#push-messages)), sync at the other moments.
 
+### AI Multi's assistant
+
+On a phone that is connected to AI Multi, the AI bar and the AI page are a
+chat with AI Multi's assistant (#766). It answers questions about the person's
+work and proposes tasks, events and notes, which AI Multi only makes once the
+person confirms them. `Assistant` (`data/assistant`) is the one chat that both
+show. There is no AI in the app and no key for one: AI Multi has both.
+
+* **A tap for each request.** Send asks, Apply and Cancel decide, and Chat
+  history loads the list. Nothing is asked when the app or the page opens, on a
+  timer, in the background or a second time by itself, as every message costs
+  AI Multi some of its free plan. The phone also stops at `MESSAGES_A_DAY` (15)
+  in a day of its own, below AI Multi's own limit. A message counts once its
+  answer has begun.
+* **The text stays until the AI has answered.** `Assistant.send()` says how it
+  went (`Sent`), and `AiBarViewModel` drops its text only on `ANSWERED`. No
+  connection, a limit, an answer that stops partway or the planner answering
+  for the AI bring it back to the box, and a question without a whole answer
+  leaves the chat with the next one.
+* **The phone's way is always there.** "Add it on this phone instead" makes the
+  task, the event or the note as the [AI bar](#ai-bar) does without AI Multi.
+  An AI Multi without an assistant for the app is asked once: until the app
+  starts again, the bar then works as if the phone weren't connected.
+* **Chats live on AI Multi.** The phone keeps only the open one, in
+  `ai_multi_chat`, so that it's there when the app opens again without asking
+  for it. It isn't in Android's backups, and signing out drops it.
+* **Sync does the rest.** The assistant reads what AI Multi has, so a change
+  that the phone hasn't sent goes first (`AiMultiSync.sendChanges()`, no request
+  without one). What Apply made comes with one sync right after it.
+* **What a change needs** is plain code in `Proposal.kt`: leaving a new project
+  out leaves out what goes in it, and picking it again brings that back
+  (`choices()`). A kind of change this app doesn't know is never picked, and
+  says to update the app.
+
+`AssistantViewModel` belongs to the shell, as the bar's does. The assistant's
+words show as they are, with their paragraphs, lists and bold
+(`answerBlocks()`), and a link in them isn't one to tap. Not here yet: opening
+what an answer used, changing a proposal's words before Apply, and speaking to
+the assistant (#744).
+
+#### The assistant's API
+
+`AssistantServer` is the phone's side of `/api/mobile/agent`, with the access
+token as a bearer token. It's what AI Multi's web chat uses, with the token in
+place of the browser's session and the time zone in the request in place of its
+cookie. AI Multi's side is SamuelPinoP/AI-Multi-Task-Management#715, and
+`FakeAssistantServer` stands in for it in tests.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /chat` | `message`, `chatId` (none for a new chat) and `timeZone` ("America/New_York") | The answer, line by line (below) |
+| `GET /chats` | | `chats`: the `id`, `title` and `updatedAt` of each, the latest first |
+| `GET /chats/{id}` | | `id`, `title`, `updatedAt` and `messages`, each with its `role` (`USER`, `ASSISTANT` or `PLANNER`), `content`, `sources`, and `proposal` or null |
+| `POST /chats/{id}` | `title` | The chat has another name |
+| `DELETE /chats/{id}` | | The chat is gone for good |
+| `POST /notice` | `version` | The person agreed to the notice of this version |
+| `POST /proposals/{id}/apply` | `steps`, the indexes of the ones picked: `[0, 2]` | `proposal`, as it is now |
+| `POST /proposals/{id}/cancel` | | `proposal`, as it is now |
+
+An answer is `application/x-ndjson`: one JSON event a line, as soon as AI Multi
+has it. The phone reads these, by their `type`, and skips any other:
+
+| `type` | With | What it is |
+| --- | --- | --- |
+| `start` | `mode` (`agent` or `planner`), `message` | Who answers, and why when it's the planner |
+| `tool` | `label` | What the assistant looks at: "Checking your open tasks" |
+| `sources` | `items`, each with its `kind`, `id` and `title` | What it used |
+| `text` | `text` | More of the answer |
+| `notice` | `message` | Why the planner answers from here on, in place of the AI |
+| `proposal` | `proposal` | The changes to confirm |
+| `error` | `message` | What failed on AI Multi |
+| `done` | `chat` (`id`, `title`, `updatedAt`), or null | The last line. An answer that ends without it stopped partway |
+
+A `proposal` has its `id`, its `state` (`pending`, `applied`, `cancelled`,
+`expired` or `failed`), its `steps`, the indexes of the ones `applied`, and an
+`error`. A step has a `kind` and what it makes or changes: `create_project`,
+`create_task`, `update_task`, `complete_task`, `trash_task`, `create_event` and
+`create_note`, with AI Multi's fields for each. A step that goes in another
+one's item names it by its `ref`, and comes after it.
+
+A request that fails answers with `error`, words for the person, which the app
+shows as they are. These mean something more:
+
+* **401** gets a new access token once.
+* **An answer with a `notice`** (its `version`, `title`, `paragraphs` and
+  `privacyUrl`) wants the person to agree to it first. The app shows it, and
+  "Agree and send" sends `POST /notice` and then the question.
+* **404** without an `error` means that this AI Multi has no assistant for the
+  app. With one, the chat or the changes are gone.
+* **502, 503 and 504** are AI Multi out of reach.
+* **Apply and Cancel** that come too late answer with the `proposal` too, which
+  says what became of it.
+
 ### Saving what is open on screen
 
 Sync can change an item while the person has it open. So an edit is what the
@@ -801,9 +903,9 @@ swiped away and a restart of the phone. `DraftStore` (`SharedDraftStore` in
 the app, `FakeDraftStore` in tests) keeps each box's fields under the box's
 name: `event:new`, `event:<id>`, `goal:new`, `goal:<id>`, `mindset:new` and
 `mindset:edit:<text>`, as mindsets have no lasting ID, `ai-bar` for the
-[AI bar](#ai-bar), `quick-add` for Home's quick add line
-([Home screen](#home-screen)), and `search` for the words in
-[Search](#search). It also keeps which box each screen had open, by the
+[AI bar](#ai-bar), whose text the AI page's box shows too, `quick-add` for
+Home's quick add line ([Home screen](#home-screen)), and `search` for the words
+in [Search](#search). It also keeps which box each screen had open, by the
 screen's route. Each change is written at once, with SharedPreferences'
 `apply()`. A draft or an open box untouched for 7 days is dropped, as on AI
 Multi: the old ones all together the first time the store is read.
@@ -954,8 +1056,8 @@ point, and `setNotesRepository()`, `setEventsRepository()`,
 `setEventReminders()`, `setWeeklyGoalsRepository()`,
 `setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
 `setAudioFiles()`, `setAudioRecorder()`, `setAudioPlayer()`,
-`setAiMultiAccount()`, `setAiMultiSync()` and `setDraftStore()` seams for
-instrumentation tests. It
+`setAiMultiAccount()`, `setAiMultiSync()`, `setAssistant()` and
+`setDraftStore()` seams for instrumentation tests. It
 is the only code that opens the database (`EventDatabase.getInstance()`):
 screens, receivers and the widget all go through a repository.
 
@@ -1002,8 +1104,10 @@ screens, receivers and the widget all go through a repository.
 | `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, what the app reopens on once a new note is saved, and a link to the screen in front opens nothing more |
 | `SectionsTest` | Robolectric | the app starting on Home, each tab and menu section keeping its own screens, tapping the section in front going to its first screen, Back going Home, a link opening in its own section, the Calendar tab's one page, which a link to a day or a new event opens in place, the section each screen belongs to, and which screens are a section's first |
 | `ShellViewModelTest`, `ThemePreferencesTest` | Robolectric | the theme following the phone until the person picks one, the menu's switch, the number of items in the trash, and where the AI bar rests, shown at once and kept |
-| `AiBarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the AI bar's text kept at once, open or closed, for a bar made again as after a restart; the keyboard's late text ignored; empty text not sent; Send showing what it makes, kept with its date on another day; the date and priority picked on the card; Save making a task, a note or an event with its reminder and only then dropping the text, once; an event waiting for "Alarms & reminders"; a failed save or reminder keeping everything; and Edit handing the item to its editor, with the bar's copy of a task kept until the task sheet closes |
+| `AiBarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the AI bar's text kept at once, open or closed, for a bar made again as after a restart; the keyboard's late text ignored; empty text not sent; Send showing what it makes, kept with its date on another day; the date and priority picked on the card; Save making a task, a note or an event with its reminder and only then dropping the text, once; an event waiting for "Alarms & reminders"; a failed save or reminder keeping everything; Edit handing the item to its editor, with the bar's copy of a task kept until the task sheet closes; and, with AI Multi's assistant, the text kept until it has answered, and what the phone adds by itself |
 | `AiBarItemTest`, `AiBarEditorTest`, `AiBarPreferencesTest` | pure JVM; Robolectric | what Send makes of a sentence, in English and Spanish, a task when it doesn't say, with a guessed day's note; the item kept field by field and read back, an unreadable one left empty; what can be saved, and as what; the editor Edit opens, filled in; and where the bar rests, kept on the phone |
+| `AiMultiAssistantTest`, `ProposalTest` | Robolectric + a stand-in for AI Multi over real HTTP | a question and its answer as it arrives, in the same chat until a new one; the phone's changes sent first, and a sync after Apply; no connection, an answer that stops partway, the planner answering, a full chat and a limit all leaving the person their text; the notice agreed to before the first question; the messages a day, counted across starts; an AI Multi without an assistant asked once; a renewed token; the open chat there after the app starts again, without a request, and gone with the sign-out; a new chat stopping an answer; past chats opened, renamed and deleted; and every kind of change, what each needs, and one this app doesn't know |
+| `AssistantViewModelTest`, `ChatWordsTest` | pure JVM + `kotlinx-coroutines-test` | nothing asked when the chat opens; what is picked to apply; the list of chats, also when it can't load; and the words: each change under what it goes in, when an event is, what a task was before, an answer's paragraphs and lists, and what TalkBack says once an answer is over |
 | `MainViewModelTest` | Robolectric | the screen and section the app opens on, and whether it's a link: Home with nothing kept or an unknown route, the screen the person left in the section it was in, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; then the 30-day purge of every trash |
 | `AppLinksTest` | Robolectric | each link leads back to its screen, two links are never the same pending intent, and only the screens the app links to are accepted |
 | `LastScreenPreferencesTest` | Robolectric | the last route and its section are kept without what was typed, and forgotten when the app crashes, the calendar's last view, and the calendar a phone kept before #761 opening on its view |
@@ -1030,6 +1134,8 @@ screens, receivers and the widget all go through a repository.
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
+| `AssistantTest` | instrumented, on an Android 15 emulator in CI | with a fake assistant: the bar asking it only on Send, with the chat there when it opens again; the AI page without the bar, where a proposal changes nothing before Apply; without a connection, the text staying and the phone adding it by itself; the page opening again with half a sentence, and nothing asked; and Chat history opening a past chat |
+| `TypingFastTest` | instrumented, on an Android 15 emulator in CI | typing faster than the app draws losing no letter in the AI bar and on Home's quick add line |
 | `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; what is typed on the quick add line there again after the app is closed |
 | `SearchTest` | instrumented, on an Android 15 emulator in CI | Search from the top bar: the words found in every kind and nothing in the trash, with how many results TalkBack says; a note opened, and Back to the same results; a task, an event and a goal changed over them; the app opening again on the search with its sheet, and the next search empty; and typing with 5,000 notes |
 | `SearchScreenTest` | instrumented, on an Android 15 emulator in CI | the results starting from the top for other words and staying where they are for the same ones, a quick flick through them putting the keyboard away, and TalkBack told how many there are once, when the typing stops |
@@ -1044,6 +1150,6 @@ screens, receivers and the widget all go through a repository.
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 | `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
 | `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, and those that share or delete the notes selected, have their name and their click for TalkBack |
-| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash in the menu, its rows and its filter, a label in "Edit labels", the quick add line on Home, and the text fields of the label picker and the AI bar; and that each still has its click, its heading, and whether it's selected or folded |
+| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash in the menu, its rows and its filter, a label in "Edit labels", the quick add line on Home, the text fields of the label picker and the AI bar, and a change of the assistant's to confirm; and that each still has its click, its heading, and whether it's selected or folded |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

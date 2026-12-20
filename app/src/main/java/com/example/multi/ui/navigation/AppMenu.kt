@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.DarkMode
@@ -46,9 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.ui.theme.MultiTheme
 
-/** The menu's items, in groups: the tabs; then Projects, Weekly Goals and Trash; then Settings. */
+/** The menu's items, in groups: the tabs; AI; then Projects, Weekly Goals and Trash; then Settings. */
 private val MenuGroups = listOf(
     Section.tabs,
+    listOf(Section.AI),
     listOf(Section.PROJECTS, Section.WEEKLY_GOALS, Section.TRASH),
     listOf(Section.SETTINGS),
 )
@@ -58,6 +60,7 @@ private fun Section.menuIcon(): ImageVector = when (this) {
     Section.TASKS -> Icons.Outlined.CheckBox
     Section.CALENDAR -> Icons.Outlined.CalendarMonth
     Section.NOTES -> Icons.Outlined.Description
+    Section.AI -> Icons.Outlined.AutoAwesome
     Section.PROJECTS -> Icons.Outlined.Folder
     Section.WEEKLY_GOALS -> Icons.Outlined.Flag
     Section.TRASH -> Icons.Outlined.Delete
@@ -70,10 +73,12 @@ private fun Section.menuIcon(): ImageVector = when (this) {
  * and the number of items in the trash.
  *
  * @param isDark whether the app shows its dark theme, so the switch offers the other one.
+ * @param offersAi whether this build has the AI page.
  */
 @Composable
 fun AppMenu(
     current: Section,
+    offersAi: Boolean,
     trashCount: Int,
     isDark: Boolean,
     onOpen: (Section) -> Unit,
@@ -122,7 +127,7 @@ fun AppMenu(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 4.dp),
         ) {
-            MenuGroups.forEachIndexed { index, group ->
+            MenuGroups.filter { offersAi || Section.AI !in it }.forEachIndexed { index, group ->
                 if (index > 0) HorizontalDivider(color = colors.line, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                 group.forEach { section ->
                     MenuItem(

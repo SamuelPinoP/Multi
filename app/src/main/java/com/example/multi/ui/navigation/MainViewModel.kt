@@ -33,7 +33,7 @@ data class FirstScreen(val screen: Screen, val section: Section = screen.section
  * @param lastSection the section that screen was in, or null when none was kept.
  * @param isMakingAudioNote whether an audio note records or saves now, which
  *   goes on while the app is closed.
- * @param offersAccount whether this build has the AI Multi page.
+ * @param offersAccount whether this build has the AI Multi page and the AI page.
  */
 class MainViewModel(
     link: Screen?,
@@ -78,6 +78,7 @@ class MainViewModel(
                 is Screen.NewNote -> Screen.Notes
                 Screen.AudioNote -> if (isMakingAudioNote()) last else Screen.Notes
                 Screen.Account -> if (offersAccount) last else Screen.Settings
+                Screen.Assistant -> if (offersAccount) last else Screen.Home
                 else -> last
             }
         } catch (e: CancellationException) {

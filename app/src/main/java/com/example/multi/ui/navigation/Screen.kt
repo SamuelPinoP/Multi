@@ -121,6 +121,11 @@ sealed interface Screen {
         override val route = "account"
     }
 
+    /** The AI page (#766): the chat with AI Multi's assistant. */
+    data object Assistant : Screen {
+        override val route = "assistant"
+    }
+
     /** The Trash (#764): the deleted notes, events and tasks, or only those of one [kind] at first. */
     data class Trash(val kind: TrashKind? = null) : Screen {
         override val route = filled("trash", KIND to kind?.name)
@@ -262,6 +267,7 @@ internal object ScreenTypes {
     val weeklyGoals = ScreenType("goals", listOf(optionalId(GOAL_ID))) { Screen.WeeklyGoals(it.idOrNull(GOAL_ID)) }
     val record = ScreenType("record") { Screen.Record }
     val account = ScreenType("account") { Screen.Account }
+    val assistant = ScreenType("assistant") { Screen.Assistant }
     val trash = ScreenType("trash", listOf(text(KIND))) {
         Screen.Trash(TrashKind.entries.firstOrNull { kind -> kind.name == it.getString(KIND) })
     }
@@ -269,7 +275,7 @@ internal object ScreenTypes {
 
     val all = listOf(
         home, search, notes, note, newNote, trashedNote, audioNote, tasks, projects, calendar, weeklyGoals,
-        record, account, trash, settings,
+        record, account, assistant, trash, settings,
     )
 
     /** The kind of [screen]. */
