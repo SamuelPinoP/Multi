@@ -6,6 +6,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Chat with AI Multi's assistant** (#766), on a phone connected to AI Multi.
+  Send in the AI bar asks it, and it answers about your tasks, events, notes
+  and goals, or proposes tasks, events and notes: you pick the ones to apply,
+  and nothing changes before that. What it makes comes to the phone with a
+  sync. The menu's new AI page shows the whole chat and your past ones. Nothing
+  is sent without a tap, at most 15 messages a day, and with no connection your
+  text stays. "Add it on this phone instead" works as before, without AI Multi.
+  It waits for AI Multi's half (SamuelPinoP/AI-Multi-Task-Management#715), so
+  for now only debug builds have it.
 * **Search** (#765). The search button in the top bar finds tasks, events,
   notes and goals by the words in their titles and text, whatever their case,
   while you type. Each kind shows its first five and can list them all, with the
@@ -339,6 +348,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Typing fast no longer loses letters** (#766) in the AI bar and on Home's
+  quick add line. What was typed went to the ViewModel and came back a moment
+  later, over the letters typed since. `TypingFastTest` types faster than the
+  app draws.
 * **Going back from a note closes its keyboard at once** (#765). It stayed up
   over the notes list for about a second. The app also went on as if the note
   were still being typed in, so the tabs then stepped aside for the task sheet's

@@ -126,6 +126,12 @@ Sync starts as soon as the phone is connected. Until AI Multi has its half
 (SamuelPinoP/AI-Multi-Task-Management#688), the AI Multi page says "This AI
 Multi doesn't sync with the app yet" and nothing leaves the phone.
 
+The assistant waits for AI Multi's half too
+(SamuelPinoP/AI-Multi-Task-Management#715). Until then, the first message says
+"No assistant yet" on the AI page, and the AI bar works as without a
+connection. With `AI_PROVIDER="fake"` in AI Multi's `.env`, its assistant
+answers without a key and without asking a real model.
+
 ### Push messages
 
 AI Multi tells the phone that something changed through Firebase Cloud
