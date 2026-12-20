@@ -34,6 +34,10 @@ abstract class LocalServer : AutoCloseable {
     @Volatile
     var losesNextAnswer = false
 
+    /** Runs between two lines of an answer, with the first one on its way. False cuts the answer off there. */
+    @Volatile
+    var betweenLines: () -> Boolean = { true }
+
     init {
         thread(isDaemon = true) {
             while (!socket.isClosed) {
@@ -74,7 +78,14 @@ abstract class LocalServer : AutoCloseable {
         val bytes = answer.toByteArray()
         connection.getOutputStream().run {
             write("HTTP/1.1 $status Status\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
-            write(bytes)
+            answer.lineSequence().forEachIndexed { index, line ->
+                if (index > 0) {
+                    write('\n'.code)
+                    flush()
+                    if (!betweenLines()) return
+                }
+                write(line.toByteArray())
+            }
             flush()
         }
     }
