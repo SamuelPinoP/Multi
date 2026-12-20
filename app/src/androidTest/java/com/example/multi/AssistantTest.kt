@@ -2,6 +2,8 @@ package com.example.multi
 
 import android.Manifest
 import android.os.Build
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -250,6 +252,36 @@ class AssistantTest {
         assertTrue("They come with a sync, not from here", savedTasks().isEmpty())
         tap(hasText("Home") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
         waitFor(bar)
+    }
+
+    /**
+     * A keyboard tells the box which word it underlines a moment after the last
+     * letter, also once that text was sent. On CI's emulator that came after the
+     * answer and before the box showed that it was empty, and the text came back
+     * in the bar (#845), which shows the box's text. The test does it at that
+     * moment.
+     */
+    @Test
+    fun theWordTheKeyboardUnderlines_afterSend_bringsNoTextBack() {
+        openPage()
+        write("Add milk and Mom")
+        val keyboard = connectKeyboard()
+
+        composeRule.onNode(send).tap()
+        // The page draws again only while the test waits, so the box still has the text.
+        instrumentation.runOnMainSync { keyboard.setComposingRegion(13, 16) }
+
+        waitFor(hasText("Nothing is overdue."))
+        waitUntilGone(box.containing("Add milk and Mom"))
+    }
+
+    /** What a keyboard gets to talk to the box that has the focus. */
+    private fun connectKeyboard(): InputConnection {
+        composeRule.waitForIdle()
+        val field = checkNotNull(activityInFront().currentFocus)
+        lateinit var connection: InputConnection
+        instrumentation.runOnMainSync { connection = checkNotNull(field.onCreateInputConnection(EditorInfo())) }
+        return connection
     }
 
     @Test

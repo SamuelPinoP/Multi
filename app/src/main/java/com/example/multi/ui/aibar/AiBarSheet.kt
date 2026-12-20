@@ -482,8 +482,12 @@ internal fun Composer(
         BasicTextField(
             value = value,
             onValueChange = { typed ->
-                value = typed.copy(text = typed.text.replace(LINE_BREAK, ' '))
-                onType(value.text)
+                val text = typed.text.replace(LINE_BREAK, ' ')
+                // The keyboard also says which word it underlines, sometimes once Send has emptied the box and before
+                // the box shows it: that types nothing, or the text sent would come back (#845).
+                val changed = text != value.text
+                value = typed.copy(text = text)
+                if (changed) onType(text)
             },
             enabled = enabled,
             textStyle = textStyle,
