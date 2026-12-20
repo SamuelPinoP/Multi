@@ -2,16 +2,13 @@ package com.example.multi.ui.navigation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,7 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.multi.ui.components.MultiMark
 import com.example.multi.ui.theme.MultiTheme
 
 /** The menu's items, in groups: the tabs; AI; then Projects, Weekly Goals and Trash; then Settings. */
@@ -94,22 +91,7 @@ fun AppMenu(
                 .height(56.dp)
                 .padding(start = 16.dp, end = 4.dp),
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(26.dp)
-                    .background(colors.accent, RoundedCornerShape(8.dp)),
-            ) {
-                Text("M", color = colors.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Multi",
-                color = colors.ink,
-                fontSize = 17.sp,
-                fontWeight = FontWeight(650),
-                modifier = Modifier.weight(1f),
-            )
+            MultiMark(Modifier.weight(1f))
             IconButton(onClick = onSwitchTheme) {
                 Icon(
                     imageVector = if (isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,

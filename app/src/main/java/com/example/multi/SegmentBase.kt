@@ -1,10 +1,8 @@
 package com.example.multi
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -12,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Menu
@@ -34,17 +30,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.multi.ui.aibar.LocalAiBarSpace
+import com.example.multi.ui.components.MultiMark
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.theme.MultiTheme
 
@@ -191,27 +183,6 @@ private fun SegmentScreen(
                     .padding(bottom = (LocalAiBarSpace.current - keyboard).coerceAtLeast(0.dp)),
             ) { content() }
         }
-    }
-}
-
-/** Multi's mark: an "M" on a 26 dp teal square, then "Multi". TalkBack reads it once, as "Multi". */
-@Composable
-private fun MultiMark() {
-    val colors = MultiTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.clearAndSetSemantics { contentDescription = "Multi" },
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(26.dp)
-                .background(colors.accent, RoundedCornerShape(8.dp)),
-        ) {
-            Text("M", color = colors.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-        Text("Multi", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight(650))
     }
 }
 

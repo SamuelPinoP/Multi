@@ -348,6 +348,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **The logo keeps its "M" with big text** (#830), in the top bar and in the
+  menu. The letter grew with the phone's font size while its square stayed as
+  it was, so it slid down from 130% and was cut off at 200%. Both places now
+  show one `MultiMark`, whose "M" always has the same size, in the middle of its
+  square. `MultiMarkTest` looks at where the letter is drawn.
 * **Typing fast no longer loses letters** (#766) in the AI bar and on Home's
   quick add line. What was typed went to the ViewModel and came back a moment
   later, over the letters typed since. `TypingFastTest` types faster than the
