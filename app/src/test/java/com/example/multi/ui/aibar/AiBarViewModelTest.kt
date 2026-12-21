@@ -1,10 +1,20 @@
 package com.example.multi.ui.aibar
 
 import com.example.multi.TaskPriority
+import com.example.multi.data.assistant.Answer
+import com.example.multi.data.assistant.AssistantProblem
+import com.example.multi.data.assistant.AssistantState
 import com.example.multi.data.assistant.Availability
+import com.example.multi.data.assistant.Chat
+import com.example.multi.data.assistant.MESSAGES_A_DAY
 import com.example.multi.data.assistant.Notice
+import com.example.multi.data.assistant.Proposal
+import com.example.multi.data.assistant.ProposalState
 import com.example.multi.data.assistant.Sent
+import com.example.multi.data.assistant.Turn
 import com.example.multi.ui.voice.EnglishVoiceWords
+import com.example.multi.ui.voice.ReturnedRequest
+import com.example.multi.ui.voice.ReturnedWhy
 import com.example.multi.ui.voice.VoiceTarget
 import com.example.multi.testutil.FakeAssistant
 import com.example.multi.testutil.FakeDraftStore
@@ -16,6 +26,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -441,5 +452,143 @@ class AiBarViewModelTest {
         viewModel.consumeMessage()
 
         assertNull(state.message)
+    }
+
+    // Spoken requests from Home (#744).
+
+    private val dentist = "Remind me to call the dentist tomorrow at 9"
+
+    @Test
+    fun aSpokenRequest_goesToTheAssistant_inTheSheet_andWhatIsTypedStays() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        viewModel.open()
+        viewModel.type("Half a thought")
+        viewModel.close()
+
+        assertTrue(viewModel.ask(dentist))
+        assertTrue("The sheet shows the answer, even while the bar rests hidden", state.isOpen && state.isSpoken)
+        advanceUntilIdle()
+
+        assertEquals(listOf("send: $dentist"), assistant.asked)
+        assertTrue("What it proposes waits there for Apply", state.isOpen)
+        assertEquals("Half a thought", state.text)
+        assertNull(viewModel.returned.value)
+        viewModel.close()
+        assertFalse(state.isSpoken)
+    }
+
+    @Test
+    fun withoutAnAssistant_aSpokenRequestIsTheParsers() = runTest(dispatcher) {
+        assertFalse("A build without AI Multi's address", viewModel.ask(dentist))
+        val assistant = withAssistant()
+        for (availability in listOf(Availability.UNKNOWN, Availability.NOT_CONNECTED, Availability.MISSING)) {
+            assistant.state.update { it.copy(availability = availability) }
+            assertFalse(availability.name, viewModel.ask(dentist))
+        }
+
+        assertEquals(emptyList<String>(), assistant.asked)
+        assertFalse(state.isOpen)
+    }
+
+    @Test
+    fun offline_theRequestComesBack_withWhy_andTheSheetCloses() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        assistant.sent = Sent.NOT_ANSWERED
+        assistant.leaves = { state, _, _ -> state.copy(problem = AssistantProblem.Unreachable) }
+
+        assertTrue(viewModel.ask(dentist))
+        advanceUntilIdle()
+
+        assertEquals(ReturnedRequest(dentist, ReturnedWhy.OFFLINE), viewModel.returned.value)
+        assertFalse(state.isOpen || state.isSpoken)
+        assertNull("The page says it, not the chat", assistant.state.value.problem)
+        viewModel.consumeReturned()
+        assertNull(viewModel.returned.value)
+    }
+
+    @Test
+    fun withTodaysMessagesUsedUp_theRequestComesBack_withoutAsking() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        assistant.state.value = AssistantState(Availability.ON, canWrite = true, sentOn = tuesday, sent = MESSAGES_A_DAY)
+
+        assertTrue(viewModel.ask(dentist))
+
+        assertEquals(ReturnedRequest(dentist, ReturnedWhy.USED_UP), viewModel.returned.value)
+        assertEquals(emptyList<String>(), assistant.asked)
+        assertFalse(state.isOpen)
+    }
+
+    @Test
+    fun whenThePlannerAnswersForTheAi_theRequestComesBack() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        assistant.sent = Sent.NOT_ANSWERED
+        // AI Multi's own limit for the day: its planner answers, and has nothing to propose.
+        val planner = Answer(notice = "You've used today's AI messages", text = "Here are your tasks", isDone = true)
+        assistant.leaves = { state, question, _ -> state.copy(chat = Chat(turns = listOf(Turn(question, planner)))) }
+
+        viewModel.ask(dentist)
+        advanceUntilIdle()
+
+        assertEquals(ReturnedRequest(dentist, ReturnedWhy.NO_AI), viewModel.returned.value)
+        assertFalse(state.isOpen)
+    }
+
+    @Test
+    fun anAnswerThatBrokeOffAfterItsProposal_staysForThePersonToDecide() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        assistant.sent = Sent.NOT_ANSWERED
+        val proposal = Proposal("proposal-1", ProposalState.PENDING, emptyList(), json = "{}")
+        val cut = Answer(proposal = proposal, error = "The answer stopped partway", isDone = true)
+        assistant.leaves = { state, question, _ -> state.copy(chat = Chat(turns = listOf(Turn(question, cut)))) }
+
+        viewModel.ask(dentist)
+        advanceUntilIdle()
+
+        assertNull(viewModel.returned.value)
+        assertTrue(state.isOpen)
+    }
+
+    @Test
+    fun aSpokenRequest_whileAnotherQuestionIsOnItsWay_comesBack() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        assistant.state.update { it.copy(isAnswering = true) }
+
+        assertTrue(viewModel.ask(dentist))
+
+        assertEquals(ReturnedRequest(dentist, ReturnedWhy.BUSY), viewModel.returned.value)
+        assertEquals(emptyList<String>(), assistant.asked)
+    }
+
+    @Test
+    fun withoutAnAssistantForTheApp_theRequestComesBack_withNothingToSay() = runTest(dispatcher) {
+        withAssistant().sent = Sent.NO_ASSISTANT
+
+        viewModel.ask(dentist)
+        advanceUntilIdle()
+
+        assertEquals(ReturnedRequest(dentist, why = null), viewModel.returned.value)
+    }
+
+    @Test
+    fun theNotice_waitsForAgreeAndSend_whichSendsWhatWasHeard() = runTest(dispatcher) {
+        val assistant = withAssistant()
+        val notice = Notice("2026-11-16", "Before your first question", emptyList(), null)
+        assistant.sent = Sent.NOT_ANSWERED
+        assistant.leaves = { state, _, agreesTo -> state.copy(problem = AssistantProblem.NeedsYes(notice).takeIf { agreesTo == null }) }
+        viewModel.ask(dentist)
+        advanceUntilIdle()
+        assertTrue("The sheet shows the notice", state.isOpen)
+        assertNull(viewModel.returned.value)
+        viewModel.type("Half a thought")
+
+        assistant.sent = Sent.ANSWERED
+        viewModel.send(agreesTo = notice)
+        advanceUntilIdle()
+
+        assertEquals(listOf("send: $dentist", "agree to 2026-11-16, send: $dentist"), assistant.asked)
+        assertEquals("Half a thought", state.text)
+        viewModel.send(agreesTo = notice)
+        advanceUntilIdle()
+        assertEquals("Once agreed, the next one is the box's", "agree to 2026-11-16, send: Half a thought", assistant.asked.last())
     }
 }

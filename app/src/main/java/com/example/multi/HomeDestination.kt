@@ -33,6 +33,7 @@ import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.ui.voice.DictationViewModel
 import com.example.multi.ui.voice.ListeningPanel
 import com.example.multi.ui.voice.MicrophoneButton
+import com.example.multi.ui.voice.SpokenRequests
 import com.example.multi.ui.voice.VoiceCommands
 import kotlinx.coroutines.launch
 
@@ -40,11 +41,19 @@ import kotlinx.coroutines.launch
  * The Home tab: today at a glance (#760). It only renders: [HomeViewModel]
  * reads the tasks and goals, and the app's one [TasksViewModel] opens a task
  * in its sheet and checks one off, with its Undo on the shell's [snackbars].
- * Its microphone turns a spoken request, such as "Create an event on Saturday
- * the 12th", into the editor of what it asks for, filled in (#738).
+ * Its microphone takes a spoken request, such as "Create an event on Saturday
+ * the 12th", to AI Multi's assistant when the phone is connected ([spoken],
+ * #744), or turns it into the editor of what it asks for, filled in (#738),
+ * with [say] telling why when the assistant couldn't take it.
  */
 @Composable
-fun HomeDestination(navigator: Navigator, tasks: TasksViewModel, snackbars: SnackbarHostState) {
+fun HomeDestination(
+    navigator: Navigator,
+    tasks: TasksViewModel,
+    snackbars: SnackbarHostState,
+    spoken: SpokenRequests? = null,
+    say: (String) -> Unit = {},
+) {
     val context = LocalContext.current
     val viewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.factory(
@@ -108,7 +117,7 @@ fun HomeDestination(navigator: Navigator, tasks: TasksViewModel, snackbars: Snac
         Box(Modifier.fillMaxSize()) {
             HomeScreen(state = uiState, quickAddText = quickAddText, actions = actions, scrollState = scrollState)
             if (voice != null) {
-                VoiceCommands(voice, onOpen = { navigator.go(it) })
+                VoiceCommands(voice, onOpen = { navigator.go(it) }, spoken = spoken, say = say)
                 ListeningPanel(
                     dictation = voice,
                     modifier = Modifier
