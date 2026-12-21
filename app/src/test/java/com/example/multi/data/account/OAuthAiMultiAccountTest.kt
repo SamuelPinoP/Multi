@@ -41,7 +41,7 @@ class OAuthAiMultiAccountTest {
     private fun newAccount() = OAuthAiMultiAccount(
         server = AuthServer(server.origin),
         store = store,
-        redirectUri = Uri.parse("com.example.multi:/oauth2redirect"),
+        redirectUri = Uri.parse("io.github.samuelpinop.aimulti:/oauth2redirect"),
         now = { time },
     )
 
@@ -73,7 +73,7 @@ class OAuthAiMultiAccountTest {
         assertEquals("S256", request.codeVerifierChallengeMethod)
         val registration = JSONObject(server.requestsTo("/api/oauth/register").single().body)
         assertEquals("Multi for Android", registration.getString("client_name"))
-        assertEquals("com.example.multi:/oauth2redirect", registration.getJSONArray("redirect_uris").getString(0))
+        assertEquals("io.github.samuelpinop.aimulti:/oauth2redirect", registration.getJSONArray("redirect_uris").getString(0))
     }
 
     @Test

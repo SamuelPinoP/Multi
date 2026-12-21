@@ -13,7 +13,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.multi"
+        // The app's ID on phones and on Google Play, the owner's decision (#745). A published ID never changes: another
+        // one is another app, which doesn't update this one. The Kotlin package stays com.example.multi (namespace).
+        applicationId = "io.github.samuelpinop.aimulti"
         minSdk = 26
         targetSdk = 35
         // CI's publish job gives each merge to master a higher version, so the phone installs it over the last one
@@ -35,6 +37,8 @@ android {
 
     buildTypes {
         debug {
+            // io.github.samuelpinop.aimulti.debug, so a debug build installs beside the release (#745).
+            applicationIdSuffix = ".debug"
             // A local AI Multi: 10.0.2.2 is the PC, seen from the Android emulator (#740).
             buildConfigField("String", "AI_MULTI_URL", "\"http://10.0.2.2:3000\"")
         }
@@ -105,7 +109,8 @@ tasks.withType<Test>().configureEach {
 }
 
 // Firebase's settings, google-services.json, aren't in the repository (CONTRIBUTING.md, "Push messages"). Without them
-// the app builds and works just the same, only without push messages.
+// the app builds and works just the same, only without push messages. A file without this build's ID, such as one for
+// com.example.multi, stops the build: "No matching client found for package name".
 googleServices {
     missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE
 }

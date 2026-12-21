@@ -555,7 +555,10 @@ sequenceDiagram
   builds have none until the owner decides, so `provideAiMultiAccount()` is
   null and the app doesn't offer to connect.
 * The redirect's scheme is the app's ID, from the manifest and
-  `Context.packageName`, so it follows the ID when #745 changes it.
+  `Context.packageName`: `io.github.samuelpinop.aimulti`, and
+  `io.github.samuelpinop.aimulti.debug` in debug builds (#745). AI Multi lets
+  only the app's IDs sign in as the app (`MOBILE_APP_IDS` in its
+  `src/lib/mobile/app.ts`).
 
 ### Sync with AI Multi
 

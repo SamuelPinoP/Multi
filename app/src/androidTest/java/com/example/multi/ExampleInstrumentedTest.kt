@@ -19,6 +19,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.example.multi", appContext.packageName)
+        assertEquals("io.github.samuelpinop.aimulti.debug", appContext.packageName)
     }
 }

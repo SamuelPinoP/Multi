@@ -35,7 +35,7 @@ class AccountViewModelTest {
         AuthorizationServiceConfiguration(Uri.parse("https://ai-multi.example/a"), Uri.parse("https://ai-multi.example/t")),
         "client",
         "code",
-        Uri.parse("com.example.multi:/oauth2redirect"),
+        Uri.parse("io.github.samuelpinop.aimulti:/oauth2redirect"),
     ).build()
     private val allowed = SignInResult.Allowed(AuthorizationResponse.Builder(request).setAuthorizationCode("code").build())
     private val account = FakeAiMultiAccount(request)
