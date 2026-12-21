@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import java.time.LocalDate
 
-/** The midnight "Daily Activities" reminder reads the goals through the repository, and each reminder opens its screen. */
+/** The midnight "Daily Activities" reminder reads the goals through the repository, and each reminder opens its screen and shows the logo. */
 @RunWith(RobolectricTestRunner::class)
 class NotificationReceiverTest {
 
@@ -64,5 +64,21 @@ class NotificationReceiverTest {
 
         val screens = notifications.map { linkedScreen(shadowOf(it.contentIntent).savedIntent.data) }
         assertEquals(setOf(Screen.WeeklyGoals(), Screen.Calendar(day = LocalDate.now())), screens.toSet())
+    }
+
+    @Test
+    fun everyReminder_showsTheLogo() = runBlocking {
+        val repository = FakeWeeklyGoalsRepository(listOf(goal(frequency = 3, days = "C------")))
+        NotificationReceiver().showDailyActivityReminder(context, repository)
+        NotificationReceiver().onReceive(
+            context,
+            Intent().putExtra("event_type", "event_reminder").putExtra("title", "Dentist").putExtra("description", "At 5"),
+        )
+
+        assertEquals(2, notifications.size)
+        notifications.forEach {
+            assertEquals(R.drawable.ic_logo, it.smallIcon.resId)
+            assertEquals(context.getColor(R.color.logo), it.color)
+        }
     }
 }

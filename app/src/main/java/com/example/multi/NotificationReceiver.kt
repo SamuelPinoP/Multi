@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.example.multi.data.WeeklyGoalsRepository
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.navigation.Screen
@@ -123,7 +124,8 @@ class NotificationReceiver : BroadcastReceiver() {
         contentIntent: PendingIntent? = null
     ): NotificationCompat.Builder {
         return NotificationCompat.Builder(context, EVENT_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground) // You might want to use a calendar or event icon
+            .setSmallIcon(R.drawable.ic_logo)
+            .setColor(ContextCompat.getColor(context, R.color.logo))
             .setContentTitle("📅 $title")
             .setContentText(if (description.isNotBlank()) description else "Your event is coming up!")
             .setStyle(
@@ -147,7 +149,8 @@ class NotificationReceiver : BroadcastReceiver() {
         contentIntent: PendingIntent? = null
     ): NotificationCompat.Builder {
         return NotificationCompat.Builder(context, EVENT_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_logo)
+            .setColor(ContextCompat.getColor(context, R.color.logo))
             .setContentTitle(title)
             .setContentText(description)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

@@ -37,6 +37,7 @@ svg { display: block; flex-shrink: 0; }
   --ai-from: #26a198; --ai-to: #027e76; --ai-spark: #3fc2b4;
   --danger: #b3361f; --danger-soft: #f7e0d9; --warning: #9c5300; --warning-soft: #f8e7cf;
   --success: #26733f; --success-soft: #d9eddf; --success-ink: #ffffff;
+  --logo-ground: #0a0f0e;
   --shadow-card: 0 1px 2px rgb(16 26 25 / .05), 0 1px 3px rgb(16 26 25 / .04);
   --shadow-raised: 0 4px 12px -2px rgb(16 26 25 / .08), 0 20px 40px -16px rgb(16 26 25 / .24);
   --bar-shadow: 0 1px 2px rgb(16 26 25 / .06), 0 10px 28px -10px rgb(16 26 25 / .22);
@@ -67,7 +68,8 @@ svg { display: block; flex-shrink: 0; }
 .iconbtn { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; color: var(--muted); flex-shrink: 0; }
 .iconbtn.ink { color: var(--ink); }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 17px; letter-spacing: -.01em; margin-left: 2px; }
-.brand .mark { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font: 700 15px/1 "Geist"; }
+.brand .mark { width: 26px; height: 26px; border-radius: 8px; background: var(--logo-ground); display: grid; place-items: center; }
+.brand .mark img { width: 21px; height: 21px; display: block; }
 .spacer { flex: 1; }
 .saved { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); margin-right: 4px; }
 .saved svg { color: var(--success); }

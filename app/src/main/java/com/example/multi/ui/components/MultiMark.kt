@@ -8,27 +8,28 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.example.multi.R
 import com.example.multi.ui.theme.MultiTheme
 
 /**
- * Multi's mark, for the top bar and the menu: an "M" on a 26 dp teal square,
- * then "Multi". TalkBack reads it once, as "Multi".
+ * Multi's mark, for the top bar and the menu: the logo on a 26 dp square, then
+ * "Multi". TalkBack reads it once, as "Multi".
  *
- * The word grows with the phone's font size. The "M" is part of the picture,
- * so it stays as big as at 100%, with a line height of its own: the one around
- * it is made for a title, and pushed the "M" down out of its square (#830).
+ * The logo (#844) is light teal arrows on near-black in the light theme too,
+ * so it looks the same everywhere. It's a picture, so it keeps its size when
+ * the phone's text is bigger, and only the word grows.
  */
 @Composable
 fun MultiMark(modifier: Modifier = Modifier) {
@@ -42,16 +43,13 @@ fun MultiMark(modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(26.dp)
-                .background(colors.accent, RoundedCornerShape(8.dp)),
+                .background(colors.logoGround, RoundedCornerShape(8.dp)),
         ) {
-            Text(
-                text = "M",
-                style = MultiTheme.typography.body.copy(
-                    fontSize = with(LocalDensity.current) { 14.dp.toSp() },
-                    lineHeight = 1.2.em,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = colors.accentInk,
+            Icon(
+                painter = painterResource(R.drawable.ic_logo),
+                contentDescription = null,
+                tint = colors.logo,
+                modifier = Modifier.size(21.dp),
             )
         }
         Text("Multi", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight(650))
