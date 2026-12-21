@@ -34,9 +34,9 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Multi's mark in the top bar and in the menu: the logo, light teal arrows on
- * near-black, looks the same in light and dark and with any size of text
- * (#844), and TalkBack reads the mark once.
+ * Multi's mark in the top bar and in the menu: the logo, white arrows round a
+ * white hub on seafoam, looks the same in light and dark and with any size of
+ * text (#844, #848), and TalkBack reads the mark once.
  */
 @RunWith(AndroidJUnit4::class)
 class MultiMarkTest {
@@ -77,9 +77,9 @@ class MultiMarkTest {
     }
 
     /**
-     * What the logo's square shows: how much of it the arrows cover, how many pixels
-     * are neither of the logo's two colors nor a blend of them at an arrow's edge, and
-     * the color in its middle.
+     * What the logo's square shows: how much of it the arrows and the hub cover, how many
+     * pixels are neither of the logo's two colors nor a blend of them at an edge, and the
+     * color in its middle.
      */
     private data class Logo(val arrows: Float, val otherColors: Int, val middle: Color)
 
@@ -108,8 +108,8 @@ class MultiMarkTest {
     }
 
     /**
-     * How far a pixel is from the logo's ground to its arrows' teal: 0 on the ground, 1 on an
-     * arrow, and between at an arrow's edge, where the two mix. Null for any other color.
+     * How far a pixel is from the logo's seafoam ground to its white: 0 on the ground, 1 on an
+     * arrow or the hub, and between at an edge, where the two mix. Null for any other color.
      */
     private fun Color.logoShare(): Float? {
         val from = LightMultiColors.logoGround
@@ -122,10 +122,10 @@ class MultiMarkTest {
     }
 
     private fun assertTheLogoIsTheSameInBothThemes_withAnySizeOfText() {
-        // The five arrows are 2,905 of the 10,000 square units of their 100 × 100 drawing,
-        // and the drawing is 21 dp wide.
+        // The five arrows and the hub are 2,521 of the 10,000 square units of their 100 × 100
+        // drawing, and the drawing is 21 dp wide.
         val unit = 21 * composeRule.density.density / 100
-        val drawn = 2905 * unit * unit / (PI.toFloat() * radius * radius)
+        val drawn = 2521 * unit * unit / (PI.toFloat() * radius * radius)
         val seen = mutableListOf<Pair<String, Logo>>()
         for (dark in listOf(false, true)) {
             for (scale in listOf(1f, 1.3f, 2f)) {
@@ -138,8 +138,8 @@ class MultiMarkTest {
         }
         for ((where, logo) in seen) {
             assertEquals("$where. Pixels in colors that aren't the logo's", 0, logo.otherColors)
-            assertEquals("$where. The middle, between the arrows", LightMultiColors.logoGround, logo.middle)
-            assertEquals("$where. The arrows' share of the circle, as drawn", drawn, logo.arrows, 0.02f)
+            assertEquals("$where. The middle, the hub", LightMultiColors.logo, logo.middle)
+            assertEquals("$where. The logo's share of the circle, as drawn", drawn, logo.arrows, 0.02f)
             assertEquals("$where. The arrows, as in light at 100%", seen.first().second.arrows, logo.arrows, 0.01f)
         }
     }

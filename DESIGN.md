@@ -102,8 +102,8 @@ These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/
 | `warning`, `warning-soft` | `#9c5300`, `#f8e7cf` | `#f0ab5b`, `#3a2a15` | Due soon, Medium, items about to leave the trash |
 | `success`, `success-soft` | `#26733f`, `#d9eddf` | `#74cf90`, `#163020` | Due today, Saved, a day or goal done |
 | `success-ink` | `#ffffff` | `#0b2414` | Text on `success` |
-| `logo` | `#3fc2b4` | `#3fc2b4` | The logo's arrows |
-| `logo-ground` | `#0a0f0e` | `#0a0f0e` | The square or circle behind them |
+| `logo` | `#ffffff` | `#ffffff` | The logo's arrows and hub |
+| `logo-ground` | `#3ea590` | `#3ea590` | The square or circle behind them, and a reminder's accent |
 | Scrim | `#101a19` at 42% | `#000000` at 60% | Behind sheets and the menu |
 
 Material 3 components take their roles from these tokens:
@@ -137,11 +137,11 @@ Labels and projects take their color from AI Multi's palette of eight (`LABEL_CO
 
 ## Logo
 
-Multi's logo is five arrows that circle counterclockwise, each one passing under the next: tasks, events, notes, goals and projects, working together ([#844](https://github.com/SamuelPinoP/Multi/issues/844)). It's AI Multi's logo too.
+Multi's logo is five arrows with sharp, swept-back heads that turn counterclockwise round a hub: tasks, events, notes, goals and projects, working together round one center ([#844](https://github.com/SamuelPinoP/Multi/issues/844), [#848](https://github.com/SamuelPinoP/Multi/issues/848)). It's AI Multi's logo too.
 
-- **Colors:** light teal arrows (`logo`) on near-black (`logo-ground`), in the light theme as in the dark one. Nothing recolors it, except where Android draws an app's icon in one color: themed icons and a notification's small icon.
-- **One drawing:** the logo is one arrow, `logo_arrow` in [`values/logo.xml`](app/src/main/res/values/logo.xml), on a 100 × 100 grid, turned five times, 72° apart, round the middle. It reaches 46 from that middle. The top bar's picture (`ic_logo`), the app icon and [`docs/design/logo.svg`](docs/design/logo.svg) all draw that arrow, and `LogoTest` checks that they still do.
-- **App icon:** the arrows on `logo-ground`. On the icon's 108 dp layer they reach 23 dp from the middle, inside the 33 dp that no icon shape cuts. The arrows alone make the themed icon.
+- **Colors:** white arrows and hub (`logo`) on seafoam (`logo-ground`), in the light theme as in the dark one. The seafoam is deep enough for 3:1 with white. Nothing recolors it, except where Android draws an app's icon in one color: themed icons and a notification's small icon.
+- **One drawing:** the logo is one arrow, `logo_arrow` in [`values/logo.xml`](app/src/main/res/values/logo.xml), on a 100 × 100 grid, turned five times, 72° apart, round the middle, and the hub, `logo_hub`, a circle of 11 in that middle. Each arrow's tail stops 14.2 from the middle, which leaves a seafoam gap round the hub, and the heads reach 46 from it. The top bar's picture (`ic_logo`), the app icon and [`docs/design/logo.svg`](docs/design/logo.svg) all draw those two paths, and `LogoTest` checks that they still do.
+- **App icon:** the logo on `logo-ground`. On the icon's 108 dp layer it reaches 23 dp from the middle, inside the 33 dp that no icon shape cuts. The logo alone makes the themed icon, and a reminder shows it as its small icon, with `logo-ground` as its accent.
 
 ## Type
 
@@ -193,7 +193,7 @@ Motion uses the tokens in `Motion.kt`.
 | Component | Spec |
 |---|---|
 | **Top bar** | 56 dp on `canvas`, with no shadow. Its icon buttons are 48 dp, with 21 to 22 dp icons in `ink`. |
-| **Multi's mark** (`MultiMark`) | In the top bar and the menu's header: the logo, its arrows 21 dp wide on a 26 dp `logo-ground` square with 8 dp corners, then "Multi" at 17 sp. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#844](https://github.com/SamuelPinoP/Multi/issues/844)). |
+| **Multi's mark** (`MultiMark`) | In the top bar and the menu's header: the logo, 21 dp wide, on a 26 dp `logo-ground` square with 8 dp corners, then "Multi" at 17 sp. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#844](https://github.com/SamuelPinoP/Multi/issues/844), [#848](https://github.com/SamuelPinoP/Multi/issues/848)). |
 | **Search field** (`SearchField`) | In Search's top bar, from ← to the right edge: 48 dp tall with 12 dp corners, on `surface` with a `line` border. A 20 dp search icon in `muted`, then the words in the row title style, or "Search tasks, events, notes, goals" in `muted` while there are none. With words, a `muted` × empties it. |
 | **Search results** (`SearchScreen`) | How many there are, such as "12 results", in `muted`. Then a card for each kind found, always in this order: Tasks, Events, Notes, Goals. Over each card, the kind in the label style and how many it has. A card lists five, the ones with the words in their title first, and ends with "Show all 23 notes" in `accent`. While nothing is typed, and when nothing is found, an empty state says so. |
 | **Search result** | A row of at least 56 dp: its kind's 20 dp icon in `muted` (for a task, a box that is checked once it's done), the title on up to two lines, then its details in `muted`: a task's due date and project as on Tasks, an event's day and place, when a note was edited, or a goal's days done. When the words aren't in what shows, up to two lines of the text that has them follow. The words are bold in `accent` wherever they show. |
@@ -299,7 +299,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `success` on `canvas` | "Saved", in the note editor | 5.46:1 | 10.18:1 | 4.5:1 |
 | `success` on `success-soft` | The check that marks today done | 4.75:1 | 7.49:1 | 3:1 |
 | `success-ink` on `success` | A day done, a goal done | 5.82:1 | 8.67:1 | 4.5:1 |
-| `logo` on `logo-ground` | The logo, in the top bar, the menu and the app icon | 8.82:1 | 8.82:1 | 3:1 |
+| `logo` on `logo-ground` | The logo, in the top bar, the menu and the app icon | 3.00:1 | 3.00:1 | 3:1 |
 
 **Touch targets** are at least 48 × 48 dp, even where the visible part is smaller. The 22 dp check rings, the tappable chips, the 36 dp small buttons, the 44 dp send button and the icon buttons all sit in 48 dp targets. The +, the tabs, the ✦ button and the rows are 48 dp or more on their own.
 

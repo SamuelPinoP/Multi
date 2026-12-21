@@ -27,7 +27,7 @@ import com.example.multi.ui.theme.MultiTheme
  * Multi's mark, for the top bar and the menu: the logo on a 26 dp square, then
  * "Multi". TalkBack reads it once, as "Multi".
  *
- * The logo (#844) is light teal arrows on near-black in the light theme too,
+ * The logo (#848) is white arrows round a white hub on seafoam in both themes,
  * so it looks the same everywhere. It's a picture, so it keeps its size when
  * the phone's text is bigger, and only the word grows.
  */

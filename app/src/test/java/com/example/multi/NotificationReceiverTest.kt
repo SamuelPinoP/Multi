@@ -78,7 +78,7 @@ class NotificationReceiverTest {
         assertEquals(2, notifications.size)
         notifications.forEach {
             assertEquals(R.drawable.ic_logo, it.smallIcon.resId)
-            assertEquals(context.getColor(R.color.logo), it.color)
+            assertEquals(context.getColor(R.color.logo_ground), it.color)
         }
     }
 }
