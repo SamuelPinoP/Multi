@@ -10,7 +10,7 @@ and the Android app for [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-
 it works on its own, and syncs with AI Multi once you connect it.
 
 On the phone it's named **AI Multi**, with the app ID `io.github.samuelpinop.aimulti`.
-Debug builds are `io.github.samuelpinop.aimulti.debug`, so they install beside it.
+Debug builds keep the old ID, `com.example.multi`, until the app is on Google Play.
 
 AI Multi for Android combines Notes, Tasks with labels and projects, Events, Weekly Goals, and Calendar views into a unified, animated, and theme-adaptive workspace. Built to demonstrate production-level Android development practices including Compose UI, Room persistence, animations, navigation, and modern architecture.
 

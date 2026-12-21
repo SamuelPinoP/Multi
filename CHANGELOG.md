@@ -218,15 +218,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   runs, for now (#816).
 
 ### Changed
-* **A new app ID and name: AI Multi** (#745). The app is now
-  `io.github.samuelpinop.aimulti`, the ID it keeps on Google Play, and Android
-  names it AI Multi, under its icon and in its settings. Debug builds are
-  `io.github.samuelpinop.aimulti.debug`, so they install beside it. To Android
-  a new ID is another app: a phone with the old Multi (`com.example.multi`)
-  doesn't update to AI Multi, but gets it as a second app. What's in the old
-  one stays there: AI Multi starts empty, and nothing moves over by itself.
-  Firebase's settings for push messages need the new IDs (CONTRIBUTING.md,
-  "Push messages").
+* **A new app ID and name: AI Multi** (#745). Release builds are now
+  `io.github.samuelpinop.aimulti`, the ID the app keeps on Google Play, and
+  Android names the app AI Multi, under its icon and in its settings. Debug
+  builds keep `com.example.multi` until the app is on Google Play: to Android a
+  new ID is another app, so this way they still update the app on a phone, and
+  it keeps what's in it. Firebase's settings for push messages need the release
+  ID too (CONTRIBUTING.md, "Push messages").
 * **A new logo** (#844, #848): five white arrows with sharp, swept-back heads
   that turn counterclockwise round a white hub, on seafoam. It's the app's
   icon, with a one-color version for themed icons on Android 13 and later, and

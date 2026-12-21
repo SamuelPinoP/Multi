@@ -140,18 +140,18 @@ own builds:
 1. Make a project in the [Firebase console](https://console.firebase.google.com).
    It's free and works without Google Analytics.
 2. Add two Android apps to it, one for each of the app's IDs (#745):
-   `io.github.samuelpinop.aimulti` (release builds) and
-   `io.github.samuelpinop.aimulti.debug` (debug builds) as the package name.
+   `io.github.samuelpinop.aimulti` (release builds) and `com.example.multi`
+   (debug builds, until the app is on Google Play) as the package name.
 3. Once both are there, download `google-services.json` into `app/`: one file
    holds the settings of every app in the project. Git ignores it: never
    commit it.
 4. Build again, and use an emulator with Google Play services.
 
-A `google-services.json` without the build's ID, such as one made for
-`com.example.multi` before #745, stops the build:
+A `google-services.json` without the build's ID stops the build. One made
+before #745, for `com.example.multi` alone, stops release builds:
 
 ```text
-No matching client found for package name 'io.github.samuelpinop.aimulti.debug'
+No matching client found for package name 'io.github.samuelpinop.aimulti'
 ```
 
 Add an Android app with the package name it names to the same Firebase
@@ -170,8 +170,8 @@ build yourself, with or without the settings. If the app is connected to AI
 Multi, it syncs two seconds later:
 
 ```bash
-adb shell run-as io.github.samuelpinop.aimulti.debug am broadcast --user 0 \
-  -n io.github.samuelpinop.aimulti.debug/com.google.firebase.iid.FirebaseInstanceIdReceiver \
+adb shell run-as com.example.multi am broadcast --user 0 \
+  -n com.example.multi/com.google.firebase.iid.FirebaseInstanceIdReceiver \
   -a com.google.android.c2dm.intent.RECEIVE --es type changed
 ```
 
@@ -228,18 +228,12 @@ Every merge to `master` reaches the owner's phone by itself (#822):
    and pull down to check.
 
 The published APK is the same debug build Android Studio installs, with the app
-ID `io.github.samuelpinop.aimulti.debug` and signed with the same key, so it
-installs over the AI Multi on the phone and keeps its notes, tasks and goals.
-An APK signed with any other key can't: Android would ask to uninstall AI Multi
-first, which deletes them. The job checks the APK's signature before it
-publishes.
-
-Until #745 the app's ID was `com.example.multi`, and to Android a new ID is
-another app. So Obtainium stops at the first release with the new one, with
-"Downloaded package ID does not match existing app ID". In Obtainium, remove
-Multi with only **Remove from Obtainium** on, not **Uninstall from device**,
-then add it again from step 3 below. AI Multi then installs beside the old
-Multi, which keeps what's in it.
+ID `com.example.multi` and signed with the same key, so it installs over the
+app on the phone and keeps its notes, tasks and goals. That's why debug builds
+keep the ID from before #745 until the app is on Google Play: to Android a new
+ID is another app. An APK signed with any other key can't either: Android would
+ask to uninstall AI Multi first, which deletes them. The job checks the APK's
+signature before it publishes.
 
 Every release is public, like the code: anyone can download the APK.
 
@@ -265,9 +259,9 @@ the phone accepts.
 2. On the phone, install Obtainium from its
    [releases page](https://github.com/ImranR98/Obtainium/releases).
 3. In Obtainium, tap **Add App**, enter `https://github.com/SamuelPinoP/Multi`
-   and add it.
-4. Tap its **Install** once. Android asks to let Obtainium install apps, then
-   to install AI Multi.
+   and add it. Don't uninstall the app first.
+4. Tap the app's **Install** or **Update** once. Android asks to let Obtainium
+   install apps, then to update AI Multi.
 5. In Obtainium's settings, turn on background updates and pick how often it
    checks.
 
