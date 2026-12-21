@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -284,6 +285,9 @@ class AiMultiAssistantTest {
         val applied = checkNotNull(assistant.answer.proposal)
         assertEquals(ProposalState.APPLIED to listOf(1), applied.state to applied.applied)
         assertNull(assistant.state.value.decision)
+        // Apply starts the sync on the app's scope, which runs on this thread once it's free. Saving the chat
+        // usually gives it that moment, but not when the save is done before this thread pauses.
+        withTimeout(WAIT_MS) { while ("sync" !in sync.asked) yield() }
         assertEquals(listOf("send changes", "sync"), sync.asked)
         assertEquals("It's kept as it is now", applied, assistant().chat.turns.last().answer.proposal)
     }
