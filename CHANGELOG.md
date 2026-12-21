@@ -6,6 +6,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Speak to AI Multi's assistant** (#744). On a phone connected to AI Multi,
+  what you say after tapping the microphone on Home goes to its assistant as
+  text, never as sound, and the AI bar's sheet opens on its answer: Apply makes
+  what it proposes, and a sync brings it to the phone. With no connection, when
+  today's messages are used up or when the assistant can't answer, Multi says
+  so and understands the sentence on the phone, as before, opening the editor
+  of what it asks for. Without AI Multi nothing changes.
 * **Chat with AI Multi's assistant** (#766), on a phone connected to AI Multi.
   Send in the AI bar asks it, and it answers about your tasks, events, notes
   and goals, or proposes tasks, events and notes: you pick the ones to apply,

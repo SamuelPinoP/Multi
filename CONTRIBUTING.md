@@ -110,8 +110,9 @@ Debug builds connect to the AI Multi on the PC that runs the emulator,
 `http://10.0.2.2:3000`. Never use AI Multi's production site or its previews.
 
 1. In a clone of [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management),
-   follow its README to run it with a local database, with `MCP_ENABLED="true"`
-   and a `MCP_TOKEN_SECRET` in `.env`, and without `APP_BASE_URL`.
+   follow its README to run it with a local database, with
+   `MOBILE_APP_ENABLED="true"` and a `MCP_TOKEN_SECRET` in `.env`, and
+   without `APP_BASE_URL`.
 2. Add `allowedDevOrigins: ["10.0.2.2"]` to its `next.config.ts`, without
    committing it. Otherwise its pages open on the emulator without their
    scripts.
@@ -122,15 +123,11 @@ Logging in there ends on "This site can't be reached", because the development
 server sends the browser to `localhost`. The login worked: go back to Multi and
 tap Connect to AI Multi again.
 
-Sync starts as soon as the phone is connected. Until AI Multi has its half
-(SamuelPinoP/AI-Multi-Task-Management#688), the AI Multi page says "This AI
-Multi doesn't sync with the app yet" and nothing leaves the phone.
-
-The assistant waits for AI Multi's half too
-(SamuelPinoP/AI-Multi-Task-Management#715). Until then, the first message says
-"No assistant yet" on the AI page, and the AI bar works as without a
-connection. With `AI_PROVIDER="fake"` in AI Multi's `.env`, its assistant
-answers without a key and without asking a real model.
+Sync starts as soon as the phone is connected
+(SamuelPinoP/AI-Multi-Task-Management#688), and the AI bar, the AI page and
+Home's microphone talk to AI Multi's assistant (#715, #744). With
+`AI_PROVIDER="fake"` in AI Multi's `.env`, its assistant answers without a
+key and without asking a real model.
 
 ### Push messages
 

@@ -374,9 +374,27 @@ goes in when it is back; closing the task sheet drops it.
 Home has a microphone button too: say "Create an event on Saturday the 12th,
 camping trip", and the event sheet opens with "Camping trip" on that date
 (#738). The sentence is understood on the phone, with rules and no AI, so it
-is free and works offline; once the app connects, AI Multi's assistant takes
-over and this stays as the fallback (#744). Nothing is saved until the person
-taps the editor's button.
+is free and works offline. On a phone connected to AI Multi, it goes to
+[its assistant](#ai-multis-assistant) first (#744), and this is the fallback.
+Nothing is saved until the person taps the editor's button, or Apply.
+
+* **To the assistant, as text.** `VoiceCommands` hands what was heard to
+  `SpokenRequests.ask()`, which `AiBarViewModel` answers: the words go as a
+  question of their own, so what is typed in the bar stays, and the bar's
+  sheet opens on the answer and the changes to apply, even while the bar
+  rests hidden (`AiBarUiState.isSpoken`). No sound leaves the phone, and
+  each request counts as one of the day's messages.
+* **Back to the phone, with why.** A request the assistant can't take comes
+  back on `SpokenRequests.returned`: no connection, today's
+  `MESSAGES_A_DAY` used up, AI Multi's planner answering for the AI (its
+  own daily limit, for one), an answer that broke off before it proposed
+  anything, or another question still on its way. The sheet closes, the
+  shell's snackbar says why (`ReturnedWhy`), and the sentence is understood
+  on the phone, as without a connection. An AI Multi without an assistant for
+  the app sends it back with nothing to say.
+* **The notice.** Before the person's first question, AI Multi wants them to
+  agree to its notice: the sheet shows it, and "Agree and send" sends what was
+  heard.
 
 How a sentence is understood is plain code in `ui/voice/VoiceCommand.kt`:
 `parseVoiceCommand()` finds what to make (an event, a task or a note), the
@@ -830,8 +848,8 @@ show. There is no AI in the app and no key for one: AI Multi has both.
 `AssistantViewModel` belongs to the shell, as the bar's does. The assistant's
 words show as they are, with their paragraphs, lists and bold
 (`answerBlocks()`), and a link in them isn't one to tap. Not here yet: opening
-what an answer used, changing a proposal's words before Apply, and speaking to
-the assistant (#744).
+what an answer used, and changing a proposal's words before Apply. Home's
+microphone speaks to it ([Spoken requests](#spoken-requests), #744).
 
 #### The assistant's API
 
@@ -1104,7 +1122,7 @@ screens, receivers and the widget all go through a repository.
 | `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, what the app reopens on once a new note is saved, and a link to the screen in front opens nothing more |
 | `SectionsTest` | Robolectric | the app starting on Home, each tab and menu section keeping its own screens, tapping the section in front going to its first screen, Back going Home, a link opening in its own section, the Calendar tab's one page, which a link to a day or a new event opens in place, the section each screen belongs to, and which screens are a section's first |
 | `ShellViewModelTest`, `ThemePreferencesTest` | Robolectric | the theme following the phone until the person picks one, the menu's switch, the number of items in the trash, and where the AI bar rests, shown at once and kept |
-| `AiBarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the AI bar's text kept at once, open or closed, for a bar made again as after a restart; the keyboard's late text ignored; empty text not sent; Send showing what it makes, kept with its date on another day; the date and priority picked on the card; Save making a task, a note or an event with its reminder and only then dropping the text, once; an event waiting for "Alarms & reminders"; a failed save or reminder keeping everything; Edit handing the item to its editor, with the bar's copy of a task kept until the task sheet closes; and, with AI Multi's assistant, the text kept until it has answered, and what the phone adds by itself |
+| `AiBarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the AI bar's text kept at once, open or closed, for a bar made again as after a restart; the keyboard's late text ignored; empty text not sent; Send showing what it makes, kept with its date on another day; the date and priority picked on the card; Save making a task, a note or an event with its reminder and only then dropping the text, once; an event waiting for "Alarms & reminders"; a failed save or reminder keeping everything; Edit handing the item to its editor, with the bar's copy of a task kept until the task sheet closes; and, with AI Multi's assistant, the text kept until it has answered, and what the phone adds by itself; and Home's spoken requests (#744): asked in the sheet with the typed text left alone, or sent back with why when there's no connection, the day's messages are used up, the planner answers, an answer broke off before a proposal or another question is on its way, kept for the notice's "Agree and send", and staying for a proposal to decide on |
 | `AiBarItemTest`, `AiBarEditorTest`, `AiBarPreferencesTest` | pure JVM; Robolectric | what Send makes of a sentence, in English and Spanish, a task when it doesn't say, with a guessed day's note; the item kept field by field and read back, an unreadable one left empty; what can be saved, and as what; the editor Edit opens, filled in; and where the bar rests, kept on the phone |
 | `AiMultiAssistantTest`, `ProposalTest` | Robolectric + a stand-in for AI Multi over real HTTP | a question and its answer as it arrives, in the same chat until a new one; the phone's changes sent first, and a sync after Apply; no connection, an answer that stops partway, the planner answering, a full chat and a limit all leaving the person their text; the notice agreed to before the first question; the messages a day, counted across starts; an AI Multi without an assistant asked once; a renewed token; the open chat there after the app starts again, without a request, and gone with the sign-out; a new chat stopping an answer; past chats opened, renamed and deleted; and every kind of change, what each needs, and one this app doesn't know |
 | `AssistantViewModelTest`, `ChatWordsTest` | pure JVM + `kotlinx-coroutines-test` | nothing asked when the chat opens; what is picked to apply; the list of chats, also when it can't load; and the words: each change under what it goes in, when an event is, what a task was before, an answer's paragraphs and lists, and what TalkBack says once an answer is over |
@@ -1131,6 +1149,7 @@ screens, receivers and the widget all go through a repository.
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, a deleted note opening over the Trash, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's, also after Back from a note that was typed in; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; a note that sync changes while it's open; and the Notes tab's ⋯ menu staying open when the notes come late |
+| `VoiceCommandsTest` | instrumented, on an Android 15 emulator in CI | Home's spoken requests (#744): what is heard goes to AI Multi's assistant and opens no editor; one that comes back says why and opens its editor; without an assistant the editor opens at once; and one that comes back unclear asks what to make |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
