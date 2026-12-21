@@ -28,6 +28,9 @@ class FakeAssistant : Assistant {
     /** Holds what is asked of it until it completes. */
     var gate: CompletableDeferred<Unit>? = null
 
+    /** What a message leaves in [state] besides the answer: a problem, or the planner's answer, for one. */
+    var leaves: (state: AssistantState, question: String, agreesTo: Notice?) -> AssistantState = { state, _, _ -> state }
+
     /** What the next things asked of AI Multi fail with, but for a message. */
     var problem: AssistantProblem? = null
 
@@ -37,7 +40,7 @@ class FakeAssistant : Assistant {
         asked += if (agreesTo == null) "send: $question" else "agree to ${agreesTo.version}, send: $question"
         state.update { it.copy(isAnswering = true) }
         gate?.await()
-        state.update { it.copy(isAnswering = false) }
+        state.update { leaves(it.copy(isAnswering = false), question, agreesTo) }
         return sent
     }
 

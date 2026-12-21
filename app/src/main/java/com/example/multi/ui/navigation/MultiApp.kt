@@ -341,7 +341,9 @@ private class ShellActions(
 }
 
 private fun NavGraphBuilder.screens(shell: ShellActions) {
-    screen(ScreenTypes.home, shell) { _, navigator -> HomeDestination(navigator, shell.tasks, shell.snackbars) }
+    screen(ScreenTypes.home, shell) { _, navigator ->
+        HomeDestination(navigator, shell.tasks, shell.snackbars, spoken = shell.aiBar, say = shell.say)
+    }
     screen(ScreenTypes.search, shell) { _, navigator -> SearchDestination(navigator, shell.tasks, shell.snackbars, shell.say) }
 
     screen(ScreenTypes.notes, shell) { _, navigator -> NotesDestination(navigator) }

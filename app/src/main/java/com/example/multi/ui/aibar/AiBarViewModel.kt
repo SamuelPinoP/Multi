@@ -11,12 +11,16 @@ import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.assistant.Assistant
+import com.example.multi.data.assistant.AssistantProblem
 import com.example.multi.data.assistant.Notice
 import com.example.multi.data.assistant.Sent
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.events.REMINDER_FAILED
 import com.example.multi.ui.events.SaveEventResult
 import com.example.multi.ui.events.createEvent
+import com.example.multi.ui.voice.ReturnedRequest
+import com.example.multi.ui.voice.ReturnedWhy
+import com.example.multi.ui.voice.SpokenRequests
 import com.example.multi.ui.voice.VoiceTarget
 import com.example.multi.ui.voice.VoiceWords
 import com.example.multi.ui.voice.voiceWordsFor
@@ -54,6 +58,8 @@ data class AiBarUiState(
     val message: AiBarMessage? = null,
     /** The day dates are picked from. */
     val today: LocalDate,
+    /** Whether it's open for a spoken request (#744), which shows it even while the bar rests hidden. */
+    val isSpoken: Boolean = false,
 ) {
     /** Text can be sent, once, while there is some. */
     val canSend: Boolean get() = item == null && text.isNotBlank()
@@ -80,6 +86,10 @@ data class AiBarUiState(
  * own until that sheet closes: if Android ends the app first, the bar has it
  * again.
  *
+ * Home's spoken requests go to the assistant here too ([SpokenRequests],
+ * #744), each as a question of its own: the sheet opens with its answer, and
+ * what is typed stays as it is.
+ *
  * @param assistant AI Multi's, or null in a build without AI Multi's address.
  * @param clock injected, so tests choose the day that "tomorrow" counts from.
  * @param words the phone's language, which the sentence is understood in.
@@ -93,10 +103,16 @@ class AiBarViewModel(
     private val assistant: Assistant? = null,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val words: () -> VoiceWords = { voiceWordsFor(Locale.getDefault()) },
-) : ViewModel() {
+) : ViewModel(), SpokenRequests {
 
     private val _uiState = MutableStateFlow(kept())
     val uiState: StateFlow<AiBarUiState> = _uiState.asStateFlow()
+
+    private val _returned = MutableStateFlow<ReturnedRequest?>(null)
+    override val returned: StateFlow<ReturnedRequest?> = _returned.asStateFlow()
+
+    /** The spoken request that waits for the person to agree to AI Multi's notice, which "Agree and send" sends. */
+    private var spokenWaiting: String? = null
 
     /** Whether the task sheet has what Edit handed it, while [store] still keeps it in case the app ends. */
     private var handedToTaskSheet = false
@@ -134,7 +150,7 @@ class AiBarViewModel(
     fun open() = change { it.copy(isOpen = true, today = LocalDate.now(clock)) }
 
     /** Closes the sheet with ⌄, Back or a swipe. What is typed stays. */
-    fun close() = change { it.copy(isOpen = false) }
+    fun close() = change { it.copy(isOpen = false, isSpoken = false) }
 
     /**
      * The text typed in the open bar. What the keyboard still sends once the
@@ -158,9 +174,16 @@ class AiBarViewModel(
      * @param agreesTo what AI Multi asks before the first question, when the person has just agreed to it.
      */
     fun send(agreesTo: Notice? = null) {
+        val spoken = spokenWaiting
+        if (agreesTo != null && spoken != null && assistant != null) {
+            // The notice came with a spoken request: it's what goes once the person agrees.
+            viewModelScope.launch { askFor(assistant, spoken, agreesTo) }
+            return
+        }
         val state = _uiState.value
         if (!state.canSend) return
         if (assistant == null) return addOnPhone()
+        spokenWaiting = null
         _uiState.update { it.copy(today = LocalDate.now(clock)) }
         viewModelScope.launch {
             when (assistant.send(state.text, agreesTo)) {
@@ -169,6 +192,63 @@ class AiBarViewModel(
                 Sent.NO_ASSISTANT -> addOnPhone()
             }
         }
+    }
+
+    /**
+     * A spoken request from Home (#744). On a phone connected to AI Multi,
+     * what was [heard] goes to its assistant, as a question of its own, and
+     * the sheet opens on its answer and what it proposes, even while the bar
+     * rests hidden. It comes back on [returned], and the sheet closes, when
+     * the assistant can't take it: no connection, this phone's daily messages
+     * or AI Multi's used up (its planner answers then), an answer that broke
+     * off without a proposal, or another question still on its way.
+     */
+    override fun ask(heard: String): Boolean {
+        val assistant = assistant ?: return false
+        val now = assistant.state.value
+        if (!now.isOn) return false
+        when {
+            now.isAnswering -> _returned.value = ReturnedRequest(heard, ReturnedWhy.BUSY)
+            now.left(LocalDate.now(clock)) == 0 -> _returned.value = ReturnedRequest(heard, ReturnedWhy.USED_UP)
+            else -> {
+                change { it.copy(isOpen = true, isSpoken = true, today = LocalDate.now(clock)) }
+                viewModelScope.launch { askFor(assistant, heard, agreesTo = null) }
+            }
+        }
+        return true
+    }
+
+    override fun consumeReturned() {
+        _returned.value = null
+    }
+
+    private suspend fun askFor(assistant: Assistant, heard: String, agreesTo: Notice?) {
+        spokenWaiting = null
+        val sent = assistant.send(heard, agreesTo)
+        val after = assistant.state.value
+        val why = when (sent) {
+            Sent.ANSWERED -> return
+            Sent.NO_ASSISTANT -> null
+            Sent.NOT_ANSWERED -> when (after.problem) {
+                // The sheet shows the notice, and "Agree and send" sends what was heard.
+                is AssistantProblem.NeedsYes -> {
+                    spokenWaiting = heard
+                    return
+                }
+                AssistantProblem.Unreachable -> ReturnedWhy.OFFLINE
+                AssistantProblem.UsedUp -> ReturnedWhy.USED_UP
+                null -> {
+                    val answer = after.chat.turns.lastOrNull()?.takeIf { it.question == heard }?.answer
+                    // The person went to another chat meanwhile, or has changes to decide on.
+                    if (answer == null || answer.proposal != null) return
+                    ReturnedWhy.NO_AI
+                }
+                else -> ReturnedWhy.NO_AI
+            }
+        }
+        assistant.dismissProblem()
+        change { it.copy(isOpen = false, isSpoken = false) }
+        _returned.value = ReturnedRequest(heard, why)
     }
 
     /** Shows what the phone makes of the text by itself, on a card. */

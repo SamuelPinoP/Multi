@@ -157,8 +157,9 @@ internal fun AiBarSheet(
                     bar = state,
                     chat = chat,
                     actions = chatActions,
-                    // A chat with something to read or to confirm comes up without the keyboard over it.
-                    focusesBox = chat.assistant.chat.turns.isEmpty(),
+                    // A chat with something to read or to confirm comes up without the keyboard over it,
+                    // and so does a spoken request (#744), whose question is on its way.
+                    focusesBox = chat.assistant.chat.turns.isEmpty() && !state.isSpoken,
                     onType = onType,
                     onSend = onSend,
                     onAddOnPhone = onAddOnPhone,

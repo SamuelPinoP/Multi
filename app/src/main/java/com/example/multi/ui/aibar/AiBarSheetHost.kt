@@ -68,7 +68,8 @@ fun AiBarSheetHost(
 
     // A hidden bar is closed, so that bringing it back doesn't open it over the page.
     LaunchedEffect(place) { if (place == AiBarPlace.HIDDEN) viewModel.close() }
-    val shows = state.isOpen && place != AiBarPlace.HIDDEN
+    // A spoken request (#744) shows its answer here even while the bar rests hidden.
+    val shows = state.isOpen && (place != AiBarPlace.HIDDEN || state.isSpoken)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // Still drawn while it slides away.
     if (shows || sheetState.isVisible) {
