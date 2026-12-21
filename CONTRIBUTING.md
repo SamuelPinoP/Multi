@@ -139,10 +139,26 @@ own builds:
 
 1. Make a project in the [Firebase console](https://console.firebase.google.com).
    It's free and works without Google Analytics.
-2. Add an Android app to it, with `com.example.multi` as the package name.
-3. Download its `google-services.json` into `app/`. Git ignores it: never
+2. Add two Android apps to it, one for each of the app's IDs (#745):
+   `io.github.samuelpinop.aimulti` (release builds) and `com.example.multi`
+   (debug builds, until the app is on Google Play) as the package name.
+3. Once both are there, download `google-services.json` into `app/`: one file
+   holds the settings of every app in the project. Git ignores it: never
    commit it.
 4. Build again, and use an emulator with Google Play services.
+
+A `google-services.json` without the build's ID stops the build. One made
+before #745, for `com.example.multi` alone, stops release builds:
+
+```text
+No matching client found for package name 'io.github.samuelpinop.aimulti'
+```
+
+Add an Android app with the package name it names to the same Firebase
+project, then download `google-services.json` again and put it in `app/` in
+place of the old one. Or delete the file to build without push messages. On
+Windows, Gradle keeps the file open after a build: if Windows says it's in use,
+run `./gradlew --stop`, or close Android Studio, first.
 
 Gradle keeps the settings in the `build` folders: if you take the file away
 later, run `./gradlew clean` too.
@@ -208,14 +224,16 @@ Every merge to `master` reaches the owner's phone by itself (#822):
 2. [Obtainium](https://github.com/ImranR98/Obtainium), a free and open-source
    app on the phone, checks the releases and installs the new one. On Android
    12 and later it does that in the background, with no tap, once it has
-   installed Multi the first time. To get a release at once, open Obtainium and
-   pull down to check.
+   installed AI Multi the first time. To get a release at once, open Obtainium
+   and pull down to check.
 
-The published APK is the same debug build Android Studio used to install, with
-the app ID `com.example.multi` and signed with the same key, so it installs over
-the Multi on the phone and keeps its notes, tasks and goals. An APK signed with
-any other key can't: Android would ask to uninstall Multi first, which deletes
-them. The job checks the APK's signature before it publishes.
+The published APK is the same debug build Android Studio installs, with the app
+ID `com.example.multi` and signed with the same key, so it installs over the
+app on the phone and keeps its notes, tasks and goals. That's why debug builds
+keep the ID from before #745 until the app is on Google Play: to Android a new
+ID is another app. An APK signed with any other key can't either: Android would
+ask to uninstall AI Multi first, which deletes them. The job checks the APK's
+signature before it publishes.
 
 Every release is public, like the code: anyone can download the APK.
 
@@ -236,14 +254,14 @@ the phone accepts.
    ```
 
    Keep a copy of `debug.keystore` somewhere safe outside the repository: a
-   secret can't be read back, and without that key the phone's Multi can only
+   secret can't be read back, and without that key the phone's AI Multi can only
    be replaced by uninstalling it.
 2. On the phone, install Obtainium from its
    [releases page](https://github.com/ImranR98/Obtainium/releases).
 3. In Obtainium, tap **Add App**, enter `https://github.com/SamuelPinoP/Multi`
-   and add it. Don't uninstall Multi first.
-4. Tap Multi's **Install** or **Update** once. Android asks to let Obtainium
-   install apps, then to update Multi.
+   and add it. Don't uninstall the app first.
+4. Tap the app's **Install** or **Update** once. Android asks to let Obtainium
+   install apps, then to update AI Multi.
 5. In Obtainium's settings, turn on background updates and pick how often it
    checks.
 

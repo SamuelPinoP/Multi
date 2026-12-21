@@ -1,13 +1,18 @@
-# Multi — Android Productivity Suite
+# AI Multi for Android
 
 [![CI](https://github.com/SamuelPinoP/Multi/actions/workflows/ci.yml/badge.svg)](https://github.com/SamuelPinoP/Multi/actions/workflows/ci.yml)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-blue.svg)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4.svg)](https://developer.android.com/jetpack/compose)
 [![Min SDK 26](https://img.shields.io/badge/minSdk-26-brightgreen.svg)](https://developer.android.com/tools/releases/platforms)
 
-A modern multi-feature productivity hub built with Kotlin and Jetpack Compose.
+A modern multi-feature productivity hub built with Kotlin and Jetpack Compose,
+and the Android app for [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management):
+it works on its own, and syncs with AI Multi once you connect it.
 
-Multi combines Notes, Tasks with labels and projects, Events, Weekly Goals, and Calendar views into a unified, animated, and theme-adaptive workspace. Built to demonstrate production-level Android development practices including Compose UI, Room persistence, animations, navigation, and modern architecture.
+On the phone it's named **AI Multi**, with the app ID `io.github.samuelpinop.aimulti`.
+Debug builds keep the old ID, `com.example.multi`, until the app is on Google Play.
+
+AI Multi for Android combines Notes, Tasks with labels and projects, Events, Weekly Goals, and Calendar views into a unified, animated, and theme-adaptive workspace. Built to demonstrate production-level Android development practices including Compose UI, Room persistence, animations, navigation, and modern architecture.
 
 ## 🏗 Architecture
 

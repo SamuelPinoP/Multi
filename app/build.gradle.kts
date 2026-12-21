@@ -13,7 +13,10 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.multi"
+        // The app's ID on Google Play, the owner's decision (#745). A published ID never changes: another one is another
+        // app, which doesn't update this one. Debug builds keep the old ID for now (androidComponents, below). The Kotlin
+        // package stays com.example.multi (namespace).
+        applicationId = "io.github.samuelpinop.aimulti"
         minSdk = 26
         targetSdk = 35
         // CI's publish job gives each merge to master a higher version, so the phone installs it over the last one
@@ -84,6 +87,16 @@ android {
     }
 }
 
+// Debug builds keep the ID from before #745, com.example.multi, until the app is on Google Play. The owner's phone runs
+// them (CONTRIBUTING.md, "The owner's phone"), and to Android a new ID is another app: the phone would get an empty
+// AI Multi beside the old one, and the goals, reminders and recordings in it would stay behind. Release builds have the
+// app's own ID, so the two install side by side. Later, debug builds take io.github.samuelpinop.aimulti.debug.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.applicationId.set("com.example.multi")
+    }
+}
+
 // DesignTokensTest checks the theme's colors against DESIGN.md, so a change to
 // DESIGN.md reruns the unit tests instead of leaving them up to date.
 tasks.withType<Test>().configureEach {
@@ -105,7 +118,8 @@ tasks.withType<Test>().configureEach {
 }
 
 // Firebase's settings, google-services.json, aren't in the repository (CONTRIBUTING.md, "Push messages"). Without them
-// the app builds and works just the same, only without push messages.
+// the app builds and works just the same, only without push messages. A file without this build's ID stops the build:
+// "No matching client found for package name".
 googleServices {
     missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE
 }
