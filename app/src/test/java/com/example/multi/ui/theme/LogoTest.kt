@@ -10,8 +10,8 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Multi's logo (#844) is one arrow turned five times, kept in one place:
- * `values/logo.xml`. These tests keep its other homes the same as that one:
+ * Multi's logo (#844, #848) is one arrow turned five times round a hub, kept in
+ * one place: `values/logo.xml`. These tests keep its other homes the same as that one:
  * the theme's colors, the app icon, the top bar's picture and DESIGN.md's
  * drawing, `docs/design/logo.svg`.
  */
@@ -26,6 +26,8 @@ class LogoTest {
     private val values = xml(File(res, "values/logo.xml"))
 
     private val arrow = values.all("string").single { it.getAttribute("name") == "logo_arrow" }.textContent
+
+    private val hub = values.all("string").single { it.getAttribute("name") == "logo_hub" }.textContent
 
     private fun color(name: String) = values.all("color").single { it.getAttribute("name") == name }.textContent
 
@@ -49,7 +51,7 @@ class LogoTest {
     }
 
     @Test
-    fun everyDrawingOfTheLogo_isTheSameArrowTurnedFiveTimes() {
+    fun everyDrawingOfTheLogo_isTheSameArrowTurnedFiveTimes_roundTheSameHub() {
         for (drawing in listOf("drawable/ic_logo.xml", "drawable/ic_launcher_foreground.xml")) {
             val turns = xml(File(res, drawing)).all("group").filter { it.android("pivotX").isNotEmpty() }
             assertEquals(drawing, listOf("0", "72", "144", "216", "288"), turns.map { it.android("rotation") })
@@ -59,12 +61,17 @@ class LogoTest {
                 assertEquals(drawing, "@string/logo_arrow", path.android("pathData"))
                 assertEquals(drawing, "@color/logo", path.android("fillColor"))
             }
+            val paths = xml(File(res, drawing)).all("path")
+            assertEquals("$drawing: five arrows and the hub", 6, paths.size)
+            val middle = paths.single { it.android("pathData") == "@string/logo_hub" }
+            assertEquals(drawing, "@color/logo", middle.android("fillColor"))
         }
 
-        val svg = xml(File(repo, "docs/design/logo.svg")).all("path")
-        assertEquals(listOf(0, 72, 144, 216, 288).map { "rotate($it 50 50)" }, svg.map { it.getAttribute("transform") })
-        for (path in svg) {
-            assertEquals("docs/design/logo.svg", arrow, path.getAttribute("d"))
+        val (arrows, middle) = xml(File(repo, "docs/design/logo.svg")).all("path").partition { it.hasAttribute("transform") }
+        assertEquals(listOf(0, 72, 144, 216, 288).map { "rotate($it 50 50)" }, arrows.map { it.getAttribute("transform") })
+        for (path in arrows) assertEquals("docs/design/logo.svg", arrow, path.getAttribute("d"))
+        assertEquals("docs/design/logo.svg", hub, middle.single().getAttribute("d"))
+        for (path in arrows + middle) {
             assertEquals("docs/design/logo.svg", color("logo"), "#FF" + path.getAttribute("fill").removePrefix("#").uppercase())
         }
     }
