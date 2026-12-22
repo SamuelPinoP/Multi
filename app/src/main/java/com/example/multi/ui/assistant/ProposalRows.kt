@@ -90,7 +90,7 @@ private class StepWords(private val today: LocalDate, private val is24Hour: Bool
             step = index,
             depth = depth,
             verb = "Another change",
-            title = "This version of Multi can’t show it",
+            title = "This version of the app can’t show it",
             details = "It stays out of what you apply here",
             tone = StepTone.CHANGE,
         )

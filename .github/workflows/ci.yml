@@ -113,7 +113,7 @@ jobs:
         id: apk
         uses: actions/upload-artifact@v7
         with:
-          name: multi-debug-apk
+          name: ai-multi-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -235,7 +235,7 @@ jobs:
   # Puts every merge on the owner's phone (#822). Runs only on a push to
   # master, once the four checks pass, and never on a pull request. It builds
   # the debug APK signed with the owner's debug keystore, so it installs over
-  # the Multi already on the phone and keeps its data, and publishes it as a
+  # the AI Multi already on the phone and keeps its data, and publishes it as a
   # GitHub Release, which Obtainium on the phone installs. Without the
   # DEBUG_KEYSTORE_BASE64 secret it publishes nothing and stays green. Not a
   # required check: pull requests never run it. See "The owner's phone" in
@@ -289,10 +289,10 @@ jobs:
             exit 1
           fi
           ./gradlew assembleDebug -PmultiDebugKeystore="$RUNNER_TEMP/debug.keystore" -PmultiVersionCode="$GITHUB_RUN_NUMBER" -PmultiVersionName="$version"
-          cp app/build/outputs/apk/debug/app-debug.apk "multi-$version.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "ai-multi-$version.apk"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          actual=$("$apksigner" verify --print-certs "multi-$version.apk" | grep -m 1 'certificate SHA-256 digest' | awk '{print $NF}') || true
+          actual=$("$apksigner" verify --print-certs "ai-multi-$version.apk" | grep -m 1 'certificate SHA-256 digest' | awk '{print $NF}') || true
           echo "Signed with the certificate $actual"
           if [ "$actual" != "$expected" ]; then
             echo "::error title=Wrong signing key::The APK isn't signed with the keystore from DEBUG_KEYSTORE_BASE64, so the phone wouldn't install it."
@@ -312,12 +312,12 @@ jobs:
             echo "Built from $GITHUB_SHA by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). A debug build, signed with the owner's debug key: Obtainium installs it on the owner's phone."
           } > notes.md
           if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" "multi-$VERSION.apk" --clobber
+            gh release upload "$tag" "ai-multi-$VERSION.apk" --clobber
           else
-            gh release create "$tag" "multi-$VERSION.apk" --title "Multi $VERSION" --notes-file notes.md --target "$GITHUB_SHA" --latest
+            gh release create "$tag" "ai-multi-$VERSION.apk" --title "AI Multi $VERSION" --notes-file notes.md --target "$GITHUB_SHA" --latest
           fi
           {
-            echo "### 📲 Published Multi $VERSION"
+            echo "### 📲 Published AI Multi $VERSION"
             echo ""
             echo "[Release $tag]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag). Obtainium installs it on the owner's phone at its next check."
           } >> "$GITHUB_STEP_SUMMARY"

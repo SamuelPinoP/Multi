@@ -71,9 +71,9 @@ fun AccountScreen(
                         Heading(Icons.Outlined.CloudDone, colors.accent, "Connected to AI Multi", state.address)
                         Text(
                             if (status.canWrite) {
-                                "Multi may see and change your work on AI Multi."
+                                "This app may see and change your work on AI Multi."
                             } else {
-                                "Multi may only see your work on AI Multi. To let it make changes, sign out and connect again."
+                                "This app may only see your work on AI Multi. To let it make changes, sign out and connect again."
                             },
                             style = MultiTheme.typography.body,
                         )
@@ -95,7 +95,7 @@ fun AccountScreen(
                     AccountStatus.SignedOut -> {
                         Heading(Icons.Outlined.Cloud, colors.accent, "Use your AI Multi account", state.address)
                         Text(
-                            "You sign in on AI Multi's own page, in your browser, so Multi never sees your password.",
+                            "You sign in on AI Multi's own page, in your browser, so this app never sees your password.",
                             style = MultiTheme.typography.body,
                         )
                         ConnectButton(state.isBusy, onConnect)
@@ -130,19 +130,19 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
         when {
             status !is AccountStatus.Connected -> Hint(
                 "Once connected, your notes, tasks, labels, projects and one-day events are the same here and on AI Multi. " +
-                    "Multi asks before it uploads what is on this phone already."
+                    "This app asks before it uploads what is on this phone already."
             )
             sync.problem == SyncProblem.Unavailable -> Unit
             status.canWrite -> Hint(
                 if (sync.push) {
-                    "Notes, tasks, labels, projects and one-day events sync when you open Multi, when you leave it after a change, " +
+                    "Notes, tasks, labels, projects and one-day events sync when you open the app, when you leave it after a change, " +
                         "and when something changes on AI Multi."
                 } else {
-                    "Notes, tasks, labels, projects and one-day events sync when you open Multi, and when you leave it after a change."
+                    "Notes, tasks, labels, projects and one-day events sync when you open the app, and when you leave it after a change."
                 }
             )
             else -> Hint(
-                "Notes, tasks, labels, projects and one-day events come from AI Multi when you open Multi" +
+                "Notes, tasks, labels, projects and one-day events come from AI Multi when you open the app" +
                     (if (sync.push) ", and when something changes there. " else ". ") +
                     "What you change here stays on this phone."
             )
@@ -183,7 +183,7 @@ private fun RefusedCard(refused: List<RefusedItem>) {
     MultiCard {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Only on this phone", style = MultiTheme.typography.cardTitle, modifier = Modifier.semantics { heading() })
-            Text("These aren't on AI Multi as they are here. Once you change one, Multi sends it again.", style = MultiTheme.typography.body)
+            Text("These aren't on AI Multi as they are here. Once you change one, the app sends it again.", style = MultiTheme.typography.body)
             refused.forEach { item ->
                 Column {
                     Text(item.title.ifBlank { "Untitled" }, style = MultiTheme.typography.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -231,7 +231,7 @@ private fun AccountNotice.text(address: String) = when (this) {
     AccountNotice.NoBrowser -> "Signing in needs a browser, such as Chrome, and this phone doesn't have one turned on."
     AccountNotice.Cancelled -> "Not connected: you closed AI Multi's page or tapped Cancel."
     AccountNotice.StillListed ->
-        "Signed out here, but AI Multi couldn't be told. Also disconnect Multi on AI Multi, in Integrations › Connected apps."
+        "Signed out here, but AI Multi couldn't be told. Also disconnect AI Multi for Android on AI Multi, in Integrations › Connected apps."
 }
 
 /** "Synced today at 14:05", or with the day when that was another one, as the phone writes times and days. */
@@ -243,11 +243,11 @@ private fun syncedText(context: Context, time: Long): String {
 
 private fun SyncProblem.text() = when (this) {
     SyncProblem.Unavailable -> "This AI Multi doesn't sync with the app yet. Your work stays on this phone."
-    SyncProblem.Unreachable -> "Couldn't reach AI Multi. Your changes are safe here and sync when you open Multi again."
-    SyncProblem.Busy -> "AI Multi is busy. Your changes are safe here and sync when you open Multi again."
+    SyncProblem.Unreachable -> "Couldn't reach AI Multi. Your changes are safe here and sync when you open the app again."
+    SyncProblem.Busy -> "AI Multi is busy. Your changes are safe here and sync when you open the app again."
     SyncProblem.Unauthorized -> "AI Multi didn't accept this phone's connection. Sign out and connect again."
     SyncProblem.OtherAccount, SyncProblem.Expired, SyncProblem.Failed ->
-        "Something went wrong while syncing. Your changes are safe here, and Multi tries again when you open it."
+        "Something went wrong while syncing. Your changes are safe here, and the app tries again when you open it."
 }
 
 @Preview(name = "Light", showBackground = true, backgroundColor = 0xFFF6F8F7)

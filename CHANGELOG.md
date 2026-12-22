@@ -218,6 +218,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   runs, for now (#816).
 
 ### Changed
+* **The app calls itself AI Multi** (#851), as Android has since #745: on Home,
+  in the top bar and the menu, in Settings › About, in what it says about the
+  microphone and Alarms & reminders, and when you speak to it. Where a sentence
+  also names AI Multi, the website, it says "the app" instead, such as "so the
+  app understood it on this phone". It signs in to AI Multi as "AI Multi for
+  Android", the name AI Multi already shows for it, and the releases for the
+  owner's phone are "AI Multi 1.0.N", with the file `ai-multi-1.0.N.apk`.
 * **A new app ID and name: AI Multi** (#745). Release builds are now
   `io.github.samuelpinop.aimulti`, the ID the app keeps on Google Play, and
   Android names the app AI Multi, under its icon and in its settings. Debug

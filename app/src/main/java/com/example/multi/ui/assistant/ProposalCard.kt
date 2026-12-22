@@ -175,7 +175,7 @@ private fun PendingChanges(
     }
 }
 
-private const val CANT_WRITE = "Multi may only see your work on AI Multi. To apply changes, sign out in Settings and connect again."
+private const val CANT_WRITE = "This app may only see your work on AI Multi. To apply changes, sign out in Settings and connect again."
 
 /** Why a decision about a proposal didn't work. */
 internal fun AssistantProblem.decisionWords(): String =

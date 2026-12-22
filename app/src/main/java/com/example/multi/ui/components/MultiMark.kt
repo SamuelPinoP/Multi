@@ -24,8 +24,8 @@ import com.example.multi.R
 import com.example.multi.ui.theme.MultiTheme
 
 /**
- * Multi's mark, for the top bar and the menu: the logo on a 26 dp square, then
- * "Multi". TalkBack reads it once, as "Multi".
+ * AI Multi's mark, for the top bar and the menu: the logo on a 26 dp square, then
+ * "AI Multi". TalkBack reads it once, as "AI Multi".
  *
  * The logo (#848) is white arrows round a white hub on seafoam in both themes,
  * so it looks the same everywhere. It's a picture, so it keeps its size when
@@ -37,7 +37,7 @@ fun MultiMark(modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.clearAndSetSemantics { contentDescription = "Multi" },
+        modifier = modifier.clearAndSetSemantics { contentDescription = "AI Multi" },
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -52,7 +52,7 @@ fun MultiMark(modifier: Modifier = Modifier) {
                 modifier = Modifier.size(21.dp),
             )
         }
-        Text("Multi", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight(650))
+        Text("AI Multi", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight(650))
     }
 }
 

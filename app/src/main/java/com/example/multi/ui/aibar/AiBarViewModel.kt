@@ -303,7 +303,7 @@ class AiBarViewModel(
             is SaveEventResult.Saved -> null
             SaveEventResult.ReminderFailed -> REMINDER_FAILED
             // Asked before saving: Android took the permission back meanwhile.
-            SaveEventResult.ExactAlarmPermissionNeeded -> "Allow Alarms & reminders for Multi, then save the event again"
+            SaveEventResult.ExactAlarmPermissionNeeded -> "Allow Alarms & reminders for AI Multi, then save the event again"
         }
     }
 

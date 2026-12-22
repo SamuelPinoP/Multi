@@ -131,6 +131,6 @@ class AccountScreenTest {
         status = AccountStatus.SignedOut
         composeRule.waitForIdle()
         assertAbsent("Upload")
-        assertShown("Multi asks before it uploads what is on this phone already.")
+        assertShown("This app asks before it uploads what is on this phone already.")
     }
 }

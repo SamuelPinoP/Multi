@@ -169,7 +169,7 @@ class VoiceCommandHomeTest {
     fun aSentenceThatDoesNotSayWhatToMake_asksFirst() {
         say("dentist tomorrow at 5")
 
-        waitFor("What should Multi make?")
+        waitFor("What should AI Multi make?")
         composeRule.onNodeWithText("“dentist tomorrow at 5”").assertIsDisplayed()
         composeRule.onNodeWithText("Event").tap()
 

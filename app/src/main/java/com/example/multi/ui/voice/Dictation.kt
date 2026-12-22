@@ -44,7 +44,7 @@ interface Dictation {
 /** What to tell the person when listening ended with [error]. */
 fun dictationMessage(error: SpeechError): String = when (error) {
     SpeechError.NOTHING_HEARD -> "Didn't catch that. Tap the microphone and try again."
-    SpeechError.NO_PERMISSION -> "Multi can't use the microphone. Allow it in Settings."
+    SpeechError.NO_PERMISSION -> "AI Multi can't use the microphone. Allow it in Settings."
     SpeechError.NO_CONNECTION -> "Speech to text needs a connection on this phone. Try again online."
     SpeechError.BUSY -> "Another app is using speech to text. Try again in a moment."
     SpeechError.LANGUAGE -> "Speech to text isn't available in your phone's language."

@@ -131,7 +131,7 @@ fun HomeScreen(
         if (state.isNew) {
             EmptyState(
                 icon = Icons.Outlined.WbSunny,
-                title = "Welcome to Multi",
+                title = "Welcome to AI Multi",
                 subtitle = "Add your first task above, or set a goal for the week.",
                 actionLabel = "Set a weekly goal",
                 actionIcon = Icons.Outlined.Flag,

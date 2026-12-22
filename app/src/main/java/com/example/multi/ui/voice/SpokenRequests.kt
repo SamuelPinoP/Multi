@@ -30,8 +30,8 @@ data class ReturnedRequest(val heard: String, val why: String?)
 
 /** Why a spoken request is understood on the phone after all (#744). */
 internal object ReturnedWhy {
-    const val OFFLINE = "Couldn’t reach AI Multi, so Multi understood it on this phone"
-    const val USED_UP = "Today’s $MESSAGES_A_DAY messages to the assistant are used up, so Multi understood it on this phone"
-    const val NO_AI = "AI Multi’s assistant can’t answer now, so Multi understood it on this phone"
-    const val BUSY = "The assistant is still answering, so Multi understood it on this phone"
+    const val OFFLINE = "Couldn’t reach AI Multi, so the app understood it on this phone"
+    const val USED_UP = "Today’s $MESSAGES_A_DAY messages to the assistant are used up, so the app understood it on this phone"
+    const val NO_AI = "AI Multi’s assistant can’t answer now, so the app understood it on this phone"
+    const val BUSY = "The assistant is still answering, so the app understood it on this phone"
 }

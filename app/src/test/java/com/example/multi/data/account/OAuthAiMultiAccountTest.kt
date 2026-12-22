@@ -72,7 +72,7 @@ class OAuthAiMultiAccountTest {
         assertTrue(request.state!!.length >= 16)
         assertEquals("S256", request.codeVerifierChallengeMethod)
         val registration = JSONObject(server.requestsTo("/api/oauth/register").single().body)
-        assertEquals("Multi for Android", registration.getString("client_name"))
+        assertEquals("AI Multi for Android", registration.getString("client_name"))
         assertEquals("com.example.multi:/oauth2redirect", registration.getJSONArray("redirect_uris").getString(0))
     }
 

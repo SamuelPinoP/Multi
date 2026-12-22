@@ -194,8 +194,11 @@ class OAuthAiMultiAccount(
     private fun SavedAccount.status() = AccountStatus.Connected(canWrite = "write" in scope.split(" "))
 
     private companion object {
-        /** How AI Multi's sign-in and Connected apps pages name the app. */
-        const val CLIENT_NAME = "Multi for Android"
+        /**
+         * The name the app registers with on AI Multi. AI Multi's sign-in and Connected apps pages show
+         * their own name for it, the same one (SamuelPinoP/AI-Multi-Task-Management#731).
+         */
+        const val CLIENT_NAME = "AI Multi for Android"
         const val SCOPE = "read write offline_access"
 
         /** A token this close to its end counts as expired, so it doesn't end on its way to AI Multi. */

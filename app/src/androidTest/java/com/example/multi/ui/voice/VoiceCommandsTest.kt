@@ -99,7 +99,7 @@ class VoiceCommandsTest {
 
         comeBack(ReturnedRequest("call the bank", why = null))
 
-        composeRule.onNodeWithText("What should Multi make?").assertIsDisplayed()
+        composeRule.onNodeWithText("What should AI Multi make?").assertIsDisplayed()
         composeRule.onNodeWithText("“call the bank”").assertIsDisplayed()
         assertEquals(emptyList<Screen>(), opened)
     }
