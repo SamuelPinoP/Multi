@@ -95,6 +95,13 @@ class SyncConvergenceTest {
             if (random.nextInt(UPLOAD_ODDS) == 0) {
                 sync.onUpload()
                 phone.settle()
+            } else if (random.nextBoolean()) {
+                // What the person does while the app is open goes out by itself.
+                sync.onOpen()
+                phone.settle()
+                phone.wait(random.nextLong(20_000))
+                sync.onLeave()
+                phone.settle()
             } else {
                 sync.sync()
             }
@@ -283,7 +290,7 @@ class SyncConvergenceTest {
         /** A person says yes to the first upload in one of this many syncs. */
         const val UPLOAD_ODDS = 10
 
-        /** As many as run in a few seconds. Raise it to look for rarer stories: 800 passed with the first upload (#743). */
+        /** As many as run in a few seconds. Raise it to look for rarer stories: six of the first 800 still fail (#861). */
         val SEEDS = 1..30
 
         val SHOWN = SyncKind.entries.associateWith { kind -> (kind.groups.flatten() - setOf(COMPLETED_AT, START_TIME, END_DATE, REPEATS)) }

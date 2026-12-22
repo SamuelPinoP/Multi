@@ -269,6 +269,22 @@ jobs:
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: ${{ steps.key.outputs.ready == 'true' }}
+      # With Firebase's settings, AI Multi's push messages reach the phone
+      # (#856). Without them the build is the same, but for the messages.
+      - name: Put Firebase's settings in place
+        if: ${{ steps.key.outputs.ready == 'true' }}
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::notice title=No push messages::The GOOGLE_SERVICES_JSON_BASE64 secret isn't set, so AI Multi can't tell the phone when something changes there. The owner adds it once: see \"The owner's phone\" in CONTRIBUTING.md."
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > app/google-services.json || true
+          if ! grep -q '"package_name" *: *"com\.example\.multi"' app/google-services.json; then
+            echo "::error title=Not Firebase's settings for this app::GOOGLE_SERVICES_JSON_BASE64 isn't a google-services.json with the app com.example.multi in it. Set it again as \"The owner's phone\" in CONTRIBUTING.md says."
+            exit 1
+          fi
       - uses: actions/setup-java@v6
         if: ${{ steps.key.outputs.ready == 'true' }}
         with:
@@ -312,6 +328,15 @@ jobs:
           if [ "$address" != "$AI_MULTI_URL" ]; then
             echo "::error title=Wrong AI Multi address::The APK signs in to AI Multi at \"$address\", not at $AI_MULTI_URL, so the phone couldn't connect."
             exit 1
+          fi
+          # Gradle also builds without Firebase's settings, so the APK has to show that it has them.
+          if [ -f app/google-services.json ]; then
+            aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)
+            if ! "$aapt2" dump resources "ai-multi-$version.apk" | grep 'string/google_app_id' > /dev/null; then
+              echo "::error title=No push messages::Firebase's settings were in place, but the APK doesn't have them, so AI Multi's push messages wouldn't reach the phone."
+              exit 1
+            fi
+            echo "Gets AI Multi's push messages"
           fi
       # A rerun of the same run uploads the APK again instead of failing.
       - name: Publish it as a GitHub Release

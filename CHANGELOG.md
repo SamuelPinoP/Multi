@@ -225,6 +225,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   runs, for now (#816).
 
 ### Changed
+* **What you change reaches AI Multi while the app is open** (#856). A task you
+  mark done, or anything else you change, goes to AI Multi three seconds after
+  your last change, instead of when you leave the app. What you change close
+  together goes in one request, with at most one every ten seconds, and nothing
+  goes out unless you changed something. If a request fails, your changes stay
+  on the phone and go with your next change, when you leave the app or when you
+  open it. CI's build for the owner's phone can now get AI Multi's push messages
+  too: the publish job takes Firebase's settings from the
+  `GOOGLE_SERVICES_JSON_BASE64` secret and checks that the APK has them, and
+  without the secret it builds as before (CONTRIBUTING.md, "The owner's phone").
 * **The owner's phone connects to the real AI Multi** (#854). The debug build
   that CI publishes for it signs in to
   `https://ai-multi-task-management-vercel.vercel.app`, so sign-in, sync and AI
@@ -390,6 +400,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **A task moved to a project that was just deleted is in no project on both
+  sides** (#856). When AI Multi's answer said that the project was gone right
+  after the task was moved there on the phone, the phone took the task out of
+  it and AI Multi kept it in its old project, for good. `SyncConvergenceTest`
+  found it once the app was also open in its random stories.
 * **What was sent no longer comes back in the AI bar** (#845). A keyboard says
   which word it underlines a moment after the last letter. When that came after
   the answer had emptied the box and before the box showed it, the box took it

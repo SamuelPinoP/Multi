@@ -89,8 +89,8 @@ class MainActivity : ComponentActivity() {
         })
     }
 
-    // With AI Multi, the app only talks when it is opened, when it is left with something to send, and when a push message
-    // says that something changed there (PushMessageService), never on a timer.
+    // With AI Multi, the app only talks when it is opened, a few seconds after something changes in it, when it is left with
+    // something to send, and when a push message says that something changed there (PushMessageService), never on a timer.
 
     override fun onStart() {
         super.onStart()

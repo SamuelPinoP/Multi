@@ -323,6 +323,24 @@ class AiMultiSyncTest {
     }
 
     @Test
+    fun aTaskMovedToAProjectThatTurnsOutToBeDeleted_isInNoProject_onBothSides() = runBlocking {
+        server.put("project", "p1", "name" to "Home")
+        server.put("project", "p2", "name" to "Allotment")
+        server.put("task", "t1", "title" to "Plant the tree", "projectId" to "p1")
+        phone.sync.sync()
+        server.purge("project", "p2")
+        server.whileAnswering = {
+            server.whileAnswering = {}
+            runBlocking { phone.edit(phone.task("Plant the tree")) { copy(projectUuid = "p2") } }
+        }
+
+        phone.sync.sync()
+
+        assertNull(phone.task("Plant the tree").projectUuid)
+        assertNull("AI Multi had it in Home", server.item("task", "t1")!!["projectId"])
+    }
+
+    @Test
     fun whatIsDeletedBeforeAiMultiHasIt_isNeverSent() = runBlocking {
         phone.sync.sync()
         val id = phone.notes.insert(Note(header = "Typo", content = "x"))
@@ -982,6 +1000,165 @@ class AiMultiSyncTest {
         assertEquals(1, server.syncs.size)
     }
 
+    // What changes while the app is open (#856).
+
+    @Test
+    fun whatChangesWhileTheAppIsOpen_goesOutAFewSecondsLater_inOneRequest() = runBlocking {
+        phone.sync.onOpen()
+        phone.settle()
+        val id = phone.tasks.insert(Task(title = "Call Mom"))
+        phone.wait(2_000)
+        phone.tasks.setStatus(id, TaskStatus.DONE)
+        phone.wait(2_999)
+        assertEquals("Only the one on opening", 1, server.syncs.size)
+
+        phone.wait(1)
+        assertEquals(2 to 1, server.syncs.size to changesIn(server.syncs.last()))
+        assertEquals("DONE", server.item("task", phone.uuid("tasks", id))!!["status"])
+
+        phone.wait(HOUR)
+        phone.sync.onLeave()
+        phone.settle()
+        assertEquals("There was nothing left to send", 2, server.syncs.size)
+    }
+
+    @Test
+    fun readingAndReminders_andWhatASyncBrings_startNoRequest() = runBlocking {
+        server.put("note", "n1", "title" to "Groceries", "content" to "Milk")
+        server.put("event", "e1", "title" to "Dentist", "date" to "2027-01-20")
+        phone.sync.onOpen()
+        phone.settle()
+        phone.wait(HOUR)
+
+        phone.notes.markOpened(phone.note("Groceries").id, phone.now())
+        phone.edit(phone.note("Groceries")) { copy(scroll = 120, cursor = 3) }
+        phone.edit(phone.event("Dentist")) { copy(notificationHour = 9, notificationMinute = 0, notificationEnabled = true) }
+        phone.wait(HOUR)
+        assertEquals(1, server.syncs.size)
+
+        server.put("note", "n1", "content" to "Milk. Eggs.")
+        phone.sync.onChanged(phone.now())
+        phone.wait(HOUR)
+        assertEquals("Milk. Eggs.", phone.note("Groceries").content)
+        assertEquals("Only the one that the message started", 2, server.syncs.size)
+    }
+
+    @Test
+    fun aRequestThatFails_isntTriedAgain_untilTheNextChange() = runBlocking {
+        phone.sync.onOpen()
+        phone.settle()
+        server.isOn = false
+        phone.tasks.insert(Task(title = "Call Mom"))
+        phone.wait(HOUR)
+        assertEquals(2, server.syncs.size)
+        assertEquals(SyncProblem.Unavailable, phone.problem())
+
+        server.isOn = true
+        phone.wait(HOUR)
+        assertEquals(2, server.syncs.size)
+
+        phone.tasks.insert(Task(title = "Buy milk"))
+        phone.wait(3_000)
+        assertEquals(3 to 2, server.syncs.size to changesIn(server.syncs.last()))
+        assertNull(phone.problem())
+    }
+
+    @Test
+    fun leavingTheApp_sendsWhatWasStillWaiting_atOnce() = runBlocking {
+        phone.sync.onOpen()
+        phone.settle()
+        phone.tasks.insert(Task(title = "Call Mom"))
+        phone.wait(1_000)
+
+        phone.sync.onLeave()
+        phone.settle()
+        assertEquals(listOf("Call Mom"), server.inUse("task").map { it["title"] })
+
+        phone.notes.insert(Note(header = "A recording that ends now", content = ""))
+        phone.wait(HOUR)
+        assertEquals("What changes while the app isn't open waits until it is", 2, server.syncs.size)
+        phone.sync.onOpen()
+        phone.settle()
+        assertEquals(1, server.inUse("note").size)
+    }
+
+    @Test
+    fun someoneWhoWritesOnDuringARequest_startsTheNextOneTenSecondsAfterIt() = runBlocking {
+        phone.sync.onOpen()
+        phone.settle()
+        val noteId = phone.notes.insert(Note(header = "Ideas", content = "A boat."))
+        val uuid = phone.uuid("notes", noteId)
+        writeOnce("A boat. A kite.")
+
+        phone.wait(3_000)
+        assertEquals("A boat. A kite.", phone.note("Ideas").content)
+        assertEquals("A boat.", server.item("note", uuid)!!["content"])
+        phone.wait(9_999)
+        assertEquals(2, server.syncs.size)
+
+        phone.wait(1)
+        assertEquals("A boat. A kite.", server.item("note", uuid)!!["content"])
+        assertEquals(3, server.syncs.size)
+    }
+
+    @Test
+    fun leavingDuringARequest_sendsWhatChangedSinceItWentOut() = runBlocking {
+        phone.sync.onOpen()
+        phone.settle()
+        val noteId = phone.notes.insert(Note(header = "Ideas", content = "A boat."))
+        writeOnce("A boat. A kite.") { phone.sync.onLeave() }
+
+        phone.wait(3_000)
+
+        assertEquals("A boat. A kite.", server.item("note", phone.uuid("notes", noteId))!!["content"])
+        assertEquals(3, server.syncs.size)
+    }
+
+    /** During the next request the person changes their only note, [then] something else happens. */
+    private fun writeOnce(content: String, then: () -> Unit = {}) {
+        server.whileAnswering = {
+            server.whileAnswering = {}
+            runBlocking { phone.edit(phone.notes.getNotes().single()) { copy(content = content) } }
+            then()
+        }
+    }
+
+    @Test
+    fun changesOnAPhoneThatMaySendNothing_startNoRequest() = runBlocking {
+        phone.account.status.value = AccountStatus.SignedOut
+        phone.sync.onOpen()
+        phone.tasks.insert(Task(title = "Call Mom"))
+        phone.wait(HOUR)
+        assertEquals("Not connected", 0, server.requests.size)
+
+        phone.account.status.value = AccountStatus.Connected(canWrite = false)
+        phone.sync.onConnect()
+        phone.settle()
+        phone.tasks.insert(Task(title = "Buy milk"))
+        phone.wait(HOUR)
+        assertEquals("Only the one on connecting", 1, server.requests.size)
+    }
+
+    @Test
+    fun onceConnected_whatIsMadeGoesOut_andWhatWasThereBeforeWaits() = runBlocking {
+        phone.account.status.value = AccountStatus.SignedOut
+        phone.sync.onOpen()
+        phone.tasks.insert(Task(title = "Call Mom"))
+        phone.account.status.value = AccountStatus.Connected(canWrite = true)
+        phone.sync.onConnect()
+        phone.settle()
+
+        phone.edit(phone.task("Call Mom")) { copy(title = "Call Dad") }
+        phone.wait(HOUR)
+        assertEquals("It waits for the person's yes", 1, server.syncs.size)
+
+        phone.tasks.insert(Task(title = "Buy milk"))
+        phone.wait(3_000)
+        assertEquals(2, server.syncs.size)
+        assertEquals(listOf("Buy milk"), server.inUse("task").map { it["title"] })
+        assertEquals(FirstUpload.Offered(ItemCounts(tasks = 1)), phone.status().firstUpload)
+    }
+
     // AI Multi's push messages (#742).
 
     @Test
@@ -1095,5 +1272,9 @@ class AiMultiSyncTest {
         phone.settle()
         assertEquals("register", phone.firebase.asked.last())
         assertFalse("It may be another person's account now", server.syncs.last().has("push"))
+    }
+
+    private companion object {
+        const val HOUR = 3_600_000L
     }
 }

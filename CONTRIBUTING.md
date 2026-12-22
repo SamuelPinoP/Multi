@@ -135,9 +135,10 @@ key and without asking a real model.
 
 AI Multi tells the phone that something changed through Firebase Cloud
 Messaging. That needs Firebase's settings for the app, `google-services.json`,
-which isn't in the repository. Without it, as on CI, everything builds and
-works the same, and the phone just gets no push messages. To get them in your
-own builds:
+which isn't in the repository. Without it, as in CI's checks, everything builds
+and works the same, and the phone just gets no push messages. CI's build for
+[the owner's phone](#the-owners-phone) takes it from a secret. To get them in
+your own builds:
 
 1. Make a project in the [Firebase console](https://console.firebase.google.com).
    It's free and works without Google Analytics.
@@ -237,19 +238,31 @@ ID is another app. An APK signed with any other key can't either: Android would
 ask to uninstall AI Multi first, which deletes them. The job checks the APK's
 signature before it publishes.
 
-It differs in one thing: it connects to the real AI Multi,
-`https://ai-multi-task-management-vercel.vercel.app`, so the owner can sign in,
-sync and use AI Multi's assistant on the phone (#854). The job gives Gradle that
-address as `-PmultiAiMultiUrl`, and checks that the APK has it before it
-publishes. It must be exactly the `issuer` in AI Multi's
-`/.well-known/oauth-authorization-server`. Every other build, CI's other jobs
-too, uses the [local AI Multi](#signing-in-to-a-local-ai-multi), and release
-builds have no AI Multi yet (#846). Only the owner signs in to production.
+It differs in two things:
 
-Every release is public, like the code: anyone can download the APK.
+* **It connects to the real AI Multi,**
+  `https://ai-multi-task-management-vercel.vercel.app`, so the owner can sign
+  in, sync and use AI Multi's assistant on the phone (#854). The job gives
+  Gradle that address as `-PmultiAiMultiUrl`, and checks that the APK has it
+  before it publishes. It must be exactly the `issuer` in AI Multi's
+  `/.well-known/oauth-authorization-server`. Every other build, CI's other jobs
+  too, uses the [local AI Multi](#signing-in-to-a-local-ai-multi), and release
+  builds have no AI Multi yet (#846). Only the owner signs in to production.
+* **It gets AI Multi's [push messages](#push-messages)** (#856), so what
+  changes on AI Multi reaches the phone at once. The job puts Firebase's
+  settings, from the `GOOGLE_SERVICES_JSON_BASE64` secret, in
+  `app/google-services.json`, and checks that the APK has them. Without that
+  secret it says so in the run, stays green and publishes a build that syncs at
+  all the other moments.
 
-Pull requests never publish. Without the secret the job publishes nothing,
-says so in the run's summary, and stays green.
+Every release is public, like the code: anyone can download the APK, and read
+Firebase's settings in it. Those only say which Firebase project is meant, and
+[aren't secret](https://firebase.google.com/docs/projects/api-keys): every app
+that uses Firebase has them in its APK. The key that sends the messages never
+leaves AI Multi.
+
+Pull requests never publish. Without the `DEBUG_KEYSTORE_BASE64` secret the job
+publishes nothing, says so in the run's summary, and stays green.
 
 A build from a PC has version 1, lower than the phone's, so `adb install`
 needs `-r -d` to put it on the phone, and only the owner's PC has the key that
@@ -277,6 +290,18 @@ brings the real AI Multi back.
    install apps, then to update AI Multi.
 5. In Obtainium's settings, turn on background updates and pick how often it
    checks.
+6. For push messages, add Firebase's settings as a secret too. In the folder of
+   the clone whose `app/` has the `google-services.json` from [Push
+   messages](#push-messages):
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\app\google-services.json")) | gh secret set GOOGLE_SERVICES_JSON_BASE64 --repo SamuelPinoP/Multi
+   ```
+
+   The next merge to `master` builds with it. Do this again whenever you
+   download a new `google-services.json`. If it isn't that file, or doesn't have
+   `com.example.multi` in it, the job fails and says so. AI Multi also needs the
+   same Firebase project's key: `FIREBASE_SERVICE_ACCOUNT` in its README.
 
 ## Room schema changes
 
