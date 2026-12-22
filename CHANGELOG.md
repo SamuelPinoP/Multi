@@ -6,6 +6,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Subtasks and assignees** (#855). A task's sheet lists its subtasks: add
+  them one after another, check them off, and tap one to edit or delete it. The
+  list and Home say how many are done, such as "2/5". In a project that others
+  are in too, a task shows who it's assigned to, and you can pick someone else
+  or nobody. Both sync with AI Multi once its half
+  (SamuelPinoP/AI-Multi-Task-Management#742) is in; until then a subtask stays
+  on the phone, and everything else syncs as before.
 * **Speak to AI Multi's assistant** (#744). On a phone connected to AI Multi,
   what you say after tapping the microphone on Home goes to its assistant as
   text, never as sound, and the AI bar's sheet opens on its answer: Apply makes

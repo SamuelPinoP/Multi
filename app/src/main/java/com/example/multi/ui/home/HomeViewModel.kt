@@ -16,6 +16,7 @@ import com.example.multi.data.WeeklyGoalsRepository
 import com.example.multi.startOfWeek
 import com.example.multi.ui.goals.cardOrder
 import com.example.multi.ui.goals.goalKey
+import com.example.multi.ui.tasks.TaskFamily
 import com.example.multi.ui.tasks.TaskStat
 import com.example.multi.ui.tasks.completedOn
 import com.example.multi.ui.tasks.taskSections
@@ -110,7 +111,11 @@ data class HomeUiState(
     val isNew: Boolean = false,
     val quickAdd: QuickAddUiState = QuickAddUiState(),
     val message: HomeMessage? = null,
+    /** Every task in use, for what a row in [focus] says about its subtasks or the task it's part of. */
+    val tasks: List<Task> = emptyList(),
 ) {
+    val family = TaskFamily(tasks, projects)
+
     val doneThisWeek: Int get() = doneByDay.sum()
 
     private val projectsByUuid: Map<String, Project> = projects.associateBy { it.uuid }
@@ -385,6 +390,7 @@ class HomeViewModel(
             isNew = library.tasks?.isEmpty() == true && goals?.isEmpty() == true,
             quickAdd = quickAdd(input.text, input.picks, today),
             message = message,
+            tasks = all,
         )
     }
 

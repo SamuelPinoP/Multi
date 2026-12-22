@@ -3,6 +3,7 @@ package com.example.multi.ui.tasks
 import com.example.multi.Label
 import com.example.multi.LabelColor
 import com.example.multi.Project
+import com.example.multi.ProjectMember
 import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.TaskPriority
@@ -338,6 +339,56 @@ class TaskSectionsTest {
         assertEquals(
             "Fix the tap, no due date, no priority, to do, labels Bills, Tools and Urgent",
             taskDescription(tap, today, Locale.US, labels = listOf("Bills", "Tools", "Urgent")),
+        )
+    }
+
+    // Subtasks and assignees (#855).
+
+    private fun subtask(id: Long, parent: Long, status: TaskStatus = TaskStatus.TODO, createdAt: Long = id) =
+        task(id, status = status, createdAt = createdAt).copy(uuid = "t$id", parentUuid = "t$parent")
+
+    @Test
+    fun aSubtaskShowsInsideItsTask_andByItselfWhenThatOneDoesNotShow() {
+        val trip = task(1).copy(uuid = "t1")
+        val tasks = listOf(trip, subtask(2, parent = 1), subtask(3, parent = 9), task(4).copy(uuid = "t4"))
+
+        assertEquals(listOf(1L, 3L, 4L), tasks.withoutShownSubtasks().map { it.id })
+        assertEquals(listOf(2L), listOf(tasks[1]).withoutShownSubtasks().map { it.id })
+    }
+
+    @Test
+    fun taskFamily_findsATasksSubtasksInTheOrderTheyWereAdded_itsTask_andWhoDoesIt() {
+        val trip = task(1).copy(uuid = "t1", assigneeId = "m1")
+        val pack = subtask(2, parent = 1, createdAt = 30)
+        val hotel = subtask(3, parent = 1, TaskStatus.DONE, createdAt = 20).copy(assigneeId = "m9")
+        val home = Project("home", "Home", null, members = listOf(ProjectMember("m1", "Ana")))
+        val family = TaskFamily(listOf(trip, pack, hotel, subtask(4, parent = 9)), listOf(home))
+
+        assertEquals(listOf(hotel, pack), family.subtasksOf("t1"))
+        assertEquals(SubtaskProgress(done = 1, total = 2), family.progressOf(trip))
+        assertNull(family.progressOf(pack))
+        assertEquals(trip, family.parentOf(pack))
+        assertNull("It was deleted", family.parentOf(subtask(4, parent = 9)))
+        assertNull(family.parentOf(trip))
+        assertEquals("Ana", family.assigneeOf(trip))
+        assertNull("The phone hasn't heard who that is", family.assigneeOf(hotel))
+    }
+
+    @Test
+    fun taskDescription_saysWhatItsPartOf_howManySubtasksAreDone_andWhoDoesIt() {
+        val hotel = task(1).copy(title = "Book the hotel")
+
+        assertEquals(
+            "Book the hotel, subtask of Plan the trip, no due date, no priority, to do, in Summer, assigned to Ana, label Travel",
+            taskDescription(hotel, today, Locale.US, project = "Summer", labels = listOf("Travel"), parent = "Plan the trip", assignee = "Ana"),
+        )
+        assertEquals(
+            "Book the hotel, no due date, no priority, to do, 2 of 5 subtasks done",
+            taskDescription(hotel, today, Locale.US, progress = SubtaskProgress(2, 5)),
+        )
+        assertEquals(
+            "Book the hotel, no due date, no priority, to do, 0 of 1 subtask done",
+            taskDescription(hotel, today, Locale.US, progress = SubtaskProgress(0, 1)),
         )
     }
 

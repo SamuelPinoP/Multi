@@ -64,6 +64,54 @@ fun taskSections(tasks: List<Task>, today: LocalDate): List<TaskSection> {
 }
 
 /**
+ * These tasks without the subtasks whose task is among them too: those show
+ * inside it. One whose task isn't, such as one that was deleted or that the
+ * filters hide, shows by itself, as on AI Multi, so nothing disappears.
+ */
+fun List<Task>.withoutShownSubtasks(): List<Task> {
+    val shown = mapTo(HashSet()) { it.uuid }
+    return filter { it.parentUuid == null || it.parentUuid !in shown }
+}
+
+/** How many of a task's subtasks are [done], out of its [total]. */
+data class SubtaskProgress(val done: Int, val total: Int) {
+    /** As the task's row and sheet show it: "2/5". */
+    val short: String get() = "$done/$total"
+
+    /** As TalkBack says it: "2 of 5 done". */
+    val spoken: String get() = "$done of $total done"
+
+    companion object {
+        /** Null when there are no [subtasks]. */
+        fun of(subtasks: List<Task>): SubtaskProgress? =
+            if (subtasks.isEmpty()) null else SubtaskProgress(subtasks.count { it.isDone }, subtasks.size)
+    }
+}
+
+/**
+ * What a task's row and sheet say that isn't in the task itself (#855), looked
+ * up among all the [tasks] and [projects] in use.
+ */
+class TaskFamily(tasks: List<Task>, projects: List<Project>) {
+    private val byUuid by lazy { tasks.associateBy { it.uuid } }
+    private val byParent by lazy {
+        tasks.filter { it.parentUuid != null }.sortedWith(compareBy({ it.createdAt }, { it.id })).groupBy { it.parentUuid }
+    }
+    private val memberNames by lazy { projects.flatMap { it.members }.associate { it.id to it.name } }
+
+    /** The subtasks of the task with this [uuid], in the order they were added, as on AI Multi. */
+    fun subtasksOf(uuid: String): List<Task> = byParent[uuid].orEmpty()
+
+    fun progressOf(task: Task): SubtaskProgress? = SubtaskProgress.of(subtasksOf(task.uuid))
+
+    /** The task that [task] is a subtask of, while that one is in use. */
+    fun parentOf(task: Task): Task? = task.parentUuid?.let { byUuid[it] }
+
+    /** The name of the person that [task] is assigned to, once the phone knows it. */
+    fun assigneeOf(task: Task): String? = task.assigneeId?.let { memberNames[it] }
+}
+
+/**
  * A number Home shows about the tasks (#760), and the list a tap on it opens:
  * the open tasks due today, the open ones overdue, and those done this week,
  * which runs from Sunday to Saturday, as Weekly Goals' does.
@@ -205,10 +253,13 @@ fun rowDueLabel(task: Task, today: LocalDate, locale: Locale = Locale.getDefault
 }
 
 /**
- * What TalkBack says for a task in the list: its title, due date, priority and
- * status, then its [project] and [labels] when it has them, such as "Pay the
- * electricity bill, overdue, due yesterday, high priority, to do, in Home,
- * labels Bills and Urgent".
+ * What TalkBack says for a task in the list: its title, the task it's a
+ * subtask of, its due date, priority and status, then how many of its subtasks
+ * are done, its [project], its [assignee] and its [labels] when it has them,
+ * such as "Pay the electricity bill, overdue, due yesterday, high priority, to
+ * do, 2 of 5 subtasks done, in Home, assigned to Ana, labels Bills and Urgent".
+ *
+ * @param parent the title of the task it's a subtask of.
  */
 fun taskDescription(
     task: Task,
@@ -216,6 +267,9 @@ fun taskDescription(
     locale: Locale = Locale.getDefault(),
     project: String? = null,
     labels: List<String> = emptyList(),
+    parent: String? = null,
+    progress: SubtaskProgress? = null,
+    assignee: String? = null,
 ): String {
     val due = task.dueDate
     val days = due?.let { ChronoUnit.DAYS.between(today, it) }
@@ -230,11 +284,14 @@ fun taskDescription(
     val overdue = !task.isDone && days != null && days < 0
     return listOfNotNull(
         task.title,
+        parent?.let { "subtask of $it" },
         "overdue".takeIf { overdue },
         dueWords,
         task.priority.spokenLabel,
         task.status.label.lowercase(Locale.ENGLISH),
+        progress?.let { "${it.done} of ${it.total} ${if (it.total == 1) "subtask" else "subtasks"} done" },
         project?.let { "in $it" },
+        assignee?.let { "assigned to $it" },
         spokenList(labels)?.let { (if (labels.size == 1) "label " else "labels ") + it },
     ).joinToString(", ")
 }

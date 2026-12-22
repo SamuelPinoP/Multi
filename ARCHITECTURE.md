@@ -279,13 +279,13 @@ shows when you come back.
 Tasks are shaped like AI Multi's: a title, a description, a status (`TODO`,
 `IN_PROGRESS`, `DONE`), a priority (`NONE` to `URGENT`), an optional due date
 with no time, when each was created and completed, an optional project and
-labels. `TasksRepository` (`RoomTasksRepository` in the app,
-`FakeTasksRepository` in tests) owns them, their trash, and the labels and
-projects, and two ViewModels use it:
+labels, the task it's a subtask of, and who it's assigned to. `TasksRepository`
+(`RoomTasksRepository` in the app, `FakeTasksRepository` in tests) owns them,
+their trash, and the labels and projects, and two ViewModels use it:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `TasksViewModel` | `TasksDestination`, the Tasks tab, and the task sheet that the + opens over any screen (#758) | the list in its groups, the Project and Labels filters, the sheet that creates and edits a task with its project and labels, checking a task off or opening it again, moving it to the trash, and Undo; and, through `TaskOrganizer`, creating, renaming, recoloring and deleting labels and creating projects from the sheet's pickers |
+| `TasksViewModel` | `TasksDestination`, the Tasks tab, and the task sheet that the + opens over any screen (#758) | the list in its groups, the Project and Labels filters, the sheet that creates and edits a task with its project and labels, checking a task off or opening it again, moving it to the trash, and Undo; through `SubtaskActions`, adding a subtask, checking it off and opening it from its task's sheet; and, through `TaskOrganizer`, creating, renaming, recoloring and deleting labels and creating projects from the sheet's pickers |
 | `ProjectsViewModel` | `ProjectsDestination`, which the menu opens (#758) | the projects by status with their open tasks, and the sheet that creates, renames, recolors, completes and archives a project |
 
 Labels and projects follow AI Multi's rules (#735). A `Label` has a name, a
@@ -303,6 +303,33 @@ changing a task's labels, or deleting a label it has, sets the task's
 `updatedAt`. Deleting a label takes it off every task and leaves a tombstone.
 The sheet's pickers create labels and projects through the `TaskOrganizer`
 interface, so they are previewed without a ViewModel.
+
+Subtasks and assignees follow AI Multi's rules too (#855):
+
+* **A subtask is a task** whose `Task.parentUuid` is the uuid of another one,
+  which can't be a subtask itself. It's always in its parent's project: a task
+  that moves takes its subtasks with it, and they lose their labels and their
+  assignee. The person never changes what a task is a subtask of.
+* **It shows inside its parent,** in that one's sheet, and not in the list.
+  Where the parent doesn't show, as when the filters hide it or it's in the
+  trash, the subtask shows by itself (`withoutShownSubtasks()`), so nothing
+  disappears. Home's numbers, its Focus, the Calendar and Search count and show
+  every subtask, and Tasks shows all that a number on Home counts.
+* **Deleting a task deletes only that one.** Its subtasks stay, and are its
+  subtasks again if it's restored. Once it's gone for good they are tasks of
+  their own, except those that AI Multi has: it deletes them with their task,
+  so the next sync moves them to the phone's trash.
+* **An assignee is one of the project's members,** `Project.members`, by their
+  ID on AI Multi (`Task.assigneeId`). Only sync knows and writes who they are,
+  in `project_members`, which is part of its project as `task_labels` is of its
+  task. A project that nobody shares has none, and its tasks no assignee.
+* **What a row says about other rows,** such as "2/5", "Subtask of Plan the
+  trip" or the assignee's name, comes from `TaskFamily`, built from every task
+  and project in use.
+* **A subtask's sheet is a sheet of its own.** Closing it, whichever way, goes
+  back to its task's if it was opened from there, with what was typed in both.
+  What is done to subtasks in their task's sheet is saved at once; only the one
+  being typed waits for Add, Done on the keyboard, or Save.
 
 How the list groups and describes tasks is plain code in
 `ui/tasks/TaskSections.kt`: `taskSections()` puts the open tasks in Overdue,
@@ -602,7 +629,8 @@ When nothing changed, a sync is this one request.
   of each item, a copy of the item as AI Multi last had it, what the phone sent
   and hasn't heard back about, and the item's `updatedAt` when there was
   nothing to send: a row with another `updatedAt` may have something.
-  `sync_state` has the account, the cursor and when a sync last finished.
+  `sync_state` has the account, the cursor, when a sync last finished, and
+  what AI Multi [knows](#what-each-side-knows).
 * **Only changes move.** `SyncKind.changes()` compares the item with its copy
   and sends the fields that differ. A note that was only opened has none.
 * **Nothing is lost if the app ends at any moment.** An item counts as sent
@@ -651,8 +679,11 @@ whichever side made it.
 | AI Multi | Multi |
 | --- | --- |
 | Project: name, description, color, status, priority | The same |
+| Project: its members, by ID and name | `project_members`, which the phone only reads |
 | Label: name, color, project | The same, with the project's uuid |
 | Task: title, description, status, done at, priority, due date, project, labels | The same |
+| Task: its parent, by ID | `parentUuid` |
+| Task: its assignee, by ID | `assigneeId` |
 | Note: title, text | `header`, `content` |
 | Event: title, description, location | `title`, `description`, `address` |
 | Event: the day of `startTime` | `date` |
@@ -664,8 +695,8 @@ clears them:
 * **On the phone:** weekly goals, reminders, attachment links, recordings,
   where a note was read to, events without a day, and events that repeat
   ("Every Monday").
-* **On AI Multi:** events that last for days or repeat, subtasks, and what else
-  its tasks, notes and events have, such as an assignee or an end time.
+* **On AI Multi:** events that last for days or repeat, and what else its tasks,
+  notes and events have, such as a task's section or an event's end time.
 
 An event that is already on both sides stays on both when one of them makes it
 repeat, and keeps its day on the other. Deleting an item for good on the phone
@@ -689,15 +720,41 @@ field by field, so two changes only meet when they are about the same thing:
 | One side deleted it, the other changed it | The item, with its changes |
 | One side deleted a label or a project | The delete: they have no trash to come back from |
 | Both made a label with the same name | AI Multi's label, on the phone's tasks too |
+| A task moved to another project, a subtask of it was added on the other side | The subtask, in the project its parent is in now |
+| A task was assigned to someone who left the project meanwhile | The task, assigned to nobody |
+| AI Multi deleted a task for good, a subtask of it was added on the phone | That subtask, as a task of its own |
 
 Later means by AI Multi's clock: each answer says what time it is there, so a
 phone whose clock is wrong doesn't win or lose because of it.
+
+#### What each side knows
+
+The first version of sync had no subtasks and no assignees (#855), and an AI
+Multi from then would take a subtask for a task of its own. So each side says
+what it knows, by the names `subtasks` and `assignees`:
+
+* **The phone says it in every request,** and AI Multi answers with the ones it
+  knows too. An app that says nothing gets the answers of the first version.
+* **What AI Multi doesn't know stays on the phone:** a subtask doesn't go
+  there, and isn't offered in the [first upload](#the-first-upload); `parentId`
+  and `assigneeId` aren't sent, and count as unchanged. If AI Multi goes back
+  to an older version, the phone hears of it in the answer to what it sent, and
+  sends that part again once AI Multi knows it.
+* **When AI Multi learns something new, the phone reads everything again,**
+  once: subtasks that haven't changed since are behind its cursor. Then it
+  sends its own.
+
+A subtask goes to AI Multi with its parent or after it, never before. If the
+parent waits for the first upload, it goes along, as a project does. If AI Multi
+won't ever have it, because it was deleted on the phone first, the subtask goes
+as a task of its own.
 
 #### The API
 
 `SyncServer` is the phone's side of `POST /api/mobile/sync`, with the access
 token as a bearer token. AI Multi's side is
-SamuelPinoP/AI-Multi-Task-Management#688, and `FakeSyncServer` stands in for it
+SamuelPinoP/AI-Multi-Task-Management#688, with subtasks and assignees in
+SamuelPinoP/AI-Multi-Task-Management#742, and `FakeSyncServer` stands in for it
 in tests. The request:
 
 ```json
@@ -707,6 +764,7 @@ in tests. The request:
   "changes": [
     {"kind": "task", "id": "…", "version": "7", "deletedAt": null, "fields": {"title": "Call Ana"}}
   ],
+  "knows": ["subtasks", "assignees"],
   "push": "the phone's address for push messages, left out if it has none"
 }
 ```
@@ -727,20 +785,37 @@ answer:
   ],
   "cursor": "…",
   "more": false,
+  "knows": ["subtasks", "assignees"],
   "push": true
 }
 ```
 
 * **Fields by kind.** Times are UTC, days are `yyyy-MM-dd`, and an empty field
   is null.
-  * `project`: `name`, `description`, `color`, `status`, `priority`, `createdAt`
+  * `project`: `name`, `description`, `color`, `status`, `priority`,
+    `createdAt`, and one that the phone only reads: `members`, everyone in the
+    project, the person included, as `[{"id": "…", "name": "Ana"}]`, or `[]`
+    when nobody shares it
   * `label`: `name`, `color`, `projectId`, `createdAt`
   * `task`: `title`, `description`, `status`, `completedAt`, `priority`,
-    `dueDate`, `projectId`, `labelIds`, `createdAt`
+    `dueDate`, `projectId`, `labelIds`, `parentId`, `assigneeId`, `createdAt`
   * `note`: `title`, `content`, `createdAt`
   * `event`: `title`, `description`, `location`, `date`, and three that the
     phone only reads: `startTime` (`HH:mm`), `endDate` (its last day, when that
     is another one) and `repeats` (`NONE` when it doesn't)
+* **`knows`** is what this app syncs besides what the first version did, and the
+  answer has the ones AI Multi knows too: see
+  [What each side knows](#what-each-side-knows). `parentId` needs `subtasks`,
+  `members` and `assigneeId` need `assignees`. To an app that doesn't say
+  `subtasks`, a subtask is a task that is gone (`fields` null). An item's
+  `version` covers all that this app gets of it, so a task and a project have
+  another one once this app gets more.
+* **A subtask is in its parent's project,** whatever the change says: the phone
+  leaves out its `projectId`, or gives the one it knows for a new one, and takes
+  AI Multi's. The parent can be in the trash. When a task moves, its
+  subtasks changed too, and so did every task whose assignee left the project.
+* **Deleting a task for good deletes its subtasks,** each with an item of its own
+  whose `fields` are null.
 * **A change is saved only if its `version` is the item's current one.** Its
   `status` is one of these:
 
@@ -749,14 +824,14 @@ answer:
   | `saved` | AI Multi has the change now | The new `version`, and in `fields` only what it saved differently, such as a task without a label that it doesn't have |
   | `conflict` | The item has another version | The `item` as it is there |
   | `gone` | AI Multi doesn't have the item, and the change doesn't make it: it has a `version`, or it deletes a project or a label | |
-  | `refused` | AI Multi can't have the item like this | A `reason` for the person to read, and the `item` that has the name when a label's is taken |
+  | `refused` | AI Multi can't have the item like this, such as a subtask of a subtask or an assignee who isn't in the project | A `reason` for the person to read, and the `item` that has the name when a label's is taken |
 
 * **`items` is what changed there after `cursor`**, in pages while `more` is
   true. An item may come twice but is never left out, and what the phone just
   sent needn't come back. `fields` is null when the item is gone for good, when
-  the person can't see it any more, or when a task became a subtask.
+  the person can't see it any more.
 * **An item changed when anything here about it did**, also because its label
-  or project was deleted.
+  or project was deleted, or because someone joined or left the project.
 * **`push` goes with every request**, so telling AI Multi the phone's address
   takes none of its own. AI Multi keeps the address with the connection, in
   place of the one before, and takes it away from any other connection, since
@@ -1036,7 +1111,7 @@ Only the Room repositories write them, with their injected clock, and sync with
 AI Multi's uuid and time: a new row gets a new uuid, every change sets
 `updatedAt`, and a row's uuid is read back from the database, never taken from a
 model. What stays on the phone is no change: where a note was read to, when it
-was opened, and an event's reminder. Only labels and projects carry
+was opened, and an event's reminder. Only labels, projects and tasks carry
 their uuid in their models, because tasks refer to them by it.
 Migration 16 → 17 gave every existing row a uuid, and an `updatedAt` from the
 best time it had: when a note was last opened, when a trashed note or event was
@@ -1094,7 +1169,7 @@ screens, receivers and the widget all go through a repository.
 | `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled and audio notes, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
 | `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open, and when the note was last edited and whether its last save failed |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, and an edit put on top of what sync saved meanwhile |
-| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
+| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, a subtask in it by itself with what it's part of, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
 | `EventEditorViewModelTest`, `SaveEventTest` | pure JVM + `kotlinx-coroutines-test` | creating and editing events, what a closed sheet keeps, Discard and the trash with their Undo, an event's note, a reminder that follows the event's date, weekdays, time and words (#771) or can't be set, an edit that keeps what sync changed meanwhile, error messages |
 | `CalendarDaysTest`, `CalendarViewModelTest`, `EventPickersTest` | pure JVM + `kotlinx-coroutines-test` | what is on each day, the agenda and its later days, the dots, the weeks and months, the words the page and TalkBack say, the view and the day kept after Android ends the app, a new day after midnight, tasks shown or hidden, what can't be read, and the sheet's date and reminder rows |
 | `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event and goal sheets back from what their box keeps, what can't be read left empty, the date that weekdays make, the sheet as its event is saved, a spoken request filling it in, and which item each box edits |
@@ -1106,15 +1181,16 @@ screens, receivers and the widget all go through a repository.
 | `GoalTextsTest` | pure JVM | the words of Weekly Goals and Past weeks: a week's dates in one month, in two and in another year, how much of the week is left, how often a goal is, and what TalkBack reads for a day and for the days done, over the target too |
 | `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
 | `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the Goals view starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, as far as the calendar goes; the goals done on a day, with how far each is that week; error messages |
-| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a spoken task opening its sheet filled in and saved only on Create task, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected, and an open sheet that keeps what sync changed |
+| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a spoken task opening its sheet filled in and saved only on Create task, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected, an open sheet that keeps what sync changed, and subtasks: inside their task or by themselves when that one doesn't show, added at once or with Save, checked off without an Undo, opened in a sheet that goes back to their task's however it closes, and the assignee kept on save and dropped by a move |
 | `ProjectsViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the projects by status with their open tasks, creating a project in the next palette color, a name needed to save, renaming, recoloring, completing and archiving, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, error messages |
 | `SearchWordsTest`, `SearchResultsTest` | pure JVM | the words typed and where a text has them, whatever their case; each kind's order, its first few and how many there are; the part of a long text that shows; what each result says on the page and to TalkBack |
 | `RoomSearchTest` | Robolectric + in-memory Room | tasks, events and notes found by words in their title or text, in any order and case, accented letters too, and by `%` and `_` as plain characters; nothing in the trash; title matches first; results that follow every change; and a word deep in 5,000 notes in under 2 seconds |
 | `SearchViewModelTest` | pure JVM + `kotlinx-coroutines-test` | every kind found while typing, one search for letters typed fast, the results before staying until the new ones are here, "Show all" until other words, a kind that can't be read, the day changing, the words back after Android ends the app or it opens again and a new search empty, and goals saved and deleted from their sheet |
-| `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, what TalkBack reads for a row with its project and labels, what the filters match and say, the label groups and the projects by status, and the tasks each of Home's numbers counts, the week from Sunday in the phone's time zone |
+| `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, what TalkBack reads for a row with its project and labels, what the filters match and say, the label groups and the projects by status, which subtasks show by themselves, what a row says about a task's subtasks, parent and assignee, and the tasks each of Home's numbers counts, the week from Sunday in the phone's time zone |
 | `LabelsAndProjectsTest` | pure JVM | AI Multi's rules for label and project names, which names are the same label, and which palette color comes next |
 | `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the list of what is in it, deleting one forever or all of them, and the 30-day purge, into tombstones that nothing shows or brings back, and an edit put on top of what sync saved meanwhile |
 | `RoomTaskLabelsAndProjectsTest` | Robolectric + in-memory Room | labels in their scope with a uuid and the next palette color, names cleaned, unique in a scope ignoring case and free again once deleted, at most 100 per scope, a task given only the labels in use in its scope and at most one project in use, project and labels kept through the trash, and gone with a task deleted forever, deleting a label taking it off every task and marking them changed, projects saved, renamed, recolored, completed and archived |
+| `RoomSubtasksTest` | Robolectric + in-memory Room | a subtask in its parent's project and staying there, none of a subtask, a task moving with its subtasks and what they lose, only someone in the project as assignee, and subtasks through their parent's trash, its way back and its end |
 | `TrashItemTest` | pure JVM | the three kinds in one list, the last one deleted first, the filter by kind, how many of each kind in words, a task's project and labels, also when they are gone, and the days left, from 30 down to 1 |
 | `TrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge of every kind before the list shows, restoring each kind, an event with its reminder, deleting one forever, emptying everything or one kind, what each says, and one kind that can't be read while the others still show |
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
@@ -1144,10 +1220,11 @@ screens, receivers and the widget all go through a repository.
 | `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; letting every recognizer go |
 | `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; letting the player go when the editor closes |
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
 | `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
 | `FirstUploadTest` | the same | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
+| `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, and parents that AI Multi doesn't have or refuses |
 | `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, other messages start none, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |

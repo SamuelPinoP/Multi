@@ -3,6 +3,7 @@ package com.example.multi.ui.tasks
 import com.example.multi.Label
 import com.example.multi.LabelColor
 import com.example.multi.Project
+import com.example.multi.ProjectMember
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
@@ -117,7 +118,7 @@ class TasksViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf(Task(id = 1, title = "Call the bank", dueDate = today.plusDays(5), createdAt = now)),
+            listOf(Task(id = 1, title = "Call the bank", dueDate = today.plusDays(5), createdAt = now, uuid = "task-1")),
             repository.currentTasks,
         )
     }
@@ -180,7 +181,7 @@ class TasksViewModelTest {
             listOf(
                 Task(
                     id = 1, title = "Book the car service", description = "Ask about the brakes.",
-                    priority = TaskPriority.MEDIUM, dueDate = today.plusDays(3), createdAt = now,
+                    priority = TaskPriority.MEDIUM, dueDate = today.plusDays(3), createdAt = now, uuid = "task-1",
                 )
             ),
             repository.currentTasks,
@@ -689,5 +690,227 @@ class TasksViewModelTest {
         advanceUntilIdle()
 
         assertNull(viewModel.state.message)
+    }
+
+    // Subtasks and assignees (#855).
+
+    private val summer = Project("summer", "Summer", null, members = listOf(ProjectMember("m1", "Ana"), ProjectMember("m2", "Leo")))
+    private val planning = task(1).copy(title = "Plan the trip", uuid = "t1", projectUuid = "summer", assigneeId = "m1")
+    private val hotel = task(2).copy(title = "Book the hotel", uuid = "t2", projectUuid = "summer", parentUuid = "t1")
+
+    private fun tripRepository() = FakeTasksRepository(listOf(planning, hotel), now = { now }, projects = listOf(summer))
+
+    private fun TasksViewModel.type(change: TaskDraft.() -> TaskDraft) = updateDraft(state.editor!!.change())
+
+    @Test
+    fun aSubtask_showsInsideItsTask_unlessThatOneIsFilteredOutOrDeleted() = runTest(dispatcher) {
+        val travel = Label("travel", "Travel", LabelColor.BLUE.value, projectUuid = "summer")
+        val repository = FakeTasksRepository(
+            listOf(planning, hotel.copy(labelUuids = setOf("travel"), dueDate = today.minusDays(1))), labels = listOf(travel), projects = listOf(summer),
+        )
+        val viewModel = subscribedViewModel(repository)
+        fun shown() = viewModel.state.sections.flatMap { it.tasks }.map { it.id }
+
+        assertEquals(listOf(1L), shown())
+        assertEquals("As many as the list shows", 1 to 0, viewModel.state.openCount to viewModel.state.overdueCount)
+
+        viewModel.setLabelFilter(setOf("travel"))
+        advanceUntilIdle()
+        assertEquals(listOf(2L), shown())
+
+        viewModel.clearFilters()
+        repository.moveToTrash(1)
+        advanceUntilIdle()
+        assertEquals(listOf(2L), shown())
+        assertNull(viewModel.state.family.parentOf(repository.currentTasks.single()))
+    }
+
+    @Test
+    fun addSubtask_addsItToTheTaskInTheSheet_atOnce_inItsProject() = runTest(dispatcher) {
+        val repository = tripRepository()
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openTask(planning)
+
+        viewModel.addSubtask(" Pack the bags ") { error("It was saved") }
+        advanceUntilIdle()
+
+        val pack = repository.currentTasks.last()
+        assertEquals(Triple("Pack the bags", "t1", "summer"), Triple(pack.title, pack.parentUuid, pack.projectUuid))
+        assertEquals(listOf(hotel, pack), viewModel.state.family.subtasksOf("t1"))
+        assertEquals("The sheet stays open", 1L, viewModel.state.editor?.taskId)
+        assertNull(viewModel.state.message)
+
+        repository.failWrites = true
+        var gaveBack = false
+        viewModel.addSubtask("Buy a map") { gaveBack = true }
+        advanceUntilIdle()
+        assertTrue(gaveBack)
+        assertEquals(TasksMessage.Error("Couldn't add the subtask"), viewModel.state.message)
+    }
+
+    @Test
+    fun aSubtaskTypedInTheSheet_isKeptWithIt_andSaveAddsItToo() = runTest(dispatcher) {
+        val repository = tripRepository()
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openTask(planning)
+        advanceUntilIdle()
+        viewModel.type { copy(newSubtask = "Pack the bags") }
+        viewModel.closeEditor()
+        repository.sync(1) { copy(description = "From AI Multi") }
+        advanceUntilIdle()
+
+        viewModel.openTask(repository.currentTasks.first())
+        advanceUntilIdle()
+        assertEquals("From AI Multi" to "Pack the bags", viewModel.state.editor!!.let { it.description to it.newSubtask })
+
+        viewModel.discardEditor()
+        advanceUntilIdle()
+        val discarded = viewModel.state.message as TasksMessage.DraftDiscarded
+        viewModel.undo(discarded)
+        advanceUntilIdle()
+        assertEquals("Pack the bags", viewModel.state.editor?.newSubtask)
+
+        viewModel.saveEditor()
+        advanceUntilIdle()
+        assertNull(viewModel.state.editor)
+        assertEquals(listOf("Pack the bags" to "t1"), repository.currentTasks.drop(2).map { it.title to it.parentUuid })
+    }
+
+    @Test
+    fun closingASubtasksSheet_goesBackToItsTasks_withWhatWasTypedInBoth() = runTest(dispatcher) {
+        val viewModel = subscribedViewModel(tripRepository())
+        viewModel.openTask(planning)
+        advanceUntilIdle()
+        viewModel.type { copy(title = "Plan the summer trip") }
+
+        viewModel.openSubtask(hotel)
+        advanceUntilIdle()
+        assertEquals(TaskDraft.of(hotel), viewModel.state.editor)
+        viewModel.type { copy(title = "Book the hostel") }
+        viewModel.closeEditor()
+        advanceUntilIdle()
+
+        assertEquals(TaskDraft.of(planning).copy(title = "Plan the summer trip"), viewModel.state.editor)
+        viewModel.openSubtask(hotel)
+        advanceUntilIdle()
+        assertEquals("Book the hostel", viewModel.state.editor?.title)
+
+        viewModel.closeEditor()
+        viewModel.closeEditor()
+        advanceUntilIdle()
+        assertNull("Its task's sheet closes for good", viewModel.state.editor)
+    }
+
+    @Test
+    fun savingDiscardingOrDeletingASubtask_goesBackToItsTasksSheet_andUndoBringsItBack() = runTest(dispatcher) {
+        val repository = tripRepository()
+        val viewModel = subscribedViewModel(repository)
+        suspend fun open() {
+            viewModel.openTask(planning)
+            viewModel.openSubtask(repository.getTask(2)!!)
+            advanceUntilIdle()
+        }
+
+        open()
+        viewModel.type { copy(title = "Book the hostel") }
+        viewModel.saveEditor()
+        advanceUntilIdle()
+        assertEquals(1L, viewModel.state.editor?.taskId)
+        assertEquals("Book the hostel", repository.getTask(2)?.title)
+
+        open()
+        viewModel.type { copy(title = "Something else") }
+        viewModel.discardEditor()
+        advanceUntilIdle()
+        assertEquals(1L, viewModel.state.editor?.taskId)
+        viewModel.undo(viewModel.state.message!!)
+        advanceUntilIdle()
+        assertEquals(2L to "Something else", viewModel.state.editor!!.let { it.taskId to it.title })
+        viewModel.closeEditor()
+        advanceUntilIdle()
+        assertEquals("Its sheet knows where it came from", 1L, viewModel.state.editor?.taskId)
+
+        open()
+        viewModel.moveToTrash()
+        advanceUntilIdle()
+        assertEquals(1L, viewModel.state.editor?.taskId)
+        assertEquals(emptyList<Task>(), viewModel.state.family.subtasksOf("t1"))
+        viewModel.undo(viewModel.state.message!!)
+        advanceUntilIdle()
+        assertEquals(listOf(2L), viewModel.state.family.subtasksOf("t1").map { it.id })
+    }
+
+    @Test
+    fun aSubtaskThatCannotBeSaved_opensAgainWithWhatWasTyped_overItsTask() = runTest(dispatcher) {
+        val repository = tripRepository()
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openTask(planning)
+        viewModel.openSubtask(hotel)
+        advanceUntilIdle()
+        viewModel.type { copy(title = "Book the hostel") }
+        repository.failWrites = true
+
+        viewModel.saveEditor()
+        advanceUntilIdle()
+
+        assertEquals(2L to "Book the hostel", viewModel.state.editor!!.let { it.taskId to it.title })
+        assertEquals(TasksMessage.Error("Couldn't save the task"), viewModel.state.message)
+        viewModel.closeEditor()
+        advanceUntilIdle()
+        assertEquals(1L, viewModel.state.editor?.taskId)
+    }
+
+    @Test
+    fun aSubtaskOpenedFromAList_leadsToItsTask_andClosesToTheList() = runTest(dispatcher) {
+        val viewModel = subscribedViewModel(tripRepository())
+        viewModel.openTask(hotel)
+        viewModel.closeEditor()
+        advanceUntilIdle()
+        assertNull(viewModel.state.editor)
+
+        viewModel.openTask(hotel)
+        advanceUntilIdle()
+        viewModel.openParent()
+        advanceUntilIdle()
+        assertEquals(1L, viewModel.state.editor?.taskId)
+        viewModel.closeEditor()
+        advanceUntilIdle()
+        assertNull(viewModel.state.editor)
+    }
+
+    @Test
+    fun checkingOffASubtaskInTheSheet_andOpeningItAgain_needNoUndo() = runTest(dispatcher) {
+        val repository = tripRepository()
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openTask(planning)
+
+        viewModel.toggleSubtask(hotel)
+        advanceUntilIdle()
+        assertEquals(SubtaskProgress(1, 1), viewModel.state.family.progressOf(planning))
+        assertNull(viewModel.state.message)
+        assertEquals("Its task isn't done with it", TaskStatus.TODO, repository.getTask(1)?.status)
+
+        viewModel.toggleSubtask(repository.getTask(2)!!)
+        advanceUntilIdle()
+        assertEquals(SubtaskProgress(0, 1), viewModel.state.family.progressOf(planning))
+    }
+
+    @Test
+    fun theAssignee_isSavedWithTheTask_andNobodyIsLeftWhenItMoves() = runTest(dispatcher) {
+        val repository = tripRepository()
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openTask(planning)
+        advanceUntilIdle()
+        assertEquals("Ana", viewModel.state.family.assigneeOf(planning))
+
+        viewModel.type { copy(assigneeId = "m2") }
+        viewModel.saveEditor()
+        advanceUntilIdle()
+        assertEquals("m2", repository.getTask(1)?.assigneeId)
+
+        val draft = TaskDraft.of(planning)
+        assertEquals("m1", draft.inProject("summer", emptyList()).assigneeId)
+        assertNull(draft.inProject(null, emptyList()).assigneeId)
+        assertNull(draft.inProject("home", emptyList()).assigneeId)
     }
 }

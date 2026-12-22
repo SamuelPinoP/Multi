@@ -6,6 +6,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.ui.voice.Dictation
@@ -14,7 +15,9 @@ import kotlinx.coroutines.launch
 /**
  * The task sheet, over whatever screen is in front: the + opens New task on
  * every tab (#758), and the task list opens the task tapped. Also shows in
- * [snackbarHostState] what was done to a task, with Undo.
+ * [snackbarHostState] what was done to a task, with Undo: over the sheet while
+ * one is open, such as a task's after one of its subtasks was deleted, and
+ * where the screen shows it otherwise.
  *
  * @param dictation the sheet's microphone, on phones that can turn speech into text.
  */
@@ -48,18 +51,25 @@ fun TaskSheetHost(
     }
 
     state.editor?.let { draft ->
-        TaskEditorSheet(
-            draft = draft,
-            today = state.today,
-            labels = state.labels,
-            projects = state.projects,
-            organizer = viewModel,
-            onChange = viewModel::updateDraft,
-            onSave = viewModel::saveEditor,
-            onDiscard = viewModel::discardEditor,
-            onClose = viewModel::closeEditor,
-            onMoveToTrash = viewModel::moveToTrash,
-            dictation = dictation,
-        )
+        // A subtask's sheet is another one, which comes up once its task's has slid away.
+        key(draft.taskId) {
+            TaskEditorSheet(
+                draft = draft,
+                today = state.today,
+                labels = state.labels,
+                projects = state.projects,
+                organizer = viewModel,
+                onChange = viewModel::updateDraft,
+                onSave = viewModel::saveEditor,
+                onDiscard = viewModel::discardEditor,
+                onClose = viewModel::closeEditor,
+                onMoveToTrash = viewModel::moveToTrash,
+                dictation = dictation,
+                saved = state.editedTask,
+                family = state.family,
+                subtaskActions = viewModel,
+                snackbars = snackbarHostState,
+            )
+        }
     }
 }

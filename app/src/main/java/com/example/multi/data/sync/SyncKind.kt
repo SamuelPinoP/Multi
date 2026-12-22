@@ -35,7 +35,7 @@ internal enum class SyncKind(val key: String, val hasTrash: Boolean, val groups:
         "task", hasTrash = true,
         listOf(
             listOf(TITLE), listOf(DESCRIPTION), listOf(STATUS, COMPLETED_AT), listOf(PRIORITY), listOf(DUE_DATE),
-            listOf(PROJECT_ID), listOf(LABEL_IDS),
+            listOf(PROJECT_ID), listOf(LABEL_IDS), listOf(PARENT_ID), listOf(ASSIGNEE_ID),
         ),
     ),
     NOTE("note", hasTrash = true, listOf(listOf(TITLE), listOf(CONTENT))),
@@ -82,6 +82,12 @@ internal const val COMPLETED_AT = "completedAt"
 internal const val DUE_DATE = "dueDate"
 internal const val PROJECT_ID = "projectId"
 internal const val LABEL_IDS = "labelIds"
+
+/** The task that a subtask is part of (#855). */
+internal const val PARENT_ID = "parentId"
+
+/** The one of its project's [MEMBERS] that a task is assigned to (#855). */
+internal const val ASSIGNEE_ID = "assigneeId"
 internal const val LOCATION = "location"
 internal const val DATE = "date"
 
@@ -92,6 +98,22 @@ internal const val DATE = "date"
 internal const val START_TIME = "startTime"
 internal const val END_DATE = "endDate"
 internal const val REPEATS = "repeats"
+
+/** The people in a project. The phone only reads them, so they aren't among its [Fields]: see [ServerItem.members]. */
+internal const val MEMBERS = "members"
+
+/*
+ * What the first version of sync didn't have, by the names the API gives it.
+ * The phone says that it knows both, and leaves out whatever AI Multi doesn't
+ * say it knows too: an AI Multi from before would take a subtask for a task of
+ * its own.
+ */
+
+/** Subtasks sync, as tasks with a [PARENT_ID] (#855). */
+internal const val SUBTASKS = "subtasks"
+
+/** Projects have [MEMBERS], and tasks an [ASSIGNEE_ID] (#855). */
+internal const val ASSIGNEES = "assignees"
 
 /** An item as one side had it once, which `sync_items` keeps as JSON. */
 internal data class ItemCopy(val fields: Fields, val deleted: Boolean) {

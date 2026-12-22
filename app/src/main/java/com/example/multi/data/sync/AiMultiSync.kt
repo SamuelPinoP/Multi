@@ -324,14 +324,36 @@ internal class RoomAiMultiSync(
             val answeredAt = now()
             // The phone's clock may be wrong, and the later of two changes has to be found.
             val clockBehind = answer.time?.let { it - (askedAt + answeredAt) / 2 } ?: 0L
+            val learns = learnsFrom(answer, state)
             save(answer, outgoing, clockBehind)
             push.value = answer.push
+            if (learns && state != null && !startedOver) {
+                startedOver = true
+                learn(answer)
+                more = true
+                continue
+            }
             more = answer.more
             // What changed while AI Multi was answering may not be in the answer.
             if (!more) upToDateAt = answer.time?.let { it - (answeredAt - askedAt).coerceAtLeast(0) } ?: 0L
             if (more && answer.cursor == state?.cursor) throw SyncException(SyncProblem.Failed, "The cursor doesn't move")
         }
         dao.finish(now())
+    }
+
+    /**
+     * Whether AI Multi knows something now that it didn't know when the phone
+     * read up to its cursor, such as subtasks (#855): the ones that haven't
+     * changed since aren't in this [answer], nor in any later one.
+     */
+    private fun learnsFrom(answer: SyncAnswer, state: SyncStateEntity?): Boolean =
+        state?.cursor != null && (answer.knows - state.known).isNotEmpty()
+
+    /** Reads everything again, now with all that AI Multi knows. */
+    private suspend fun learn(answer: SyncAnswer) = database.withTransaction {
+        val state = checkNotNull(dao.getState())
+        dao.saveState(state.copy(cursor = null, full = true, knows = answer.knows.joinToString(" ")))
+        dao.forgetWhatWasSeen()
     }
 
     /**
@@ -375,7 +397,9 @@ internal class RoomAiMultiSync(
      * was changed and changed back.
      */
     private suspend fun findChanges(timesSent: Map<String, Int>): List<Outgoing> = database.withTransaction {
-        val items = PhoneItems(database)
+        val knows = dao.getState()?.known.orEmpty()
+        val items = PhoneItems(database, knows)
+        if (SUBTASKS in knows) dao.stopWaitingForParentsInUse()
         dao.stopWaitingForLabelsInUse()
         dao.stopWaitingForProjectsInUse()
         val found = mutableListOf<Outgoing>()
@@ -391,7 +415,7 @@ internal class RoomAiMultiSync(
                     remove(items, kind, uuid)
                     continue
                 }
-                val fields = unanswered?.fields ?: kind.changes(copy, item.fields)
+                var fields = unanswered?.fields ?: kind.changes(copy, item.fields)
                 val deleted = unanswered?.deleted ?: item.deleted
                 if (unanswered == null) {
                     val isInFirstUpload = known?.waiting == GOING_UP
@@ -405,6 +429,13 @@ internal class RoomAiMultiSync(
                         // It goes once it can, like anything that is made now.
                         if (isInFirstUpload) dao.saveItem(known.copy(waiting = 0))
                         continue
+                    }
+                    val parent = fields.textOrNull(PARENT_ID)
+                    if (parent != null && !isOnAiMulti(parent) && found.none { it.change.kind == kind && it.change.uuid == parent }) {
+                        // It goes with its parent or after it. Without one that will ever be there, it goes by itself.
+                        if (copy == null && items.get(kind, parent)?.deleted == false) continue
+                        fields = fields - PARENT_ID
+                        if (copy == null) fields = fields + (PROJECT_ID to dao.getTask(uuid)?.projectUuid)
                     }
                     if (copy != null && fields.isEmpty() && item.deleted == copy.deleted) {
                         dao.saveItem(known.copy(rowUpdatedAt = item.updatedAt, problem = null))
@@ -428,8 +459,11 @@ internal class RoomAiMultiSync(
         found
     }
 
+    /** Whether AI Multi has the task [uuid], in use or in its trash. */
+    private suspend fun isOnAiMulti(uuid: String): Boolean = dao.getItem(SyncKind.TASK.key, uuid)?.version != null
+
     private suspend fun save(answer: SyncAnswer, outgoing: List<Outgoing>, clockBehind: Long) {
-        val items = PhoneItems(database)
+        val items = PhoneItems(database, answer.knows)
         database.withTransaction {
             val state = dao.getState()
             if (state == null) dao.makeEverythingWait()
@@ -440,7 +474,17 @@ internal class RoomAiMultiSync(
             for (item in answer.items) take(items, item, clockBehind)
             val full = state?.full == true
             if (full && !answer.more) dao.getUnseen().forEach { gone(items, checkNotNull(SyncKind.of(it.kind)), it.uuid, deletedAt = null) }
-            dao.saveState(SyncStateEntity(account = answer.account, cursor = answer.cursor, syncedAt = state?.syncedAt, full = full && answer.more))
+            // What AI Multi knows since the phone last read everything counts once the phone has read it all again.
+            val knows = if (state?.cursor == null) answer.knows else answer.knows intersect state.known
+            dao.saveState(
+                SyncStateEntity(
+                    account = answer.account,
+                    cursor = answer.cursor,
+                    syncedAt = state?.syncedAt,
+                    full = full && answer.more,
+                    knows = knows.joinToString(" "),
+                )
+            )
         }
         items.changedEvents.forEach { (old, new) -> moveReminder(old, new) }
     }
@@ -459,8 +503,11 @@ internal class RoomAiMultiSync(
                 if (change.deletedAt != null && phone?.purged != false) {
                     remove(items, kind, change.uuid)
                 } else {
-                    val saved = ItemCopy(copy?.fields.orEmpty() + change.fields + result.fields, deleted = change.deletedAt != null)
+                    val fields = copy?.fields.orEmpty() + items.taken(change.fields) + result.fields
+                    val saved = ItemCopy(fields, deleted = change.deletedAt != null)
                     dao.saveItem(answered.copy(version = result.version, copy = saved.toJson()))
+                    // The ones that went by themselves while AI Multi didn't have it are its subtasks there too now.
+                    if (kind == SyncKind.TASK && copy == null) dao.lookAgainAtSubtasks(change.uuid)
                 }
             }
             Outcome.Conflict -> result.item?.let { item ->
@@ -500,7 +547,10 @@ internal class RoomAiMultiSync(
             if (known != null) dao.saveItem(known.copy(seen = true, problem = TOO_LONG))
             return
         }
-        val copy = ItemCopy(fields, deleted = item.deletedAt != null)
+        item.members?.let { items.saveMembers(item.uuid, it) }
+        val before = known?.copy?.let(ItemCopy::of)
+        // A field that AI Multi doesn't know any more stays as it last had it.
+        val copy = ItemCopy(before?.fields.orEmpty() + fields, deleted = item.deletedAt != null)
         if (kind == SyncKind.LABEL && !copy.deleted) replaceLabelsNamedLike(items, item.uuid, fields)
         val entity = SyncItemEntity(kind.key, item.uuid, version = item.version, copy = copy.toJson(), seen = true)
         val phone = items.get(kind, item.uuid)
@@ -512,7 +562,7 @@ internal class RoomAiMultiSync(
         }
 
         val merged = kind.merge(
-            copy = known?.copy?.let(ItemCopy::of),
+            copy = before,
             sent = known?.sent?.let(ItemCopy::of),
             phone = Side(phone.fields, phone.deleted, changedAt = phone.updatedAt + clockBehind),
             server = Side(fields, copy.deleted, changedAt = item.updatedAt),
@@ -523,7 +573,10 @@ internal class RoomAiMultiSync(
         val updatedAt = if (merged.unsent || !changed) phone.updatedAt else item.updatedAt
         if (changed) {
             val deletedAt = if (merged.deleted) phone.deletedAt ?: item.deletedAt else null
-            items.save(kind, item.uuid, merged.fields, deletedAt, updatedAt)
+            // Its project on AI Multi is that of the task it's a subtask of there, which may not be the one here.
+            val parent = if (PARENT_ID in merged.fields) merged.fields.textOrNull(PARENT_ID) else phone.parentUuid
+            val isElsewhere = parent != null && parent != fields.textOrNull(PARENT_ID)
+            items.save(kind, item.uuid, if (isElsewhere) merged.fields - PROJECT_ID else merged.fields, deletedAt, updatedAt)
         }
         dao.saveItem(entity.copy(rowUpdatedAt = updatedAt.takeUnless { merged.unsent }))
         merged.lostText?.let { items.keepLostText(item.uuid, it, now()) }
@@ -537,15 +590,19 @@ internal class RoomAiMultiSync(
      */
     private suspend fun gone(items: PhoneItems, kind: SyncKind, uuid: String, deletedAt: Long?) {
         val phone = items.get(kind, uuid)
+        // A subtask made here meanwhile can't go to AI Multi with this parent, so it goes by itself.
+        if (kind == SyncKind.TASK) dao.lookAgainAtSubtasks(uuid)
         if (phone == null || phone.purged || !kind.hasTrash) return remove(items, kind, uuid)
         val known = dao.getItem(kind.key, uuid)
         val copy = known?.copy?.let(ItemCopy::of)
         val unchanged = copy != null && !copy.deleted && kind.changes(copy, phone.fields).isEmpty()
         if (!phone.deleted && !unchanged) {
-            return dao.saveItem(SyncItemEntity(kind.key, uuid, waiting = known?.waiting ?: 0, seen = true))
+            dao.saveItem(SyncItemEntity(kind.key, uuid, waiting = known?.waiting ?: 0, seen = true))
+        } else {
+            if (!phone.deleted) items.save(kind, uuid, phone.fields, deletedAt ?: now(), phone.updatedAt)
+            dao.forgetItem(kind.key, uuid)
         }
-        if (!phone.deleted) items.save(kind, uuid, checkNotNull(copy).fields + phone.fields, deletedAt ?: now(), phone.updatedAt)
-        dao.forgetItem(kind.key, uuid)
+        if (kind == SyncKind.TASK) database.taskDao().freeSubtasksOfDeletedTasks()
     }
 
     /** Removes an item that neither side has any more, and a project's labels with it, as AI Multi does. */
@@ -553,7 +610,7 @@ internal class RoomAiMultiSync(
         when (kind) {
             SyncKind.PROJECT -> {
                 database.labelDao().getLabelsInScope(uuid).forEach { remove(items, SyncKind.LABEL, it.uuid) }
-                dao.getTasksInProject(uuid).forEach { editCopy(it) { fields -> fields + (PROJECT_ID to null) } }
+                dao.getTasksInProject(uuid).forEach { editCopy(it) { fields -> fields + (PROJECT_ID to null) + (ASSIGNEE_ID to null) } }
             }
             SyncKind.LABEL ->
                 dao.getTasksWithLabel(uuid).forEach { editCopy(it) { fields -> fields + (LABEL_IDS to fields.ids(LABEL_IDS) - uuid) } }
@@ -563,7 +620,7 @@ internal class RoomAiMultiSync(
         dao.forgetItem(kind.key, uuid)
     }
 
-    /** A task that loses its project or a label on both sides didn't change. */
+    /** A task that loses its project, with its assignee, or a label on both sides didn't change. */
     private suspend fun editCopy(taskUuid: String, edit: (Fields) -> Fields) {
         val known = dao.getItem(SyncKind.TASK.key, taskUuid) ?: return
         val copy = known.copy?.let(ItemCopy::of) ?: return

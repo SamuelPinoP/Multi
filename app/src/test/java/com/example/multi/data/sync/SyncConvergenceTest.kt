@@ -42,7 +42,7 @@ class SyncConvergenceTest {
                 val onAiMulti = story.aiMulti()
                 story.phones.forEachIndexed { i, phone ->
                     assertNull("Seed $seed, phone $i", phone.problem())
-                    val onPhone = phone.everything()
+                    val onPhone = phone.everything(story.server)
                     val different = (onAiMulti.keys + onPhone.keys).filter { onAiMulti[it] != onPhone[it] }
                     assertEquals("Seed $seed, phone $i", different.associateWith { onAiMulti[it] }, different.associateWith { onPhone[it] })
                 }
@@ -159,7 +159,10 @@ class SyncConvergenceTest {
                     val projectId = server.inUse("project").any()?.id
                     val labels = server.inUse("label").filter { it["projectId"] == projectId }.map { it.id }
                     when (kind) {
-                        "project" -> server.put(kind, id, "name" to name(), "color" to LabelColor.entries.random(random).value)
+                        "project" -> {
+                            server.put(kind, id, "name" to name(), "color" to LabelColor.entries.random(random).value)
+                            if (random.nextBoolean()) server.setMembers(id, *people(id))
+                        }
                         "label" -> {
                             // Names are unique in a scope on AI Multi, as on the phone.
                             val scope = if (id == item?.id) item["projectId"] else projectId
@@ -168,10 +171,17 @@ class SyncConvergenceTest {
                                 server.put(kind, id, "name" to name, "projectId" to scope)
                             }
                         }
-                        "task" -> when (random.nextInt(3)) {
+                        "task" -> when (random.nextInt(5)) {
                             0 -> server.put(kind, id, "title" to word(), "status" to "DONE", "completedAt" to "2026-12-05T10:00:00.000Z")
                             1 -> server.put(kind, id, "title" to word(), "dueDate" to day().toString(), "status" to "TODO", "completedAt" to null)
-                            else -> server.put(kind, id, "title" to word(), "projectId" to projectId, "labelIds" to labels.filter { random.nextBoolean() }.toSet())
+                            2 -> server.inUse("task").filter { it["parentId"] == null }.any()?.let { parent ->
+                                server.put(kind, "$kind${++made}", "title" to word(), "parentId" to parent.id, "projectId" to parent["projectId"])
+                            }
+                            3 -> server.inUse("task").any()?.let { task ->
+                                val people = server.members(task["projectId"] as String?).map { it.first } + null
+                                server.put(kind, task.id, "assigneeId" to people.random(random))
+                            }
+                            else -> server.moveTask(id, projectId, labels.filter { random.nextBoolean() }.toSet(), "title" to word())
                         }
                         "note" -> server.put(kind, id, "title" to name(), "content" to word())
                         else -> server.put(kind, id, "title" to word(), "date" to day().toString())
@@ -180,8 +190,11 @@ class SyncConvergenceTest {
             }
         }
 
+        /** Some of the people that the project [id] can have. */
+        private fun people(id: String) = (1..3).filter { random.nextBoolean() }.map { "$id-m$it" to "Person $it" }.toTypedArray()
+
         suspend fun onPhone(phone: SyncedPhone) {
-            when (random.nextInt(13)) {
+            when (random.nextInt(15)) {
                 0 -> phone.notes.insert(Note(header = name(), content = word()))
                 1 -> phone.notes.getNotes().any()?.let { phone.edit(it) { copy(content = word()) } }
                 2 -> phone.notes.getNotes().any()?.let { if (random.nextBoolean()) phone.notes.moveToTrash(listOf(it)) else phone.notes.delete(it) }
@@ -201,6 +214,13 @@ class SyncConvergenceTest {
                         1 -> phone.tasks.deleteForever(task.id)
                         else -> phone.tasks.restore(task.id)
                     }
+                }
+                12 -> phone.tasks.observeTasks().first().filter { it.parentUuid == null }.any()?.let { parent ->
+                    phone.tasks.insert(anyTask(phone, Task(title = word(), parentUuid = parent.uuid)))
+                }
+                13 -> phone.tasks.observeTasks().first().any()?.let { task ->
+                    val members = phone.tasks.observeProjects().first().find { it.uuid == task.projectUuid }?.members.orEmpty()
+                    phone.edit(task) { copy(assigneeId = (members.map { it.id } + null).random(random)) }
                 }
                 else -> {
                     val event = phone.events.getEvents().any()
@@ -233,8 +253,9 @@ class SyncConvergenceTest {
         }.toMap().toSortedMap()
     }
 
-    private suspend fun SyncedPhone.everything(): Map<String, Map<String, Any?>> {
-        val items = PhoneItems(db)
+    private suspend fun SyncedPhone.everything(server: FakeSyncServer): Map<String, Map<String, Any?>> {
+        val items = PhoneItems(db, SyncServer.KNOWS.toSet())
+        val tasksById = tasks.observeTasks().first().associateBy { it.uuid }
         val uuids = mapOf(
             SyncKind.PROJECT to tasks.observeProjects().first().map { it.uuid },
             SyncKind.LABEL to tasks.observeLabels().first().map { it.uuid },
@@ -244,7 +265,12 @@ class SyncConvergenceTest {
         )
         return uuids.flatMap { (kind, ids) ->
             ids.map { id ->
-                val fields = checkNotNull(items.get(kind, id)).fields
+                var fields = checkNotNull(items.get(kind, id)).fields
+                tasksById[id]?.let { task ->
+                    // A subtask's project isn't among what syncs, and a parent that AI Multi never had is only known here.
+                    fields = fields + (PROJECT_ID to task.projectUuid) +
+                        (PARENT_ID to task.parentUuid?.takeIf { server.item("task", it) != null })
+                }
                 "${kind.key} $id" to SHOWN.getValue(kind).associateWith { fields[it].orNothing() }
             }
         }.toMap().toSortedMap()

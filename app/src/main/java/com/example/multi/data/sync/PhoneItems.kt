@@ -1,6 +1,7 @@
 package com.example.multi.data.sync
 
 import com.example.multi.Event
+import com.example.multi.ProjectMember
 import com.example.multi.ProjectStatus
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
@@ -9,6 +10,7 @@ import com.example.multi.data.EventEntity
 import com.example.multi.data.LabelEntity
 import com.example.multi.data.NoteEntity
 import com.example.multi.data.ProjectEntity
+import com.example.multi.data.ProjectMemberEntity
 import com.example.multi.data.TaskEntity
 import com.example.multi.data.TaskLabelEntity
 import com.example.multi.data.conflictCopy
@@ -26,6 +28,8 @@ import java.time.LocalDate
  * @property fields none for a tombstone: its text is gone, which isn't a change to it.
  * @property deletedAt when it went to the trash, or null while it is in use.
  * @property purged whether it is a tombstone, deleted for good.
+ * @property parentUuid the task that it's a subtask of, also when AI Multi doesn't know subtasks.
+ * @property known whether AI Multi knows this sort of item. One from before subtasks (#855) doesn't know those.
  */
 internal class PhoneItem(
     val kind: SyncKind,
@@ -34,6 +38,8 @@ internal class PhoneItem(
     val deletedAt: Long?,
     val purged: Boolean,
     val updatedAt: Long,
+    val parentUuid: String? = null,
+    private val known: Boolean = true,
 ) {
     val deleted: Boolean get() = deletedAt != null
 
@@ -43,7 +49,7 @@ internal class PhoneItem(
      * so the phone's events without one stay on the phone, as the ones that
      * repeat do: the phone repeats them in its own way.
      */
-    fun canBeSent(isNew: Boolean): Boolean =
+    fun canBeSent(isNew: Boolean): Boolean = known &&
         listOf(NAME, TITLE, CONTENT).any { fields.text(it).isNotBlank() } && (!isNew || kind != SyncKind.EVENT || DATE in fields)
 }
 
@@ -52,8 +58,11 @@ internal class PhoneItem(
  * them: by kind and uuid, with AI Multi's names for their fields. This is the
  * mapping between the two (see ARCHITECTURE.md). Every function runs inside a
  * transaction of the caller's.
+ *
+ * @param knows which of [SUBTASKS] and [ASSIGNEES] AI Multi knows. The fields
+ *   of what it doesn't are missing here, so they stay on the phone.
  */
-internal class PhoneItems(private val database: EventDatabase) {
+internal class PhoneItems(private val database: EventDatabase, private val knows: Set<String>) {
 
     private val dao = database.syncDao()
 
@@ -93,14 +102,31 @@ internal class PhoneItems(private val database: EventDatabase) {
         mapOf(NAME to name, COLOR to color, PROJECT_ID to projectUuid, CREATED_AT to createdAt.toIso()),
     )
 
-    private suspend fun TaskEntity.toItem() = item(
-        SyncKind.TASK, uuid, deletedAt, purged, updatedAt,
-        mapOf(
-            TITLE to title, DESCRIPTION to description, STATUS to status.name, COMPLETED_AT to completedAt?.toIso(),
-            PRIORITY to priority.name, DUE_DATE to dueDate, PROJECT_ID to projectUuid,
-            LABEL_IDS to database.taskDao().getLabelUuids(uuid).toSet(), CREATED_AT to createdAt.toIso(),
-        ),
-    )
+    private suspend fun TaskEntity.toItem(): PhoneItem {
+        val fields = buildMap {
+            put(TITLE, title)
+            put(DESCRIPTION, description)
+            put(STATUS, status.name)
+            put(COMPLETED_AT, completedAt?.toIso())
+            put(PRIORITY, priority.name)
+            put(DUE_DATE, dueDate)
+            // A subtask goes where its parent goes, on both sides, so its project is nothing to send or to merge.
+            if (parentUuid == null) put(PROJECT_ID, projectUuid)
+            put(LABEL_IDS, database.taskDao().getLabelUuids(uuid).toSet())
+            if (SUBTASKS in knows) put(PARENT_ID, parentUuid)
+            if (ASSIGNEES in knows) put(ASSIGNEE_ID, assigneeId)
+            put(CREATED_AT, createdAt.toIso())
+        }
+        return PhoneItem(
+            SyncKind.TASK, uuid, if (purged) emptyMap() else fields, deletedAt, purged, updatedAt,
+            parentUuid = parentUuid,
+            known = parentUuid == null || SUBTASKS in knows,
+        )
+    }
+
+    /** What AI Multi took of the [fields] it was sent: it passes over what it doesn't know. */
+    fun taken(fields: Fields): Fields =
+        fields.filterKeys { (it != PARENT_ID || SUBTASKS in knows) && (it != ASSIGNEE_ID || ASSIGNEES in knows) }
 
     private fun NoteEntity.toItem() = item(
         SyncKind.NOTE, uuid, deletedAt, purged, updatedAt,
@@ -188,14 +214,46 @@ internal class PhoneItems(private val database: EventDatabase) {
             updatedAt = updatedAt,
             deletedAt = deletedAt,
             purged = false,
-            projectUuid = fields.textOrNull(PROJECT_ID),
-        )
+            projectUuid = if (PROJECT_ID in fields) fields.textOrNull(PROJECT_ID) else row.projectUuid,
+            parentUuid = if (PARENT_ID in fields) fields.textOrNull(PARENT_ID) else row.parentUuid,
+            assigneeId = if (ASSIGNEE_ID in fields) fields.textOrNull(ASSIGNEE_ID) else row.assigneeId,
+        ).let { if (isElsewhere(it)) it.copy(assigneeId = null) else it }
         val taskDao = database.taskDao()
         if (old == null) taskDao.insert(task) else taskDao.update(task)
         // Labels from both sides can be from two projects, and a task only has the ones of its own.
         val labels = fields.ids(LABEL_IDS).filter { label -> dao.getLabel(label).let { it == null || it.projectUuid == task.projectUuid } }
         taskDao.clearLabels(uuid)
         taskDao.insertLabels(labels.map { TaskLabelEntity(uuid, it) })
+        if (old != null && old.projectUuid != task.projectUuid) {
+            // AI Multi moved its subtasks too, but one that was just made here isn't there yet.
+            taskDao.clearLabelsOfSubtasks(uuid, task.projectUuid)
+            taskDao.moveSubtasks(uuid, task.projectUuid, time = null)
+            dao.lookAgainAtSubtasks(uuid)
+        }
+    }
+
+    /**
+     * Whether [task] is assigned to someone in another project, as when it
+     * moved on one side and was assigned on the other. Someone the phone
+     * hasn't heard of yet can be in its project.
+     */
+    private suspend fun isElsewhere(task: TaskEntity): Boolean {
+        val projects = dao.getProjectsOfMember(task.assigneeId ?: return false)
+        return task.projectUuid == null || (projects.isNotEmpty() && task.projectUuid !in projects)
+    }
+
+    /**
+     * Saves who is in the project [uuid]. A task that was assigned here to
+     * someone who has left meanwhile is assigned to nobody, as AI Multi can't
+     * have it like that.
+     */
+    suspend fun saveMembers(uuid: String, members: List<ProjectMember>) {
+        dao.clearMembers(uuid)
+        dao.saveMembers(members.map { ProjectMemberEntity(uuid, it.id, it.name) })
+        for (task in dao.getTasksOfWhoLeft(uuid)) {
+            dao.clearAssignee(task)
+            dao.lookAgainAtTask(task)
+        }
     }
 
     private suspend fun saveNote(uuid: String, fields: Fields, deletedAt: Long?, updatedAt: Long) {
@@ -256,6 +314,7 @@ internal class PhoneItems(private val database: EventDatabase) {
     suspend fun remove(kind: SyncKind, uuid: String) = when (kind) {
         SyncKind.PROJECT -> {
             dao.emptyProject(uuid)
+            dao.clearMembers(uuid)
             dao.removeProject(uuid)
         }
         SyncKind.LABEL -> {

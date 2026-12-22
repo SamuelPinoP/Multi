@@ -57,6 +57,8 @@ class RoomTasksRepositoryTest {
         "uuid", "updatedAt", "deletedAt", "purged",
     )
 
+    private fun uuidOf(id: Long) = saved(id)["uuid"] as String
+
     private suspend fun tasks() = repository.observeTasks().first()
 
     private suspend fun trash() = repository.observeTrash().first()
@@ -65,8 +67,8 @@ class RoomTasksRepositoryTest {
     fun insert_savesEveryField_withAiMultisNamesForStatusAndPriority() = runBlocking {
         val id = repository.insert(bills)
 
-        assertEquals(bills.copy(id = id, createdAt = 1_000_000L), repository.getTask(id))
-        assertEquals(listOf(bills.copy(id = id, createdAt = 1_000_000L)), tasks())
+        assertEquals(bills.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id)), repository.getTask(id))
+        assertEquals(listOf(bills.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id))), tasks())
         val row = saved(id)
         assertEquals(
             mapOf(
@@ -111,7 +113,7 @@ class RoomTasksRepositoryTest {
         )
 
         assertEquals(
-            Task(id = id, title = "Pay the gas bill", priority = TaskPriority.LOW, createdAt = 1_000_000L),
+            Task(id = id, title = "Pay the gas bill", priority = TaskPriority.LOW, createdAt = 1_000_000L, uuid = uuidOf(id)),
             repository.getTask(id),
         )
         assertEquals(uuid, saved(id)["uuid"])
@@ -222,7 +224,7 @@ class RoomTasksRepositoryTest {
 
         repository.restore(id)
 
-        assertEquals(bills.copy(id = id, createdAt = 1_000_000L), repository.getTask(id))
+        assertEquals(bills.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id)), repository.getTask(id))
         assertEquals(
             mapOf("uuid" to uuid, "updatedAt" to 2_000_000L, "deletedAt" to null, "purged" to 0L),
             saved(id).filterKeys { it in setOf("uuid", "updatedAt", "deletedAt", "purged") },
@@ -242,8 +244,8 @@ class RoomTasksRepositoryTest {
 
         assertEquals(
             listOf(
-                TrashedTask(Task(id = second, title = "Buy groceries", createdAt = 1_000_000L), deleted = 3_000_000L),
-                TrashedTask(bills.copy(id = first, createdAt = 1_000_000L), deleted = 2_000_000L),
+                TrashedTask(Task(id = second, title = "Buy groceries", createdAt = 1_000_000L, uuid = uuidOf(second)), deleted = 3_000_000L),
+                TrashedTask(bills.copy(id = first, createdAt = 1_000_000L, uuid = uuidOf(first)), deleted = 2_000_000L),
             ),
             trash(),
         )
