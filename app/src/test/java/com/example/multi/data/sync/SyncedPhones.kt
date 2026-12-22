@@ -20,8 +20,14 @@ import com.example.multi.testutil.FakePushMessages
 import com.example.multi.testutil.FakeSyncServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import java.util.concurrent.Executors
 
 /**
  * Phones with Multi that are connected to the AI Multi at [server], each with
@@ -48,15 +54,20 @@ internal class SyncedPhones(private val server: FakeSyncServer) : AutoCloseable 
     fun add(clockError: Long = 0L) = SyncedPhone(server.origin, now = { tick() + clockError }).also { all += it }
 
     override fun close() {
-        all.forEach { it.db.close() }
+        all.forEach { it.close() }
         server.close()
     }
 }
 
-internal class SyncedPhone(private val origin: String, val now: () -> Long) {
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class SyncedPhone(private val origin: String, val now: () -> Long) : AutoCloseable {
 
+    /** Where the database runs its queries, and tells who observes it what changed, one after the other. */
+    private val queries = Executors.newSingleThreadExecutor()
     val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), EventDatabase::class.java)
         .allowMainThreadQueries()
+        .setQueryExecutor(queries)
+        .setTransactionExecutor(Dispatchers.IO.asExecutor())
         .build()
     val notes = RoomNotesRepository(db, FakeAudioFiles(), Dispatchers.Unconfined, now)
     val tasks = RoomTasksRepository(db, Dispatchers.Unconfined, now)
@@ -65,6 +76,10 @@ internal class SyncedPhone(private val origin: String, val now: () -> Long) {
     val reminders = FakeEventReminders()
     val firebase = FakePushMessages()
     private val background = Job()
+
+    /** The clock by which changes wait to go out while the app is open. Only [wait] moves it on. */
+    private val clock = TestCoroutineScheduler()
+    private val waiting = Job()
     val sync = newSync()
 
     /** Sync as a new run of the app has it: with only what the database kept. */
@@ -74,6 +89,7 @@ internal class SyncedPhone(private val origin: String, val now: () -> Long) {
         server = SyncServer(origin),
         messages = firebase,
         reminders = reminders,
+        bundles = ChangeBundles(CoroutineScope(StandardTestDispatcher(clock) + waiting)),
         scope = CoroutineScope(Dispatchers.Unconfined + background),
         now = now,
         messagePause = 100L,
@@ -82,10 +98,31 @@ internal class SyncedPhone(private val origin: String, val now: () -> Long) {
     /** Waits until what [AiMultiSync.onOpen], [AiMultiSync.onLeave] and the like started is over. */
     suspend fun settle() = background.children.forEach { it.join() }
 
+    /** Lets [millis] go by with the app open, and waits until what that started is over. */
+    suspend fun wait(millis: Long) {
+        // What was written just now counts from now: the database first finds out that something changed, then asks what.
+        repeat(2) {
+            queries.submit { }.get()
+            clock.runCurrent()
+        }
+        clock.advanceTimeBy(millis)
+        do {
+            clock.runCurrent()
+            val started = background.children.toList()
+            started.joinAll()
+        } while (started.isNotEmpty())
+    }
+
     /** The person lets what was on the phone before it was connected go up, or tries again. */
     suspend fun upload() {
         sync.onUpload()
         settle()
+    }
+
+    override fun close() {
+        waiting.cancel()
+        db.close()
+        queries.shutdown()
     }
 
     suspend fun status(): SyncStatus = sync.status.first()

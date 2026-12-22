@@ -135,10 +135,10 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
             sync.problem == SyncProblem.Unavailable -> Unit
             status.canWrite -> Hint(
                 if (sync.push) {
-                    "Notes, tasks, labels, projects and one-day events sync when you open the app, when you leave it after a change, " +
+                    "Notes, tasks, labels, projects and one-day events sync when you open the app, a few seconds after you change something, " +
                         "and when something changes on AI Multi."
                 } else {
-                    "Notes, tasks, labels, projects and one-day events sync when you open the app, and when you leave it after a change."
+                    "Notes, tasks, labels, projects and one-day events sync when you open the app, and a few seconds after you change something."
                 }
             )
             else -> Hint(
@@ -243,12 +243,13 @@ private fun syncedText(context: Context, time: Long): String {
 
 private fun SyncProblem.text() = when (this) {
     SyncProblem.Unavailable -> "This AI Multi doesn't sync with the app yet. Your work stays on this phone."
-    SyncProblem.Unreachable -> "Couldn't reach AI Multi. Your changes are safe here and sync when you open the app again."
-    SyncProblem.Busy -> "AI Multi is busy. Your changes are safe here and sync when you open the app again."
+    SyncProblem.Unreachable -> "Couldn't reach AI Multi. $TRIES_AGAIN"
+    SyncProblem.Busy -> "AI Multi is busy. $TRIES_AGAIN"
     SyncProblem.Unauthorized -> "AI Multi didn't accept this phone's connection. Sign out and connect again."
-    SyncProblem.OtherAccount, SyncProblem.Expired, SyncProblem.Failed ->
-        "Something went wrong while syncing. Your changes are safe here, and the app tries again when you open it."
+    SyncProblem.OtherAccount, SyncProblem.Expired, SyncProblem.Failed -> "Something went wrong while syncing. $TRIES_AGAIN"
 }
+
+private const val TRIES_AGAIN = "Your changes are safe here, and the app tries again when you change something or open it."
 
 @Preview(name = "Light", showBackground = true, backgroundColor = 0xFFF6F8F7)
 @Preview(name = "Dark", showBackground = true, backgroundColor = 0xFF0A0F0E, uiMode = Configuration.UI_MODE_NIGHT_YES)

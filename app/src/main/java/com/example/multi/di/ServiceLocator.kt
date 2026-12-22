@@ -39,6 +39,7 @@ import com.example.multi.data.assistant.AiMultiAssistant
 import com.example.multi.data.assistant.Assistant
 import com.example.multi.data.assistant.AssistantServer
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.ChangeBundles
 import com.example.multi.data.sync.FirebasePushMessages
 import com.example.multi.data.sync.RoomAiMultiSync
 import com.example.multi.data.sync.SyncServer
@@ -249,15 +250,21 @@ object ServiceLocator {
         aiMultiSyncOverride?.let { return it }
         val account = provideAiMultiAccount(context) ?: return null
         return aiMultiSyncInstance ?: synchronized(this) {
-            aiMultiSyncInstance ?: RoomAiMultiSync(
-                database = EventDatabase.getInstance(context.applicationContext),
-                account = account,
-                server = SyncServer(BuildConfig.AI_MULTI_URL),
-                messages = FirebasePushMessages(context.applicationContext),
-                reminders = provideEventReminders(context),
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-            ).also { aiMultiSyncInstance = it }
+            aiMultiSyncInstance ?: createAiMultiSync(context.applicationContext, account).also { aiMultiSyncInstance = it }
         }
+    }
+
+    private fun createAiMultiSync(context: Context, account: AiMultiAccount): AiMultiSync {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        return RoomAiMultiSync(
+            database = EventDatabase.getInstance(context),
+            account = account,
+            server = SyncServer(BuildConfig.AI_MULTI_URL),
+            messages = FirebasePushMessages(context),
+            reminders = provideEventReminders(context),
+            bundles = ChangeBundles(scope),
+            scope = scope,
+        )
     }
 
     /**

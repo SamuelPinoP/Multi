@@ -13,10 +13,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,15 +67,19 @@ sealed interface FirstUpload {
 /**
  * Keeps the phone's notes, tasks, labels, projects and one-day events the same
  * as AI Multi's (#741), while the phone is connected. It never runs on a timer:
- * it runs when the person opens the app, when they leave it with something to
- * send, right after they connect, when they let what was on the phone before
- * go up (#743), and when AI Multi says something changed there (#742).
+ * it runs when the person opens the app, a few seconds after they change
+ * something in it (#856), when they leave it with something to send, right
+ * after they connect, when they let what was on the phone before go up (#743),
+ * and when AI Multi says something changed there (#742).
  */
 interface AiMultiSync {
 
     val status: Flow<SyncStatus>
 
-    /** The app is on screen. Syncs once for each visit, however often the screen is made again. */
+    /**
+     * The app is on screen. Syncs once for each visit, however often the screen
+     * is made again, and sends what the person changes until [onLeave] (#856).
+     */
     fun onOpen()
 
     /** The app went off screen. Syncs if the phone has something that AI Multi doesn't. */
@@ -116,6 +125,7 @@ interface AiMultiSync {
  * it, so nothing is lost if the app ends at any moment: the next sync goes on
  * from there.
  *
+ * @param bundles when what the person changes while the app is open goes to AI Multi.
  * @param scope outlives the screens, so leaving the app doesn't stop a sync.
  * @param messagePause how long a message waits for the ones right behind it, so they all lead to one sync.
  */
@@ -125,6 +135,7 @@ internal class RoomAiMultiSync(
     private val server: SyncServer,
     private val messages: PushMessages,
     private val reminders: EventReminders,
+    private val bundles: ChangeBundles,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
@@ -146,6 +157,7 @@ internal class RoomAiMultiSync(
     private val progress = MutableStateFlow(Progress())
 
     /** Whether the app is on screen. */
+    @Volatile
     private var visiting = false
 
     /** Whether Firebase has answered, in this run of the app, that it brings messages to this phone. */
@@ -179,12 +191,14 @@ internal class RoomAiMultiSync(
     override fun onOpen() {
         if (visiting) return
         visiting = true
+        bundles.start(changesSince(now())) { scope.launch { sendChanges() } }
         scope.launch { lock.withLock { run(unless = { justSynced() && !hasSomethingToSend() }) } }
     }
 
     override fun onLeave() {
         visiting = false
-        scope.launch { lock.withLock { run(unless = { !hasSomethingToSend() }) } }
+        bundles.stop()
+        scope.launch { sendChanges() }
     }
 
     override fun onConnect() {
@@ -226,6 +240,23 @@ internal class RoomAiMultiSync(
 
     override suspend fun sendChanges(): SyncProblem? = lock.withLock { run(unless = { !hasSomethingToSend() }) }
 
+    /**
+     * Says so each time the person changes something from [time] on. It says
+     * nothing when an item only gets read, when it stays unsent, or about what
+     * a sync brings.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun changesSince(time: Long): Flow<Unit> {
+        val known = mutableMapOf<String, Long>()
+        return account.status
+            .flatMapLatest { if (canSend()) dao.observeChangesSince(time) else emptyFlow() }
+            .transform { changes ->
+                val news = changes.filter { known.put(it.uuid, it.updatedAt) != it.updatedAt }
+                if (news.isNotEmpty()) emit(Unit)
+            }
+            .catch { Log.e(TAG, "Can't tell what changes: ${it.javaClass.name}") }
+    }
+
     /** A message is about changes from before it was sent, so the phone may have synced them by now. */
     private fun isNews(sentAt: Long): Boolean = sentAt == 0L || sentAt > upToDateAt
 
@@ -238,7 +269,7 @@ internal class RoomAiMultiSync(
         return now() - syncedAt in 0 until A_MOMENT_MS
     }
 
-    private suspend fun hasSomethingToSend(): Boolean = canSend() && dao.getState() != null && findChanges(emptyMap()).isNotEmpty()
+    private suspend fun hasSomethingToSend(): Boolean = canSend() && dao.getState() != null && findChanges().isNotEmpty()
 
     private fun canSend(): Boolean = (account.status.value as? AccountStatus.Connected)?.canWrite == true
 
@@ -299,10 +330,13 @@ internal class RoomAiMultiSync(
         var startedOver = false
         var more = true
         val timesSent = mutableMapOf<String, Int>()
+        val startedAt = now()
         for (request in 1..MAX_REQUESTS) {
             val state = dao.getState()
+            // Someone who writes on would lead to one request after another: what they change from here on goes with their next bundle.
+            val leaveOut = if (visiting && request > 1) startedAt + 1..now() else LongRange.EMPTY
             // Nothing goes out before AI Multi has said which account this is.
-            val outgoing = if (state != null && canSend()) takeChanges(timesSent) else emptyList()
+            val outgoing = if (state != null && canSend()) takeChanges(timesSent, leaveOut) else emptyList()
             if (!more && outgoing.isEmpty()) break
             val askedAt = now()
             val answer = try {
@@ -375,10 +409,10 @@ internal class RoomAiMultiSync(
     }
 
     /** The changes for the next request, kept as sent until AI Multi answers. */
-    private suspend fun takeChanges(timesSent: MutableMap<String, Int>): List<Outgoing> = database.withTransaction {
+    private suspend fun takeChanges(timesSent: MutableMap<String, Int>, leaveOut: LongRange): List<Outgoing> = database.withTransaction {
         val firstUpload = dao.getFirstUpload()
         if (firstUpload.waiting == GOING_UP) firstUploadTotal.update { maxOf(it, firstUpload.counts.total) }
-        findChanges(timesSent).onEach { outgoing ->
+        findChanges(timesSent, leaveOut).onEach { outgoing ->
             val change = outgoing.change
             timesSent.merge(change.kind.key + change.uuid, 1, Int::plus)
             val known = dao.getItem(change.kind.key, change.uuid) ?: SyncItemEntity(change.kind.key, change.uuid)
@@ -395,8 +429,14 @@ internal class RoomAiMultiSync(
      * On the way this removes the tombstones that AI Multi doesn't need, and
      * notes which rows have nothing to send after all, such as a title that
      * was changed and changed back.
+     *
+     * @param timesSent how often this sync has sent each item already.
+     * @param leaveOut when the changes were made that wait for a later sync.
      */
-    private suspend fun findChanges(timesSent: Map<String, Int>): List<Outgoing> = database.withTransaction {
+    private suspend fun findChanges(
+        timesSent: Map<String, Int> = emptyMap(),
+        leaveOut: LongRange = LongRange.EMPTY,
+    ): List<Outgoing> = database.withTransaction {
         val knows = dao.getState()?.known.orEmpty()
         val items = PhoneItems(database, knows)
         if (SUBTASKS in knows) dao.stopWaitingForParentsInUse()
@@ -415,6 +455,7 @@ internal class RoomAiMultiSync(
                     remove(items, kind, uuid)
                     continue
                 }
+                if (unanswered == null && item.updatedAt in leaveOut) continue
                 var fields = unanswered?.fields ?: kind.changes(copy, item.fields)
                 val deleted = unanswered?.deleted ?: item.deleted
                 if (unanswered == null) {
@@ -610,7 +651,12 @@ internal class RoomAiMultiSync(
         when (kind) {
             SyncKind.PROJECT -> {
                 database.labelDao().getLabelsInScope(uuid).forEach { remove(items, SyncKind.LABEL, it.uuid) }
-                dao.getTasksInProject(uuid).forEach { editCopy(it) { fields -> fields + (PROJECT_ID to null) + (ASSIGNEE_ID to null) } }
+                // The person may have just moved a task here from a project that AI Multi still has it in.
+                dao.getTasksInProject(uuid).forEach {
+                    editCopy(it) { fields ->
+                        if (fields.textOrNull(PROJECT_ID) == uuid) fields + (PROJECT_ID to null) + (ASSIGNEE_ID to null) else fields
+                    }
+                }
             }
             SyncKind.LABEL ->
                 dao.getTasksWithLabel(uuid).forEach { editCopy(it) { fields -> fields + (LABEL_IDS to fields.ids(LABEL_IDS) - uuid) } }

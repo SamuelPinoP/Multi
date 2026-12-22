@@ -95,6 +95,9 @@ data class ItemCounts(
 /** What can go to AI Multi with the first upload and isn't there yet. [waiting] is [SyncItemEntity]'s, or 0 when there is nothing. */
 data class FirstUploadItems(val waiting: Int, @Embedded val counts: ItemCounts)
 
+/** An item as it is since the person changed it at [updatedAt]. */
+data class PhoneChange(val uuid: String, val updatedAt: Long)
+
 /** Finds the items of a table that may have something to send, and tombstones that only the phone knows about. */
 private const val MAY_BE_UNSENT = "LEFT JOIN sync_items AS sync ON sync.uuid = item.uuid AND sync.kind = "
 private const val IS_UNSENT = "WHERE sync.rowUpdatedAt IS NOT item.updatedAt AND (sync.waiting IS NOT $WAITING OR item.purged = 1)"
@@ -222,6 +225,16 @@ interface SyncDao {
             "(item.deletedAt IS NULL OR sync.version IS NOT NULL OR sync.rowUpdatedAt = item.updatedAt) ORDER BY item.title"
     )
     fun observeRefused(): Flow<List<RefusedItem>>
+
+    /** What changed on the phone since [time] and may have something to send. */
+    @Query(
+        "SELECT item.uuid, item.updatedAt FROM projects AS item $MAY_BE_UNSENT 'project' $IS_UNSENT AND item.updatedAt >= :time UNION ALL " +
+            "SELECT item.uuid, item.updatedAt FROM labels AS item $MAY_BE_UNSENT 'label' $IS_UNSENT AND item.updatedAt >= :time UNION ALL " +
+            "SELECT item.uuid, item.updatedAt FROM tasks AS item $MAY_BE_UNSENT 'task' $IS_UNSENT AND item.updatedAt >= :time UNION ALL " +
+            "SELECT item.uuid, item.updatedAt FROM notes AS item $MAY_BE_UNSENT 'note' $IS_UNSENT AND item.updatedAt >= :time UNION ALL " +
+            "SELECT item.uuid, item.updatedAt FROM events AS item $MAY_BE_UNSENT 'event' $IS_UNSENT AND item.updatedAt >= :time"
+    )
+    fun observeChangesSince(time: Long): Flow<List<PhoneChange>>
 
     @Query("SELECT item.uuid FROM projects AS item $MAY_BE_UNSENT 'project' $IS_UNSENT $OLDEST_FIRST")
     suspend fun getUnsentProjects(): List<String>

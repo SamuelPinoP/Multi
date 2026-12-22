@@ -600,6 +600,10 @@ the screens, and only at these moments:
 
 * **The app opens:** once per visit, from `MainActivity.onStart()`, unless a
   sync finished in the last 15 seconds and there is nothing to send.
+* **Something changes while it is open:** three seconds after the last change,
+  so what changes close together goes in one request, and never less than ten
+  seconds after the request before it ([below](#changes-while-the-app-is-open),
+  #856).
 * **The person leaves it:** from `onStop()`, and only if the phone has
   something that AI Multi doesn't.
 * **The person connects the phone,** or starts the
@@ -607,8 +611,8 @@ the screens, and only at these moments:
 * **AI Multi says something changed there,** in a
   [push message](#push-messages) (#742).
 
-It never runs on a timer, and a sync that fails isn't tried again: what it
-didn't get done waits for the next one.
+It never runs on a timer, and a sync that fails isn't tried again by itself:
+what it didn't get done waits for the next one.
 
 ```mermaid
 sequenceDiagram
@@ -647,6 +651,35 @@ When nothing changed, a sync is this one request.
   account. Connecting the same one again goes on from where sync was.
 * **Reminders follow.** An event that AI Multi changed has its reminder set
   again, and one that it deleted has its reminder cancelled.
+
+#### Changes while the app is open
+
+A task that is marked done on the phone is on AI Multi a few seconds later
+(#856). In a project that others are in too, AI Multi's live updates then show
+it as done on the open pages of everyone in it. What only the person can see
+shows on their own open pages with SamuelPinoP/AI-Multi-Task-Management#744, and
+without it once they come back to the page.
+
+Each request uses up some of AI Multi's free plan, so `ChangeBundles` decides
+when one goes out, and nothing but a change leads to one.
+
+* **The database says what changed.** `SyncDao.observeChangesSince()` has the
+  rows that may have something to send and changed since the app was opened. An
+  item that wasn't there before, or that has a new `updatedAt`, is a change.
+  Reading an item, scrolling a note and setting a reminder leave its
+  `updatedAt` alone, a sync writes it together with the one in `sync_items`,
+  and after a request that failed the row is the same as before, so none of
+  these leads to a request.
+* **One request for each bundle.** Someone who writes on while a request is
+  under way has more to send as soon as it is over. While the app is open, that
+  goes with the next bundle instead of in this sync. When the app isn't open, a
+  sync goes on until nothing is left to send.
+* **Leaving the app sends the rest at once**, and ends the waiting. A request
+  that is under way goes on.
+* **It costs little.** Someone who changes a few things and leaves makes one
+  request, as before: it goes out while the app is open, and there is nothing
+  left to send on leaving. Someone who keeps changing things makes one for each
+  bundle, at most six a minute.
 
 #### The first upload
 
@@ -1222,10 +1255,11 @@ screens, receivers and the widget all go through a repository.
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
-| `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
-| `FirstUploadTest` | the same | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
+| `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
+| `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, and nothing once the person left |
+| `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
 | `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, and parents that AI Multi doesn't have or refuses |
-| `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
+| `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, the app open or not, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, other messages start none, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
 | `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |
