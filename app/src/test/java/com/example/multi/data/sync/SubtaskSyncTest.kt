@@ -262,6 +262,26 @@ class SubtaskSyncTest {
 
     // What was on the phone before it was connected (#743), and parents that AI Multi doesn't have.
 
+    /** AI Multi can go back to a version from before, and the phone only hears of it in the answer to what it sent. */
+    @Test
+    fun aSubtaskSentToAnAiMultiThatForgotThem_isUnderItsTask_onceItKnowsThemAgain() = runBlocking {
+        sharedTrip()
+        phone.sync.sync()
+        server.knows = emptySet()
+        val pack = add(Task(title = "Pack", parentUuid = "t1", assigneeId = "m1"))
+
+        phone.sync.sync()
+
+        assertEquals("t1" to "m1", phone.task("Pack").let { it.parentUuid to it.assigneeId })
+
+        server.knows = setOf(FakeSyncServer.SUBTASKS, FakeSyncServer.ASSIGNEES)
+        server.put("task", pack.uuid, "title" to "Pack the bags")
+        phone.sync.sync()
+
+        assertEquals(Triple("t1", "p1", "m1"), onAiMulti(pack).let { Triple(it["parentId"], it["projectId"], it["assigneeId"]) })
+        assertEquals(Triple("t1", "p1", "m1"), phone.task("Pack the bags").let { Triple(it.parentUuid, it.projectUuid, it.assigneeId) })
+    }
+
     @Test
     fun theFirstUpload_offersSubtasks_onlyToAnAiMultiThatKnowsThem() = runBlocking {
         val trip = add(Task(title = "Plan the trip"))
@@ -310,10 +330,11 @@ class SubtaskSyncTest {
         assertEquals(null to home.uuid, onAiMulti(hotel).let { it["parentId"] to it["projectId"] })
 
         phone.tasks.restore(trip.id)
+        server.put("task", hotel.uuid, "title" to "Book the inn", "projectId" to null)
         phone.sync.sync()
 
         assertEquals(trip.uuid to home.uuid, onAiMulti(hotel).let { it["parentId"] to it["projectId"] })
-        assertEquals(trip.uuid, phone.task("Book the hotel").parentUuid)
+        assertEquals(trip.uuid to home.uuid, phone.task("Book the inn").let { it.parentUuid to it.projectUuid })
         assertNull(phone.problem())
     }
 

@@ -503,7 +503,8 @@ internal class RoomAiMultiSync(
                 if (change.deletedAt != null && phone?.purged != false) {
                     remove(items, kind, change.uuid)
                 } else {
-                    val saved = ItemCopy(copy?.fields.orEmpty() + change.fields + result.fields, deleted = change.deletedAt != null)
+                    val fields = copy?.fields.orEmpty() + items.taken(change.fields) + result.fields
+                    val saved = ItemCopy(fields, deleted = change.deletedAt != null)
                     dao.saveItem(answered.copy(version = result.version, copy = saved.toJson()))
                     // The ones that went by themselves while AI Multi didn't have it are its subtasks there too now.
                     if (kind == SyncKind.TASK && copy == null) dao.lookAgainAtSubtasks(change.uuid)
@@ -572,7 +573,10 @@ internal class RoomAiMultiSync(
         val updatedAt = if (merged.unsent || !changed) phone.updatedAt else item.updatedAt
         if (changed) {
             val deletedAt = if (merged.deleted) phone.deletedAt ?: item.deletedAt else null
-            items.save(kind, item.uuid, merged.fields, deletedAt, updatedAt)
+            // Its project on AI Multi is that of the task it's a subtask of there, which may not be the one here.
+            val parent = if (PARENT_ID in merged.fields) merged.fields.textOrNull(PARENT_ID) else phone.parentUuid
+            val isElsewhere = parent != null && parent != fields.textOrNull(PARENT_ID)
+            items.save(kind, item.uuid, if (isElsewhere) merged.fields - PROJECT_ID else merged.fields, deletedAt, updatedAt)
         }
         dao.saveItem(entity.copy(rowUpdatedAt = updatedAt.takeUnless { merged.unsent }))
         merged.lostText?.let { items.keepLostText(item.uuid, it, now()) }

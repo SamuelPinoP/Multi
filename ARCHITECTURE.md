@@ -737,7 +737,9 @@ what it knows, by the names `subtasks` and `assignees`:
   knows too. An app that says nothing gets the answers of the first version.
 * **What AI Multi doesn't know stays on the phone:** a subtask doesn't go
   there, and isn't offered in the [first upload](#the-first-upload); `parentId`
-  and `assigneeId` aren't sent, and count as unchanged.
+  and `assigneeId` aren't sent, and count as unchanged. If AI Multi goes back
+  to an older version, the phone hears of it in the answer to what it sent, and
+  sends that part again once AI Multi knows it.
 * **When AI Multi learns something new, the phone reads everything again,**
   once: subtasks that haven't changed since are behind its cursor. Then it
   sends its own.
