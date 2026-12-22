@@ -92,13 +92,17 @@ interface TasksRepository {
     /** Puts the task [id] back among the tasks, as it was. A task no longer in the trash stays as it is. */
     suspend fun restore(id: Long)
 
-    /** Deletes the task [id], which is in the trash, for good. */
+    /**
+     * Deletes the task [id], which is in the trash, for good. Its subtasks are
+     * tasks of their own from then on, except those that AI Multi has: it
+     * deletes them with their task, and the next sync brings that here.
+     */
     suspend fun deleteForever(id: Long)
 
-    /** Deletes everything in the trash for good. */
+    /** Deletes everything in the trash for good, each task as [deleteForever] does. */
     suspend fun emptyTrash()
 
-    /** Deletes for good the tasks that have been in the trash longer than [retentionMillis]. */
+    /** Deletes for good the tasks that have been in the trash longer than [retentionMillis], as [deleteForever] does. */
     suspend fun purgeExpiredTrash(retentionMillis: Long = DEFAULT_TRASH_RETENTION_MILLIS)
 
     /** Emits the labels in use, by name ignoring case, and re-emits on every change. */
