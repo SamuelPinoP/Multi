@@ -38,8 +38,17 @@ android {
 
     buildTypes {
         debug {
-            // A local AI Multi: 10.0.2.2 is the PC, seen from the Android emulator (#740).
-            buildConfigField("String", "AI_MULTI_URL", "\"http://10.0.2.2:3000\"")
+            // A local AI Multi: 10.0.2.2 is the PC, seen from the Android emulator (#740). CI's publish job gives the
+            // build for the owner's phone the real one (#854, CONTRIBUTING.md, "The owner's phone"): exactly the issuer
+            // in AI Multi's sign-in metadata, which AuthServer checks. It must be https: debug builds use http only with
+            // the local AI Multi (network_security_config.xml).
+            val aiMultiUrl = providers.gradleProperty("multiAiMultiUrl").orNull?.also { url ->
+                require(Regex("https://[a-z0-9.-]+(:[0-9]+)?").matches(url)) {
+                    "multiAiMultiUrl must be an https address with nothing after the host, as AI Multi's issuer is. " +
+                        "It is $url"
+                }
+            } ?: "http://10.0.2.2:3000"
+            buildConfigField("String", "AI_MULTI_URL", "\"$aiMultiUrl\"")
         }
         release {
             // No AI Multi yet: the app then doesn't offer to connect. The owner decides the address (#740).
