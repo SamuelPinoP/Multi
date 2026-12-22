@@ -107,7 +107,9 @@ Do not add new entries to the baseline to silence your own code.
 ### Signing in to a local AI Multi
 
 Debug builds connect to the AI Multi on the PC that runs the emulator,
-`http://10.0.2.2:3000`. Never use AI Multi's production site or its previews.
+`http://10.0.2.2:3000`, all but the one CI publishes for the owner's phone
+([The owner's phone](#the-owners-phone)). Never use AI Multi's production site
+or its previews.
 
 1. In a clone of [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management),
    follow its README to run it with a local database, with
@@ -235,6 +237,15 @@ ID is another app. An APK signed with any other key can't either: Android would
 ask to uninstall AI Multi first, which deletes them. The job checks the APK's
 signature before it publishes.
 
+It differs in one thing: it connects to the real AI Multi,
+`https://ai-multi-task-management-vercel.vercel.app`, so the owner can sign in,
+sync and use AI Multi's assistant on the phone (#854). The job gives Gradle that
+address as `-PmultiAiMultiUrl`, and checks that the APK has it before it
+publishes. It must be exactly the `issuer` in AI Multi's
+`/.well-known/oauth-authorization-server`. Every other build, CI's other jobs
+too, uses the [local AI Multi](#signing-in-to-a-local-ai-multi), and release
+builds have no AI Multi yet (#846). Only the owner signs in to production.
+
 Every release is public, like the code: anyone can download the APK.
 
 Pull requests never publish. Without the secret the job publishes nothing,
@@ -242,7 +253,9 @@ says so in the run's summary, and stays green.
 
 A build from a PC has version 1, lower than the phone's, so `adb install`
 needs `-r -d` to put it on the phone, and only the owner's PC has the key that
-the phone accepts.
+the phone accepts. It connects to the local AI Multi, which the phone can't
+reach, so disconnect the phone in Settings › AI Multi first. The next release
+brings the real AI Multi back.
 
 ### One-time setup (owner)
 

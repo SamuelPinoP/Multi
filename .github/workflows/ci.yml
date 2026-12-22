@@ -277,9 +277,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         if: ${{ steps.key.outputs.ready == 'true' }}
       # The run number rises with every run of this workflow, so each merge
-      # gets a higher version than the one before.
+      # gets a higher version than the one before. This is the only build that
+      # signs in to the real AI Multi (#854): every other one, in this workflow
+      # too, uses a local AI Multi.
       - name: Build the signed debug APK
         if: ${{ steps.key.outputs.ready == 'true' }}
+        env:
+          # Exactly the issuer in AI Multi's /.well-known/oauth-authorization-server,
+          # which AI Multi binds the app's tokens to and the app checks.
+          AI_MULTI_URL: https://ai-multi-task-management-vercel.vercel.app
         run: |
           version="1.0.$GITHUB_RUN_NUMBER"
           # The phone takes only an APK signed with the same key as the app on it.
@@ -288,7 +294,7 @@ jobs:
             echo "::error title=Not a debug keystore::DEBUG_KEYSTORE_BASE64 isn't a keystore with Android's default debug password. Set it again as \"The owner's phone\" in CONTRIBUTING.md says."
             exit 1
           fi
-          ./gradlew assembleDebug -PmultiDebugKeystore="$RUNNER_TEMP/debug.keystore" -PmultiVersionCode="$GITHUB_RUN_NUMBER" -PmultiVersionName="$version"
+          ./gradlew assembleDebug -PmultiDebugKeystore="$RUNNER_TEMP/debug.keystore" -PmultiVersionCode="$GITHUB_RUN_NUMBER" -PmultiVersionName="$version" -PmultiAiMultiUrl="$AI_MULTI_URL"
           cp app/build/outputs/apk/debug/app-debug.apk "ai-multi-$version.apk"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
@@ -296,6 +302,15 @@ jobs:
           echo "Signed with the certificate $actual"
           if [ "$actual" != "$expected" ]; then
             echo "::error title=Wrong signing key::The APK isn't signed with the keystore from DEBUG_KEYSTORE_BASE64, so the phone wouldn't install it."
+            exit 1
+          fi
+          # The phone signs in only to the AI Multi that the APK names: AI_MULTI_URL in its BuildConfig.
+          unzip -q -o "ai-multi-$version.apk" 'classes*.dex' -d "$RUNNER_TEMP/dex"
+          dexdump=$(ls "$ANDROID_HOME"/build-tools/*/dexdump | sort -V | tail -n 1)
+          address=$(grep -l -a -F 'Lcom/example/multi/BuildConfig;' "$RUNNER_TEMP"/dex/*.dex | xargs "$dexdump" | grep -A 3 "name *: 'AI_MULTI_URL'" | grep -m 1 'value' | cut -d '"' -f 2) || true
+          echo "Signs in to AI Multi at $address"
+          if [ "$address" != "$AI_MULTI_URL" ]; then
+            echo "::error title=Wrong AI Multi address::The APK signs in to AI Multi at \"$address\", not at $AI_MULTI_URL, so the phone couldn't connect."
             exit 1
           fi
       # A rerun of the same run uploads the APK again instead of failing.
@@ -309,7 +324,7 @@ jobs:
           {
             echo "$COMMIT_MESSAGE"
             echo ""
-            echo "Built from $GITHUB_SHA by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). A debug build, signed with the owner's debug key: Obtainium installs it on the owner's phone."
+            echo "Built from $GITHUB_SHA by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). A debug build that signs in to the real AI Multi, signed with the owner's debug key: Obtainium installs it on the owner's phone."
           } > notes.md
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release upload "$tag" "ai-multi-$VERSION.apk" --clobber

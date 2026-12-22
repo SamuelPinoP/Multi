@@ -218,6 +218,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   runs, for now (#816).
 
 ### Changed
+* **The owner's phone connects to the real AI Multi** (#854). The debug build
+  that CI publishes for it signs in to
+  `https://ai-multi-task-management-vercel.vercel.app`, so sign-in, sync and AI
+  Multi's assistant work there. The publish job passes that address to Gradle
+  as `multiAiMultiUrl` and checks that the APK has it before it publishes. The
+  ID and the signing stay the same, so the release installs over the app.
+  Every other debug build, CI's other jobs too, keeps the local AI Multi, and
+  the build stops if the address isn't https.
 * **The app calls itself AI Multi** (#851), as Android has since #745: on Home,
   in the top bar and the menu, in Settings › About, in what it says about the
   microphone and Alarms & reminders, and when you speak to it. Where a sentence
