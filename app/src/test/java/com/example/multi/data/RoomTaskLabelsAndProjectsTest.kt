@@ -61,6 +61,8 @@ class RoomTaskLabelsAndProjectsTest {
 
     private fun savedTask(id: Long) = db.row("tasks", id, "projectUuid", "updatedAt", "purged")
 
+    private fun uuidOf(id: Long) = db.row("tasks", id, "uuid")["uuid"] as String
+
     private fun labelRows(): List<Pair<String, String>> =
         db.query("SELECT taskUuid, labelUuid FROM task_labels ORDER BY labelUuid", null).use { cursor ->
             buildList { while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1)) }
@@ -163,7 +165,10 @@ class RoomTaskLabelsAndProjectsTest {
         assertEquals(work.uuid to setOf(workLabel.uuid), repository.getTask(id)!!.let { it.projectUuid to it.labelUuids })
         assertEquals(
             listOf(
-                Task(id = id, title = "Call the bank", createdAt = 1_000_000L, projectUuid = work.uuid, labelUuids = setOf(workLabel.uuid)),
+                Task(
+                    id = id, title = "Call the bank", createdAt = 1_000_000L, projectUuid = work.uuid, labelUuids = setOf(workLabel.uuid),
+                    uuid = uuidOf(id),
+                ),
             ),
             repository.observeTasks().first(),
         )
@@ -214,7 +219,7 @@ class RoomTaskLabelsAndProjectsTest {
         repository.moveToTrash(id)
         repository.restore(id)
 
-        assertEquals(task.copy(id = id, createdAt = 1_000_000L), repository.getTask(id))
+        assertEquals(task.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id)), repository.getTask(id))
     }
 
     @Test

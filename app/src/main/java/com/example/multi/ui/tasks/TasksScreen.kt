@@ -32,8 +32,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.ripple.RippleAlpha
@@ -243,6 +245,9 @@ private fun TaskList(
                                     labels = state.labelsOf(task),
                                     onOpen = { onOpenTask(task) },
                                     onToggleDone = { onToggleDone(task) },
+                                    parent = state.family.parentOf(task)?.title,
+                                    progress = state.family.progressOf(task),
+                                    assignee = state.family.assigneeOf(task),
                                 )
                             }
                         }
@@ -420,11 +425,14 @@ private fun TaskSectionHeader(
 }
 
 /**
- * DESIGN.md's list row: the check ring, the title, then the due date in the
- * color of what it means, whether the task is in progress and its [project],
- * then up to two of its [labels] and how many more, and the priority on the
- * right. TalkBack reads the title, due date, priority, status, project and
- * labels; the ring says "Mark done", and a tap anywhere else opens the task.
+ * DESIGN.md's list row: the check ring, the title, then its details (see
+ * [TaskDetails]), then up to two of its [labels] and how many more, and the
+ * priority on the right. TalkBack reads them all, as [taskDescription] words
+ * them; the ring says "Mark done", and a tap anywhere else opens the task.
+ *
+ * @param parent the title of the task it's a subtask of, when it doesn't show inside that one.
+ * @param progress how many of its subtasks are done, when it has any.
+ * @param assignee the name of the person it's assigned to.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -436,11 +444,16 @@ fun TaskRow(
     onOpen: () -> Unit,
     onToggleDone: () -> Unit,
     modifier: Modifier = Modifier,
+    parent: String? = null,
+    progress: SubtaskProgress? = null,
+    assignee: String? = null,
 ) {
     val colors = MultiTheme.colors
     val due = rowDueLabel(task, today)
     val overdue = due?.tone == DueTone.OVERDUE
-    val description = taskDescription(task, today, project = project?.name, labels = labels.map { it.name })
+    val description = taskDescription(
+        task, today, project = project?.name, labels = labels.map { it.name }, parent = parent, progress = progress, assignee = assignee,
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -463,7 +476,16 @@ fun TaskRow(
                 color = if (task.isDone) colors.muted else colors.ink,
                 textDecoration = if (task.isDone) TextDecoration.LineThrough else null,
             )
-            TaskDetails(task, due, project)
+            if (parent != null) {
+                Text(
+                    text = "Subtask of $parent",
+                    style = MultiTheme.typography.secondary,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TaskDetails(task, due, project, progress, assignee)
             if (labels.isNotEmpty()) {
                 // Two at most, then how many more, as AI Multi's rows show them.
                 FlowRow(
@@ -493,13 +515,20 @@ fun TaskRow(
 
 /**
  * The line under a task's title: its [due] date in the color of what it means,
- * whether it's in progress, and its [project]. There's none when the task has
- * none of these.
+ * whether it's in progress, how many of its subtasks are done, its [project],
+ * and the person it's assigned to. There's none when the task has none of
+ * these.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TaskDetails(task: Task, due: DueLabel?, project: Project?) {
-    if (due == null && task.status != TaskStatus.IN_PROGRESS && project == null) return
+internal fun TaskDetails(
+    task: Task,
+    due: DueLabel?,
+    project: Project?,
+    progress: SubtaskProgress? = null,
+    assignee: String? = null,
+) {
+    if (due == null && task.status != TaskStatus.IN_PROGRESS && project == null && progress == null && assignee == null) return
     val colors = MultiTheme.colors
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (due != null) {
@@ -518,19 +547,30 @@ internal fun TaskDetails(task: Task, due: DueLabel?, project: Project?) {
                 color = colors.accent,
             )
         }
-        if (project != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                ColorDot(project.color)
-                Text(
-                    text = project.name,
-                    style = MultiTheme.typography.secondary,
-                    color = colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        if (progress != null) Detail(progress.short) { DetailIcon(Icons.Outlined.Checklist) }
+        if (project != null) Detail(project.name) { ColorDot(project.color) }
+        if (assignee != null) Detail(assignee) { DetailIcon(Icons.Outlined.Person) }
     }
+}
+
+/** One of a task's details in `muted`, after its [mark]. */
+@Composable
+private fun Detail(text: String, mark: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        mark()
+        Text(
+            text = text,
+            style = MultiTheme.typography.secondary,
+            color = MultiTheme.colors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DetailIcon(icon: ImageVector) {
+    Icon(icon, contentDescription = null, tint = MultiTheme.colors.muted, modifier = Modifier.size(15.dp))
 }
 
 /** How many labels a row shows before "+1". */

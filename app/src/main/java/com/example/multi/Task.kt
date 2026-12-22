@@ -15,6 +15,13 @@ import java.time.LocalDate
  * @property labelUuids the uuids of the task's [Label]s. They are all in its
  *   scope, as on AI Multi: its project's labels, or the personal ones when it
  *   is in no project. The repository saves only those.
+ * @property uuid the task's permanent ID, by which its subtasks refer to it.
+ *   The repository gives it when the task is created and never changes it.
+ * @property parentUuid the uuid of the task this one is a subtask of, or null
+ *   for a task of its own (#855). A subtask is in its parent's project and has
+ *   no subtasks, as on AI Multi. It stays when its parent is deleted.
+ * @property assigneeId the ID of the [ProjectMember] the task is assigned to,
+ *   who is in its project, or null for nobody.
  */
 data class Task(
     val id: Long = 0L,
@@ -27,6 +34,9 @@ data class Task(
     val createdAt: Long = 0L,
     val projectUuid: String? = null,
     val labelUuids: Set<String> = emptySet(),
+    val uuid: String = "",
+    val parentUuid: String? = null,
+    val assigneeId: String? = null,
 ) {
     val isDone: Boolean get() = status == TaskStatus.DONE
 }

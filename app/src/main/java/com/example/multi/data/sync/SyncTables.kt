@@ -11,8 +11,10 @@ import androidx.room.Query
 import androidx.room.Update
 import com.example.multi.data.EventEntity
 import com.example.multi.data.LabelEntity
+import com.example.multi.data.NOT_DELETED
 import com.example.multi.data.NoteEntity
 import com.example.multi.data.ProjectEntity
+import com.example.multi.data.ProjectMemberEntity
 import com.example.multi.data.TaskEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -65,7 +67,15 @@ data class SyncStateEntity(
     val syncedAt: Long? = null,
     /** Whether the phone is reading everything again, to find out what AI Multi no longer has. */
     @ColumnInfo(defaultValue = "0") val full: Boolean = false,
-)
+    /**
+     * Which of [SUBTASKS] and [ASSIGNEES] AI Multi syncs, with a space between them: the phone has read those up to
+     * [cursor], and sends them.
+     */
+    @ColumnInfo(defaultValue = "") val knows: String = "",
+) {
+    /** [knows], one by one. */
+    val known: Set<String> get() = knows.split(' ').filterTo(LinkedHashSet()) { it.isNotEmpty() }
+}
 
 /** An item that AI Multi can't have as it is on the phone, for the person to read: its [title] and the [reason]. */
 data class RefusedItem(val title: String, val reason: String)
@@ -87,8 +97,8 @@ data class FirstUploadItems(val waiting: Int, @Embedded val counts: ItemCounts)
 
 /** Finds the items of a table that may have something to send, and tombstones that only the phone knows about. */
 private const val MAY_BE_UNSENT = "LEFT JOIN sync_items AS sync ON sync.uuid = item.uuid AND sync.kind = "
-private const val IS_UNSENT = "WHERE sync.rowUpdatedAt IS NOT item.updatedAt AND (sync.waiting IS NOT $WAITING OR item.purged = 1) " +
-    "ORDER BY item.updatedAt, item.id"
+private const val IS_UNSENT = "WHERE sync.rowUpdatedAt IS NOT item.updatedAt AND (sync.waiting IS NOT $WAITING OR item.purged = 1)"
+private const val OLDEST_FIRST = "ORDER BY item.updatedAt, item.id"
 
 /** The sync rows of tasks that aren't waiting, or of tasks that have none yet. */
 private const val SYNCING_TASKS = "tasks LEFT JOIN sync_items AS sync ON sync.kind = 'task' AND sync.uuid = tasks.uuid " +
@@ -105,7 +115,8 @@ private const val BLANKS = "' ' || char(9, 10, 13, 160)"
 private const val FIRST_UPLOAD = "FROM sync_items AS sync JOIN (" +
     "SELECT 'project' AS kind, uuid, deletedAt, purged FROM projects UNION ALL " +
     "SELECT 'label', uuid, deletedAt, purged FROM labels UNION ALL " +
-    "SELECT 'task', uuid, deletedAt, purged FROM tasks UNION ALL " +
+    "SELECT 'task', uuid, deletedAt, purged FROM tasks " +
+    "WHERE parentUuid IS NULL OR EXISTS (SELECT 1 FROM sync_state WHERE knows LIKE '%$SUBTASKS%') UNION ALL " +
     "SELECT 'event', uuid, deletedAt, purged FROM events WHERE date LIKE '____-__-__' UNION ALL " +
     "SELECT 'note', uuid, deletedAt, purged FROM notes WHERE TRIM(header, $BLANKS) <> '' OR TRIM(content, $BLANKS) <> ''" +
     ") AS item ON item.kind = sync.kind AND item.uuid = sync.uuid WHERE sync.waiting <> 0 AND item.purged = 0"
@@ -165,6 +176,13 @@ interface SyncDao {
     @Query(COUNT_FIRST_UPLOAD)
     fun observeFirstUpload(): Flow<FirstUploadItems>
 
+    /** Tasks stop waiting once a subtask of theirs syncs, which AI Multi only has with its parent. */
+    @Query(
+        "UPDATE sync_items SET waiting = 0 WHERE kind = 'task' AND waiting = $WAITING AND " +
+            "uuid IN (SELECT tasks.parentUuid FROM $SYNCING_TASKS) AND uuid IN (SELECT uuid FROM tasks WHERE $NOT_DELETED)"
+    )
+    suspend fun stopWaitingForParentsInUse()
+
     /** Labels stop waiting once a task that syncs has them. */
     @Query(
         "UPDATE sync_items SET waiting = 0 WHERE kind = 'label' AND waiting = $WAITING AND uuid IN " +
@@ -205,19 +223,23 @@ interface SyncDao {
     )
     fun observeRefused(): Flow<List<RefusedItem>>
 
-    @Query("SELECT item.uuid FROM projects AS item $MAY_BE_UNSENT 'project' $IS_UNSENT")
+    @Query("SELECT item.uuid FROM projects AS item $MAY_BE_UNSENT 'project' $IS_UNSENT $OLDEST_FIRST")
     suspend fun getUnsentProjects(): List<String>
 
-    @Query("SELECT item.uuid FROM labels AS item $MAY_BE_UNSENT 'label' $IS_UNSENT")
+    @Query("SELECT item.uuid FROM labels AS item $MAY_BE_UNSENT 'label' $IS_UNSENT $OLDEST_FIRST")
     suspend fun getUnsentLabels(): List<String>
 
-    @Query("SELECT item.uuid FROM tasks AS item $MAY_BE_UNSENT 'task' $IS_UNSENT")
+    /** Subtasks come after every other task, so none goes before its parent. */
+    @Query(
+        "SELECT item.uuid FROM tasks AS item $MAY_BE_UNSENT 'task' $IS_UNSENT " +
+            "ORDER BY item.parentUuid IS NOT NULL, item.updatedAt, item.id"
+    )
     suspend fun getUnsentTasks(): List<String>
 
-    @Query("SELECT item.uuid FROM notes AS item $MAY_BE_UNSENT 'note' $IS_UNSENT")
+    @Query("SELECT item.uuid FROM notes AS item $MAY_BE_UNSENT 'note' $IS_UNSENT $OLDEST_FIRST")
     suspend fun getUnsentNotes(): List<String>
 
-    @Query("SELECT item.uuid FROM events AS item $MAY_BE_UNSENT 'event' $IS_UNSENT")
+    @Query("SELECT item.uuid FROM events AS item $MAY_BE_UNSENT 'event' $IS_UNSENT $OLDEST_FIRST")
     suspend fun getUnsentEvents(): List<String>
 
     // The rows below are read whether they are in use, in the trash or tombstones.
@@ -264,9 +286,41 @@ interface SyncDao {
     @Query("SELECT taskUuid FROM task_labels WHERE labelUuid = :labelUuid")
     suspend fun getTasksWithLabel(labelUuid: String): List<String>
 
-    /** Takes every task out of the project [projectUuid]. */
-    @Query("UPDATE tasks SET projectUuid = NULL WHERE projectUuid = :projectUuid")
+    /** Takes every task out of the project [projectUuid], and so from whoever it was assigned to there. */
+    @Query("UPDATE tasks SET projectUuid = NULL, assigneeId = NULL WHERE projectUuid = :projectUuid")
     suspend fun emptyProject(projectUuid: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveMembers(members: List<ProjectMemberEntity>)
+
+    @Query("DELETE FROM project_members WHERE projectUuid = :projectUuid")
+    suspend fun clearMembers(projectUuid: String)
+
+    /** The projects that [memberId] is in: one, or none that the phone knows of. */
+    @Query("SELECT projectUuid FROM project_members WHERE memberId = :memberId")
+    suspend fun getProjectsOfMember(memberId: String): List<String>
+
+    /** The tasks of the project [projectUuid] that are assigned to someone who isn't in it any more. */
+    @Query(
+        "SELECT uuid FROM tasks WHERE projectUuid = :projectUuid AND assigneeId IS NOT NULL AND " +
+            "assigneeId NOT IN (SELECT memberId FROM project_members WHERE projectUuid = :projectUuid)"
+    )
+    suspend fun getTasksOfWhoLeft(projectUuid: String): List<String>
+
+    @Query("UPDATE tasks SET assigneeId = NULL WHERE uuid = :uuid")
+    suspend fun clearAssignee(uuid: String)
+
+    // What sync itself changes in a row leaves its `updatedAt`: that is when the person changed it. These have the next
+    // look for something to send compare the row with AI Multi's copy, whatever its `updatedAt` says.
+
+    @Query("UPDATE sync_items SET rowUpdatedAt = NULL WHERE kind = 'task' AND uuid = :uuid")
+    suspend fun lookAgainAtTask(uuid: String)
+
+    @Query(
+        "UPDATE sync_items SET rowUpdatedAt = NULL WHERE kind = 'task' AND " +
+            "uuid IN (SELECT uuid FROM tasks WHERE parentUuid = :parentUuid)"
+    )
+    suspend fun lookAgainAtSubtasks(parentUuid: String)
 
     /** Gives every task that has the label [from] the label [to] instead. */
     @Query("UPDATE OR REPLACE task_labels SET labelUuid = :to WHERE labelUuid = :from")

@@ -29,7 +29,7 @@ internal fun Event.rebased(from: Event, onto: Event): Event = copy(
 /**
  * This task as the person has it, with what they changed [from] the one they
  * opened put [onto] the saved one. Labels that were added or taken away on
- * both sides all count.
+ * both sides all count. A person doesn't change which task it's a subtask of.
  */
 internal fun Task.rebased(from: Task, onto: Task): Task = copy(
     title = title.rebased(from.title, onto.title),
@@ -39,6 +39,9 @@ internal fun Task.rebased(from: Task, onto: Task): Task = copy(
     dueDate = dueDate.rebased(from.dueDate, onto.dueDate),
     projectUuid = projectUuid.rebased(from.projectUuid, onto.projectUuid),
     labelUuids = onto.labelUuids + (labelUuids - from.labelUuids) - (from.labelUuids - labelUuids),
+    uuid = onto.uuid,
+    parentUuid = onto.parentUuid,
+    assigneeId = assigneeId.rebased(from.assigneeId, onto.assigneeId),
 )
 
 /**

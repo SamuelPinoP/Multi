@@ -206,6 +206,21 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate22To23_makesEveryTaskATaskOfItsOwn_forNobody_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 22).use { db -> insertRows(db, version22Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 23, true, EventDatabase.MIGRATION_22_23).use { db ->
+            assertRowsUnchanged(db, version22Rows)
+            assertEquals(
+                version22Rows.filter { it.table == "tasks" }.map { listOf(null, null) },
+                db.query("SELECT parentUuid, assigneeId FROM tasks").toRows(),
+            )
+            assertEquals(emptyList<List<Any?>>(), db.query("SELECT * FROM project_members").toRows())
+            assertEquals("AI Multi hasn't said what it knows", listOf(listOf<Any?>("")), db.query("SELECT knows FROM sync_state").toRows())
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -485,6 +500,18 @@ class EventDatabaseMigrationTest {
             "deletedAt" to null, "purged" to 0L, "audioFile" to "3d2f6c1a-8b7e-4f5d-9a0b-1c2d3e4f5a6b.m4a",
         )
 
+    /** Version 22's rows: version 21's, and what a sync with AI Multi left. */
+    private val version22Rows = version21Rows + listOf(
+        Row(
+            "sync_items", "kind" to "task", "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d17", "version" to "v7",
+            "copy" to "{\"title\":\"Fix the sink\",\"deleted\":false}", "sent" to "{\"title\":\"Fix the tap\",\"deleted\":false}",
+            "rowUpdatedAt" to 1_700_000_950_000L, "waiting" to 0L, "seen" to 1L, "problem" to "It's too long to sync.",
+        ),
+        Row(
+            "sync_state", "id" to 1L, "account" to "person-1", "cursor" to "12@34", "syncedAt" to 1_700_001_100_000L, "full" to 0L,
+        ),
+    )
+
     private fun insertRows(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.forEach { row ->
             val values = ContentValues()
@@ -504,10 +531,11 @@ class EventDatabaseMigrationTest {
     private fun assertRowsUnchanged(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.groupBy { it.table }.forEach { (table, tableRows) ->
             val columns = tableRows.first().values.keys.joinToString { "`$it`" }
+            val key = if (table == "sync_items") "uuid" else "id"
             assertEquals(
                 "rows in $table",
-                tableRows.sortedBy { it.values["id"] as Long }.map { it.values.values.toList() },
-                db.query("SELECT $columns FROM $table ORDER BY id").toRows(),
+                tableRows.sortedWith(compareBy { it.values[key] as Comparable<*> }).map { it.values.values.toList() },
+                db.query("SELECT $columns FROM $table ORDER BY $key").toRows(),
             )
         }
     }

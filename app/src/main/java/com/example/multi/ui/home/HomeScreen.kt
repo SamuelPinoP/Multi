@@ -403,6 +403,9 @@ private fun FocusCard(state: HomeUiState, actions: HomeActions) {
                     labels = state.labelsOf(task),
                     onOpen = { actions.onOpenTask(task) },
                     onToggleDone = { actions.onToggleDone(task) },
+                    parent = state.family.parentOf(task)?.title,
+                    progress = state.family.progressOf(task),
+                    assignee = state.family.assigneeOf(task),
                 )
             }
             if (state.focusMore > 0) {

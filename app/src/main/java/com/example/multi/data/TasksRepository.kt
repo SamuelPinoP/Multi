@@ -49,18 +49,26 @@ interface TasksRepository {
      * Saves [task] as a new task, created now, and returns its ID. It is
      * completed now if its status is done. It goes in its project if that is
      * in use, and gets those of its labels that are in use in its scope (see
-     * [Task.labelUuids]), at most [LABELS_PER_TASK_MAX].
+     * [Task.labelUuids]), at most [LABELS_PER_TASK_MAX], and its assignee if
+     * they are in that project. A subtask, with a [Task.parentUuid], goes in
+     * its parent's project.
+     *
+     * @throws IllegalStateException when its parent is a subtask itself.
      */
     suspend fun insert(task: Task): Long
 
     /**
      * Saves what the person changed of a task's title, description, status,
-     * priority, due date, project and labels: [task] is the task as they have
-     * it now, and [from] as they opened it. What they left alone stays as it is
-     * saved, which may be newer if sync changed it meanwhile. It keeps its
-     * project and labels as [insert] does, and a task deleted meanwhile stays
-     * deleted. See [setStatus] for what its status does to when it was
-     * completed.
+     * priority, due date, project, labels and assignee: [task] is the task as
+     * they have it now, and [from] as they opened it. What they left alone
+     * stays as it is saved, which may be newer if sync changed it meanwhile. It
+     * keeps its project, labels and assignee as [insert] does, and a task
+     * deleted meanwhile stays deleted. See [setStatus] for what its status does
+     * to when it was completed.
+     *
+     * A task that moves to another project takes its subtasks with it, which
+     * lose their labels and their assignee, as on AI Multi. A subtask stays in
+     * its parent's project.
      */
     suspend fun update(task: Task, from: Task)
 
@@ -71,7 +79,11 @@ interface TasksRepository {
      */
     suspend fun setStatus(id: Long, status: TaskStatus)
 
-    /** Moves the task [id] to the trash, with the time it was deleted. It keeps its ID and `uuid`. */
+    /**
+     * Moves the task [id] to the trash, with the time it was deleted. It keeps
+     * its ID and `uuid`. Its subtasks stay in use, as on AI Multi, and are its
+     * subtasks again once it's restored.
+     */
     suspend fun moveToTrash(id: Long)
 
     /** Emits the trash, most recently deleted first, and re-emits on every change. */
@@ -115,7 +127,7 @@ interface TasksRepository {
      */
     suspend fun deleteLabel(uuid: String)
 
-    /** Emits the projects in use, by name ignoring case, and re-emits on every change. */
+    /** Emits the projects in use with the people in them, by name ignoring case, and re-emits on every change. */
     fun observeProjects(): Flow<List<Project>>
 
     /**
@@ -194,7 +206,9 @@ class RoomTasksRepository(
         database.withTransaction {
             val time = now()
             val uuid = newUuid()
-            val projectUuid = projectInUse(task.projectUuid)
+            val parent = task.parentUuid?.let { taskDao.getKept(it) }
+            check(parent?.parentUuid == null) { "A subtask can't have subtasks" }
+            val projectUuid = if (parent == null) projectInUse(task.projectUuid) else parent.projectUuid
             val id = taskDao.insert(
                 task.copy(id = 0L).toEntity(
                     uuid = uuid,
@@ -202,6 +216,8 @@ class RoomTasksRepository(
                     completedAt = completedAt(saved = null, task.status, time),
                     updatedAt = time,
                     projectUuid = projectUuid,
+                    parentUuid = parent?.uuid,
+                    assigneeId = memberOf(projectUuid, task.assigneeId),
                 )
             )
             setLabels(uuid, projectUuid, task.labelUuids)
@@ -215,7 +231,10 @@ class RoomTasksRepository(
             val saved = taskDao.getTask(task.id) ?: return@withTransaction
             val edited = task.rebased(from = from, onto = saved.toModel(taskDao.getLabelUuids(saved.uuid)))
             val time = now()
-            val projectUuid = projectInUse(edited.projectUuid)
+            val projectUuid = if (saved.parentUuid == null) projectInUse(edited.projectUuid) else saved.projectUuid
+            val moves = projectUuid != saved.projectUuid
+            // Someone this phone hasn't heard of yet can be assigned on AI Multi, so only a change is checked.
+            val keepsAssignee = !moves && edited.assigneeId == saved.assigneeId
             taskDao.update(
                 edited.toEntity(
                     uuid = saved.uuid,
@@ -223,15 +242,25 @@ class RoomTasksRepository(
                     completedAt = completedAt(saved, edited.status, time),
                     updatedAt = time,
                     projectUuid = projectUuid,
+                    parentUuid = saved.parentUuid,
+                    assigneeId = if (keepsAssignee) saved.assigneeId else memberOf(projectUuid, edited.assigneeId),
                 )
             )
             setLabels(saved.uuid, projectUuid, edited.labelUuids)
+            if (moves) {
+                taskDao.clearLabelsOfSubtasks(saved.uuid, projectUuid)
+                taskDao.moveSubtasks(saved.uuid, projectUuid, time)
+            }
         }
     }
 
     /** [projectUuid] while that project is in use, or null: a task never goes in a project that is gone. */
     private suspend fun projectInUse(projectUuid: String?): String? =
         projectUuid?.takeIf { projectDao.getProject(it) != null }
+
+    /** [assigneeId] while they are in the project [projectUuid], or null: a task is only assigned to someone in its project. */
+    private suspend fun memberOf(projectUuid: String?, assigneeId: String?): String? =
+        assigneeId?.takeIf { projectUuid != null && projectDao.hasMember(projectUuid, it) }
 
     /**
      * Gives the task [taskUuid] exactly those of [labelUuids] that are in use in
@@ -269,6 +298,7 @@ class RoomTasksRepository(
         database.withTransaction {
             taskDao.clearLabelsInTrash(id)
             taskDao.purge(id, time = now())
+            taskDao.freeSubtasksOfDeletedTasks()
         }
     }
 
@@ -285,6 +315,7 @@ class RoomTasksRepository(
     private suspend fun purgeTrash(deletedBefore: Long, time: Long) = database.withTransaction {
         taskDao.clearLabelsOfTrash(deletedBefore)
         taskDao.purgeTrash(deletedBefore, time)
+        taskDao.freeSubtasksOfDeletedTasks()
     }
 
     override fun observeLabels(): Flow<List<Label>> =
@@ -342,7 +373,7 @@ class RoomTasksRepository(
     }
 
     override fun observeProjects(): Flow<List<Project>> =
-        projectDao.observeProjects().map { rows -> rows.map(ProjectEntity::toModel) }
+        projectDao.observeProjects().map { rows -> rows.map(ProjectWithMembers::toModel) }
 
     override suspend fun insertProject(project: Project): Project = withContext(ioDispatcher) {
         val name = cleanProjectName(project.name) ?: throw NameRejectedException.projectName()

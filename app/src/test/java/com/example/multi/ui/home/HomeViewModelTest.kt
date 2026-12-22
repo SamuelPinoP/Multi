@@ -145,6 +145,20 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun focus_listsASubtaskByItself_andSaysWhatItsPartOf_andHowManySubtasksAreDone() = runTest(dispatcher) {
+        val trip = task(1, due = today.plusDays(9)).copy(uuid = "t1", title = "Plan the trip")
+        val hotel = task(2, due = today).copy(uuid = "t2", parentUuid = "t1")
+        val bags = task(3, doneAt = at(today, 8)).copy(uuid = "t3", parentUuid = "t1")
+
+        val state = home(tasks(trip, hotel, bags)).uiState.value
+
+        assertEquals(listOf(2L), state.focus.map { it.id })
+        assertEquals(1, state.dueToday)
+        assertEquals("Plan the trip", state.family.parentOf(hotel)?.title)
+        assertEquals(1 to 2, state.family.progressOf(trip)!!.let { it.done to it.total })
+    }
+
+    @Test
     fun goals_showThisWeeksDaysDone_cappedAtTheirTarget_inTheOrderOfWeeklyGoals() = runTest(dispatcher) {
         preferences.savedOrder = listOf("M:1", "G:3", "G:1")
         val goals = FakeWeeklyGoalsRepository(
@@ -302,7 +316,7 @@ class HomeViewModelTest {
         viewModel.pickQuickAddDate(null)
         assertTrue(viewModel.addQuickTask())
         advanceUntilIdle()
-        assertEquals(Task(id = 1, title = "Pay rent", priority = TaskPriority.HIGH), tasks.currentTasks.single().copy(createdAt = 0))
+        assertEquals(Task(id = 1, title = "Pay rent", priority = TaskPriority.HIGH, uuid = "task-1"), tasks.currentTasks.single().copy(createdAt = 0))
     }
 
     @Test

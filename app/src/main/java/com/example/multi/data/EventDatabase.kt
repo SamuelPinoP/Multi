@@ -26,6 +26,7 @@ import com.example.multi.Event
 import com.example.multi.Label
 import com.example.multi.Note
 import com.example.multi.Project
+import com.example.multi.ProjectMember
 import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.TaskPriority
@@ -82,7 +83,10 @@ import java.util.UUID
  * task, whose `updatedAt` changes whenever they do, as AI Multi sets a task's
  * labels with the task. So its rows have no uuid of their own (AI Multi's
  * `TaskLabel` has none either) and are removed when a task loses a label.
- * Tasks refer to their project and labels by uuid, the IDs that sync.
+ * Tasks refer to their project, labels and parent by uuid, the IDs that sync.
+ *
+ * `project_members` is part of its project in the same way. Only sync writes
+ * it: the phone doesn't change who is in a project.
  *
  * What sync itself remembers is in tables of its own: see `SyncTables.kt`.
  */
@@ -111,9 +115,9 @@ private const val EVENT_TOMBSTONE = "title = '', description = '', date = NULL, 
 /** Makes a goal or a past week a tombstone: clears its name. */
 private const val GOAL_TOMBSTONE = "header = '', purged = 1"
 
-/** Makes a task a tombstone: clears its text, due date and project, and sets its status and priority back. */
+/** Makes a task a tombstone: clears its text, due date, project, parent and assignee, and sets its status and priority back. */
 private const val TASK_TOMBSTONE = "title = '', description = '', status = 'TODO', priority = 'NONE', " +
-    "dueDate = NULL, completedAt = NULL, projectUuid = NULL, purged = 1"
+    "dueDate = NULL, completedAt = NULL, projectUuid = NULL, parentUuid = NULL, assigneeId = NULL, purged = 1"
 
 /** Makes a label a tombstone: clears its name. */
 private const val LABEL_TOMBSTONE = "name = '', purged = 1"
@@ -187,7 +191,9 @@ data class NoteEntity(
  * A task. [status] and [priority] are stored with AI Multi's names (`TODO`,
  * `IN_PROGRESS`, `DONE`; `NONE` to `URGENT`), [dueDate] as `yyyy-MM-dd`, and
  * [completedAt] and [createdAt] in UTC epoch milliseconds. [projectUuid] is
- * the uuid of the project it is in, or null.
+ * the uuid of the project it is in, or null. [parentUuid] is the uuid of the
+ * task it is a subtask of, or null, and it can be of one that was deleted.
+ * [assigneeId] is the ID of one of its project's members, or null.
  */
 @Entity(tableName = "tasks", indices = [Index(value = ["uuid"], unique = true)])
 data class TaskEntity(
@@ -204,6 +210,8 @@ data class TaskEntity(
     val deletedAt: Long? = null,
     @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
     val projectUuid: String? = null,
+    val parentUuid: String? = null,
+    val assigneeId: String? = null,
 )
 
 /** A task with the uuids of its labels, as the task list reads them in one go. */
@@ -256,6 +264,25 @@ data class ProjectEntity(
     val updatedAt: Long,
     val deletedAt: Long? = null,
     @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
+)
+
+/**
+ * Someone in the project [projectUuid], when it is shared on AI Multi:
+ * [memberId] is their ID in that project, and [name] what AI Multi shows. Part
+ * of its project: see the top of this file.
+ */
+@Entity(tableName = "project_members", primaryKeys = ["projectUuid", "memberId"])
+data class ProjectMemberEntity(
+    val projectUuid: String,
+    val memberId: String,
+    val name: String,
+)
+
+/** A project with the people in it, as the project list reads them in one go. */
+data class ProjectWithMembers(
+    @Embedded val project: ProjectEntity,
+    @Relation(parentColumn = "uuid", entityColumn = "projectUuid")
+    val members: List<ProjectMemberEntity>,
 )
 
 @Dao
@@ -432,6 +459,31 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE id = :id AND $NOT_DELETED")
     suspend fun getTask(id: Long): TaskEntity?
 
+    /** The task with this [uuid], in use or in the trash, or null if there is none any more. */
+    @Query("SELECT * FROM tasks WHERE uuid = :uuid AND purged = 0")
+    suspend fun getKept(uuid: String): TaskEntity?
+
+    /**
+     * Takes their labels off the subtasks of [parentUuid] that [moveSubtasks]
+     * is about to move: a task only has its own project's.
+     */
+    @Query(
+        "DELETE FROM task_labels WHERE taskUuid IN " +
+            "(SELECT uuid FROM tasks WHERE parentUuid = :parentUuid AND projectUuid IS NOT :projectUuid)"
+    )
+    suspend fun clearLabelsOfSubtasks(parentUuid: String, projectUuid: String?)
+
+    /**
+     * Puts the subtasks of [parentUuid], in use or in the trash, in its
+     * project, [projectUuid]. The ones that weren't there are assigned to
+     * nobody, and changed at [time], or stay as old as they were without one.
+     */
+    @Query(
+        "UPDATE tasks SET projectUuid = :projectUuid, assigneeId = NULL, updatedAt = COALESCE(:time, updatedAt) " +
+            "WHERE parentUuid = :parentUuid AND projectUuid IS NOT :projectUuid AND purged = 0"
+    )
+    suspend fun moveSubtasks(parentUuid: String, projectUuid: String?, time: Long?)
+
     /** The uuids of the labels the task [taskUuid] has. */
     @Query("SELECT labelUuid FROM task_labels WHERE taskUuid = :taskUuid")
     suspend fun getLabelUuids(taskUuid: String): List<String>
@@ -485,6 +537,17 @@ interface TaskDao {
     /** Deletes for good every task in the trash that was deleted before [deletedBefore]. */
     @Query("UPDATE tasks SET $TASK_TOMBSTONE, updatedAt = :time WHERE $IN_TRASH AND deletedAt < :deletedBefore")
     suspend fun purgeTrash(deletedBefore: Long, time: Long)
+
+    /**
+     * The subtasks of a task that was deleted for good are tasks of their own from now on. The ones AI Multi has wait
+     * for what it says: it deletes them with their task.
+     */
+    @Query(
+        "UPDATE tasks SET parentUuid = NULL WHERE parentUuid IS NOT NULL AND " +
+            "parentUuid NOT IN (SELECT uuid FROM tasks WHERE purged = 0) AND " +
+            "uuid NOT IN (SELECT uuid FROM sync_items WHERE kind = 'task' AND version IS NOT NULL)"
+    )
+    suspend fun freeSubtasksOfDeletedTasks()
 }
 
 @Dao
@@ -517,13 +580,18 @@ interface LabelDao {
 
 @Dao
 interface ProjectDao {
-    /** The projects in use, by name ignoring case. */
+    /** The projects in use with the people in them, by name ignoring case. */
+    @Transaction
     @Query("SELECT * FROM projects WHERE $NOT_DELETED ORDER BY name COLLATE NOCASE, id")
-    fun observeProjects(): Flow<List<ProjectEntity>>
+    fun observeProjects(): Flow<List<ProjectWithMembers>>
 
     /** The project with this [uuid], or null if there is none or it is deleted. */
     @Query("SELECT * FROM projects WHERE uuid = :uuid AND $NOT_DELETED")
     suspend fun getProject(uuid: String): ProjectEntity?
+
+    /** Whether [memberId] is someone in the project [projectUuid]. */
+    @Query("SELECT EXISTS (SELECT 1 FROM project_members WHERE projectUuid = :projectUuid AND memberId = :memberId)")
+    suspend fun hasMember(projectUuid: String, memberId: String): Boolean
 
     /** The colors of the projects in use, for the next project's. */
     @Query("SELECT color FROM projects WHERE $NOT_DELETED ORDER BY id")
@@ -548,6 +616,7 @@ interface ProjectDao {
         LabelEntity::class,
         TaskLabelEntity::class,
         ProjectEntity::class,
+        ProjectMemberEntity::class,
         SyncItemEntity::class,
         SyncStateEntity::class,
     ],
@@ -570,7 +639,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 22
+        const val LATEST_VERSION = 23
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -662,9 +731,28 @@ abstract class EventDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 23 adds subtasks and assignees (#855): each task's parent and
+         * assignee, none for every task so far, `project_members`, empty, and
+         * what the AI Multi that the phone syncs with knows, nothing yet. It
+         * changes nothing else.
+         */
+        internal val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `parentUuid` TEXT")
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `assigneeId` TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `project_members` (`projectUuid` TEXT NOT NULL, `memberId` TEXT NOT NULL, " +
+                        "`name` TEXT NOT NULL, PRIMARY KEY(`projectUuid`, `memberId`))"
+                )
+                db.execSQL("ALTER TABLE `sync_state` ADD COLUMN `knows` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
+            MIGRATION_22_23,
         )
 
         fun getInstance(context: Context): EventDatabase {
@@ -858,6 +946,9 @@ fun TaskEntity.toModel(labelUuids: Collection<String> = emptyList()) = Task(
     createdAt = createdAt,
     projectUuid = projectUuid,
     labelUuids = labelUuids.toSet(),
+    uuid = uuid,
+    parentUuid = parentUuid,
+    assigneeId = assigneeId,
 )
 
 fun TaskWithLabels.toModel() = task.toModel(labelUuids)
@@ -868,9 +959,18 @@ fun TaskWithLabels.toTrashedTask() =
 
 /**
  * The row for this task, with the [uuid], [createdAt], [completedAt],
- * [updatedAt] and [projectUuid] its repository gives it.
+ * [updatedAt], [projectUuid], [parentUuid] and [assigneeId] its repository
+ * gives it.
  */
-fun Task.toEntity(uuid: String, createdAt: Long, completedAt: Long?, updatedAt: Long, projectUuid: String?) = TaskEntity(
+fun Task.toEntity(
+    uuid: String,
+    createdAt: Long,
+    completedAt: Long?,
+    updatedAt: Long,
+    projectUuid: String?,
+    parentUuid: String?,
+    assigneeId: String?,
+) = TaskEntity(
     id = id,
     title = title,
     description = description,
@@ -882,8 +982,20 @@ fun Task.toEntity(uuid: String, createdAt: Long, completedAt: Long?, updatedAt: 
     uuid = uuid,
     updatedAt = updatedAt,
     projectUuid = projectUuid,
+    parentUuid = parentUuid,
+    assigneeId = assigneeId,
 )
 
 fun LabelEntity.toModel() = Label(uuid = uuid, name = name, color = color, projectUuid = projectUuid)
 
-fun ProjectEntity.toModel() = Project(uuid = uuid, name = name, color = color, status = status)
+/** This project, with the [members] in it by name ignoring case. */
+fun ProjectEntity.toModel(members: List<ProjectMemberEntity> = emptyList()) = Project(
+    uuid = uuid,
+    name = name,
+    color = color,
+    status = status,
+    members = members.map { ProjectMember(it.memberId, it.name) }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, ProjectMember::name).thenBy { it.id }),
+)
+
+fun ProjectWithMembers.toModel() = project.toModel(members)

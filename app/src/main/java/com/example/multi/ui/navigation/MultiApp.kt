@@ -257,8 +257,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         Scaffold(
             contentWindowInsets = WindowInsets(0),
             containerColor = colors.canvas,
-            // Above the AI bar, which is above the tabs. The AI page shows them above its own box.
-            snackbarHost = { if (!isAiPage) SnackbarHost(snackbarHostState, Modifier.padding(bottom = dockPlace.space())) },
+            // Above the AI bar, which is above the tabs. The AI page shows them above its own box, and the task sheet in itself.
+            snackbarHost = { if (!isAiPage && !taskSheetOpen) SnackbarHost(snackbarHostState, Modifier.padding(bottom = dockPlace.space())) },
             bottomBar = {
                 if (!stepAside) {
                     TabBar(

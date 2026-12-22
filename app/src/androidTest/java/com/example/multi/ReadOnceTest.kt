@@ -56,6 +56,10 @@ import com.example.multi.ui.search.SearchUiState
 import com.example.multi.ui.search.TaskResult
 import com.example.multi.ui.tasks.LabelManagerDialog
 import com.example.multi.ui.tasks.LabelPickerDialog
+import com.example.multi.ui.tasks.SubtaskActions
+import com.example.multi.ui.tasks.TaskDraft
+import com.example.multi.ui.tasks.TaskEditorSheet
+import com.example.multi.ui.tasks.TaskFamily
 import com.example.multi.ui.tasks.TaskOrganizer
 import com.example.multi.ui.tasks.TasksScreen
 import com.example.multi.ui.tasks.TasksUiState
@@ -193,6 +197,48 @@ class ReadOnceTest {
         showTasks()
 
         assertSaid("Upcoming, 2 tasks").assert(isHeading())
+    }
+
+    /** The sheet of a task with two subtasks, one of them done. */
+    private fun showSubtasks() {
+        val trip = task("Plan the trip").copy(uuid = "trip")
+        val hotel = task("Book the hotel", status = TaskStatus.DONE).copy(parentUuid = "trip", assigneeId = "ana")
+        val bags = task("Pack the bags").copy(parentUuid = "trip")
+        val shared = home.copy(members = listOf(ProjectMember("ana", "Ana")))
+        show {
+            TaskEditorSheet(
+                draft = TaskDraft.of(trip),
+                today = today,
+                labels = emptyList(),
+                projects = listOf(shared),
+                organizer = NoOrganizer,
+                onChange = {},
+                onSave = {},
+                onDiscard = {},
+                onClose = {},
+                onMoveToTrash = {},
+                saved = trip,
+                family = TaskFamily(listOf(trip, hotel, bags), listOf(shared)),
+                subtaskActions = object : SubtaskActions {
+                    override fun addSubtask(title: String, onFailure: () -> Unit) = Unit
+                    override fun toggleSubtask(subtask: Task) = Unit
+                    override fun openSubtask(subtask: Task) {
+                        opened += subtask.title
+                    }
+                    override fun openParent() = Unit
+                },
+            )
+        }
+    }
+
+    @Test
+    fun theSubtasksInASheet_sayHowManyAreDone_asAHeading_andEachItsDetails_andOpens() {
+        showSubtasks()
+        assertSaid("Subtasks, 1 of 2 done").assert(isHeading())
+
+        assertSaid("Book the hotel, no due date, no priority, done, assigned to Ana").press()
+
+        assertOpened("Book the hotel")
     }
 
     @Test

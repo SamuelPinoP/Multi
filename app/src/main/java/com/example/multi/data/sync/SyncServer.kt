@@ -1,5 +1,6 @@
 package com.example.multi.data.sync
 
+import com.example.multi.ProjectMember
 import com.example.multi.data.account.askAiMulti
 import org.json.JSONArray
 import org.json.JSONException
@@ -56,6 +57,7 @@ internal class Change(val kind: SyncKind, val uuid: String, val version: String?
  *
  * @property version which version this is, in AI Multi's own terms.
  * @property fields everything, or null when AI Multi doesn't have the item any more.
+ * @property members the people in a project, none when it isn't shared, or null when AI Multi doesn't say.
  */
 internal class ServerItem(
     val kind: SyncKind,
@@ -64,6 +66,7 @@ internal class ServerItem(
     val updatedAt: Long,
     val deletedAt: Long?,
     val fields: Fields?,
+    val members: List<ProjectMember>?,
 )
 
 /** What AI Multi did with one [Change]. */
@@ -103,6 +106,7 @@ internal enum class Outcome(val key: String) {
  * @property cursor where to go on from next time.
  * @property more whether there is more to read right away.
  * @property push whether AI Multi tells this phone when something changes there.
+ * @property knows which of [SUBTASKS] and [ASSIGNEES] AI Multi syncs with this app.
  */
 internal class SyncAnswer(
     val account: String,
@@ -112,6 +116,7 @@ internal class SyncAnswer(
     val cursor: String,
     val more: Boolean,
     val push: Boolean,
+    val knows: Set<String>,
 )
 
 /**
@@ -133,6 +138,7 @@ internal class SyncServer(private val origin: String) {
             .put("account", account ?: JSONObject.NULL)
             .put("cursor", cursor ?: JSONObject.NULL)
             .put("changes", JSONArray(changes.map { it.toJson() }))
+            .put("knows", JSONArray(KNOWS))
             .putOpt("push", push)
         val answer = try {
             askAiMulti(origin + PATH, "application/json", request.toString(), accessToken, READ_TIMEOUT_MS)
@@ -167,6 +173,7 @@ internal class SyncServer(private val origin: String) {
         cursor = getString("cursor"),
         more = optBoolean("more"),
         push = optBoolean("push"),
+        knows = optJSONArray("knows")?.let { array -> KNOWS.filterTo(LinkedHashSet()) { it in array.texts() } }.orEmpty(),
     )
 
     /** Null for a kind or an outcome that this version of the app doesn't know. */
@@ -186,24 +193,30 @@ internal class SyncServer(private val origin: String) {
 
     private fun JSONObject.toItem(): ServerItem? {
         val kind = SyncKind.of(getString("kind")) ?: return null
-        val fields = optJSONObject("fields")?.toFields()
+        val fields = optJSONObject("fields")
         return ServerItem(
             kind = kind,
             uuid = getString("id"),
             version = if (fields == null) "" else getString("version"),
             updatedAt = toEpochMillis(optText("updatedAt")) ?: throw JSONException("No updatedAt"),
             deletedAt = toEpochMillis(optText("deletedAt")),
-            fields = fields,
+            fields = fields?.let { it.toFields() - MEMBERS },
+            members = fields?.takeIf { it.has(MEMBERS) }?.objects(MEMBERS)?.map { ProjectMember(it.getString("id"), it.getString("name")) },
         )
     }
 
     private fun JSONObject.objects(name: String): List<JSONObject> =
         optJSONArray(name)?.let { array -> (0 until array.length()).map { array.getJSONObject(it) } }.orEmpty()
 
+    private fun JSONArray.texts(): List<String> = (0 until length()).map { getString(it) }
+
     private fun JSONObject.optText(name: String): String? = if (isNull(name)) null else getString(name)
 
     internal companion object {
         const val PATH = "/api/mobile/sync"
+
+        /** What this app knows besides what every version of sync does. */
+        val KNOWS = listOf(SUBTASKS, ASSIGNEES)
 
         /** Longer than signing in gets: an answer can be a whole page of notes. */
         private const val READ_TIMEOUT_MS = 30_000

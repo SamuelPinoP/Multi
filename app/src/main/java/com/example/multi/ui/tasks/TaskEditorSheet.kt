@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.Button
@@ -40,6 +41,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -74,10 +77,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.Label
 import com.example.multi.Project
+import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.ui.components.PropertyChip
 import com.example.multi.ui.components.labelColor
+import com.example.multi.ui.components.rememberTyped
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.Dictation
 import com.example.multi.ui.voice.DictationResults
@@ -94,9 +99,14 @@ import java.util.Locale
 
 /**
  * DESIGN.md's editor sheet for a task: its title and description, the due
- * date, priority, status, project and labels chips, then Discard and the
- * primary button, "Create task" or "Save". The project and labels chips open
- * their pickers, which create projects and labels through [organizer].
+ * date, priority, status, project and labels chips, and who it's assigned to
+ * in a project that others are in, then Discard and the primary button, "Create
+ * task" or "Save". The project and labels chips open their pickers, which
+ * create projects and labels through [organizer].
+ *
+ * A task that's saved has its subtasks under the chips, out of [family]: what is
+ * done to them there is saved at once. A subtask's sheet says which task it's
+ * part of instead, and has no project of its own.
  *
  * The sheet holds what is typed and hands every change to [onChange], so the
  * ViewModel always has the draft to save or keep. Closing it with ×, Back, a
@@ -104,9 +114,12 @@ import java.util.Locale
  * [onMoveToTrash] run once the sheet has slid away.
  *
  * With [dictation], the header has the microphone button: what is said goes
- * in at the cursor of the field last typed in, or, before either was, the
- * title while it's empty and the end of the description after. Closing the
- * sheet stops listening.
+ * in at the cursor of the field last typed in, or, before any was, the title
+ * while it's empty and the end of the description after. Closing the sheet
+ * stops listening.
+ *
+ * @param saved the task being edited as it's saved, or null for a new one.
+ * @param snackbars what was done to a subtask shows here, above the footer.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -122,6 +135,10 @@ fun TaskEditorSheet(
     onClose: () -> Unit,
     onMoveToTrash: () -> Unit,
     dictation: Dictation? = null,
+    saved: Task? = null,
+    family: TaskFamily = TaskFamily(emptyList(), emptyList()),
+    subtaskActions: SubtaskActions? = null,
+    snackbars: SnackbarHostState? = null,
 ) {
     val colors = MultiTheme.colors
 
@@ -131,9 +148,16 @@ fun TaskEditorSheet(
     var description by remember(draft.taskId) {
         mutableStateOf(TextFieldValue(draft.description, TextRange(draft.description.length)))
     }
+    var newSubtask by rememberTyped(current.newSubtask)
     fun change(next: TaskDraft) {
         current = next
         onChange(next)
+    }
+    fun addSubtask() {
+        val subtask = current.newSubtask.trim()
+        if (subtask.isEmpty()) return
+        change(current.copy(newSubtask = ""))
+        subtaskActions?.addSubtask(subtask) { if (current.newSubtask.isEmpty()) change(current.copy(newSubtask = subtask)) }
     }
 
     var dictationTarget by remember(draft.taskId) {
@@ -150,6 +174,10 @@ fun TaskEditorSheet(
                     description = description.withDictation(spoken)
                     change(current.copy(description = description.text))
                 }
+                TaskField.SUBTASK -> {
+                    newSubtask = newSubtask.withDictation(spoken.replace(LINE_BREAK, ' '))
+                    change(current.copy(newSubtask = newSubtask.text))
+                }
             }
         }
         DisposableEffect(dictation) { onDispose { dictation.cancel() } }
@@ -165,7 +193,7 @@ fun TaskEditorSheet(
     }
 
     EditorSheet(
-        title = if (current.isNew) "New task" else "Edit task",
+        title = if (current.isNew) "New task" else if (current.isSubtask) "Edit subtask" else "Edit task",
         saveText = if (current.isNew) "Create task" else "Save",
         canSave = current.canSave,
         onSave = onSave,
@@ -174,9 +202,12 @@ fun TaskEditorSheet(
         onMoveToTrash = if (current.isNew) null else onMoveToTrash,
         headerActions = { if (dictation != null) MicrophoneButton(dictation) },
         aboveFooter = {
+            if (snackbars != null) SnackbarHost(snackbars)
             if (dictation != null) ListeningPanel(dictation, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         },
-    ) {
+    ) { hideThen ->
+        val parent = saved?.let(family::parentOf)
+        if (parent != null && subtaskActions != null) ParentLine(parent, onOpen = { hideThen { subtaskActions.openParent() } })
         PlainTextField(
             value = title,
             onValueChange = { typed ->
@@ -211,7 +242,7 @@ fun TaskEditorSheet(
             DueDateChip(current.dueDate, today) { change(current.copy(dueDate = it, dateNote = null)) }
             PriorityChip(current.priority) { change(current.copy(priority = it)) }
             StatusChip(current.status) { change(current.copy(status = it)) }
-            ProjectAndLabelChips(
+            ProjectChips(
                 draft = current,
                 labels = labels,
                 projects = projects,
@@ -225,6 +256,26 @@ fun TaskEditorSheet(
                 style = MultiTheme.typography.secondary,
                 color = colors.warning,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            )
+        }
+        if (saved != null && subtaskActions != null && !current.isSubtask) {
+            SubtasksSection(
+                subtasks = family.subtasksOf(saved.uuid),
+                today = today,
+                labels = labels,
+                assigneeOf = { family.assigneeOf(it) },
+                typed = newSubtask,
+                onType = { typed ->
+                    val text = typed.text.replace(LINE_BREAK, ' ')
+                    // The keyboard can send what was just added once more, before the field shows that it's empty (#845).
+                    val changed = text != newSubtask.text
+                    newSubtask = typed.copy(text = text)
+                    if (changed) change(current.copy(newSubtask = text))
+                },
+                onAdd = { addSubtask() },
+                onFocus = { dictationTarget = TaskField.SUBTASK },
+                onToggle = { subtaskActions.toggleSubtask(it) },
+                onOpen = { subtask -> hideThen { subtaskActions.openSubtask(subtask) } },
             )
         }
     }
@@ -312,12 +363,20 @@ internal fun SheetFrame(
     val colors = MultiTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    fun hideThen(action: () -> Unit) {
+    // A second tap while the sheet slides away must do nothing: it would reach the sheet that comes up next, a task's
+    // after its subtask's, and delete that one too.
+    var leaving by remember { mutableStateOf(false) }
+    fun leave(action: () -> Unit) {
+        if (leaving) return
+        leaving = true
+        action()
+    }
+    fun hideThen(action: () -> Unit) = leave {
         scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
     }
 
     ModalBottomSheet(
-        onDismissRequest = onClose,
+        onDismissRequest = { leave(onClose) },
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = colors.raised,
@@ -541,18 +600,20 @@ private fun StatusChip(status: TaskStatus, onPick: (TaskStatus) -> Unit) {
 }
 
 /** The task's text fields, for where spoken words go. */
-private enum class TaskField { TITLE, DESCRIPTION }
+private enum class TaskField { TITLE, DESCRIPTION, SUBTASK }
 
-/** Which of the project and label pickers is open. */
-private enum class Picker { PROJECT, LABELS, EDIT_LABELS }
+/** Which of the project, label and assignee pickers is open. */
+private enum class Picker { PROJECT, LABELS, EDIT_LABELS, ASSIGNEE }
 
 /**
- * The project and labels chips and their pickers. Moving the task to another
- * project keeps only that project's labels, as on AI Multi (see
- * [TaskDraft.inProject]), and the labels it offers are its scope's.
+ * The project and labels chips and their pickers, and who the task is assigned
+ * to when its project has members. Moving the task to another project keeps
+ * only that project's labels, as on AI Multi (see [TaskDraft.inProject]), and
+ * the labels it offers are its scope's. A subtask is in its task's project, so
+ * it has no chip for it.
  */
 @Composable
-private fun ProjectAndLabelChips(
+private fun ProjectChips(
     draft: TaskDraft,
     labels: List<Label>,
     projects: List<Project>,
@@ -564,14 +625,28 @@ private fun ProjectAndLabelChips(
     val scopeLabels = labels.filter { it.projectUuid == draft.projectUuid }
     val chosen = labels.filter { it.uuid in draft.labelUuids }
 
-    PropertyChip(
-        icon = Icons.Outlined.Folder,
-        text = project?.name ?: "Project",
-        contentDescription = "Project: " + (project?.name ?: "none"),
-        set = project != null,
-        iconTint = project?.let { labelColor(it.color) },
-        onClick = { picker = Picker.PROJECT },
-    )
+    val members = project?.members.orEmpty()
+    val assignee = members.find { it.id == draft.assigneeId }
+
+    if (!draft.isSubtask) {
+        PropertyChip(
+            icon = Icons.Outlined.Folder,
+            text = project?.name ?: "Project",
+            contentDescription = "Project: " + (project?.name ?: "none"),
+            set = project != null,
+            iconTint = project?.let { labelColor(it.color) },
+            onClick = { picker = Picker.PROJECT },
+        )
+    }
+    if (members.isNotEmpty()) {
+        PropertyChip(
+            icon = Icons.Outlined.Person,
+            text = assignee?.name ?: "Assignee",
+            contentDescription = "Assignee: " + (assignee?.name ?: "none"),
+            set = assignee != null,
+            onClick = { picker = Picker.ASSIGNEE },
+        )
+    }
     PropertyChip(
         icon = Icons.Outlined.Sell,
         text = when (chosen.size) {
@@ -610,6 +685,17 @@ private fun ProjectAndLabelChips(
             organizer = organizer,
             onDismiss = { picker = Picker.LABELS },
         )
+        Picker.ASSIGNEE -> if (project != null) {
+            AssigneePickerDialog(
+                project = project,
+                selected = assignee?.id,
+                onPick = {
+                    picker = null
+                    onChange(draft.copy(assigneeId = it))
+                },
+                onDismiss = { picker = null },
+            )
+        }
         null -> Unit
     }
 }

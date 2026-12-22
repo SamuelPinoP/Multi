@@ -12,13 +12,19 @@ package com.example.multi
  *   refer to it. The repository gives it when the project is created and never
  *   changes it.
  * @property color the value AI Multi stores, such as `#0f9488`, or null for none, as AI Multi allows.
+ * @property members the people in it, by name, when it's shared on AI Multi: its tasks can be assigned to them (#855).
+ *   The phone only reads them.
  */
 data class Project(
     val uuid: String,
     val name: String,
     val color: String?,
     val status: ProjectStatus = ProjectStatus.ACTIVE,
+    val members: List<ProjectMember> = emptyList(),
 )
+
+/** Someone in a shared project: the [id] AI Multi has for them in that project, and the [name] it shows. */
+data class ProjectMember(val id: String, val name: String)
 
 /** Where a project is, with AI Multi's names, which the database stores as they are. */
 enum class ProjectStatus { ACTIVE, COMPLETED, ARCHIVED }

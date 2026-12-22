@@ -80,8 +80,11 @@ class FakeTasksRepository(
         write()
         val id = nextId++
         val time = now()
-        tasks.value = tasks.value + organized(task).copy(
+        val parent = task.parentUuid?.let(::kept)
+        check(parent?.parentUuid == null) { "A subtask can't have subtasks" }
+        tasks.value = tasks.value + organized(task.copy(parentUuid = parent?.uuid)).copy(
             id = id,
+            uuid = "task-$id",
             createdAt = time,
             completedAt = if (task.isDone) time else null,
         )
@@ -90,14 +93,20 @@ class FakeTasksRepository(
 
     override suspend fun update(task: Task, from: Task) {
         write()
-        tasks.value = tasks.value.map { saved ->
-            if (saved.id != task.id) {
-                saved
+        val before = tasks.value.firstOrNull { it.id == task.id } ?: return
+        val edited = organized(task.rebased(from = from, onto = before))
+        val moves = edited.projectUuid != before.projectUuid
+        fun moved(other: Task) =
+            if (moves && other.parentUuid == before.uuid && before.uuid.isNotEmpty()) {
+                other.copy(projectUuid = edited.projectUuid, labelUuids = emptySet(), assigneeId = null)
             } else {
-                val edited = organized(task.rebased(from = from, onto = saved))
-                edited.copy(createdAt = saved.createdAt, completedAt = completedAt(saved, edited.status))
+                other
             }
+        tasks.value = tasks.value.map { saved ->
+            if (saved.id != task.id) moved(saved)
+            else edited.copy(createdAt = saved.createdAt, completedAt = completedAt(saved, edited.status))
         }
+        trash.value = trash.value.map { it.copy(task = moved(it.task)) }
     }
 
     /** What sync does (#741): changes the task with this [id], without waiting for anyone. */
@@ -134,17 +143,27 @@ class FakeTasksRepository(
     override suspend fun deleteForever(id: Long) {
         write()
         trash.value = trash.value.filterNot { it.task.id == id }
+        freeSubtasksOfDeletedTasks()
+    }
+
+    /** The subtasks of a task that was deleted for good are tasks of their own, as Room leaves them without AI Multi. */
+    private fun freeSubtasksOfDeletedTasks() {
+        fun Task.freed() = if (parentUuid != null && kept(parentUuid) == null) copy(parentUuid = null) else this
+        tasks.value = tasks.value.map { it.freed() }
+        trash.value = trash.value.map { it.copy(task = it.task.freed()) }
     }
 
     override suspend fun emptyTrash() {
         write()
         trash.value = emptyList()
+        freeSubtasksOfDeletedTasks()
     }
 
     override suspend fun purgeExpiredTrash(retentionMillis: Long) {
         purgeCallCount++
         delay(1)
         trash.value = trash.value.filter { it.deleted >= now() - retentionMillis }
+        freeSubtasksOfDeletedTasks()
     }
 
     override fun observeLabels(): Flow<List<Label>> =
@@ -195,16 +214,25 @@ class FakeTasksRepository(
     override suspend fun updateProject(project: Project) {
         write()
         val name = cleanProjectName(project.name) ?: throw NameRejectedException.projectName()
-        projects.value = projects.value.map { if (it.uuid == project.uuid) project.copy(name = name) else it }
+        projects.value = projects.value.map { if (it.uuid == project.uuid) project.copy(name = name, members = it.members) else it }
     }
 
-    /** [task] with its project only while that is in use, and only those labels in use in its scope, as Room keeps them. */
+    /** The task with this [uuid], in use or in the trash. */
+    private fun kept(uuid: String): Task? = (tasks.value + trash.value.map { it.task }).firstOrNull { it.uuid == uuid }
+
+    /**
+     * [task] with its project only while that is in use, or its parent's, only those labels in use in its scope, and its
+     * assignee only while they are in the project, as Room keeps them.
+     */
     private fun organized(task: Task): Task {
-        val projectUuid = task.projectUuid?.takeIf { uuid -> projects.value.any { it.uuid == uuid } }
+        val parent = task.parentUuid?.let(::kept)
+        val project = projects.value.firstOrNull { it.uuid == if (parent == null) task.projectUuid else parent.projectUuid }
+        val projectUuid = project?.uuid
         val inScope = labels.value.filter { it.projectUuid == projectUuid }.map { it.uuid }.toSet()
         return task.copy(
             projectUuid = projectUuid,
             labelUuids = task.labelUuids.filter { it in inScope }.take(LABELS_PER_TASK_MAX).toSet(),
+            assigneeId = task.assigneeId?.takeIf { id -> project?.members.orEmpty().any { it.id == id } },
         )
     }
 

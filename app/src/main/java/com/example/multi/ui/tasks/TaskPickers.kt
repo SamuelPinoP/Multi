@@ -464,6 +464,28 @@ internal fun ProjectPickerDialog(
     }
 }
 
+/**
+ * Picks who a task is assigned to, one of the people in its [project], or
+ * nobody, as AI Multi's assignee menu does.
+ */
+@Composable
+internal fun AssigneePickerDialog(project: Project, selected: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+    PickerDialog(
+        title = "Assignee",
+        subtitle = "The people in ${project.name}.",
+        onDismiss = onDismiss,
+        buttons = {
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    ) {
+        item { OptionRow("Unassigned", checked = selected == null, single = true, onClick = { onPick(null) }) }
+        items(project.members, key = { it.id }) { member ->
+            OptionRow(member.name, checked = member.id == selected, single = true, onClick = { onPick(member.id) })
+        }
+    }
+}
+
 /** The Project filter: the tasks in any project checked, or in none. */
 @Composable
 internal fun ProjectFilterDialog(
