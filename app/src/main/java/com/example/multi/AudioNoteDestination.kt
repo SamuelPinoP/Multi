@@ -412,9 +412,9 @@ private fun footer(active: Boolean, mode: RecordingMode?): String = when {
 private fun microphoneReason(mode: RecordingMode?) = MicrophoneReason(
     title = "Record audio notes",
     text = when (mode) {
-        RecordingMode.TEXT -> "Multi uses the microphone only while you record, and keeps only what you say, as text."
-        RecordingMode.AUDIO -> "Multi uses the microphone only while an audio note records, and the recording stays on this phone."
-        else -> "Multi uses the microphone only while an audio note records. The recording stays on this phone, " +
+        RecordingMode.TEXT -> "AI Multi uses the microphone only while you record, and keeps only what you say, as text."
+        RecordingMode.AUDIO -> "AI Multi uses the microphone only while an audio note records, and the recording stays on this phone."
+        else -> "AI Multi uses the microphone only while an audio note records. The recording stays on this phone, " +
             "and what you say becomes its text."
     },
     note = if (mode == RecordingMode.AUDIO) {
@@ -423,6 +423,6 @@ private fun microphoneReason(mode: RecordingMode?) = MicrophoneReason(
         "If this phone can't recognize your language by itself, Android's speech service " +
             "may send the audio to Google to turn it into text."
     },
-    settings = "Multi isn't allowed to use the microphone. To record audio notes, open Settings, " +
+    settings = "AI Multi isn't allowed to use the microphone. To record audio notes, open Settings, " +
         "then Permissions › Microphone, and allow it while using the app.",
 )

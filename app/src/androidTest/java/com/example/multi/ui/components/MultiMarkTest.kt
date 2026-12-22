@@ -88,7 +88,7 @@ class MultiMarkTest {
 
     private fun logo(): Logo {
         // The mark is the logo's 26 dp square, then the word, in a row centered from top to bottom.
-        val mark = composeRule.onNodeWithContentDescription("Multi").fetchSemanticsNode().boundsInRoot
+        val mark = composeRule.onNodeWithContentDescription("AI Multi").fetchSemanticsNode().boundsInRoot
         val side = 26 * composeRule.density.density
         val square = Rect(mark.left, mark.center.y - side / 2, mark.left + side, mark.center.y + side / 2)
         val picture = composeRule.runOnIdle { screen.drawToBitmap() }
@@ -162,7 +162,7 @@ class MultiMarkTest {
     fun inTheMenu_talkBackReadsTheMarkOnce() {
         showMenu()
 
-        composeRule.onNodeWithContentDescription("Multi").assertExists()
-        composeRule.onNodeWithText("Multi").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("AI Multi").assertExists()
+        composeRule.onNodeWithText("AI Multi").assertDoesNotExist()
     }
 }

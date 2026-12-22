@@ -121,7 +121,7 @@ fun SettingsDestination(navigator: Navigator, shell: ShellViewModel) {
             SectionHeader("About", modifier = Modifier.padding(top = 8.dp))
             MultiCard {
                 Column {
-                    Text("Multi", style = MultiTheme.typography.cardTitle, color = MultiTheme.colors.ink)
+                    Text("AI Multi", style = MultiTheme.typography.cardTitle, color = MultiTheme.colors.ink)
                     Text(
                         text = "Version ${BuildConfig.VERSION_NAME}",
                         style = MultiTheme.typography.secondary,

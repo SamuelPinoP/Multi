@@ -73,7 +73,7 @@ fun VoiceCommands(
 private fun WhatToMakeDialog(heard: String, onPick: (VoiceTarget) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("What should Multi make?") },
+        title = { Text("What should AI Multi make?") },
         text = { Text("“$heard”", style = MultiTheme.typography.body, color = MultiTheme.colors.ink) },
         confirmButton = {
             Row {

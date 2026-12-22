@@ -100,10 +100,10 @@ data class MicrophoneReason(val title: String, val text: String, val note: Strin
 /** Why the microphone button wants the microphone (#736). */
 private val DICTATION_REASON = MicrophoneReason(
     title = "Speak to type",
-    text = "Multi listens only while the microphone button is on, and types what you say.",
+    text = "AI Multi listens only while the microphone button is on, and types what you say.",
     note = "If this phone can't recognize your language by itself, Android's speech service " +
         "may send the audio to Google to turn it into text.",
-    settings = "Multi isn't allowed to use the microphone. To speak notes and tasks, open Settings, " +
+    settings = "AI Multi isn't allowed to use the microphone. To speak notes and tasks, open Settings, " +
         "then Permissions › Microphone, and allow it while using the app.",
 )
 

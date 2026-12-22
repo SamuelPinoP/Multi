@@ -411,7 +411,7 @@ the task list opens the new-task sheet with a `TaskDraft` through `TasksViewMode
 A guessed day shows in the form or the sheet as a line saying what to check
 (`TaskDraft.dateNote`, never saved), until a date is picked. `VoiceCommands`
 in `ui/voice/VoiceCommandUi.kt` does this on Home, with the same
-`DictationViewModel` as the editors, and asks "What should Multi make?" when
+`DictationViewModel` as the editors, and asks "What should AI Multi make?" when
 the sentence doesn't say.
 
 ### AI bar

@@ -60,7 +60,7 @@ internal fun UploadCard(upload: FirstUpload, isSyncing: Boolean, hasRefused: Boo
                 } else {
                     val (arent, theyre) = if (upload.left.total == 1) "isn't" to "It's" else "aren't" to "They're"
                     Text(
-                        "${upload.left.inWords()} $arent on AI Multi yet. $theyre safe on this phone, and Multi goes on when you open it again.",
+                        "${upload.left.inWords()} $arent on AI Multi yet. $theyre safe on this phone, and the app goes on when you open it again.",
                         style = MultiTheme.typography.body,
                     )
                     WideButton("Try again", onUpload)
@@ -86,7 +86,7 @@ private fun UploadProgress(done: Int, total: Int) {
         LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = modifier, color = colors.accent, trackColor = colors.sunken)
     }
     Text("$done of $total done", style = MultiTheme.typography.body)
-    Hint("You can leave this page. If Multi closes, the upload goes on when you open it again.")
+    Hint("You can leave this page. If the app closes, the upload goes on when you open it again.")
 }
 
 /** "212 notes, 40 events and 18 tasks", with the kinds that there are any of. */

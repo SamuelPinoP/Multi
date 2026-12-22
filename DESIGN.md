@@ -32,7 +32,7 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 
 | Part | What it is |
 |---|---|
-| **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is Multi's mark: the logo on a 26 dp square, followed by "Multi". Search sits on the right, after the page's own actions. A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
+| **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is AI Multi's mark: the logo on a 26 dp square, followed by "AI Multi". Search sits on the right, after the page's own actions. A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
 | **Search** | The top bar's search button opens it over the page in front ([#765](https://github.com/SamuelPinoP/Multi/issues/765)), in the same tab, with the keyboard up. Its field is in the top bar, after ←. Back from something it opened returns to the same words and results, where they were scrolled, and a new search starts empty. |
 | **Tabs** | Home, Tasks, +, Calendar and Notes, at the bottom of every screen. Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
@@ -193,7 +193,7 @@ Motion uses the tokens in `Motion.kt`.
 | Component | Spec |
 |---|---|
 | **Top bar** | 56 dp on `canvas`, with no shadow. Its icon buttons are 48 dp, with 21 to 22 dp icons in `ink`. |
-| **Multi's mark** (`MultiMark`) | In the top bar and the menu's header: the logo, 21 dp wide, on a 26 dp `logo-ground` square with 8 dp corners, then "Multi" at 17 sp. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#844](https://github.com/SamuelPinoP/Multi/issues/844), [#848](https://github.com/SamuelPinoP/Multi/issues/848)). |
+| **AI Multi's mark** (`MultiMark`) | In the top bar and the menu's header: the logo, 21 dp wide, on a 26 dp `logo-ground` square with 8 dp corners, then "AI Multi" at 17 sp. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#844](https://github.com/SamuelPinoP/Multi/issues/844), [#848](https://github.com/SamuelPinoP/Multi/issues/848)). |
 | **Search field** (`SearchField`) | In Search's top bar, from ← to the right edge: 48 dp tall with 12 dp corners, on `surface` with a `line` border. A 20 dp search icon in `muted`, then the words in the row title style, or "Search tasks, events, notes, goals" in `muted` while there are none. With words, a `muted` × empties it. |
 | **Search results** (`SearchScreen`) | How many there are, such as "12 results", in `muted`. Then a card for each kind found, always in this order: Tasks, Events, Notes, Goals. Over each card, the kind in the label style and how many it has. A card lists five, the ones with the words in their title first, and ends with "Show all 23 notes" in `accent`. While nothing is typed, and when nothing is found, an empty state says so. |
 | **Search result** | A row of at least 56 dp: its kind's 20 dp icon in `muted` (for a task, a box that is checked once it's done), the title on up to two lines, then its details in `muted`: a task's due date and project as on Tasks, an event's day and place, when a note was edited, or a goal's days done. When the words aren't in what shows, up to two lines of the text that has them follow. The words are bold in `accent` wherever they show. |
@@ -318,7 +318,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | The ✦ button | "Add a task" |
 | The bar's ⋯ and ⌄ | "More options", "Close" |
 | ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
-| Multi's mark | "Multi", once |
+| AI Multi's mark | "AI Multi", once |
 | Search's field | "Search", and its × "Clear" |
 | How many results Search has | "12 results for oat milk", or "No results for oat milk", said a second after the last letter |
 | A kind's title in Search | Its name and how many there are, as a heading: "Tasks, 7 results" |
