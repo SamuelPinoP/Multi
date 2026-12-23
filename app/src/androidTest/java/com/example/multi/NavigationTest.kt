@@ -122,13 +122,13 @@ class NavigationTest {
         LastCalendarPreferences.setLastView(context, CalendarView.AGENDA) // The Calendar tab opens on the view used last.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "navigation-test"))
-        notes = RoomNotesRepository(database, recordings)
+        notes = RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
-        ServiceLocator.setTasksRepository(RoomTasksRepository(database))
+        ServiceLocator.setTasksRepository(RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context)))
         context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
         ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))
     }

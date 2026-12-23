@@ -13,6 +13,7 @@ import com.example.multi.data.ProjectEntity
 import com.example.multi.data.ProjectMemberEntity
 import com.example.multi.data.TaskEntity
 import com.example.multi.data.TaskLabelEntity
+import com.example.multi.data.attachments.AttachmentEntity
 import com.example.multi.data.conflictCopy
 import com.example.multi.data.newUuid
 import com.example.multi.data.toEntity
@@ -59,8 +60,9 @@ internal class PhoneItem(
  * mapping between the two (see ARCHITECTURE.md). Every function runs inside a
  * transaction of the caller's.
  *
- * @param knows which of [SUBTASKS] and [ASSIGNEES] AI Multi knows. The fields
- *   of what it doesn't are missing here, so they stay on the phone.
+ * @param knows which of [SUBTASKS] and [ASSIGNEES] AI Multi knows, among
+ *   others. The fields of what it doesn't are missing here, so they stay on
+ *   the phone.
  */
 internal class PhoneItems(private val database: EventDatabase, private val knows: Set<String>) {
 
@@ -149,8 +151,8 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
 
     /**
      * Saves an item with these [fields], in place of the one the phone has, if
-     * any. What AI Multi doesn't know stays as it was: reminders, attachments,
-     * recordings and where a note was read to.
+     * any. What AI Multi doesn't know stays as it was: reminders, links to
+     * files, recordings and where a note was read to.
      */
     suspend fun save(kind: SyncKind, uuid: String, fields: Fields, deletedAt: Long?, updatedAt: Long) = when (kind) {
         SyncKind.PROJECT -> saveProject(uuid, fields, updatedAt)
@@ -256,6 +258,30 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
         }
     }
 
+    /**
+     * Saves which [files] are on the task or note [uuid] (#864), just as AI Multi says. The ones that it doesn't have yet
+     * stay, and so does what the person did with a file here.
+     */
+    suspend fun saveAttachments(kind: SyncKind, uuid: String, files: List<ServerAttachment>) {
+        if (get(kind, uuid)?.purged != false) return
+        val attachments = database.attachmentDao()
+        val known = attachments.getFilesOf(kind.key, uuid).associateBy { it.uuid }
+        val rows = files.mapIndexed { position, file ->
+            val old = known[file.uuid]
+            AttachmentEntity(
+                uuid = file.uuid, kind = kind.key, itemUuid = uuid, position = position, name = file.name, type = file.type, size = file.size,
+                checksum = file.checksum, previewType = file.previewType,
+                // AI Multi can leave out a picture that the phone has already.
+                preview = if (file.previewType == null) null else file.preview ?: old?.preview,
+                attached = true, wanted = old?.wanted == true, removed = old?.removed == true, deleted = old?.deleted == true,
+                problem = old?.problem?.takeIf { old.attached },
+            )
+        }
+        val isListed = rows.mapTo(HashSet()) { it.uuid }
+        known.values.filter { it.attached && it.uuid !in isListed }.forEach { attachments.forget(it.uuid) }
+        attachments.save(rows.filter { it != known[it.uuid] })
+    }
+
     private suspend fun saveNote(uuid: String, fields: Fields, deletedAt: Long?, updatedAt: Long) {
         val old = dao.getNote(uuid)
         val row = old ?: NoteEntity(header = "", content = "", created = updatedAt, lastOpened = updatedAt, uuid = uuid, updatedAt = updatedAt)
@@ -323,10 +349,20 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
         }
         SyncKind.TASK -> {
             database.taskDao().clearLabels(uuid)
+            removeAttachments(kind, uuid)
             dao.removeTask(uuid)
         }
-        SyncKind.NOTE -> dao.removeNote(uuid)
+        SyncKind.NOTE -> {
+            removeAttachments(kind, uuid)
+            dao.removeNote(uuid)
+        }
         SyncKind.EVENT -> dao.removeEvent(uuid)
+    }
+
+    /** The files themselves go with the next check-in, or right away if AI Multi never had them. */
+    private suspend fun removeAttachments(kind: SyncKind, uuid: String) {
+        database.attachmentDao().forgetAttachedTo(kind.key, uuid)
+        database.attachmentDao().deleteUnattachedOf(kind.key, uuid)
     }
 
     private companion object {

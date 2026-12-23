@@ -85,11 +85,11 @@ class WeeklyGoalsTest {
         LastVisitedPreferences.forget(context)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "weekly-goals-test"))
-        ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings))
+        ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context)))
         ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
-        ServiceLocator.setTasksRepository(RoomTasksRepository(database))
+        ServiceLocator.setTasksRepository(RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context)))
         goals = RoomWeeklyGoalsRepository(database)
         ServiceLocator.setWeeklyGoalsRepository(goals)
         ServiceLocator.setWeeklyGoalsPreferences(SharedWeeklyGoalsPreferences(testFiles))

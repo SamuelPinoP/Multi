@@ -9,25 +9,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.data.attachments.FilesOf
+import com.example.multi.ui.attachments.AttachmentsSection
+import com.example.multi.ui.attachments.AttachmentsViewModel
 import com.example.multi.ui.voice.Dictation
 import kotlinx.coroutines.launch
 
 /**
  * The task sheet, over whatever screen is in front: the + opens New task on
  * every tab (#758), and the task list opens the task tapped. Also shows in
- * [snackbarHostState] what was done to a task, with Undo: over the sheet while
- * one is open, such as a task's after one of its subtasks was deleted, and
- * where the screen shows it otherwise.
+ * [snackbarHostState] what was done to a task, with Undo, and what became of
+ * its files: over the sheet while one is open, such as a task's after one of
+ * its subtasks was deleted, and where the screen shows it otherwise.
  *
+ * @param files the files on the task in the sheet (#865).
  * @param dictation the sheet's microphone, on phones that can turn speech into text.
  */
 @Composable
 fun TaskSheetHost(
     viewModel: TasksViewModel,
     snackbarHostState: SnackbarHostState,
+    files: AttachmentsViewModel,
     dictation: Dictation? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val filesState by files.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     state.message?.let { message ->
@@ -46,6 +52,16 @@ fun TaskSheetHost(
                     is TasksMessage.Error -> snackbarHostState.showSnackbar(message.text)
                 }
                 if (result == SnackbarResult.ActionPerformed) viewModel.undo(message)
+            }
+        }
+    }
+
+    filesState.message?.let { message ->
+        LaunchedEffect(message) {
+            files.consumeMessage()
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
             }
         }
     }
@@ -69,6 +85,7 @@ fun TaskSheetHost(
                 family = state.family,
                 subtaskActions = viewModel,
                 snackbars = snackbarHostState,
+                attachments = { task -> AttachmentsSection(FilesOf.task(task.uuid), files) },
             )
         }
     }

@@ -6,6 +6,25 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Photos, videos and files on tasks and notes** (#865). A task's sheet and the
+  note editor have "Add files", which opens Android's own pickers: choose
+  several photos, videos or files at once, and each shows right away. Tap a
+  photo to see it over the whole screen, zoom in and swipe to the next one.
+  Videos play in the app, and other files open in the app you have for them.
+  Remove from this phone deletes only this copy, and Delete asks first, then
+  deletes the file for everyone. All of it works with no connection and without
+  AI Multi. Photos and files can have 10 MB and videos 100 MB, 20 on each task
+  or note. A file you import as a note is now kept on that note, and the notes
+  list says how many files each note has.
+* **The files on your tasks and notes, on your phone too** (#864). On a phone
+  connected to AI Multi, photos, videos and other files that you or your team
+  attach there come to the phone by themselves, within seconds and also while
+  the app is closed, and stay there. Videos wait for Wi-Fi. Your phone also
+  passes on a file that another device of yours or your team's still needs. A
+  file deleted on AI Multi goes from the phone too, and a phone that's almost
+  full says so and gets no more files. The files stay out of Google Drive
+  backups, and before you sign out, the app names the ones that no other device
+  has. AI Multi's half is SamuelPinoP/AI-Multi-Task-Management#748.
 * **Sign in to AI Multi the first time you open the app** (#850). A new phone
   first offers Continue with Google, one tap in Android's own list of your
   accounts, Sign in with email, which opens AI Multi's page as before, and

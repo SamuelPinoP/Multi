@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
@@ -86,6 +87,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.attachments.filesCount
 import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.Pill
@@ -134,6 +136,7 @@ fun NotesDestination(navigator: Navigator) {
         factory = NotesViewModel.factory(
             ServiceLocator.provideNotesRepository(context),
             ServiceLocator.provideEventsRepository(context),
+            ServiceLocator.provideAttachmentsRepository(context),
         ),
     )
     // Whether the phone can make audio notes (#737): it needs a microphone.
@@ -387,7 +390,7 @@ private fun AudioNoteButton(onClick: () -> Unit) {
 
 /**
  * A note's card: its title, the start of its text, then when it was edited
- * and its words, with a chip for its recording, its file or its event. While
+ * and its words, with a chip for its recording, its files or its event. While
  * notes are selected, a box says whether this one is.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -463,6 +466,7 @@ internal fun NoteCard(
                     )
                     if (item.isAudio) Pill(text = "Audio", icon = Icons.Outlined.Mic)
                     if (item.isFile) Pill(text = "File", icon = Icons.Outlined.Description)
+                    if (item.files > 0) Pill(text = filesCount(item.files), icon = Icons.Outlined.AttachFile)
                     item.event?.let { event ->
                         Pill(
                             text = event.title?.takeIf { it.isNotBlank() }?.let { "Event · $it" } ?: "Event",

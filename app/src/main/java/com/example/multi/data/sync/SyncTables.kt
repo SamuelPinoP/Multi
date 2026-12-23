@@ -68,8 +68,8 @@ data class SyncStateEntity(
     /** Whether the phone is reading everything again, to find out what AI Multi no longer has. */
     @ColumnInfo(defaultValue = "0") val full: Boolean = false,
     /**
-     * Which of [SUBTASKS] and [ASSIGNEES] AI Multi syncs, with a space between them: the phone has read those up to
-     * [cursor], and sends them.
+     * Which of [SUBTASKS], [ASSIGNEES] and [ATTACHMENTS] AI Multi syncs, with a space between them: the phone has read
+     * those up to [cursor], and sends them.
      */
     @ColumnInfo(defaultValue = "") val knows: String = "",
 ) {

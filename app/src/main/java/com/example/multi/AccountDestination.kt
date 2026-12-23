@@ -35,6 +35,8 @@ fun AccountDestination(navigator: Navigator) {
             signIn = viewModel.signInActions(),
             onSignOut = viewModel::signOut,
             onUpload = viewModel::upload,
+            onSignOutAnyway = viewModel::signOutAnyway,
+            onStayConnected = viewModel::stayConnected,
         )
     }
 }
@@ -67,8 +69,9 @@ private fun signInViewModel(): AccountViewModel? {
     val context = LocalContext.current
     val account = ServiceLocator.provideAiMultiAccount(context) ?: return null
     val sync = ServiceLocator.provideAiMultiSync(context) ?: return null
+    val files = ServiceLocator.provideAiMultiFiles(context) ?: return null
     val googleAccounts = ServiceLocator.provideGoogleAccounts(context)
-    val viewModel: AccountViewModel = viewModel(factory = AccountViewModel.factory(account, sync, googleAccounts))
+    val viewModel: AccountViewModel = viewModel(factory = AccountViewModel.factory(account, sync, files, googleAccounts))
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val signInPage = rememberLauncherForActivityResult(SignInPage()) { viewModel.signInPageClosed(it) }
 

@@ -106,7 +106,8 @@ import java.util.Locale
  *
  * A task that's saved has its subtasks under the chips, out of [family]: what is
  * done to them there is saved at once. A subtask's sheet says which task it's
- * part of instead, and has no project of its own.
+ * part of instead, and has no project of its own. Both have their files there
+ * too, with [attachments].
  *
  * The sheet holds what is typed and hands every change to [onChange], so the
  * ViewModel always has the draft to save or keep. Closing it with ×, Back, a
@@ -120,6 +121,7 @@ import java.util.Locale
  *
  * @param saved the task being edited as it's saved, or null for a new one.
  * @param snackbars what was done to a subtask shows here, above the footer.
+ * @param attachments draws the files on the saved task (#865).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -139,6 +141,7 @@ fun TaskEditorSheet(
     family: TaskFamily = TaskFamily(emptyList(), emptyList()),
     subtaskActions: SubtaskActions? = null,
     snackbars: SnackbarHostState? = null,
+    attachments: @Composable (Task) -> Unit = {},
 ) {
     val colors = MultiTheme.colors
 
@@ -258,6 +261,7 @@ fun TaskEditorSheet(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
             )
         }
+        if (saved != null) attachments(saved)
         if (saved != null && subtaskActions != null && !current.isSubtask) {
             SubtasksSection(
                 subtasks = family.subtasksOf(saved.uuid),

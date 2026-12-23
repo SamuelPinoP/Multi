@@ -26,6 +26,7 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.multi.data.SearchWords
 import com.example.multi.data.assistant.ExistingTask
@@ -34,12 +35,21 @@ import com.example.multi.data.assistant.ProposalState
 import com.example.multi.data.assistant.ProposalStep
 import com.example.multi.data.assistant.TaskEdit
 import com.example.multi.data.assistant.toggled
+import com.example.multi.data.attachments.Attachment
+import com.example.multi.data.attachments.AttachmentsRepository
+import com.example.multi.data.attachments.FileState
+import com.example.multi.data.attachments.FilesOf
+import com.example.multi.data.attachments.MissingReason
 import com.example.multi.ui.aibar.AiBarSheet
 import com.example.multi.ui.aibar.AiBarUiState
 import com.example.multi.ui.aibar.PhoneCardActions
 import com.example.multi.ui.assistant.AssistantUiState
 import com.example.multi.ui.assistant.ChatActions
 import com.example.multi.ui.assistant.ProposalCard
+import com.example.multi.ui.attachments.AttachmentActions
+import com.example.multi.ui.attachments.AttachmentsSection
+import com.example.multi.ui.attachments.AttachmentsViewModel
+import com.example.multi.ui.attachments.FilesRow
 import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeScreen
 import com.example.multi.ui.home.HomeUiState
@@ -70,6 +80,7 @@ import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.trash.TrashScreen
 import com.example.multi.ui.trash.TrashUiState
 import com.example.multi.ui.trash.trashItems
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -239,6 +250,46 @@ class ReadOnceTest {
         assertSaid("Book the hotel, no due date, no priority, done, assigned to Ana").press()
 
         assertOpened("Book the hotel")
+    }
+
+    private val roses = Attachment("1", "roses.jpg", "image/jpeg", size = 512, state = FileState.Here())
+    private val contract =
+        Attachment("2", "Rent contract.pdf", "application/pdf", size = 512, state = FileState.Missing(MissingReason.Waiting))
+    private val garden = Attachment("3", "garden.mp4", "video/mp4", size = 512, state = FileState.Coming(0.5f))
+
+    @Test
+    fun theFilesOnATaskOrANote_sayWhatTheyAreAndHowTheyAre_andOpenOrCome() {
+        val actions = object : AttachmentActions {
+            override fun get(file: Attachment) {
+                opened += "Get ${file.name}"
+            }
+            override fun removeFromPhone(file: Attachment) = Unit
+            override fun askToDelete(file: Attachment) = Unit
+            override fun clearProblem(file: Attachment) = Unit
+        }
+        show { FilesRow(listOf(roses, contract, garden), actions, onOpen = { opened += it.name }, canEdit = true, margin = 16.dp) }
+
+        assertSaid("roses.jpg, JPG image · 512 B").assert(isButton()).press()
+        assertSaid("Rent contract.pdf, Waiting for a device that has this file").assert(isButton()).press()
+        assertSaid("garden.mp4, MP4 video · 512 B, Getting it…")
+
+        assertOpened("roses.jpg", "Get Rent contract.pdf")
+    }
+
+    @Test
+    fun theFilesOnATask_sayHowManyThereAre_asAHeading() {
+        val viewModel = AttachmentsViewModel(object : AttachmentsRepository {
+            override fun observeFilesOn(item: FilesOf) = flowOf(listOf(roses, contract))
+            override suspend fun add(item: FilesOf, picked: List<String>) = emptyList<String>()
+            override suspend fun get(uuid: String): MissingReason? = null
+            override suspend fun removeFromPhone(uuid: String) = true
+            override suspend fun delete(uuid: String) = Unit
+            override suspend fun clearProblem(uuid: String) = Unit
+        })
+        show { AttachmentsSection(FilesOf.task("trip"), viewModel) }
+
+        assertSaid("Attachments, 2 files").assert(isHeading())
+        assertSaid("Add files").assert(isButton())
     }
 
     @Test

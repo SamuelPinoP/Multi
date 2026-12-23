@@ -60,7 +60,7 @@ class SubtaskSyncTest {
         val hotel = phone.task("Book the hotel")
         assertEquals("t1" to "m1", trip.uuid to trip.assigneeId)
         assertEquals(Triple("t1", "p1", "m2"), Triple(hotel.parentUuid, hotel.projectUuid, hotel.assigneeId))
-        assertEquals("It says what it knows", "[\"subtasks\",\"assignees\"]", server.syncs.single().getJSONArray("knows").toString())
+        assertEquals("It says what it knows", "[\"subtasks\",\"assignees\",\"attachments\"]", server.syncs.single().getJSONArray("knows").toString())
     }
 
     @Test

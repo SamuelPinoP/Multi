@@ -143,10 +143,11 @@ class SignInOfferTest {
         LastVisitedPreferences.forget(context)
         SignInOfferPreferences.setAnswered(context, false) // SignInOfferAnswered did.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        notes = RoomNotesRepository(database, PrivateAudioFiles(File(context.cacheDir, "sign-in-offer-test")))
+        val attachedFiles = ServiceLocator.provideAttachedFiles(context)
+        notes = RoomNotesRepository(database, PrivateAudioFiles(File(context.cacheDir, "sign-in-offer-test")), attachedFiles)
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
-        ServiceLocator.setTasksRepository(RoomTasksRepository(database))
+        ServiceLocator.setTasksRepository(RoomTasksRepository(database, attachedFiles))
         ServiceLocator.setAiMultiAccount(account)
         ServiceLocator.setAiMultiSync(sync)
         ServiceLocator.setGoogleAccounts(google)

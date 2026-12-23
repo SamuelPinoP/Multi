@@ -5,6 +5,7 @@ import com.example.multi.TrashedNote
 import com.example.multi.data.FoundNotes
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.SearchWords
+import com.example.multi.data.attachments.FilesOf
 import com.example.multi.data.conflictCopy
 import com.example.multi.data.rebased
 import kotlinx.coroutines.delay
@@ -55,6 +56,9 @@ class FakeNotesRepository(
     /** Every [markOpened] call, as (note ID, time), in order. */
     val opened = mutableListOf<Pair<Long, Long>>()
 
+    /** How many files each note has that has any (#865), by its ID. */
+    val fileCounts = MutableStateFlow<Map<Long, Int>>(emptyMap())
+
     var purgeCallCount = 0
         private set
 
@@ -95,6 +99,20 @@ class FakeNotesRepository(
     }
 
     override fun observeNote(id: Long): Flow<Note?> = notes.map { notes -> notes.firstOrNull { it.id == id } }
+
+    override fun observeFileCounts(): Flow<Map<Long, Int>> =
+        if (failObserve) flow { throw IllegalStateException("boom") } else fileCounts
+
+    override suspend fun filesOf(id: Long): FilesOf? {
+        // Takes (virtual) time like a real database read, so code that doesn't wait for it fails tests.
+        delay(1)
+        return FilesOf.note("note-$id").takeIf { (notes.value + trash.value.map { it.note }).any { it.id == id } }
+    }
+
+    override suspend fun hasFiles(id: Long): Boolean {
+        delay(1)
+        return id in fileCounts.value
+    }
 
     override suspend fun insert(note: Note): Long {
         write()

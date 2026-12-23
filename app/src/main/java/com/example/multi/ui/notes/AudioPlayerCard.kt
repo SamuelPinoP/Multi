@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.VideocamOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,11 +40,19 @@ import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.formatDuration
 import com.example.multi.util.spokenDuration
 
+/** What an [AudioPlayerCard] plays, with the [word] for it. */
+enum class Played(internal val word: String, internal val brokenIcon: ImageVector) {
+    RECORDING("recording", Icons.Outlined.MicOff),
+    VIDEO("video", Icons.Outlined.VideocamOff),
+}
+
 /**
  * The player on an audio note (#737), above its title: a `surface` card with
  * a `line` border and 16 dp corners. It holds a 40 dp `accent` play button in
  * a 48 dp target, a slider to seek, and the time played and the length in
  * Geist Mono. A recording that isn't on the phone says so instead.
+ *
+ * An attached video (#865) has the same one, over the bottom of its picture.
  */
 @Composable
 fun AudioPlayerCard(
@@ -50,6 +60,7 @@ fun AudioPlayerCard(
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    plays: Played = Played.RECORDING,
 ) {
     val colors = MultiTheme.colors
     val spacing = MultiTheme.spacing
@@ -66,8 +77,8 @@ fun AudioPlayerCard(
     ) {
         when (state) {
             PlayerState.Loading -> {
-                PlayButton(playing = false, enabled = false, onClick = {})
-                Text("Opening the recording…", style = MultiTheme.typography.secondary, color = colors.muted)
+                PlayButton(playing = false, enabled = false, plays = plays, onClick = {})
+                Text("Opening the ${plays.word}…", style = MultiTheme.typography.secondary, color = colors.muted)
             }
             PlayerState.Missing, PlayerState.Unplayable -> {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
@@ -77,7 +88,7 @@ fun AudioPlayerCard(
                             .size(40.dp)
                             .background(colors.sunken, CircleShape),
                     ) {
-                        Icon(Icons.Outlined.MicOff, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
+                        Icon(plays.brokenIcon, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
                     }
                 }
                 Column(Modifier.weight(1f).padding(vertical = spacing.sm)) {
@@ -89,7 +100,7 @@ fun AudioPlayerCard(
                             color = colors.muted,
                         )
                     } else {
-                        Text("This recording can't be played.", style = MultiTheme.typography.body, color = colors.ink)
+                        Text("This ${plays.word} can't be played.", style = MultiTheme.typography.body, color = colors.ink)
                     }
                 }
             }
@@ -97,7 +108,7 @@ fun AudioPlayerCard(
                 // While the thumb is dragged, it shows where it is; the recording goes there on release.
                 var dragged by remember { mutableStateOf<Float?>(null) }
                 val shown = dragged?.toLong() ?: state.position
-                PlayButton(playing = state.playing, enabled = true, onClick = onToggle)
+                PlayButton(playing = state.playing, enabled = true, plays = plays, onClick = onToggle)
                 Column(Modifier.weight(1f)) {
                     Slider(
                         value = shown.toFloat(),
@@ -113,7 +124,7 @@ fun AudioPlayerCard(
                             inactiveTrackColor = colors.sunken,
                         ),
                         modifier = Modifier.semantics {
-                            contentDescription = "Position in the recording"
+                            contentDescription = "Position in the ${plays.word}"
                             stateDescription = "${spokenDuration(shown)} of ${spokenDuration(state.duration)}"
                         },
                     )
@@ -130,7 +141,7 @@ fun AudioPlayerCard(
 
 /** Play or pause: a 40 dp `accent` circle in a 48 dp target, `sunken` while it can't play yet. */
 @Composable
-private fun PlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun PlayButton(playing: Boolean, enabled: Boolean, plays: Played, onClick: () -> Unit) {
     val colors = MultiTheme.colors
     IconButton(onClick = onClick, enabled = enabled) {
         Box(
@@ -141,7 +152,7 @@ private fun PlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit) 
         ) {
             Icon(
                 imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (playing) "Pause the recording" else "Play the recording",
+                contentDescription = if (playing) "Pause the ${plays.word}" else "Play the ${plays.word}",
                 tint = if (enabled) colors.accentInk else colors.muted,
                 modifier = Modifier.size(24.dp),
             )

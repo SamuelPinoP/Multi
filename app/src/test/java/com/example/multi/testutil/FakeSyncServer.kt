@@ -7,7 +7,8 @@ import java.time.Instant
 /**
  * AI Multi's side of sync on this computer, for tests: the API that
  * ARCHITECTURE.md describes, with AI Multi's own rules, over real HTTP. Tests
- * change things on AI Multi's side with [put], [trash], [restore] and [purge].
+ * change things on AI Multi's side with [put], [trash], [restore] and [purge],
+ * and the files on its tasks and notes with [attach] and [deleteFile].
  */
 class FakeSyncServer : LocalServer() {
 
@@ -26,7 +27,13 @@ class FakeSyncServer : LocalServer() {
     }
 
     var account = "person-1"
+
+    /** The access token that works. One that goes on after it, as in "token-2", is another device's. */
     var token = "token"
+
+    /** Where attached files wait (#864), and which device has them. */
+    val storage = FakeFileStorage()
+    val mailbox = FakeMailbox(storage)
 
     /** AI Multi's clock. */
     var now: () -> Long = { 1_800_000_000_000L }
@@ -41,7 +48,13 @@ class FakeSyncServer : LocalServer() {
     /** Whether this AI Multi can send messages at all. */
     var sendsMessages = true
 
-    /** What this AI Multi syncs with an app that knows it too. One from before subtasks and assignees (#855) knows neither. */
+    /** Whether the previews of files come with them. AI Multi leaves them out of an answer that gets too long. */
+    var sendsPreviews = true
+
+    /**
+     * What this AI Multi syncs with an app that knows it too. One from before subtasks and assignees (#855) knows neither,
+     * and one from before files (#864) doesn't know [ATTACHMENTS].
+     */
     var knows: Set<String> = setOf(SUBTASKS, ASSIGNEES)
         set(value) {
             field = value
@@ -142,6 +155,7 @@ class FakeSyncServer : LocalServer() {
     @Synchronized
     fun purge(kind: String, id: String) {
         val item = items.getValue(kind to id)
+        deleteFilesOf(kind to id)
         item.fields = null
         item.deletedAt = Instant.ofEpochMilli(now()).toString()
         item.touch()
@@ -167,19 +181,53 @@ class FakeSyncServer : LocalServer() {
         oldestCursor = changes
     }
 
+    /** The person can't see the item any more, as when they leave its project: old cursors stop working. */
+    @Synchronized
+    fun hide(kind: String, id: String) {
+        items.remove(kind to id)
+        deleteFilesOf(kind to id)
+        oldestCursor = ++changes
+    }
+
     /** The phone is now connected to another account, which has nothing yet. */
     @Synchronized
     fun signInAs(person: String) {
         account = person
         items.clear()
+        mailbox.files.keys.toList().forEach(mailbox::delete)
+    }
+
+    /** Attaches a file to the task or note, from the person's computer. */
+    @Synchronized
+    fun attach(kind: String, itemId: String, id: String, name: String, bytes: ByteArray, preview: String? = null) {
+        mailbox.add(kind to itemId, id, name, bytes, preview)
+        items.getValue(kind to itemId).touch()
+    }
+
+    /** Deletes the file [id] for everyone. */
+    @Synchronized
+    fun deleteFile(id: String) {
+        val item = mailbox.files.getValue(id).item
+        mailbox.delete(id)
+        items.getValue(item).touch()
+    }
+
+    private fun deleteFilesOf(item: Pair<String, String>) = mailbox.on(item).forEach { mailbox.delete(it.id) }
+
+    override fun close() {
+        super.close()
+        storage.close()
     }
 
     @Suppress("UNCHECKED_CAST")
     private fun Item.labels(): Set<String> = this["labelIds"] as? Set<String> ?: emptySet()
 
     override fun answer(request: Request): Pair<Int, String> {
-        if (request.method != "POST" || request.path != "/api/mobile/sync") return 404 to "<html>Not found</html>"
-        if (request.headers["authorization"] != "Bearer $token") return 401 to error("invalid_token")
+        val isAboutFiles = request.path.startsWith(FILES) && ATTACHMENTS in knows
+        if (!isAboutFiles && (request.method != "POST" || request.path != "/api/mobile/sync")) return 404 to "<html>Not found</html>"
+        val device = request.headers["authorization"]?.removePrefix("Bearer ")
+        if (device != token && device?.startsWith("$token-") != true) return 401 to error("invalid_token")
+        if (isAboutFiles) return answerAboutFiles(request, device).let { (status, answer) -> status to answer.toString() }
         val asked = JSONObject(request.body)
         if (!asked.isNull("account") && asked.getString("account") != account) return 409 to error("other_account")
         // How far the phone has read, and when AI Multi said so.
@@ -205,7 +253,30 @@ class FakeSyncServer : LocalServer() {
             .put("more", more)
             .put("push", sendsMessages && pushAddress != null)
             .apply { if (knows.isNotEmpty()) put("knows", JSONArray(known)) }
+            .apply { if (ATTACHMENTS in known) put("files", mailbox.version(device)) }
             .toString()
+    }
+
+    private fun answerAboutFiles(request: Request, device: String): Pair<Int, JSONObject> {
+        val path = request.path.removePrefix(FILES)
+        return when {
+            path == "/device" && request.method == "POST" -> mailbox.checkIn(device, JSONObject(request.body))
+            path == "/device" && request.method == "GET" -> 200 to mailbox.onlyOn(device)
+            path == "" && request.method == "POST" -> {
+                val asked = JSONObject(request.body)
+                val isNew = asked.getString("id") !in mailbox.files
+                mailbox.attach(device, asked) { items[it]?.isInUse == true }.also { (status, _) ->
+                    if (status == 201 && isNew) items.getValue(mailbox.files.getValue(asked.getString("id")).item).touch()
+                }
+            }
+            request.method == "DELETE" -> {
+                val file = mailbox.files[path.removePrefix("/")]
+                if (file == null || items[file.item]?.isInUse != true) return 404 to FakeMailbox.error("This file isn't there any more.")
+                deleteFile(file.id)
+                200 to JSONObject().put("id", file.id)
+            }
+            else -> 405 to JSONObject()
+        }
     }
 
     private fun error(code: String) = JSONObject().put("error", code).toString()
@@ -294,18 +365,26 @@ class FakeSyncServer : LocalServer() {
                 else -> true
             }
         }
+        val attached = mailbox.on(kind to id).map { it.toJson(sendsPreviews) }
         return JSONObject()
             .put("kind", kind)
             .put("id", id)
             .put("version", version.toString())
             .put("updatedAt", Instant.ofEpochMilli(updatedAt).toString())
             .put("deletedAt", deletedAt ?: JSONObject.NULL)
-            .put("fields", shown?.toJson() ?: JSONObject.NULL)
+            .put(
+                "fields",
+                shown?.toJson()?.apply { if (ATTACHMENTS in known && kind in WITH_FILES) put(ATTACHMENTS, JSONArray(attached)) } ?: JSONObject.NULL,
+            )
     }
 
     companion object {
         const val SUBTASKS = "subtasks"
         const val ASSIGNEES = "assignees"
+        const val ATTACHMENTS = "attachments"
+
+        private const val FILES = "/api/mobile/attachments"
+        private val WITH_FILES = setOf("task", "note")
 
         private val KINDS = listOf("project", "label", "task", "note", "event")
         private val WITHOUT_TRASH = setOf("project", "label")

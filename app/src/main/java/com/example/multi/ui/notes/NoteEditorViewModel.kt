@@ -5,19 +5,24 @@ import androidx.lifecycle.viewModelScope
 import com.example.multi.Note
 import com.example.multi.TrashedNote
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.attachments.FilesOf
 import com.example.multi.data.syncsAs
 import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.trash.TrashMessage
 import com.example.multi.util.capitalizeSentences
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,7 +54,8 @@ private val editorTurns = Mutex()
  * alone saves nothing until the next change. Opening a note marks it opened
  * and saves it once, and leaving the screen saves what is left. A note whose
  * title and text are both emptied is deleted, without going to the trash,
- * unless it is an audio note: its recording is still there.
+ * unless there's something else on it: an audio note's recording, or files
+ * (#865).
  *
  * Saves run one at a time, so a new note is inserted once however fast you
  * type, and each one finishes even if the screen closes meanwhile.
@@ -113,6 +119,14 @@ class NoteEditorViewModel(
 
     /** The note's ID once it is saved: 0 while it is new, and again after it was emptied and deleted. */
     val savedId: StateFlow<Long> = _savedId.asStateFlow()
+
+    /** What the files on the note are on (#865), or null while the note isn't saved. */
+    val filesOf: StateFlow<FilesOf?> = savedId
+        .map { id -> if (id == 0L) null else runCatching { repository.filesOf(id) }.getOrNull() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = null)
+
+    /** How many times the person picked files that aren't all on the note yet: it stays meanwhile, also with nothing typed in it. */
+    private var filesOnTheirWay = 0
 
     /** [savedId] now. */
     var noteId: Long
@@ -227,12 +241,44 @@ class NoteEditorViewModel(
         this.scroll = scroll
     }
 
-    /** The screen is no longer visible: saves what hasn't been saved yet. */
-    fun saveOnLeave() {
+    /**
+     * The screen is no longer visible: saves what hasn't been saved yet.
+     *
+     * @param title what to call the note when it has files and nothing is typed in it: AI Multi only takes notes with a title
+     *   or a text, and the list needs something to show.
+     */
+    fun saveOnLeave(title: String? = null) {
         if (readOnly) return
         away = true
         mayBeOld = true
-        write { save() }
+        write {
+            if (title != null && noteId != 0L && currentNote().isBlank()) {
+                header = title
+                dirty = true
+                _revision.value++
+            }
+            save()
+        }
+    }
+
+    /**
+     * What the files that the person just picked go on: this note, which is
+     * saved for them if it isn't yet. It then stays, also with nothing typed
+     * in it, until [onFilesAdded] says that they're there.
+     *
+     * @return null when the note can't be saved. [errorMessage] says so.
+     */
+    suspend fun saveForFiles(): FilesOf? {
+        filesOnTheirWay++
+        dirty = true
+        write { save() }.join()
+        return runCatching { repository.filesOf(noteId) }.getOrNull().also { if (it == null) filesOnTheirWay-- }
+    }
+
+    /** The files that [saveForFiles] was for are on the note, or aren't going to be: a note with nothing else on it goes away. */
+    fun onFilesAdded() {
+        filesOnTheirWay--
+        if (currentNote().isBlank()) changed()
     }
 
     /**
@@ -277,7 +323,7 @@ class NoteEditorViewModel(
     /** Deletes a trashed note forever, then sets [closed]. */
     fun deleteForever() = leaveTrash(TrashMessage.DeletedForever) { repository.deleteForever(it) }
 
-    private fun leaveTrash(message: TrashMessage, change: suspend (TrashedNote) -> Unit) =
+    private fun leaveTrash(message: TrashMessage, change: suspend (TrashedNote) -> Unit) {
         write(failed = "Could not change the trash") {
             val note = trashed
             // Checked here, after what was asked before it: only one of the two happens.
@@ -287,6 +333,7 @@ class NoteEditorViewModel(
                 _closed.value = true
             }
         }
+    }
 
     /** The note as it is on screen, for sharing. */
     fun currentNote(): Note = Note(
@@ -448,7 +495,7 @@ class NoteEditorViewModel(
         dirty = false
         val note = currentNote()
         try {
-            if (note.header.isBlank() && note.content.isBlank() && note.audioFile == null) {
+            if (note.isBlank() && !hasFiles()) {
                 if (noteId != 0L) {
                     repository.delete(note)
                     noteId = 0L
@@ -477,12 +524,17 @@ class NoteEditorViewModel(
         }
     }
 
+    /** Whether nothing is typed or said in this note. */
+    private fun Note.isBlank() = header.isBlank() && content.isBlank() && audioFile == null
+
+    private suspend fun hasFiles() = filesOnTheirWay > 0 || repository.hasFiles(noteId)
+
     /**
      * Runs [block] once the writes before it are done, and to its end even if
      * the screen closes meanwhile. A failure shows as [errorMessage], which
      * says what [failed] when the failure doesn't say it itself.
      */
-    private fun write(failed: String = "Could not save the note", block: suspend () -> Unit) {
+    private fun write(failed: String = "Could not save the note", block: suspend () -> Unit): Job =
         viewModelScope.launch {
             withContext(NonCancellable) {
                 turns.withLock {
@@ -491,5 +543,4 @@ class NoteEditorViewModel(
                 }
             }
         }
-    }
 }

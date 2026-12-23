@@ -3,6 +3,8 @@ package com.example.multi.data
 import androidx.room.withTransaction
 import com.example.multi.Note
 import com.example.multi.TrashedNote
+import com.example.multi.data.attachments.AttachedFiles
+import com.example.multi.data.attachments.FilesOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +44,15 @@ interface NotesRepository {
 
     /** Emits the note with this [id] as it is saved, or null while there is none, and re-emits on every change. */
     fun observeNote(id: Long): Flow<Note?>
+
+    /** Emits how many files each note has that has any (#865), by its ID, and re-emits on every change. */
+    fun observeFileCounts(): Flow<Map<Long, Int>>
+
+    /** What the files on note [id], in use or in the trash, are on (#865), or null if there is no such note. */
+    suspend fun filesOf(id: Long): FilesOf?
+
+    /** Whether there are files on note [id], or some are being added. */
+    suspend fun hasFiles(id: Long): Boolean
 
     /** Inserts [note] and returns the generated row id. */
     suspend fun insert(note: Note): Long
@@ -116,10 +127,12 @@ private const val NOTES_PER_READ = 500
  * An audio note's recording is set when the note is made, and the note keeps
  * it, whatever a later write says, through edits and the trash, so a copy of
  * the note that lacks it can't lose it. When the note becomes a tombstone,
- * the repository deletes the file from [audioFiles], once the database has
- * committed, so a write that fails never leaves a note without its recording.
+ * the repository deletes the file from [audioFiles], and the files attached
+ * to the note (#864) from [attachedFiles], once the database has committed,
+ * so a write that fails never leaves a note without them.
  *
  * @param audioFiles where the recordings are, to delete them with their notes.
+ * @param attachedFiles where the attached files are. AI Multi says when the ones that it has can go.
  * @param ioDispatcher injected so tests can pump work on a deterministic
  *   scheduler; defaults to [Dispatchers.IO] in production.
  * @param now injected clock, keeps trash timestamps and `updatedAt` testable.
@@ -127,6 +140,7 @@ private const val NOTES_PER_READ = 500
 class RoomNotesRepository(
     private val database: EventDatabase,
     private val audioFiles: AudioFiles,
+    private val attachedFiles: AttachedFiles,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) : NotesRepository {
@@ -156,6 +170,19 @@ class RoomNotesRepository(
 
     override fun observeNote(id: Long): Flow<Note?> = noteDao.observeNote(id).map { it?.toModel() }
 
+    override fun observeFileCounts(): Flow<Map<Long, Int>> =
+        database.attachmentDao().observeCountsOnNotes().map { notes -> notes.associate { it.noteId to it.files } }
+
+    override suspend fun filesOf(id: Long): FilesOf? = withContext(ioDispatcher) { noteDao.getUuid(id)?.let(FilesOf::note) }
+
+    override suspend fun hasFiles(id: Long): Boolean = withContext(ioDispatcher) {
+        val note = noteDao.getUuid(id)?.let(FilesOf::note) ?: return@withContext false
+        database.attachmentDao().getFilesOf(note.kind, note.uuid).any { file ->
+            // The app may have ended while one was being added: then nothing of it is here.
+            !file.deleted && (file.attached || attachedFiles.isStarted(file.uuid) || file.storedAs(attachedFiles.list()) != null)
+        }
+    }
+
     override suspend fun insert(note: Note): Long = withContext(ioDispatcher) {
         noteDao.insert(note.toEntity(uuid = newUuid(), updatedAt = now()))
     }
@@ -179,10 +206,7 @@ class RoomNotesRepository(
     }
 
     override suspend fun delete(note: Note): Unit = withContext(ioDispatcher) {
-        val recording = database.withTransaction {
-            noteDao.recordingInUse(note.id).also { noteDao.delete(note.id, time = now()) }
-        }
-        recording?.let(audioFiles::delete)
+        deleteForGood(recordings = { listOfNotNull(noteDao.recordingInUse(note.id)) }) { noteDao.delete(note.id, time = now()) }
     }
 
     override suspend fun moveToTrash(notes: List<Note>): Unit = withContext(ioDispatcher) {
@@ -206,10 +230,7 @@ class RoomNotesRepository(
     }
 
     override suspend fun deleteForever(note: TrashedNote): Unit = withContext(ioDispatcher) {
-        val recording = database.withTransaction {
-            noteDao.recordingInTrash(note.id).also { noteDao.purge(note.id, time = now()) }
-        }
-        recording?.let(audioFiles::delete)
+        deleteForGood(recordings = { listOfNotNull(noteDao.recordingInTrash(note.id)) }) { noteDao.purge(note.id, time = now()) }
     }
 
     override suspend fun emptyTrash(): Unit = withContext(ioDispatcher) {
@@ -223,11 +244,18 @@ class RoomNotesRepository(
 
     override suspend fun recordings(): List<String> = withContext(ioDispatcher) { noteDao.recordings() }
 
-    /** Deletes for good the notes in the trash deleted before [deletedBefore], then their recordings. */
-    private suspend fun purgeTrash(deletedBefore: Long, time: Long) {
-        val recordings = database.withTransaction {
-            noteDao.recordingsInTrash(deletedBefore).also { noteDao.purgeTrash(deletedBefore, time) }
+    /** Deletes for good the notes in the trash deleted before [deletedBefore]. */
+    private suspend fun purgeTrash(deletedBefore: Long, time: Long) =
+        deleteForGood(recordings = { noteDao.recordingsInTrash(deletedBefore) }) { noteDao.purgeTrash(deletedBefore, time) }
+
+    /** Runs [purge], which deletes notes for good, and then deletes their [recordings] and the files that were on them. */
+    private suspend fun deleteForGood(recordings: suspend () -> List<String>, purge: suspend () -> Unit) {
+        val (audio, attached) = database.withTransaction {
+            val audio = recordings()
+            purge()
+            audio to database.attachmentDao().takeFilesOfPurged()
         }
-        recordings.forEach(audioFiles::delete)
+        audio.forEach(audioFiles::delete)
+        attached.forEach(attachedFiles::delete)
     }
 }

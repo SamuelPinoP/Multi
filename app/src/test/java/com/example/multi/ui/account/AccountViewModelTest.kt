@@ -8,6 +8,7 @@ import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.ItemCounts
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
+import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.testutil.FakeGoogleAccounts
 import kotlinx.coroutines.CompletableDeferred
@@ -42,9 +43,10 @@ class AccountViewModelTest {
     private val allowed = SignInResult.Allowed(AuthorizationResponse.Builder(request).setAuthorizationCode("code").build())
     private val account = FakeAiMultiAccount(request)
     private val sync = FakeAiMultiSync()
+    private val files = FakeAiMultiFiles()
     private val googleAccounts = FakeGoogleAccounts()
 
-    private fun newViewModel() = AccountViewModel(account, sync, googleAccounts)
+    private fun newViewModel() = AccountViewModel(account, sync, files, googleAccounts)
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -279,5 +281,38 @@ class AccountViewModelTest {
         account.canTellServer = false
         viewModel.signOut()
         assertEquals(AccountNotice.StillListed, viewModel.uiState.value.notice)
+    }
+
+    @Test
+    fun signingOut_asksFirst_whenNoOtherDeviceHasSomeOfTheFiles() {
+        account.onServer = AccountStatus.Connected(canWrite = true)
+        files.onlyHere = listOf("roses.jpg", "plan.pdf")
+        val viewModel = newViewModel()
+
+        viewModel.signOut()
+        assertEquals(listOf("roses.jpg", "plan.pdf"), viewModel.uiState.value.onlyHere)
+        assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
+        assertFalse(viewModel.uiState.value.isBusy)
+
+        viewModel.stayConnected()
+        assertTrue(viewModel.uiState.value.onlyHere.isEmpty())
+        assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
+        assertTrue(sync.asked.isEmpty())
+
+        viewModel.signOut()
+        viewModel.signOutAnyway()
+        assertTrue(viewModel.uiState.value.onlyHere.isEmpty())
+        assertEquals(AccountStatus.SignedOut, viewModel.uiState.value.status)
+        assertEquals(listOf("sign out"), sync.asked)
+    }
+
+    @Test
+    fun aPhoneThatIsAlmostFull_isSaid_andOnlyWhileItIs() {
+        val viewModel = newViewModel()
+        assertFalse(viewModel.uiState.value.isPhoneFull)
+        files.isPhoneFull.value = true
+        assertTrue(viewModel.uiState.value.isPhoneFull)
+        files.isPhoneFull.value = false
+        assertFalse(viewModel.uiState.value.isPhoneFull)
     }
 }
