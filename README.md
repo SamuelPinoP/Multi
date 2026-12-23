@@ -7,7 +7,7 @@
 
 A modern multi-feature productivity hub built with Kotlin and Jetpack Compose,
 and the Android app for [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management):
-it works on its own, and syncs with AI Multi once you connect it.
+it works on its own, and syncs with AI Multi once you sign in.
 
 On the phone it's named **AI Multi**, with the app ID `io.github.samuelpinop.aimulti`.
 Debug builds keep the old ID, `com.example.multi`, until the app is on Google Play.

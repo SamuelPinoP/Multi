@@ -32,7 +32,9 @@ import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.AuthServer
+import com.example.multi.data.account.CredentialManagerGoogleAccounts
 import com.example.multi.data.account.EncryptedAccountStore
+import com.example.multi.data.account.GoogleAccounts
 import com.example.multi.data.account.KeystoreTokenCipher
 import com.example.multi.data.account.OAuthAiMultiAccount
 import com.example.multi.data.assistant.AiMultiAssistant
@@ -69,8 +71,8 @@ import kotlinx.coroutines.sync.Mutex
  * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences],
  * [setTasksRepository], [setSpeechToText], [setAudioFiles],
  * [setAttachedFiles], [setAttachmentsRepository], [setAudioRecorder],
- * [setAudioPlayer], [setAiMultiAccount], [setAiMultiSync], [setAiMultiFiles],
- * [setAssistant] and [setDraftStore])
+ * [setAudioPlayer], [setAiMultiAccount], [setGoogleAccounts],
+ * [setAiMultiSync], [setAiMultiFiles], [setAssistant] and [setDraftStore])
  * let instrumentation tests substitute fakes.
  */
 object ServiceLocator {
@@ -140,6 +142,9 @@ object ServiceLocator {
 
     @Volatile
     private var aiMultiAccountInstance: AiMultiAccount? = null
+
+    @Volatile
+    private var googleAccountsOverride: GoogleAccounts? = null
 
     @Volatile
     private var aiMultiSyncOverride: AiMultiSync? = null
@@ -288,7 +293,7 @@ object ServiceLocator {
 
     /**
      * The person's AI Multi account (#740), one for the whole app, since its refresh token works once.
-     * Null in a build without AI Multi's address, which then doesn't offer to connect.
+     * Null in a build without AI Multi's address, which then doesn't offer to sign in.
      */
     fun provideAiMultiAccount(context: Context): AiMultiAccount? {
         aiMultiAccountOverride?.let { return it }
@@ -304,6 +309,10 @@ object ServiceLocator {
         // The scheme that AndroidManifest.xml gives AppAuth's RedirectUriReceiverActivity.
         redirectUri = "${context.packageName}:/oauth2redirect".toUri(),
     )
+
+    /** Google's list of the phone's accounts, to sign in to AI Multi with one (#850). */
+    fun provideGoogleAccounts(context: Context): GoogleAccounts =
+        googleAccountsOverride ?: CredentialManagerGoogleAccounts(context.applicationContext)
 
     /**
      * Sync with AI Multi (#741), one for the whole app, since it goes on when the person leaves the app.
@@ -451,6 +460,11 @@ object ServiceLocator {
         aiMultiAccountOverride = account
     }
 
+    /** Test hook: replace Google's list of accounts, which a test can't tap, for example with a fake. */
+    fun setGoogleAccounts(accounts: GoogleAccounts?) {
+        googleAccountsOverride = accounts
+    }
+
     /** Test hook: replace sync with AI Multi, for example with a fake. */
     fun setAiMultiSync(sync: AiMultiSync?) {
         aiMultiSyncOverride = sync
@@ -495,6 +509,7 @@ object ServiceLocator {
         audioPlayerOverride = null
         aiMultiAccountOverride = null
         aiMultiAccountInstance = null
+        googleAccountsOverride = null
         aiMultiSyncOverride = null
         aiMultiSyncInstance = null
         aiMultiFilesOverride = null

@@ -38,7 +38,8 @@ internal fun AuthProblem.toSyncProblem(): SyncProblem = when (this) {
     AuthProblem.Unreachable -> SyncProblem.Unreachable
     AuthProblem.Off -> SyncProblem.Unavailable
     AuthProblem.Busy -> SyncProblem.Busy
-    AuthProblem.Ended, AuthProblem.Failed -> SyncProblem.Failed
+    // Only signing in with Google has the rest.
+    else -> SyncProblem.Failed
 }
 
 /** [message] never has a token or anything the person wrote in it, so it can be logged. */

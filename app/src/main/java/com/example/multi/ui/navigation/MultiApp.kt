@@ -67,6 +67,7 @@ import com.example.multi.ProjectsDestination
 import com.example.multi.RecordDestination
 import com.example.multi.SearchDestination
 import com.example.multi.SettingsDestination
+import com.example.multi.SignInOfferDestination
 import com.example.multi.TasksDestination
 import com.example.multi.ThemeChoice
 import com.example.multi.TrashDestination
@@ -104,14 +105,18 @@ import kotlinx.coroutines.launch
  * (#766), and keeps what is typed in it.
  * The theme is the person's choice in Settings or the menu, or the phone's.
  *
+ * The first time the app opens, the offer to sign in to AI Multi (#850) takes
+ * the place of all of it.
+ *
  * @param first the screen to open on ([MainViewModel.firstScreen]), in its
  *   section, over Home, so Back goes there. An app that Android brings back,
  *   or whose activity it makes again, still has its screens and stays on them.
  * @param links the screens asked for from outside while the app is open,
  *   each of which opens in its own section.
+ * @param onNotNow closes the offer to sign in for good.
  */
 @Composable
-fun MultiApp(first: FirstScreen, links: Flow<Screen>) {
+fun MultiApp(first: FirstScreen, links: Flow<Screen>, onNotNow: () -> Unit) {
     val context = LocalContext.current
     val shell: ShellViewModel = viewModel(factory = ShellViewModel.factory(context))
     val theme by shell.theme.collectAsStateWithLifecycle()
@@ -121,7 +126,7 @@ fun MultiApp(first: FirstScreen, links: Flow<Screen>) {
         ThemeChoice.DARK -> true
     }
     MultiTheme(darkTheme = isDark) {
-        Shell(first = first, links = links, shell = shell, isDark = isDark)
+        if (first.offersSignIn) SignInOfferDestination(onNotNow) else Shell(first = first, links = links, shell = shell, isDark = isDark)
     }
 }
 

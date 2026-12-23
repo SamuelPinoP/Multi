@@ -21,8 +21,8 @@ import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.theme.MultiTheme
 
 /**
- * What was on the phone before it was connected (#743): asks before it goes to
- * AI Multi, then shows how far the upload is and how it ended.
+ * What was on the phone before the person signed in (#743): asks before it goes
+ * to AI Multi, then shows how far the upload is and how it ended.
  *
  * @param isSyncing whether a sync is under way, which an upload is a part of.
  * @param hasRefused whether AI Multi can't have some of it. The page lists what that is in a card of its own.
@@ -48,7 +48,7 @@ internal fun UploadCard(upload: FirstUpload, isSyncing: Boolean, hasRefused: Boo
                 is FirstUpload.Offered -> {
                     val (are, them) = if (upload.items.total == 1) "is" to "it" else "are" to "them"
                     Text(
-                        "${upload.items.inWords()} from before you connected $are only on this phone. " +
+                        "${upload.items.inWords()} from before you signed in $are only on this phone. " +
                             "Upload $them to have $them on AI Multi too. What's there already stays as it is.",
                         style = MultiTheme.typography.body,
                     )
@@ -66,7 +66,7 @@ internal fun UploadCard(upload: FirstUpload, isSyncing: Boolean, hasRefused: Boo
                     WideButton("Try again", onUpload)
                 }
                 FirstUpload.Done -> Text(
-                    "What was on this phone before you connected is on AI Multi now" +
+                    "What was on this phone before you signed in is on AI Multi now" +
                         if (hasRefused) ", except what's under “Only on this phone”." else ".",
                     style = MultiTheme.typography.body,
                 )

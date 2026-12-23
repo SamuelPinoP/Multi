@@ -7,6 +7,9 @@ import com.example.multi.TrashedNote
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
+import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.account.AiMultiAccount
+import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.testutil.FakeTasksRepository
@@ -14,14 +17,18 @@ import com.example.multi.ui.calendar.CalendarView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,9 +36,10 @@ import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
 
 /**
- * The screen the app opens on (#756), and the trash it empties then. Coroutines
- * start at once here, as they do on the phone's main thread, so a screen that
- * is there without waiting is there for the app's first frame.
+ * The screen the app opens on (#756), the offer to sign in before it (#850),
+ * and the trash it empties then. Coroutines start at once here, as they do on
+ * the phone's main thread, so a screen that is there without waiting is there
+ * for the app's first frame.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -43,6 +51,10 @@ class MainViewModelTest {
 
     private val groceries = Note(id = 5, header = "Groceries", content = "Milk", created = 1, lastOpened = 2)
     private val oldNote = TrashedNote(id = 6, header = "Old", content = "", created = 1, deleted = now - day)
+    private val account = FakeAiMultiAccount()
+
+    /** Whether the person has answered the offer to sign in, which the phone keeps from one start to the next. */
+    private var isOfferAnswered = true
 
     @Before
     fun setUp() {
@@ -62,8 +74,11 @@ class MainViewModelTest {
         events: EventsRepository = FakeEventsRepository(),
         tasks: TasksRepository = FakeTasksRepository(),
         isMakingAudioNote: Boolean = false,
-        offersAccount: Boolean = true,
-    ) = MainViewModel(link, lastRoute, lastSection, notes, events, tasks, { isMakingAudioNote }, offersAccount)
+        account: AiMultiAccount? = this.account,
+    ) = MainViewModel(
+        link, lastRoute, lastSection, notes, events, tasks, { isMakingAudioNote },
+        account, isOfferAnswered, answerOffer = { isOfferAnswered = true },
+    )
 
     /** The screen the app opens on, without its section. */
     private val MainViewModel.first: Screen? get() = firstScreen.value?.screen
@@ -102,8 +117,107 @@ class MainViewModelTest {
 
     @Test
     fun theAiMultiPage_inABuildWithoutIt_opensSettings() {
-        assertEquals(Screen.Settings, open(lastRoute = "account", offersAccount = false).first)
-        assertEquals(Screen.Home, open(lastRoute = "assistant", offersAccount = false).first)
+        assertEquals(Screen.Settings, open(lastRoute = "account", account = null).first)
+        assertEquals(Screen.Home, open(lastRoute = "assistant", account = null).first)
+    }
+
+    @Test
+    fun theFirstTime_theOfferToSignInComesFirst_untilNotNow() = runTest(dispatcher) {
+        isOfferAnswered = false
+        account.status.value = AccountStatus.SignedOut
+        val viewModel = open(lastRoute = "notes")
+        assertEquals(FirstScreen(Screen.Notes, offersSignIn = true), viewModel.firstScreen.value)
+        assertFalse("Closing the app isn't an answer", isOfferAnswered)
+
+        viewModel.declineOffer()
+        assertEquals(FirstScreen(Screen.Notes), viewModel.firstScreen.value)
+        assertTrue(isOfferAnswered)
+        assertEquals("Never again", FirstScreen(Screen.Notes), open(lastRoute = "notes").firstScreen.value)
+    }
+
+    @Test
+    fun theOffer_waitsUntilThePhoneKnowsWhetherItIsSignedIn_butNotForLong() = runTest(dispatcher) {
+        isOfferAnswered = false
+        val viewModel = open(lastRoute = null)
+        assertNull(viewModel.firstScreen.value)
+        account.status.value = AccountStatus.SignedOut
+        assertEquals(FirstScreen(Screen.Home, offersSignIn = true), viewModel.firstScreen.value)
+
+        account.status.value = null
+        val slow = open(lastRoute = null)
+        advanceTimeBy(3_001)
+        assertEquals("The app opens as it always has", FirstScreen(Screen.Home), slow.firstScreen.value)
+        assertFalse("The next start can make the offer", isOfferAnswered)
+    }
+
+    @Test
+    fun aPhoneThatIsSignedIn_orThatAiMultiSignedOut_neverSeesTheOffer() = runTest(dispatcher) {
+        listOf(AccountStatus.Connected(canWrite = true), AccountStatus.Disconnected).forEach {
+            isOfferAnswered = false
+            account.status.value = it
+            assertEquals("$it", FirstScreen(Screen.Home), open(lastRoute = null).firstScreen.value)
+            assertTrue("Not after signing out in Settings either", isOfferAnswered)
+        }
+    }
+
+    @Test
+    fun aBuildWithoutAiMulti_offersNothing_andWaitsForNothing() {
+        isOfferAnswered = false
+        assertEquals(FirstScreen(Screen.Home), open(lastRoute = null, account = null).firstScreen.value)
+    }
+
+    @Test
+    fun signingInThere_opensTheAppsFirstScreen() = runTest(dispatcher) {
+        isOfferAnswered = false
+        account.status.value = AccountStatus.SignedOut
+        val viewModel = open(lastRoute = null, notes = FakeNotesRepository())
+
+        account.status.value = AccountStatus.Connected(canWrite = true)
+
+        assertEquals(FirstScreen(Screen.Home), viewModel.firstScreen.value)
+        assertTrue(isOfferAnswered)
+    }
+
+    @Test
+    fun signingInThere_withAnythingOnThePhone_opensThePageThatAsksToUploadIt() = runTest(dispatcher) {
+        mapOf(
+            "a note" to { open(lastRoute = "tasks", notes = FakeNotesRepository(listOf(groceries))) },
+            "a note in the trash" to { open(lastRoute = "tasks", notes = FakeNotesRepository(initialTrash = listOf(oldNote), now = { now })) },
+            "a task" to {
+                open(lastRoute = "tasks", notes = FakeNotesRepository(), tasks = FakeTasksRepository(listOf(Task(id = 1, title = "Buy milk"))))
+            },
+            "notes that can't be counted" to {
+                val broken = object : NotesRepository by FakeNotesRepository() {
+                    override fun observeNotes() = flow<List<Note>> { throw IllegalStateException("The notes can't be read") }
+                }
+                open(lastRoute = "tasks", notes = broken)
+            },
+        ).forEach { (what, start) ->
+            isOfferAnswered = false
+            account.status.value = AccountStatus.SignedOut
+            val viewModel = start()
+            assertEquals(what, FirstScreen(Screen.Tasks(), offersSignIn = true), viewModel.firstScreen.value)
+
+            account.status.value = AccountStatus.Connected(canWrite = true)
+            assertEquals(what, FirstScreen(Screen.Account), viewModel.firstScreen.value)
+        }
+    }
+
+    @Test
+    fun aLink_comesBeforeTheOffer_whichTheNextStartMakes() = runTest(dispatcher) {
+        isOfferAnswered = false
+        account.status.value = AccountStatus.SignedOut
+        val opened = open(lastRoute = null, link = Screen.Note(5))
+        assertEquals(FirstScreen(Screen.Note(5), isLink = true), opened.firstScreen.value)
+
+        val offering = open(lastRoute = null)
+        offering.hideOffer() // A link arrived while it showed.
+        assertEquals(FirstScreen(Screen.Home), offering.firstScreen.value)
+        assertFalse(isOfferAnswered)
+
+        account.status.value = AccountStatus.Connected(canWrite = true) // In Settings.
+        assertTrue(isOfferAnswered)
+        assertEquals("Nobody is taken anywhere", FirstScreen(Screen.Home), offering.firstScreen.value)
     }
 
     @Test

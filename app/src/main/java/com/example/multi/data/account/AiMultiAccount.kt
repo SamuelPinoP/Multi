@@ -1,6 +1,7 @@
 package com.example.multi.data.account
 
 import android.net.Uri
+import android.util.Base64
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,8 @@ import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationServiceConfiguration
 import net.openid.appauth.ResponseTypeValues
+import org.json.JSONException
+import org.json.JSONObject
 
 /** Whether this phone is signed in to AI Multi. */
 sealed interface AccountStatus {
@@ -22,30 +25,52 @@ sealed interface AccountStatus {
     /** AI Multi ended the connection, for example from its Connected apps page. The tokens are gone. */
     data object Disconnected : AccountStatus
 
-    /** @param canWrite whether the person let the app change their work, or only see it. */
-    data class Connected(val canWrite: Boolean) : AccountStatus
+    /**
+     * @param canWrite whether the person let the app change their work, or only see it.
+     * @param email the account's address, or null while the app doesn't know it.
+     */
+    data class Connected(val canWrite: Boolean, val email: String? = null) : AccountStatus
 }
+
+/** What Google's list of the phone's accounts needs, to answer for AI Multi and only this once. */
+data class GoogleSignInRequest(val serverClientId: String, val nonce: String)
 
 /**
  * The app's connection to the person's AI Multi account (#740), through AI
- * Multi's OAuth 2.1 sign-in. The person signs in on AI Multi's own page, so
- * the app gets tokens and never sees the password.
+ * Multi's OAuth 2.1 sign-in. The person signs in on AI Multi's own page, or
+ * picks a Google account of the phone's (#850), so the app gets tokens and
+ * never sees a password.
  *
- * [startSignIn] and [finishSignIn] throw [AuthServerException] when they can't.
+ * What starts and finishes signing in throws [AuthServerException] when it can't.
  */
 interface AiMultiAccount {
 
     /** Where the person signs in, such as "ai-multi.example". */
     val address: String
 
+    /** [address] as its pages' links start, such as "https://ai-multi.example". */
+    val origin: String
+
     /** Null until the saved connection has been read, which [refresh] does. */
     val status: StateFlow<AccountStatus?>
 
-    /** Registers the app with AI Multi and makes the request that opens the sign-in page. */
-    suspend fun startSignIn(): AuthorizationRequest
+    /**
+     * Registers the app with AI Multi and makes the request that opens the
+     * sign-in page. With [newAccount], the page starts with signing up.
+     */
+    suspend fun startSignIn(newAccount: Boolean = false): AuthorizationRequest
 
     /** Trades the one-time code that the sign-in page came back with for tokens, and saves them. */
     suspend fun finishSignIn(response: AuthorizationResponse)
+
+    /** Whether AI Multi lets people continue with Google now. False as well when it can't be asked. */
+    suspend fun offersGoogle(): Boolean
+
+    /** Asks AI Multi for what Google's list of accounts needs. */
+    suspend fun startGoogleSignIn(): GoogleSignInRequest
+
+    /** Trades [idToken], Google's word for who the person is, for tokens, and saves them. */
+    suspend fun finishGoogleSignIn(idToken: String)
 
     /**
      * Gets new tokens if the access token has expired, or always with [force].
@@ -88,6 +113,7 @@ class OAuthAiMultiAccount(
 ) : AiMultiAccount {
 
     override val address: String = server.address
+    override val origin: String = server.origin
 
     private val _status = MutableStateFlow<AccountStatus?>(null)
     override val status: StateFlow<AccountStatus?> = _status
@@ -95,11 +121,26 @@ class OAuthAiMultiAccount(
     /** One change at a time: a refresh token works once, and using it twice makes AI Multi end the connection. */
     private val lock = Mutex()
 
+    private class Found(val endpoints: AuthEndpoints, val at: Long)
+
+    @Volatile
+    private var found: Found? = null
+
+    /** AI Multi's addresses. It lets them be kept for an hour, so looking for Google and then signing in asks once. */
+    private fun endpoints(): AuthEndpoints {
+        val at = now()
+        found?.let { if (at - it.at in 0 until ENDPOINTS_WORK_MS) return it.endpoints }
+        return server.discover().also { found = Found(it, at) }
+    }
+
     // A new registration for every sign-in. AI Multi deletes the ones nobody finished after a while, and its sign-in
     // page can't tell the app that the one it kept is gone.
-    override suspend fun startSignIn(): AuthorizationRequest = withContext(io) {
-        val endpoints = server.discover()
-        val clientId = server.register(endpoints, CLIENT_NAME, redirectUri.toString(), SCOPE)
+    private fun register(endpoints: AuthEndpoints): String =
+        server.register(endpoints, CLIENT_NAME, redirectUri.toString(), SCOPE)
+
+    override suspend fun startSignIn(newAccount: Boolean): AuthorizationRequest = withContext(io) {
+        val endpoints = endpoints()
+        val clientId = register(endpoints)
         val configuration = AuthorizationServiceConfiguration(
             endpoints.authorize.toUri(),
             endpoints.token.toUri(),
@@ -107,6 +148,7 @@ class OAuthAiMultiAccount(
         )
         AuthorizationRequest.Builder(configuration, clientId, ResponseTypeValues.CODE, redirectUri)
             .setScope(SCOPE)
+            .setPrompt(if (newAccount) "create" else null)
             // For OpenID Connect's ID tokens, which AI Multi doesn't have.
             .setNonce(null)
             .build()
@@ -116,6 +158,46 @@ class OAuthAiMultiAccount(
         val exchange = response.createTokenExchangeRequest()
         val tokens = server.token(exchange.configuration.tokenEndpoint.toString(), exchange.clientId, exchange.requestParameters)
         save(exchange.clientId, exchange.configuration.tokenEndpoint.toString(), tokens)
+    }
+
+    override suspend fun offersGoogle(): Boolean = withContext(io) {
+        try {
+            endpoints().google != null
+        } catch (e: AuthServerException) {
+            false
+        }
+    }
+
+    override suspend fun startGoogleSignIn(): GoogleSignInRequest = withContext(io) {
+        withGoogle { google, _ -> GoogleSignInRequest(google.serverClientId, server.googleNonce(google)) }
+    }
+
+    override suspend fun finishGoogleSignIn(idToken: String): Unit = change {
+        withGoogle { google, endpoints ->
+            val clientId = register(endpoints)
+            val tokens = server.googleToken(google, clientId, idToken, SCOPE)
+            save(clientId, endpoints.token, tokens, email = emailIn(idToken))
+        }
+    }
+
+    private fun <T> withGoogle(block: (GoogleEndpoints, AuthEndpoints) -> T): T = try {
+        val endpoints = endpoints()
+        val google = endpoints.google ?: throw AuthServerException(AuthProblem.GoogleOff, "$address doesn't offer Google sign-in")
+        block(google, endpoints)
+    } catch (e: AuthServerException) {
+        // Turned off since the app last looked.
+        if (e.problem == AuthProblem.GoogleOff) found = null
+        throw e
+    }
+
+    /** The email address in Google's [idToken], which AI Multi has checked. Null if there is none to read. */
+    private fun emailIn(idToken: String): String? = try {
+        val claims = idToken.split(".").getOrNull(1).orEmpty()
+        JSONObject(Base64.decode(claims, Base64.URL_SAFE).decodeToString()).textOrNull("email")
+    } catch (e: IllegalArgumentException) {
+        null
+    } catch (e: JSONException) {
+        null
     }
 
     override suspend fun refresh(force: Boolean) = change {
@@ -142,7 +224,7 @@ class OAuthAiMultiAccount(
             account.clientId,
             mapOf("grant_type" to "refresh_token", "refresh_token" to account.refreshToken),
         )
-        save(account.clientId, account.tokenEndpoint, tokens, account)
+        save(account.clientId, account.tokenEndpoint, tokens, before = account)
     } catch (e: AuthServerException) {
         if (e.problem != AuthProblem.Ended) throw e
         store.disconnect()
@@ -177,7 +259,14 @@ class OAuthAiMultiAccount(
         return account
     }
 
-    private fun save(clientId: String, tokenEndpoint: String, tokens: Tokens, before: SavedAccount? = null): SavedAccount {
+    /** [email] is Google's, for an AI Multi that doesn't say the account's own. */
+    private fun save(
+        clientId: String,
+        tokenEndpoint: String,
+        tokens: Tokens,
+        before: SavedAccount? = null,
+        email: String? = before?.email,
+    ): SavedAccount {
         val account = SavedAccount(
             clientId = clientId,
             tokenEndpoint = tokenEndpoint,
@@ -185,13 +274,14 @@ class OAuthAiMultiAccount(
             refreshToken = tokens.refreshToken,
             expiresAt = now() + tokens.expiresInSeconds * 1000,
             scope = tokens.scope ?: before?.scope ?: SCOPE,
+            email = tokens.email ?: email,
         )
         store.write(account)
         _status.value = account.status()
         return account
     }
 
-    private fun SavedAccount.status() = AccountStatus.Connected(canWrite = "write" in scope.split(" "))
+    private fun SavedAccount.status() = AccountStatus.Connected(canWrite = "write" in scope.split(" "), email = email)
 
     private companion object {
         /**
@@ -203,5 +293,8 @@ class OAuthAiMultiAccount(
 
         /** A token this close to its end counts as expired, so it doesn't end on its way to AI Multi. */
         const val EXPIRY_MARGIN_MS = 60_000L
+
+        /** How long AI Multi lets its addresses be kept (its answer's max-age). */
+        const val ENDPOINTS_WORK_MS = 3_600_000L
     }
 }

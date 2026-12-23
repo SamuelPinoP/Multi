@@ -46,7 +46,7 @@ internal fun AssistantScreen(
     onNewChat: () -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
-    onConnect: () -> Unit,
+    onSignIn: () -> Unit,
     phoneCard: (@Composable () -> Unit)?,
     snackbar: @Composable () -> Unit,
 ) {
@@ -54,10 +54,10 @@ internal fun AssistantScreen(
         // Known in a moment.
         Availability.UNKNOWN -> Unit
         Availability.NOT_CONNECTED -> NoAssistant(
-            title = "Connect to AI Multi",
+            title = "Sign in to AI Multi",
             detail = "Its assistant answers questions about your work, and creates tasks, events and notes once you confirm them.",
-            actionLabel = "Connect",
-            onAction = onConnect,
+            actionLabel = "Sign in",
+            onAction = onSignIn,
             snackbar = snackbar,
         )
         Availability.MISSING -> NoAssistant(
