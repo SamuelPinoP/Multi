@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The light on the ribbon where it lies on top of itself (#871). -->
+<!-- The light on an arrow where it lies on top of the next one (#877). -->
 <gradient xmlns:android="http://schemas.android.com/apk/res/android"
-    android:endX="45.05"
-    android:endY="35.52"
-    android:startX="29.30"
-    android:startY="29.18"
+    android:endX="33.05"
+    android:endY="49.55"
+    android:startX="44.38"
+    android:startY="57.78"
     android:type="linear">
     <item android:color="#00FFFFFF" android:offset="0" />
     <item android:color="#0FFFFFFF" android:offset="0.25" />

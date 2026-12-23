@@ -1,30 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The logo (#871): one ribbon woven into five round loops, in the light theme as in the dark
-    one. DESIGN.md's Logo section says how it's used.
+    The logo (#877): five ribbons, woven round a small pentagon, that each leave as an arrow. It's
+    the same in the light theme as in the dark one. DESIGN.md's Logo section says how it's used.
 
-    It's drawn on a 100 × 100 grid round the middle, (50, 50). The ribbon is 11 wide, and its
-    middle line is made of circles and straight lines only: five loops with a radius of 13.5,
-    72° apart, whose middles are 28 from (50, 50), and between them five gentle bends with a
-    radius of 13, which come as near as 13.5. So the ribbon reaches 47 from the middle.
+    It's drawn on a 100 × 100 grid round the middle, (50, 50), as one arrow that points straight
+    up. The other four are this one, turned 72° further each time. Its ribbon is 10 wide. It passes
+    the middle at 9.6, at 36° to the horizontal: under the arrow before it, then over the next one.
+    From there it bends up, with a radius of 12.5, to a head that is 27.4 wide, with hollow barbs
+    and a rounded tip 47 from the middle.
 
-    logo_ribbon is the whole ribbon, cut 0.8 before each place where it goes under itself.
-    logo_ribbon_one_color is the same with wider cuts, 2.2, which still show at 24 dp in one color.
-    logo_shade and logo_light are the first of the five crossings: the two ends that go under, and
-    the part on top. The other four are these, turned 72° further each time.
+    logo_arrow is the whole arrow, cut 0.8 before the place where it goes under.
+    logo_arrow_one_color is the same with a wider cut, 2.2, which still shows at 24 dp in one color.
+    logo_shade and logo_light are its end that goes under, and its part on top of the next arrow.
+    logo_head_left and logo_head_right are the halves of its head, which is folded down the middle.
     logo, ic_logo and docs/design/logo.svg draw all of it from here, and the app icon is made of
     logo and ic_logo.
 -->
 <resources>
-    <string name="logo_ribbon" translatable="false">M31 23.1l.03 .2a19 19 0 1 1 37.91 0l-1.2 18a7.5 7.5 0 0 0 1.7 5.3l2.7 3.3l-11.8 3l.7 .8a18.5 18.5 0 0 1 -4.3-13.15l1.25-18a8 8 0 1 0 -15.96 0l.3 5.1ZM69.73 23.6l-.2 .1a19 19 0 1 1 11.7 36.06l-17.5 4.4a7.5 7.5 0 0 0 -4.5 3.3l-2.3 3.6L50.5 60.7l-.6 .9a18.5 18.5 0 0 1 11.2-8.1l17.5-4.4a8 8 0 1 0 -5-15.16l-4.7 1.9ZM81.2 60.63l-.2-.2A19 19 0 1 1 50.37 82.77l-9.6-15.3a7.5 7.5 0 0 0 -4.54-3.3l-4.1-1l7.8-9.4l-1-.3A18.5 18.5 0 0 1 50.1 61.6l9.6 15.3a8 8 0 1 0 12.9-9.4l-3.3-3.9ZM49.5 82.9l.16-.2A19 19 0 1 1 19 60.42L30.58 46.6a7.5 7.5 0 0 0 1.7-5.3L32 37.08l11.3 4.5l-.03-1A18.5 18.5 0 0 1 39 53.7L27.42 67.5a8 8 0 1 0 12.9 9.4l2.7-4.3ZM18.56 59.75l.2 0A19 19 0 1 1 30.49 23.7l16.7 6.76a7.5 7.5 0 0 0 5.6 0l4-1.6l-.9 12.2l1-.4a18.5 18.5 0 0 1 -13.8 0l-16.7-6.7a8 8 0 1 0 -5 15.16l5 1.2Z</string>
-    <string name="logo_ribbon_one_color" translatable="false">M30.93 21.5l.1 1.8a19 19 0 1 1 37.91 0l-1.2 18a7.5 7.5 0 0 0 1.75 5.35l1.7 2l-11.9 3l1.7 2a18.5 18.5 0 0 1 -4.23-13.1l1.2-18A8 8 0 1 0 42 22.57l.3 3.5ZM71.2 23.1l-1.67 .6a19 19 0 1 1 11.7 36.06l-17.5 4.4a7.5 7.5 0 0 0 -4.5 3.3l-1.4 2.3L51.3 59.4l-1.4 2.2a18.5 18.5 0 0 1 11.2-8.1l17.5-4.4a8 8 0 1 0 -5-15.16l-3.3 1.3ZM82.2 61.8L81 60.42A19 19 0 1 1 50.39 82.78l-9.6-15.3a7.5 7.5 0 0 0 -4.5-3.3l-2.7-.67l7.9-9.4l-2.6-.6a18.5 18.5 0 0 1 11.2 8.1l9.6 15.3a8 8 0 1 0 12.9-9.4l-2.3-2.7ZM48.66 84.23l1-1.5A19 19 0 1 1 19 60.44L30.57 46.6a7.5 7.5 0 0 0 1.7-5.3l-.2-2.7l11.4 4.6l-.2-2.7A18.5 18.5 0 0 1 39 53.7L27.4 67.5a8 8 0 1 0 12.9 9.4l1.9-3ZM17 59.38l1.71 .4A19 19 0 1 1 30.5 23.75l16.7 6.7a7.5 7.5 0 0 0 5.6 0l2.5-1l-.8 12.2l2.4-1a18.5 18.5 0 0 1 -13.8 0l-16.7-6.7a8 8 0 1 0 -5 15.16l3.5 .9Z</string>
-    <string name="logo_shade" translatable="false">M31.03 23.09L31.04 23.3A19 19 0 0 1 39.95 5.87L45.77 15.21A8 8 0 0 0 42.02 22.55L42.37 27.65ZM31.99 37.05L32.28 41.3A7.5 7.5 0 0 1 31.01 46.01L40.12 52.18A18.5 18.5 0 0 0 43.25 40.54L43.33 41.62Z</string>
-    <string name="logo_light" translatable="false">M31.36 24.08L47.11 30.42L43.00 40.62L27.25 34.29Z</string>
-    <!-- The ribbon's color, from the top left through the middle to the bottom right. The middle one is also a notification's accent. -->
+    <string name="logo_arrow" translatable="false">M40.81 61.37L28.41 52.36A17.5 17.5 0 0 1 21.2 38.21L21.2 25.6Q17.55 26.05 14.59 28.48Q12.5 30.2 13.64 27.75Q17.33 19.84 25.25 10.16Q26.2 9 27.15 10.16Q35.07 19.84 38.76 27.75Q39.9 30.2 37.81 28.48Q34.85 26.05 31.2 25.6L31.2 38.21A7.5 7.5 0 0 0 34.29 44.27L49.32 55.19Z</string>
+    <string name="logo_arrow_one_color" translatable="false">M39.62 60.51L28.41 52.36A17.5 17.5 0 0 1 21.2 38.21L21.2 25.6Q17.55 26.05 14.59 28.48Q12.5 30.2 13.64 27.75Q17.33 19.84 25.25 10.16Q26.2 9 27.15 10.16Q35.07 19.84 38.76 27.75Q39.9 30.2 37.81 28.48Q34.85 26.05 31.2 25.6L31.2 38.21A7.5 7.5 0 0 0 34.29 44.27L48.13 54.33Z</string>
+    <string name="logo_shade" translatable="false">M40.81 61.37L35.2 57.29L43.71 51.11L49.32 55.19Z</string>
+    <string name="logo_light" translatable="false">M40.81 61.37L30.11 53.6L35.99 45.51L47.32 53.74Z</string>
+    <string name="logo_head_left" translatable="false">M26.2 25.6L21.2 25.6Q17.55 26.05 14.59 28.48Q12.5 30.2 13.64 27.75Q17.33 19.84 25.25 10.16Q25.72 9.58 26.2 9.58Z</string>
+    <string name="logo_head_right" translatable="false">M26.2 25.6L31.2 25.6Q34.85 26.05 37.81 28.48Q39.9 30.2 38.76 27.75Q35.07 19.84 27.15 10.16Q26.68 9.58 26.2 9.58Z</string>
+    <!-- The arrows' color, from the top left through the middle to the bottom right. The middle one is also a notification's accent. -->
     <color name="logo_from">#FF7ACCB6</color>
     <color name="logo">#FF3D9D90</color>
     <color name="logo_to">#FF33839B</color>
-    <!-- The ground behind it in the app icon, from the top left to the bottom right. -->
+    <!-- The ground behind them in the app icon, from the top left to the bottom right. -->
     <color name="logo_ground_from">#FFF2FBF8</color>
     <color name="logo_ground_to">#FFCBE6DE</color>
 </resources>

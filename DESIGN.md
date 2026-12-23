@@ -136,18 +136,18 @@ Labels and projects take their color from AI Multi's palette of eight (`LABEL_CO
 
 ## Logo
 
-The logo is one ribbon woven into five round loops: tasks, events, notes, goals and projects, holding on to each other ([#844](https://github.com/SamuelPinoP/Multi/issues/844), [#871](https://github.com/SamuelPinoP/Multi/issues/871)). Its colors are soft and its corners round, so it's easy on the eyes.
+The logo is five ribbon arrows woven together: tasks, events, notes, goals and projects, each holding the next and each going its own way ([#844](https://github.com/SamuelPinoP/Multi/issues/844), [#871](https://github.com/SamuelPinoP/Multi/issues/871), [#877](https://github.com/SamuelPinoP/Multi/issues/877)). Its colors are soft, so it's easy on the eyes.
 
 | Color | Value | Used for |
 |---|---|---|
-| `logo_from` | `#7accb6` | The ribbon at the top left, where the light comes from |
-| `logo` | `#3d9d90` | The ribbon in the middle, and a notification's accent |
-| `logo_to` | `#33839b` | The ribbon at the bottom right |
+| `logo_from` | `#7accb6` | The arrows at the top left, where the light comes from |
+| `logo` | `#3d9d90` | The arrows in the middle, and a notification's accent |
+| `logo_to` | `#33839b` | The arrows at the bottom right |
 | `logo_ground_from` | `#f2fbf8` | The app icon's ground, at the top left |
 | `logo_ground_to` | `#cbe6de` | The app icon's ground, at the bottom right |
 
-- **Colors:** the same in the light theme as in the dark one. Where the ribbon goes under itself it has a soft shadow, and where it lies on top, a soft light. In the app nothing is behind it: `logo` has at least 3:1 on `canvas` and `raised`, 3.07:1 and 3.27:1 in light, 5.91:1 and 4.46:1 in dark. Nothing recolors it, except where Android draws an app's icon in one color: themed icons and a notification's small icon.
-- **One drawing:** the ribbon is 11 wide on a 100 × 100 grid and made of circles and straight lines only. [`values/logo.xml`](app/src/main/res/values/logo.xml) holds its shape, its colors and how it's built, and its gradients are the `logo_…` files in `res/color`. The ribbon is cut 0.8 before each place where it goes under itself. In one color those cuts are 2.2, so they still show at 24 dp. The picture in color (`logo`), the one in one color (`ic_logo`), the app icon and [`docs/design/logo.svg`](docs/design/logo.svg) all draw that same ribbon, and `LogoTest` checks that they still do.
+- **Colors:** the same in the light theme as in the dark one, and one color runs over all five arrows. Where an arrow goes under the one before it, it has a soft shadow, and where it lies on top of the next, a soft light. Its head is folded down the middle: the half that faces the top left is lighter, and the other half darker. In the app nothing is behind it: `logo` has at least 3:1 on `canvas` and `raised`, 3.07:1 and 3.27:1 in light, 5.91:1 and 4.46:1 in dark. Nothing recolors it, except where Android draws an app's icon in one color: themed icons and a notification's small icon.
+- **One drawing:** one arrow, which points straight up on a 100 × 100 grid, turned five times round the middle. Its ribbon is 10 wide. [`values/logo.xml`](app/src/main/res/values/logo.xml) holds its shape, its colors and how it's built, and the gradients of its shadow and its light are the `logo_…` files in `res/color`. Each arrow is cut 0.8 before the place where it goes under. In one color that cut is 2.2, so it still shows at 24 dp. The picture in color (`logo`), the one in one color (`ic_logo`), the app icon and [`docs/design/logo.svg`](docs/design/logo.svg) all draw that same arrow, and `LogoTest` checks that they still do.
 - **App icon:** the logo in color on pale seafoam. On the icon's 108 dp layer it reaches 25.4 dp from the middle, inside the 33 dp that no icon shape cuts. `ic_logo` makes the themed icon, and a notification shows it as its small icon, with `logo` as its accent.
 
 ## Type
@@ -412,7 +412,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `app/src/main/res/font/` | Geist and Geist Mono |
 | `app/src/main/assets/licenses/Geist-OFL.txt` | Their SIL Open Font License, which ships in the app |
 | `app/src/test/java/com/example/multi/ui/theme/DesignTokensTest.kt` | Checks the code's colors against this file |
-| `app/src/main/res/values/logo.xml`, `app/src/main/res/color/` | The logo's ribbon and colors, and its gradients |
+| `app/src/main/res/values/logo.xml`, `app/src/main/res/color/` | The logo's arrow and colors, and the gradients of its shadow and its light |
 | `docs/design/logo.svg` | The logo, for documents and AI Multi |
 | `app/src/test/java/com/example/multi/ui/theme/LogoTest.kt` | Checks that every drawing of the logo is the same |
 | `app/src/main/java/com/example/multi/ui/components/` | The shared components, such as `MultiCard`, `Pill`, `SectionHeader` and `EmptyState` |

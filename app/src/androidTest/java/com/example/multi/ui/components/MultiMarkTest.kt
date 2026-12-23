@@ -38,9 +38,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * AI Multi's mark in the top bar and in the menu: the logo, a ribbon in its own
- * soft colors, shows as it's drawn in light and dark and with any size of text
- * (#844, #871), and TalkBack reads the mark once.
+ * AI Multi's mark in the top bar and in the menu: the logo, five woven
+ * arrows in their own soft colors, shows as it's drawn in light and dark and with
+ * any size of text (#844, #871, #877), and TalkBack reads the mark once.
  */
 @RunWith(AndroidJUnit4::class)
 class MultiMarkTest {
@@ -82,9 +82,9 @@ class MultiMarkTest {
     }
 
     /**
-     * The biggest difference in color between the logo on the screen and its drawing, from 0 to 1: the ribbon in
-     * its own colors, and between and round its loops what is behind the mark. The logo is 28 dp wide, at the
-     * start of the mark. The pixels at the ribbon's edges don't count: Compose and Android smooth them a little
+     * The biggest difference in color between the logo on the screen and its drawing, from 0 to 1: the arrows in
+     * their own colors, and between and round them what is behind the mark. The logo is 28 dp wide, at the
+     * start of the mark. The pixels at the arrows' edges don't count: Compose and Android smooth them a little
      * differently.
      */
     private fun differenceFromTheDrawing(): Float {
@@ -99,13 +99,13 @@ class MultiMarkTest {
         val behind = picture.getPixel(left, top)
 
         var difference = 0f
-        var ribbon = 0
+        var arrows = 0
         var gaps = 0
         for (y in 1 until side - 1) {
             for (x in 1 until side - 1) {
                 val alphas = (y - 1..y + 1).flatMap { row -> (x - 1..x + 1).map { drawing.getPixel(it, row).alpha } }
                 val expected = when {
-                    alphas.all { it == 255 } -> drawing.getPixel(x, y).also { ribbon++ }
+                    alphas.all { it == 255 } -> drawing.getPixel(x, y).also { arrows++ }
                     alphas.all { it == 0 } -> behind.also { gaps++ }
                     else -> continue
                 }
@@ -119,7 +119,7 @@ class MultiMarkTest {
             }
         }
         val all = side * side
-        assertTrue("The drawing has a ribbon and gaps: $ribbon and $gaps of $all pixels", ribbon > all / 8 && gaps > all / 4)
+        assertTrue("The drawing has arrows and gaps: $arrows and $gaps of $all pixels", arrows > all / 8 && gaps > all / 4)
         return difference
     }
 
