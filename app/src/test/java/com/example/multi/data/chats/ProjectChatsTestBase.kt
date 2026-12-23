@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -91,11 +92,13 @@ internal abstract class ProjectChatsTestBase {
 
     /** One thread for all of it, as the app's main thread is. */
     protected val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    protected var scope = CoroutineScope(SupervisorJob() + main)
+    private val everything = SupervisorJob()
+    protected var scope = CoroutineScope(SupervisorJob(everything) + main)
 
     @After
     fun tearDown() {
-        scope.cancel()
+        // What still runs would open the database again after it closes, and fail in the middle of another test.
+        runBlocking { within { everything.cancelAndJoin() } }
         main.close()
         server.close()
         database.close()
@@ -125,7 +128,7 @@ internal abstract class ProjectChatsTestBase {
      */
     protected fun restarted(): RoomProjectChats {
         scope.cancel()
-        scope = CoroutineScope(SupervisorJob() + main)
+        scope = CoroutineScope(SupervisorJob(everything) + main)
         account.saved = account.status.value
         account.status.value = null
         return newChats()
