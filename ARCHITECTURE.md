@@ -120,6 +120,16 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   has been in the notes, events and tasks trash for over 30 days. The screen
   then opens the box that was open on it again, with what was typed there
   ([Drafts](#drafts)).
+* **The first start offers to sign in** to [AI Multi](#ai-multi-account)
+  (#850), before the first screen and without the tabs: `SignInOffer` takes the
+  shell's place while `FirstScreen.offersSignIn` is true. `MainViewModel` makes
+  the offer only in a build with AI Multi's address, on a phone that is signed
+  out and whose person hasn't answered yet, and never over a link's screen: the
+  next start makes it then. Signing in, Not now and Back are answers, which
+  `SignInOfferPreferences` keeps for good, and closing the app isn't one. Its
+  file stays out of backups, because a new phone isn't signed in. After signing
+  in there, the app opens on its first screen, or on the AI Multi page if
+  anything was on the phone before, since that page asks whether to upload it.
 
 To add a screen, add it to `Screen` and `ScreenTypes`, and its destination to
 `MultiApp`. `ScreenTest` fails while one is missing.
@@ -539,8 +549,13 @@ title and text were emptied stays, with its recording.
 
 Signing in to AI Multi (#740) uses its OAuth 2.1 server, so the app gets tokens
 and never sees the password. `AiMultiAccount` (`OAuthAiMultiAccount` in the
-app, `FakeAiMultiAccount` in tests) owns the connection, and `AccountViewModel`
-the page, `AccountDestination`, which Settings opens (#758).
+app, `FakeAiMultiAccount` in tests) owns the connection. Two screens sign in,
+each with its own `AccountViewModel` and the same buttons (`SignInButtons`):
+the AI Multi page, `AccountDestination`, which Settings opens (#758), and the
+offer on the [first start](#navigation), `SignInOfferDestination` (#850).
+
+**Sign in with email** opens AI Multi's own page. **Create account** opens the
+same page with `prompt=create`, which starts it on signing up:
 
 ```mermaid
 sequenceDiagram
@@ -548,7 +563,7 @@ sequenceDiagram
     participant M as Multi
     participant B as Custom Tab
     participant A as AI Multi
-    P->>M: Connect to AI Multi
+    P->>M: Sign in with email
     M->>A: read its metadata, register the app
     M->>B: open the sign-in page (PKCE challenge, state)
     P->>B: log in, Allow
@@ -557,10 +572,48 @@ sequenceDiagram
     A->>M: access token (an hour) and refresh token
 ```
 
+**Continue with Google** (#850) needs no browser and no Allow:
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant M as Multi
+    participant G as Google Play services
+    participant A as AI Multi
+    M->>A: read its metadata: is Google sign-in on?
+    P->>M: Continue with Google
+    M->>A: ask for a nonce
+    M->>G: open the list of accounts (AI Multi's client ID, the nonce)
+    P->>G: pick an account
+    G->>M: ID token
+    M->>A: register the app, send the ID token
+    A->>M: access token (an hour) and refresh token
+```
+
 * **AppAuth** (`net.openid:appauth`) makes the PKCE secret and the `state`,
   opens the page in a Custom Tab through `SignInPage`, and checks the `state`
   of the answer. The answer has everything the next step needs, so it works
-  even if Android ended the app while the page was open.
+  even if Android ended the app while the page was open. Its activities are
+  AppCompat ones, and crash without an AppCompat theme in the manifest.
+* **`GoogleAccounts`** (`CredentialManagerGoogleAccounts` in the app,
+  `FakeGoogleAccounts` in tests) has Android's Credential Manager show Google's
+  list, and says how it ended: an account, closed, none on the phone, no Google
+  Play services, or failed. The ID token it brings is Google's word for who the
+  person is. Only AI Multi checks it, with a nonce that works once, so every
+  try starts with a new one.
+* **Google's button shows only where AI Multi offers it:** its metadata has
+  `google_sign_in`, with its client ID at Google, while that's on
+  (SamuelPinoP/AI-Multi-Task-Management#725). The app keeps the metadata for an
+  hour, as AI Multi lets it, so looking for Google and then signing in asks
+  once. Google gives the ID token only to a build whose app ID and signing key
+  have a client in AI Multi's Google Cloud project.
+* **What goes wrong has its own words:** AI Multi's error codes become an
+  `AuthProblem`, and `AccountNotice` says what happened and what to do. Nothing
+  that goes wrong with Google stops the email buttons.
+* **Who is signed in** (`AccountStatus.Connected.email`) is what AI Multi's
+  token answer says, once it does (SamuelPinoP/AI-Multi-Task-Management#760),
+  or else the address in Google's ID token. Without either, the page says
+  "Signed in to AI Multi".
 * **`AuthServer`** makes the other requests itself. It takes addresses from AI
   Multi's metadata only if they are at the address the build names, and it
   never sends a request twice. `askAiMulti()` is the plain HTTP under it and
@@ -568,9 +621,9 @@ sequenceDiagram
 * **A refresh token works once.** AI Multi ends the connection when one comes
   back a second time, so `OAuthAiMultiAccount` is one per app, makes one change
   at a time, and finishes it even if its screen closes.
-* **When it talks to AI Multi:** when the person connects, signs out or opens
-  the page, and when the app opens with an expired token. Never on a timer, and
-  never with a token that still works. If AI Multi says the connection has
+* **When it talks to AI Multi:** when the person signs in or out or opens one
+  of the two screens, and when the app opens with an expired token. Never on a
+  timer, and never with a token that still works. If AI Multi says the connection has
   ended, the tokens are deleted and the page says so; any other failure leaves
   the connection as it was. [Sync](#sync-with-ai-multi) has its own moments.
 * **`EncryptedAccountStore`** keeps the tokens in SharedPreferences, encrypted
@@ -584,7 +637,7 @@ sequenceDiagram
   passes as the Gradle property `multiAiMultiUrl` (#854). The build stops if
   that isn't an https address with nothing after the host, the shape of AI
   Multi's `issuer`. Release builds have none until the owner decides (#846), so
-  `provideAiMultiAccount()` is null and the app doesn't offer to connect.
+  `provideAiMultiAccount()` is null and the app doesn't offer to sign in.
 * The redirect's scheme is the app's ID, from the manifest and
   `Context.packageName`: `io.github.samuelpinop.aimulti`, and
   `com.example.multi` in debug builds until the app is on Google Play (#745).
@@ -1189,8 +1242,8 @@ point, and `setNotesRepository()`, `setEventsRepository()`,
 `setEventReminders()`, `setWeeklyGoalsRepository()`,
 `setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
 `setAudioFiles()`, `setAudioRecorder()`, `setAudioPlayer()`,
-`setAiMultiAccount()`, `setAiMultiSync()`, `setAssistant()` and
-`setDraftStore()` seams for instrumentation tests. It
+`setAiMultiAccount()`, `setGoogleAccounts()`, `setAiMultiSync()`,
+`setAssistant()` and `setDraftStore()` seams for instrumentation tests. It
 is the only code that opens the database (`EventDatabase.getInstance()`):
 screens, receivers and the widget all go through a repository.
 
@@ -1242,7 +1295,7 @@ screens, receivers and the widget all go through a repository.
 | `AiBarItemTest`, `AiBarEditorTest`, `AiBarPreferencesTest` | pure JVM; Robolectric | what Send makes of a sentence, in English and Spanish, a task when it doesn't say, with a guessed day's note; the item kept field by field and read back, an unreadable one left empty; what can be saved, and as what; the editor Edit opens, filled in; and where the bar rests, kept on the phone |
 | `AiMultiAssistantTest`, `ProposalTest` | Robolectric + a stand-in for AI Multi over real HTTP | a question and its answer as it arrives, in the same chat until a new one; the phone's changes sent first, and a sync after Apply; no connection, an answer that stops partway, the planner answering, a full chat and a limit all leaving the person their text; the notice agreed to before the first question; the messages a day, counted across starts; an AI Multi without an assistant asked once; a renewed token; the open chat there after the app starts again, without a request, and gone with the sign-out; a new chat stopping an answer; past chats opened, renamed and deleted; and every kind of change, what each needs, and one this app doesn't know |
 | `AssistantViewModelTest`, `ChatWordsTest` | pure JVM + `kotlinx-coroutines-test` | nothing asked when the chat opens; what is picked to apply; the list of chats, also when it can't load; and the words: each change under what it goes in, when an event is, what a task was before, an answer's paragraphs and lists, and what TalkBack says once an answer is over |
-| `MainViewModelTest` | Robolectric | the screen and section the app opens on, and whether it's a link: Home with nothing kept or an unknown route, the screen the person left in the section it was in, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; then the 30-day purge of every trash |
+| `MainViewModelTest` | Robolectric | the screen and section the app opens on, and whether it's a link: Home with nothing kept or an unknown route, the screen the person left in the section it was in, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; the offer to sign in before it on the first start only, until it's answered, and what opens after it; then the 30-day purge of every trash |
 | `AppLinksTest` | Robolectric | each link leads back to its screen, two links are never the same pending intent, and only the screens the app links to are accepted |
 | `LastScreenPreferencesTest` | Robolectric | the last route and its section are kept without what was typed, and forgotten when the app crashes, the calendar's last view, and the calendar a phone kept before #761 opening on its view |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
@@ -1263,7 +1316,13 @@ screens, receivers and the widget all go through a repository.
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, other messages start none, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
 | `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |
-| `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look |
+| `OAuthAiMultiAccountTest` | Robolectric + a stand-in for AI Multi over real HTTP | signing in with AI Multi's page and with Google's ID token, creating an account, what each refusal means, who is signed in, AI Multi's addresses kept for an hour and only at its own address, tokens renewed one at a time and kept over a restart, a connection that AI Multi ended, signing out, and no token in the log |
+| `CredentialManagerGoogleAccountsTest` | Robolectric + a stand-in for Credential Manager | what Google is asked for, and each way its list can end |
+| `SignInPageTest` | Robolectric + AppAuth's own activities | the way to AI Multi's page and back from the browser: Allow, Cancel, a closed page, an answer to another request and an error, and only the app's own scheme comes back |
+| `AccountViewModelTest`, `AccountNoticeTest` | Robolectric + `kotlinx-coroutines-test`; pure JVM | each way to sign in, what opens for it and the first sync after it, Google offered only once AI Multi says so, what each ending says, with email always left, one thing at a time, uploading and signing out |
+| `SignInOfferTest` | instrumented, on an Android 15 emulator in CI | the first start offers to sign in, with no tabs, until Not now, Back or signing in, also when the phone turns while Google's list is open; a link shows its screen instead; with a note on the phone, the page that asks to upload it opens; Settings has the same choices |
+| `SignInButtonsTest` | instrumented, on an Android 15 emulator in CI | the buttons stay in place while Google's isn't known yet and when something is said above them, wait while one is at work, and are all within reach with the largest text on a small phone; TalkBack hears how it goes; Google's terms open on AI Multi |
+| `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page says who is signed in or how to sign in, asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look |
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, a deleted note opening over the Trash, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's, also after Back from a note that was typed in; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; a note that sync changes while it's open; and the Notes tab's ⋯ menu staying open when the notes come late |

@@ -47,6 +47,12 @@ the focus, which an emulator doesn't promise, and a key press goes to the
 keyboard first while it's opening. For Back, call the activity's
 `onBackPressedDispatcher.onBackPressed()`, as `AudioNoteTest` does (#796).
 
+In a test the app opens on its own screens, not on the offer to sign in that a
+new phone shows first (#850):
+[`SignInOfferAnswered`](app/src/androidTest/java/com/example/multi/SignInOfferAnswered.kt),
+which the tests' own `AndroidManifest.xml` gives to the test runner, answers the
+offer before every test.
+
 A test also waits for what it sets off before it goes on. CI's emulator is
 slower than yours, so a test that doesn't wait passes on your PC and fails on
 CI now and then. `waitForIdle()` waits only for Compose:
@@ -118,14 +124,39 @@ or its previews.
 2. Add `allowedDevOrigins: ["10.0.2.2"]` to its `next.config.ts`, without
    committing it. Otherwise its pages open on the emulator without their
    scripts.
-3. Run `npm run dev`, then in Multi open the menu (☰), Settings, AI Multi,
-   and tap Connect to AI Multi.
+3. Run `npm run dev`, then tap Sign in with email in Multi: on the screen that
+   a new install opens with, or in the menu (☰), Settings, AI Multi.
 
 Logging in there ends on "This site can't be reached", because the development
 server sends the browser to `localhost`. The login worked: go back to Multi and
-tap Connect to AI Multi again.
+tap Sign in with email again.
 
-Sync starts as soon as the phone is connected
+The app offers to sign in only until the first Not now. To see that screen
+again, delete the emulator's data for the app:
+`adb shell pm clear com.example.multi`.
+
+**Continue with Google** (#850) shows only while AI Multi offers it. To try it
+with your local AI Multi:
+
+1. Set up Google sign-in in its `.env` first, as its `.env.example` says:
+   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, of a Web application client in
+   a Google Cloud project of your own. It's free.
+2. In the same project, make an Android client (Google Auth Platform, Clients)
+   for the package name `com.example.multi` and the SHA-1 of your debug key,
+   which `./gradlew :app:signingReport` prints. Put its client ID in
+   `GOOGLE_ANDROID_CLIENT_IDS` in `.env`. It isn't a secret.
+3. Restart `npm run dev`. Its `/.well-known/oauth-authorization-server` now has
+   `google_sign_in`.
+4. Open Multi on an emulator with Google Play services and a Google account.
+   Without an account, Google's own page to add one opens instead of its list.
+
+If the button isn't there, AI Multi doesn't offer it yet; the app looks again
+after an hour, or when it starts again. If Multi says "Google sign-in didn't
+work", the client's package name or SHA-1 isn't your build's:
+`adb logcat -s GoogleAccounts` shows Google's reason. The tests need none of
+this: they have stand-ins for AI Multi and for Google.
+
+Sync starts as soon as the phone is signed in
 (SamuelPinoP/AI-Multi-Task-Management#688), and the AI bar, the AI page and
 Home's microphone talk to AI Multi's assistant (#715, #744). With
 `AI_PROVIDER="fake"` in AI Multi's `.env`, its assistant answers without a
