@@ -7,9 +7,18 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.AuthServerException
+import com.example.multi.data.attachments.Attachment
+import com.example.multi.data.attachments.AttachmentServer
+import com.example.multi.data.attachments.FileToSend
+import com.example.multi.data.attachments.PickedFiles
 import com.example.multi.data.newUuid
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,16 +26,23 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * [ProjectChats] of the AI Multi that the phone is connected to, with the
- * phone's copy in [database]. All of it goes when the person signs out.
+ * phone's copy in [database], and [files] for the messages' files. All of it
+ * goes when the person signs out.
  *
+ * @param cloud takes the files to where AI Multi keeps them, and gets them from there.
  * @param scope outlives the screens, and runs on one thread, the one that everything here is called on.
  * @param now the time in epoch milliseconds, a fixed clock in tests.
  */
@@ -37,7 +53,11 @@ internal class RoomProjectChats(
     private val drafts: DraftStore,
     private val notifications: ChatNotifications,
     private val outbox: ChatOutbox,
+    private val files: ChatFiles,
+    picked: PickedFiles,
+    private val cloud: AttachmentServer,
     private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ProjectChats {
 
@@ -66,8 +86,21 @@ internal class RoomProjectChats(
 
     private var visit: Visit? = null
 
-    /** One message at a time, so that they keep their order. */
-    private val sending = Mutex()
+    /** One message at a time in each chat, so that they keep their order. A big file in one chat doesn't hold the others. */
+    private val sending = mutableMapOf<String, Mutex>()
+
+    private val boxes = ChatBoxFiles(files, picked, drafts, io)
+    private val downloads = ChatDownloads(
+        files, scope, io,
+        links = { projectId, ids -> withToken(projectId) { server.links(projectId, ids, it) } },
+        download = cloud::download,
+    )
+
+    /** How much has gone of the files that are on their way to AI Multi, by their IDs. */
+    private val going = MutableStateFlow<Map<String, Float>>(emptyMap())
+
+    /** The messages that the person took back, whose files don't have to go any further. */
+    private val takenBack = ConcurrentHashMap.newKeySet<String>()
 
     private val listing = Mutex()
 
@@ -89,12 +122,21 @@ internal class RoomProjectChats(
                             val isMissing = state.availability == ChatAvailability.MISSING
                             ChatsState(if (isMissing) ChatAvailability.MISSING else ChatAvailability.ON, status.canWrite)
                         }
+                        scope.launch { tidy() }
                     }
                     AccountStatus.SignedOut, AccountStatus.Disconnected -> {
                         _state.value = ChatsState(ChatAvailability.NOT_CONNECTED)
                         forgetEverything()
                     }
                 }
+            }
+        }
+        scope.launch {
+            // Sync takes a chat's rows away with its project.
+            var known = emptySet<String>()
+            dao.observeChats().map { chats -> chats.map { it.projectId }.toSet() }.distinctUntilChanged().collect { chats ->
+                (known - chats).forEach { forget(it) }
+                known = chats
             }
         }
     }
@@ -112,6 +154,16 @@ internal class RoomProjectChats(
 
     override fun observeMessages(projectId: String): Flow<List<ChatMessage>> =
         dao.observeMessages(projectId).map { messages -> messages.map { it.toMessage() } }.distinctUntilChanged()
+
+    override fun observeFiles(): Flow<ChatFileStates> =
+        combine(files.here, going, downloads.coming, downloads.missing) { _, _, _, _ ->
+            // In this order: a file is here, or it's known why not, just before it isn't on its way any more.
+            val coming = downloads.coming.value
+            ChatFileStates(coming = coming, missing = downloads.missing.value, going = going.value, here = files.here.value)
+        }.onStart {
+            // Reads the storage if nobody has yet.
+            withContext(io) { files.list() }
+        }.distinctUntilChanged()
 
     // The chat on the screen
 
@@ -179,7 +231,7 @@ internal class RoomProjectChats(
                 // A change in one from before the phone's oldest comes with its page, if the person goes that far back.
                 if (oldest == null || message.createdAt >= oldest.createdAt) keep(projectId, message)
             }
-            answer.deleted.forEach { dao.removeMessage(it) }
+            answer.deleted.forEach { remove(it) }
             dao.saveChat(
                 chat.copy(
                     unread = 0,
@@ -270,11 +322,22 @@ internal class RoomProjectChats(
 
     // Sending
 
+    override fun observeBoxFiles(projectId: String): Flow<List<Attachment>> = boxes.observe(projectId)
+
+    override suspend fun addFiles(projectId: String, uris: List<String>): List<String> {
+        var refusals = emptyList<String>()
+        finish { refusals = boxes.add(projectId, uris) }
+        return refusals
+    }
+
+    override suspend fun removeFile(projectId: String, id: String) = finish { boxes.remove(projectId, id) }
+
     override suspend fun send(projectId: String, text: String) = finish {
         val words = text.trim()
-        if (words.isEmpty()) return@finish
+        val added = boxes.take(projectId)
+        if (words.isEmpty() && added.isEmpty()) return@finish
         database.withTransaction {
-            val before = dao.getUnsent().mapNotNull { dao.getMessage(it) }.maxOfOrNull { it.createdAt } ?: 0
+            val before = dao.getUnsent(projectId).mapNotNull { dao.getMessage(it) }.maxOfOrNull { it.createdAt } ?: 0
             dao.saveMessage(
                 ChatMessageEntity(
                     id = newUuid(),
@@ -285,6 +348,7 @@ internal class RoomProjectChats(
                     text = words,
                     // After the ones that wait already, whatever the phone's clock says.
                     createdAt = maxOf(now(), before + 1),
+                    files = added.toJson(),
                     state = MessageState.SENDING,
                 )
             )
@@ -313,41 +377,47 @@ internal class RoomProjectChats(
         if (!sendWaiting()) outbox.sendWhenConnected()
     }
 
-    override suspend fun sendWaiting(): Boolean = sending.withLock {
+    override suspend fun sendWaiting(): Boolean {
         if (!knownState().isOn) return true
-        var isReachable = true
-        // The messages of a chat keep their order, so one that can't go now holds the ones after it.
-        val held = mutableSetOf<String>()
-        for (id in dao.getUnsent()) {
-            val projectId = dao.getMessage(id)?.projectId ?: continue
-            if (isReachable && projectId !in held) {
-                val problem = deliver(id) ?: continue
-                if (problem is ChatProblem.Busy) held += projectId else isReachable = false
-            }
-            database.withTransaction {
-                val message = dao.getMessage(id)
-                if (message?.state == MessageState.SENDING) dao.saveMessage(message.copy(state = MessageState.WAITING))
-            }
-        }
-        (isReachable && held.isEmpty()) || !_state.value.isOn
+        val isDone = coroutineScope { dao.getChatsToSend().map { async { sendWaiting(it) } }.awaitAll() }.all { it }
+        return isDone || !_state.value.isOn
     }
 
-    /** Sends a message, or deletes it on AI Multi. Returns why it has to wait, or null when there's nothing left to do. */
-    private suspend fun deliver(id: String): ChatProblem? {
+    private suspend fun sendWaiting(projectId: String): Boolean = sending.getOrPut(projectId) { Mutex() }.withLock {
+        val unsent = dao.getUnsent(projectId)
+        val held = unsent.indexOfFirst { deliver(it) != null }
+        if (held < 0) return true
+        // The messages of a chat keep their order, so one that can't go now holds the ones after it.
+        database.withTransaction {
+            unsent.drop(held).mapNotNull { dao.getMessage(it) }.filter { it.state == MessageState.SENDING }
+                .forEach { dao.saveMessage(it.copy(state = MessageState.WAITING)) }
+        }
+        return false
+    }
+
+    /**
+     * Sends a message with its files, or deletes it on AI Multi. Returns why
+     * it has to wait, or null when there's nothing left to do.
+     *
+     * @param isRetry whether its files have just been lost once.
+     */
+    private suspend fun deliver(id: String, isRetry: Boolean = false): ChatProblem? {
         val connection = connection
-        // Marked before it goes: from here on, AI Multi may have it.
-        val message = database.withTransaction {
-            dao.getMessage(id)?.takeIf { it.isUnsent }?.also { dao.saveMessage(it.copy(mayBeThere = true)) }
-        } ?: return null
-        val projectId = message.projectId
+        val projectId = dao.getMessage(id)?.projectId ?: return null
         try {
+            if (!sendFiles(id, connection)) return null
+            // Marked before it goes: from here on, AI Multi may have it.
+            val message = database.withTransaction {
+                dao.getMessage(id)?.takeIf { it.isUnsent }?.also { dao.saveMessage(it.copy(mayBeThere = true)) }
+            } ?: return null
             if (message.state == MessageState.DELETED) {
                 withToken(projectId) { server.delete(projectId, id, it) }
-                commit(connection) { dao.removeMessage(id) }
+                commit(connection) { remove(id) }
             } else {
                 // Someone who writes in an open chat has read it so far. Once a message had to wait, nobody knows.
                 val hasRead = message.state == MessageState.SENDING && visit?.projectId == projectId
-                val sent = withToken(projectId) { server.send(projectId, id, message.text, hasRead, it) }
+                val uploads = filesFromJson(message.files).mapNotNull { it.upload }
+                val sent = withToken(projectId) { server.send(projectId, id, message.text, uploads, hasRead, it) }
                 commit(connection) {
                     keep(projectId, sent)
                     keepLastMessage(projectId)
@@ -360,8 +430,12 @@ internal class RoomProjectChats(
                 // The chat has left the phone, with this message.
                 ChatProblem.Gone -> Unit
                 ChatProblem.Deleted -> commit(connection) {
-                    dao.removeMessage(id)
+                    remove(id)
                     keepLastMessage(projectId)
+                }
+                ChatProblem.FilesLost -> {
+                    commit(connection) { changeFiles(id) { it.copy(upload = null) } }
+                    return if (isRetry) problem else deliver(id, isRetry = true)
                 }
                 is ChatProblem.Refused -> commit(connection) { refuse(id, problem.message) }
                 else -> return problem
@@ -370,10 +444,64 @@ internal class RoomProjectChats(
         return null
     }
 
+    /**
+     * Sends the files of a message to where AI Multi keeps them, but for the
+     * ones that are there already. Returns false when the person has taken the
+     * message back meanwhile.
+     */
+    private suspend fun sendFiles(id: String, connection: Any): Boolean {
+        while (true) {
+            val message = dao.getMessage(id)?.takeIf { it.isUnsent && it.state != MessageState.DELETED } ?: return true
+            val left = filesFromJson(message.files).filter { it.upload == null }
+            if (left.isEmpty()) return true
+            val here = withContext(io) { left.map { files.find(it.id) } }
+            val lost = left.zip(here).find { (_, stored) -> stored == null }?.first
+            if (lost != null) {
+                val words = "“${lost.name}” isn’t on this phone any more, so this message can’t go."
+                throw ChatException(ChatProblem.Refused(words), "A file of the message is gone")
+            }
+            val askedAt = now()
+            val places = withToken(message.projectId) { server.places(message.projectId, left, it) }
+            going.update { going -> going + left.associate { it.id to 0f } }
+            try {
+                for ((index, file) in left.withIndex()) {
+                    // The links may not work any more, so the next ones need others.
+                    if (now() - askedAt > LINKS_LAST_MS) break
+                    if (!sendFile(id, file, checkNotNull(here[index]), places[index], connection)) return false
+                    // Kept at once, so that it doesn't go twice.
+                    commit(connection) { changeFiles(id) { if (it.id == file.id) it.copy(upload = places[index].uuid) else it } }
+                }
+            } finally {
+                going.update { going -> going - left.map { it.id }.toSet() }
+            }
+        }
+    }
+
+    /** Sends a file of a message. Returns false when the person has taken the message back meanwhile, or has signed out. */
+    private suspend fun sendFile(messageId: String, file: ChatFile, from: File, place: FileToSend, connection: Any): Boolean = try {
+        withContext(io) {
+            cloud.upload(place, from) { bytes ->
+                ensureActive()
+                if (messageId in takenBack || connection !== this@RoomProjectChats.connection) throw TakenBackException()
+                going.update { it + (file.id to progress(bytes, file.size)) }
+            }
+        }
+        true
+    } catch (e: TakenBackException) {
+        false
+    } catch (e: IOException) {
+        throw ChatException(ChatProblem.Unreachable, "A file didn't go", e)
+    }
+
+    private suspend fun changeFiles(messageId: String, change: (ChatFile) -> ChatFile) {
+        val message = dao.getMessage(messageId) ?: return
+        dao.saveMessage(message.copy(files = filesFromJson(message.files).map(change).toJson()))
+    }
+
     private suspend fun refuse(id: String, why: String) {
         val message = dao.getMessage(id) ?: return
         if (message.state == MessageState.DELETED) {
-            dao.removeMessage(id)
+            remove(id)
         } else {
             dao.saveMessage(message.copy(state = MessageState.REFUSED, problem = why))
         }
@@ -388,7 +516,10 @@ internal class RoomProjectChats(
     }
 
     override suspend fun delete(messageId: String) = finish {
-        val isThere = changeHere(messageId) { takeBack(it) }
+        val isThere = changeHere(messageId) { message ->
+            takeBack(message)
+            files.delete(filesFromJson(message.files).map { it.id })
+        }
         if (isThere) {
             changeThere(messageId) { projectId, token ->
                 server.delete(projectId, messageId, token)
@@ -413,20 +544,28 @@ internal class RoomProjectChats(
         return isThere
     }
 
-    /** Takes back a message that AI Multi hasn't confirmed. If it may be there, it's still to be deleted. */
+    /** Takes back a message that AI Multi hasn't confirmed, but not its files. If it may be there, it's still to be deleted. */
     private suspend fun takeBack(message: ChatMessageEntity) {
+        takenBack += message.id
         if (message.mayBeThere && message.state != MessageState.REFUSED) {
-            dao.saveMessage(message.copy(state = MessageState.DELETED))
+            dao.saveMessage(message.copy(state = MessageState.DELETED, files = emptyList<ChatFile>().toJson()))
         } else {
             dao.removeMessage(message.id)
         }
     }
 
-    /** Puts another message with this [text] in the place of one that AI Multi hasn't confirmed. */
+    /** Gives a message that AI Multi hasn't confirmed this [text]. If it may be there, another one takes its place. */
     private suspend fun rewrite(message: ChatMessageEntity, text: String) {
+        // Its files may be on their way, and go on.
+        if (!message.mayBeThere) return dao.saveMessage(message.copy(text = text, state = MessageState.SENDING, problem = null))
         takeBack(message)
+        // If AI Multi has it, what was sent of its files is in it, so they go again. One that it refused took none.
+        val files = filesFromJson(message.files)
+        val left = if (message.state == MessageState.REFUSED) files else files.map { it.copy(upload = null) }
         dao.saveMessage(
-            message.copy(id = newUuid(), text = text, state = MessageState.SENDING, mayBeThere = false, problem = null)
+            message.copy(
+                id = newUuid(), text = text, files = left.toJson(), state = MessageState.SENDING, mayBeThere = false, problem = null,
+            )
         )
     }
 
@@ -435,7 +574,7 @@ internal class RoomProjectChats(
         val connection = connection
         val projectId = dao.getMessage(messageId)?.projectId ?: return
         suspend fun take(message: ChatMessage?) = commit(connection) {
-            if (message == null) dao.removeMessage(messageId) else keep(projectId, message)
+            if (message == null) remove(messageId) else keep(projectId, message)
             keepLastMessage(projectId)
         }
         try {
@@ -455,7 +594,9 @@ internal class RoomProjectChats(
 
     /** Keeps a message as AI Multi has it, unless the person has deleted it here and AI Multi doesn't know yet. */
     private suspend fun keep(projectId: String, message: ChatMessage) {
-        if (dao.getMessage(message.id)?.state == MessageState.DELETED) return
+        val before = dao.getMessage(message.id)
+        if (before?.state == MessageState.DELETED) return
+        if (before != null && before.state != MessageState.SENT) handOver(projectId, filesFromJson(before.files), message.files)
         dao.saveMessage(
             ChatMessageEntity(
                 id = message.id,
@@ -469,6 +610,24 @@ internal class RoomProjectChats(
                 files = message.files.toJson(),
             )
         )
+    }
+
+    /** The files that the phone has [sent] with a message become its copies of the ones that AI Multi has there now. */
+    private fun handOver(projectId: String, sent: List<ChatFile>, there: List<ChatFile>) {
+        val left = there.toMutableList()
+        sent.forEach { file ->
+            val same = left.find { it.name == file.name && it.size == file.size }
+            if (same == null) return@forEach files.delete(listOf(file.id))
+            left -= same
+            files.move(projectId, file, same)
+        }
+    }
+
+    /** Removes a message from the phone, with its files. */
+    private suspend fun remove(messageId: String) {
+        val message = dao.getMessage(messageId) ?: return
+        dao.removeMessage(messageId)
+        files.delete(filesFromJson(message.files).map { it.id })
     }
 
     /** A chat as the phone knows it, if only from its project. */
@@ -486,14 +645,28 @@ internal class RoomProjectChats(
         LastMessage(author, isMine, text.replace(BLANKS, " ").take(PREVIEW_LENGTH), filesFromJson(files).size, createdAt)
 
     /** Removes what the phone has of a chat besides its messages. */
-    private fun forget(projectId: String) {
+    private suspend fun forget(projectId: String) {
         drafts.drop(chatDraftBox(projectId))
+        boxes.forget(projectId)
         notifications.cancel(projectId)
+        downloads.stop(projectId)
+        withContext(io) { files.forget(projectId) }
+    }
+
+    /** Deletes the files of chats that have left the phone while nobody looked here, and those that no message or box has. */
+    private suspend fun tidy() {
+        // First the files, then the chats: one that opens meanwhile keeps its own.
+        val withFiles = withContext(io) { files.chats() }
+        val chats = dao.getChats().map { it.projectId }.toSet()
+        (withFiles - chats).forEach { forget(it) }
+        val unsent = dao.getUnsentFiles().flatMap(::filesFromJson).map { it.id }.toSet() + boxes.keptIds(chats)
+        withContext(io) { files.keepUnsent(unsent) }
     }
 
     private suspend fun forgetEverything() {
         connection = Any()
         outbox.cancel()
+        downloads.stop()
         notifications.cancelAll()
         val chats = database.withTransaction {
             dao.getChats().also {
@@ -502,7 +675,14 @@ internal class RoomProjectChats(
             }
         }
         chats.forEach { forget(it.projectId) }
+        withContext(io) { files.clear() }
     }
+
+    // Opening files
+
+    override suspend fun getFile(projectId: String, file: ChatFile) = downloads.get(projectId, file)
+
+    override suspend fun onFileOpened(id: String) = withContext(io) { files.touch(id) }
 
     // AI Multi
 
@@ -554,7 +734,13 @@ internal class RoomProjectChats(
         throw ChatException(problem, "No access token", e)
     } ?: throw ChatException(ChatProblem.Missing, "The phone isn't connected")
 
+    /** The person has taken a message back while its files were on their way. */
+    private class TakenBackException : IOException()
+
     private companion object {
+        /** How long after asking for it the phone starts to send a file: a link lasts 10 minutes. */
+        const val LINKS_LAST_MS = 9 * 60 * 1000L
+
         /** AI Multi's own limit for the last message in the list. */
         const val PREVIEW_LENGTH = 160
         val BLANKS = Regex("\\s+")

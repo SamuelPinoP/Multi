@@ -217,7 +217,7 @@ class RoomAttachmentsRepository(
                 val file = try {
                     this.picked.look(uri)
                 } catch (e: IOException) {
-                    refusals += "A file couldn't be read, so it wasn't attached."
+                    refusals += unreadable(name = null)
                     continue
                 }
                 val refusal = if (known.size + accepted.size >= MAX_FILES) tooMany(file.name) else refusalOf(file.name, file.size)
@@ -259,7 +259,7 @@ class RoomAttachmentsRepository(
         } catch (e: RefusedException) {
             e.words
         } catch (e: IOException) {
-            if (files.hasRoomFor(0)) "“$name” couldn't be read, so it wasn't attached." else noRoomFor(name)
+            if (files.hasRoomFor(0)) unreadable(name) else noRoomFor(name)
         } catch (e: Exception) {
             "“$name” couldn't be attached. Try again."
         }
@@ -304,8 +304,6 @@ class RoomAttachmentsRepository(
             size
         }
     }
-
-    private fun noRoomFor(name: String) = "There's no room for “$name” on this phone. Free some space, then try again."
 
     override suspend fun get(uuid: String): MissingReason? {
         if (sync == null) return MissingReason.NotConnected

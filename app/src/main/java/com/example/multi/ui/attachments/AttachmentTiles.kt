@@ -1,10 +1,12 @@
 package com.example.multi.ui.attachments
 
 import android.content.res.Configuration
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -116,8 +118,8 @@ internal fun FilesRow(
     }
 }
 
-/** What a tap on a file does, with its name for TalkBack. */
-private class Tap(val label: String, val action: () -> Unit)
+/** What a tap on a file does, with its name for TalkBack, and what holding it does, if anything. */
+internal class Tap(val label: String, val onHold: (() -> Unit)? = null, val action: () -> Unit)
 
 /** What a tap on this file does now: nothing while it's on its way. */
 private fun Attachment.tap(actions: AttachmentActions, onOpen: (Attachment) -> Unit): Tap? = when (state) {
@@ -130,19 +132,34 @@ private fun Attachment.tap(actions: AttachmentActions, onOpen: (Attachment) -> U
 private val Attachment.hasMenu: Boolean get() = state !is FileState.Adding
 
 /** One stop for TalkBack with everything in it, also while a tap does nothing. */
-private fun Modifier.tappable(tap: Tap?): Modifier =
-    if (tap == null) semantics(mergeDescendants = true) {} else clickable(onClickLabel = tap.label, role = Role.Button, onClick = tap.action)
+@OptIn(ExperimentalFoundationApi::class)
+internal fun Modifier.tappable(tap: Tap?): Modifier = when {
+    tap == null -> semantics(mergeDescendants = true) {}
+    tap.onHold == null -> clickable(onClickLabel = tap.label, role = Role.Button, onClick = tap.action)
+    else -> combinedClickable(onClickLabel = tap.label, role = Role.Button, onLongClick = tap.onHold, onClick = tap.action)
+}
 
-/** A photo or a video, as a square picture. */
+/**
+ * A photo or a video, as a square picture.
+ *
+ * @param pictureSide how long the picture's long side is. It fills the tile, so that's a good deal longer than the tile's.
+ * @param note a few words on the picture, such as how big a video is that isn't here.
+ */
 @Composable
-private fun PictureTile(file: Attachment, tap: Tap?, menu: (@Composable (Modifier) -> Unit)?) {
+internal fun PictureTile(
+    file: Attachment,
+    tap: Tap?,
+    menu: (@Composable (Modifier) -> Unit)?,
+    size: Dp = TILE_SIZE,
+    pictureSide: Dp = TILE_SIZE * 2,
+    note: String? = null,
+) {
     val colors = MultiTheme.colors
     val shape = MaterialTheme.shapes.small
-    // The picture fills the tile, so its long side can be a good deal longer than the tile's.
-    val picture by rememberTilePicture(file, maxSide = with(LocalDensity.current) { TILE_SIZE.roundToPx() * 2 })
+    val picture by rememberTilePicture(file, maxSide = with(LocalDensity.current) { pictureSide.roundToPx() })
     Box(
         Modifier
-            .size(TILE_SIZE)
+            .size(size)
             .clip(shape)
             .background(colors.sunken)
             .border(1.dp, colors.line, shape),
@@ -171,6 +188,18 @@ private fun PictureTile(file: Attachment, tap: Tap?, menu: (@Composable (Modifie
             RoundMark(24.dp, Modifier.align(Alignment.BottomStart).padding(8.dp)) {
                 Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = colors.danger, modifier = Modifier.size(18.dp))
             }
+        } else if (note != null) {
+            Text(
+                text = note,
+                style = MultiTheme.typography.small,
+                color = colors.ink,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .background(colors.raised, CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .clearAndSetSemantics {},
+            )
         }
         SendingLine(file)
         menu?.invoke(Modifier.align(Alignment.TopEnd))
@@ -214,7 +243,7 @@ private fun RoundMark(size: Dp, modifier: Modifier = Modifier, content: @Composa
 
 /** TalkBack hears how it goes from the file's own words. */
 @Composable
-private fun ProgressRing(progress: Float?, size: Dp = 24.dp) {
+internal fun ProgressRing(progress: Float?, size: Dp = 24.dp) {
     val colors = MultiTheme.colors
     val modifier = Modifier
         .size(size)
@@ -293,7 +322,7 @@ private fun FileCard(file: Attachment, tap: Tap?, menu: (@Composable (Modifier) 
     }
 }
 
-private fun Attachment.icon(): ImageVector = when (name.substringAfterLast('.').lowercase()) {
+internal fun Attachment.icon(): ImageVector = when (name.substringAfterLast('.').lowercase()) {
     "pdf" -> Icons.Outlined.PictureAsPdf
     "xls", "xlsx", "csv" -> Icons.Outlined.TableChart
     "ppt", "pptx" -> Icons.Outlined.Slideshow

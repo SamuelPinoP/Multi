@@ -1,5 +1,6 @@
 package com.example.multi.data.chats
 
+import com.example.multi.data.attachments.FileToSend
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -82,15 +83,32 @@ internal fun JSONObject.toMessage(): ChatMessage {
 }
 
 private fun JSONArray.toFiles(): List<ChatFile> = objects().map {
-    ChatFile(id = it.getString("id"), name = it.getString("name"), type = it.optString("type"), size = it.optLong("size"))
+    ChatFile(
+        id = it.getString("id"), name = it.getString("name"), type = it.optString("type"), size = it.optLong("size"),
+        upload = it.textOrNull("upload"),
+    )
 }
 
 /** The files as the phone keeps them. */
-internal fun List<ChatFile>.toJson(): String =
-    JSONArray(map { JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("size", it.size) }).toString()
+internal fun List<ChatFile>.toJson(): String = JSONArray(
+    map { JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("size", it.size).put("upload", it.upload) }
+).toString()
 
 /** What [toJson] kept. */
 internal fun filesFromJson(json: String): List<ChatFile> = if (json == "[]") emptyList() else JSONArray(json).toFiles()
+
+/** Where the files of a message go, in their order. */
+internal fun JSONObject.toPlaces(): List<FileToSend> = getJSONArray("uploads").objects().map { place ->
+    val headers = place.getJSONObject("headers")
+    FileToSend(
+        uuid = place.getString("id"), checksum = null, link = place.getString("url"),
+        headers = headers.keys().asSequence().associateWith { headers.getString(it) },
+    )
+}
+
+/** Where files are, by their IDs. */
+internal fun JSONObject.toLinks(): Map<String, String> =
+    getJSONArray("files").objects().associate { it.getString("id") to it.getString("url") }
 
 private fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 

@@ -53,6 +53,7 @@ import com.example.multi.data.attachments.RoomAttachmentsRepository
 import com.example.multi.data.attachments.ScheduledFileJobs
 import com.example.multi.data.attachments.SmallPreviews
 import com.example.multi.data.attachments.isOnUnmeteredConnection
+import com.example.multi.data.chats.ChatFiles
 import com.example.multi.data.chats.ChatServer
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.chats.RoomProjectChats
@@ -411,6 +412,9 @@ object ServiceLocator {
                 drafts = drafts,
                 notifications = ChatNotifier(context.applicationContext),
                 outbox = ChatSendService.Outbox(context.applicationContext),
+                files = ChatFiles(context.applicationContext),
+                picked = ContentPickedFiles(context.applicationContext),
+                cloud = AttachmentServer(BuildConfig.AI_MULTI_URL),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             ).also { projectChatsInstance = it }
         }

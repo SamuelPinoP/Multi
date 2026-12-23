@@ -9,6 +9,8 @@
     <exclude domain="file" path="audio/" />
     <!-- So do the files attached to tasks and notes (#864), which can be far more than a backup takes. -->
     <exclude domain="file" path="attachments/" />
+    <!-- The files that wait to go to a project's chat (#859). A new phone isn't signed in, so it can't send them. -->
+    <exclude domain="file" path="chat-files/" />
     <!-- AI Multi's tokens (#740) are locked with a key that never leaves this phone, so a copy is useless. -->
     <exclude domain="sharedpref" path="ai_multi_account.xml" />
     <!-- Where AI Multi sends this phone's push messages (#742). Another phone has its own. -->

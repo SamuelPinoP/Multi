@@ -60,12 +60,15 @@ data class ChatMessage(
 
 /** A file of a message. */
 data class ChatFile(
+    /** AI Multi's ID of it, or the phone's own until AI Multi has the message. */
     val id: String,
     val name: String,
     /** Its media type, such as `image/png`. */
     val type: String,
     /** In bytes. */
     val size: Long,
+    /** What AI Multi calls it while it's there and its message isn't, or null. */
+    val upload: String? = null,
 )
 
 /** How far a message of the person's has come. */

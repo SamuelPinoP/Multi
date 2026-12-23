@@ -117,5 +117,5 @@ internal fun ChatProblem.words(): String = when (this) {
     ChatProblem.Gone -> "You’re not in this project any more, so its chat isn’t on this phone."
     ChatProblem.Deleted -> "This message was deleted."
     is ChatProblem.Refused -> message
-    ChatProblem.Unauthorized -> "Something went wrong. Try again in a moment."
+    ChatProblem.Unauthorized, ChatProblem.FilesLost -> "Something went wrong. Try again in a moment."
 }

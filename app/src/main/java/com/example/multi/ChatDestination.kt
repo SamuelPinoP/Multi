@@ -13,7 +13,10 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.data.chats.ChatAvailability
+import com.example.multi.data.chats.MAX_MESSAGE_FILES
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.attachments.open
+import com.example.multi.ui.attachments.rememberFilePickers
 import com.example.multi.ui.chats.ChatActions
 import com.example.multi.ui.chats.ChatScreen
 import com.example.multi.ui.chats.ChatViewModel
@@ -51,6 +54,7 @@ fun ChatDestination(screen: Screen.Chat, navigator: Navigator, snackbars: Snackb
     }
     if (uiState.chats.availability == ChatAvailability.ON) AskForNotifications()
     val clipboard = LocalClipboardManager.current
+    val pickers = rememberFilePickers(most = MAX_MESSAGE_FILES) { viewModel.addFiles(it) }
     SegmentPage(title = uiState.chat?.title.orEmpty(), onBack = navigator::back) {
         ChatScreen(
             state = uiState,
@@ -70,6 +74,14 @@ fun ChatDestination(screen: Screen.Chat, navigator: Navigator, snackbars: Snackb
                 onDelete = viewModel::delete,
                 onSendAgain = viewModel::sendAgain,
                 onSignIn = { navigator.open(Screen.Account) },
+                pickers = pickers,
+                onRemoveFile = viewModel::removeFile,
+                onGetFile = viewModel::getFile,
+                onOpenFile = { file ->
+                    viewModel.onFileOpened(file)
+                    if (!context.open(file)) say("No app on this phone can open “${file.name}”.")
+                },
+                onViewFile = viewModel::onFileOpened,
             ),
             snackbar = { SnackbarHost(snackbars) },
         )

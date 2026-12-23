@@ -2,9 +2,11 @@ package com.example.multi.data.chats
 
 import com.example.multi.data.account.HttpAnswer
 import com.example.multi.data.account.askAiMulti
+import com.example.multi.data.attachments.FileToSend
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -28,6 +30,9 @@ sealed interface ChatProblem {
 
     /** The message was deleted on AI Multi. */
     data object Deleted : ChatProblem
+
+    /** A file of the message isn't on AI Multi any more, or not all of it, so it has to go again. */
+    data object FilesLost : ChatProblem
 
     /** AI Multi says no, and [message] is why, in its own words. */
     data class Refused(val message: String) : ChatProblem
@@ -81,10 +86,13 @@ internal class ChatServer(
      * Sends a message, and returns it as AI Multi has it. With the same [id],
      * AI Multi takes it only once, however often it's sent.
      *
+     * @param uploads what AI Multi calls its files, which are there: see [places].
      * @param read whether the person has read the chat so far.
      */
-    suspend fun send(projectId: String, id: String, text: String, read: Boolean, accessToken: String): ChatMessage {
-        val body = JSONObject().put("id", id).put("text", text).put("read", read)
+    suspend fun send(
+        projectId: String, id: String, text: String, uploads: List<String>, read: Boolean, accessToken: String,
+    ): ChatMessage {
+        val body = JSONObject().put("id", id).put("text", text).put("uploads", JSONArray(uploads)).put("read", read)
         return toMessage(request("/${encode(projectId)}/messages", accessToken, body))
     }
 
@@ -95,6 +103,19 @@ internal class ChatServer(
     /** Deletes a message of the person's, also one that isn't there. */
     suspend fun delete(projectId: String, id: String, accessToken: String) {
         request("/${encode(projectId)}/messages/${encode(id)}", accessToken, method = "DELETE")
+    }
+
+    /** Asks where these files of a message go, before the message itself. It's one place for each, in their order, for some minutes. */
+    suspend fun places(projectId: String, files: List<ChatFile>, accessToken: String): List<FileToSend> {
+        val asked = JSONArray(files.map { JSONObject().put("name", it.name).put("size", it.size) })
+        val answer = request("/${encode(projectId)}/uploads", accessToken, JSONObject().put("files", asked))
+        return read { JSONObject(answer.body).toPlaces().also { if (it.size != files.size) throw JSONException("Not one for each") } }
+    }
+
+    /** Links to files, by their IDs, that work for some minutes. A file that's gone has none. */
+    suspend fun links(projectId: String, ids: List<String>, accessToken: String): Map<String, String> {
+        val answer = request("/${encode(projectId)}/files?ids=${ids.joinToString(",") { encode(it) }}", accessToken)
+        return read { JSONObject(answer.body).toLinks() }
     }
 
     private fun toMessage(answer: HttpAnswer): ChatMessage = read { JSONObject(answer.body).getJSONObject("message").toMessage() }
@@ -132,6 +153,7 @@ internal class ChatServer(
             // AI Multi says that the person isn't in the project. Without its words, the address itself isn't there.
             404 -> if (words.isEmpty()) ChatProblem.Missing else ChatProblem.Gone
             410 -> ChatProblem.Deleted
+            422 -> ChatProblem.FilesLost
             429, 500, 503 -> ChatProblem.Busy(words.ifEmpty { null })
             // Vercel answers these while AI Multi is down.
             502, 504 -> ChatProblem.Unreachable

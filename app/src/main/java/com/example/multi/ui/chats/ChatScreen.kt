@@ -2,7 +2,6 @@ package com.example.multi.ui.chats
 
 import android.content.res.Configuration
 import android.text.format.DateFormat
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,10 +38,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -56,14 +57,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.multi.data.attachments.Attachment
+import com.example.multi.data.attachments.FileState
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ChatFile
+import com.example.multi.data.chats.ChatFileStates
 import com.example.multi.data.chats.ChatMessage
 import com.example.multi.data.chats.ChatProblem
 import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.MessageState
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.ui.aibar.Composer
+import com.example.multi.ui.attachments.AddFilesButton
+import com.example.multi.ui.attachments.AttachmentViewer
+import com.example.multi.ui.attachments.FilePickers
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.theme.MultiTheme
@@ -84,6 +91,15 @@ internal class ChatActions(
     val onDelete: (ChatMessage) -> Unit,
     val onSendAgain: (ChatMessage) -> Unit,
     val onSignIn: () -> Unit,
+    /** Android's pickers, whose files go in the box. */
+    val pickers: FilePickers,
+    val onRemoveFile: (Attachment) -> Unit,
+    /** Gets a file of a message. Returns whether it's here then. */
+    val onGetFile: suspend (ChatFile) -> Boolean,
+    /** Opens a file that's here in another app. */
+    val onOpenFile: (Attachment) -> Unit,
+    /** A photo or a video that's here has come over the whole screen. */
+    val onViewFile: (Attachment) -> Unit,
 )
 
 /**
@@ -103,12 +119,13 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
         }
     }
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
+    val files = fileActions(state.files, messages.orEmpty(), actions)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             when {
                 // The phone looks what it has.
                 messages == null -> Unit
-                messages.isNotEmpty() -> Messages(state, messages, actions, onDelete = { deleting = it })
+                messages.isNotEmpty() -> Messages(state, messages, actions, files, onDelete = { deleting = it })
                 state.problem != null -> Centered {
                     EmptyState(
                         icon = Icons.Outlined.CloudOff,
@@ -155,7 +172,54 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
     }
 }
 
-/** The box to write in, and over it, that it has a message that's there already. */
+/**
+ * What a tap on a file does: a photo or a video opens over the whole screen,
+ * beside the others of its message, and any other file in an app that shows
+ * it. One that isn't on this phone comes first, and opens once it's here.
+ */
+@Composable
+private fun fileActions(states: ChatFileStates, messages: List<ChatMessage>, actions: ChatActions): FileActions {
+    // Which one was tapped, by its place in its message: a file that the person sends gets another ID on AI Multi.
+    var tappedIn by rememberSaveable { mutableStateOf<String?>(null) }
+    var tappedAt by rememberSaveable { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    val files = messages.find { it.id == tappedIn }?.files.orEmpty().map(states::of)
+    val tapped = files.getOrNull(tappedAt)
+    if (tapped?.state is FileState.Here) {
+        LaunchedEffect(tapped.uuid) {
+            if (tapped.opensHere) {
+                actions.onViewFile(tapped)
+            } else {
+                tappedIn = null
+                actions.onOpenFile(tapped)
+            }
+        }
+        if (tapped.opensHere) {
+            val shown = files.filter { it.opensHere && it.state is FileState.Here }
+            AttachmentViewer(shown, opened = tapped.uuid, onClose = { tappedIn = null })
+        }
+    }
+    return FileActions(
+        states = states,
+        onGet = actions.onGetFile,
+        onTap = { messageId, index ->
+            tappedIn = messageId
+            tappedAt = index
+            messages.find { it.id == messageId }?.files?.getOrNull(index)?.let { file ->
+                scope.launch {
+                    val isHere = actions.onGetFile(file)
+                    if (!isHere && tappedIn == messageId && tappedAt == index) tappedIn = null
+                }
+            }
+        },
+    )
+}
+
+/** Whether it opens over the chat, and not in another app. */
+private val Attachment.opensHere: Boolean get() = isPhoto || isVideo
+
+/** The box to write in, and over it, its files, or that it has a message that's there already. */
 @Composable
 private fun MessageBox(box: ChatBox, actions: ChatActions) {
     val colors = MultiTheme.colors
@@ -175,6 +239,8 @@ private fun MessageBox(box: ChatBox, actions: ChatActions) {
                 Icon(Icons.Default.Close, contentDescription = "Stop editing", tint = colors.muted, modifier = Modifier.size(20.dp))
             }
         }
+    } else if (box.files.isNotEmpty()) {
+        BoxFiles(box.files, actions.onRemoveFile, Modifier.padding(top = 4.dp, bottom = 8.dp))
     }
     // A box of its own for each message, so that it takes the focus.
     key(edit?.messageId) {
@@ -189,6 +255,7 @@ private fun MessageBox(box: ChatBox, actions: ChatActions) {
             onSend = actions.onSend,
             breaksLines = true,
             sendLabel = if (edit == null) "Send" else "Save",
+            start = if (edit == null) ({ AddFilesButton(actions.pickers) }) else null,
         )
     }
     Spacer(Modifier.height(10.dp))
@@ -200,7 +267,13 @@ private fun MessageBox(box: ChatBox, actions: ChatActions) {
  * the top.
  */
 @Composable
-private fun Messages(state: ChatUiState, messages: List<ChatMessage>, actions: ChatActions, onDelete: (ChatMessage) -> Unit) {
+private fun Messages(
+    state: ChatUiState,
+    messages: List<ChatMessage>,
+    actions: ChatActions,
+    files: FileActions,
+    onDelete: (ChatMessage) -> Unit,
+) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
     val zone = remember { ZoneId.systemDefault() }
@@ -235,8 +308,10 @@ private fun Messages(state: ChatUiState, messages: List<ChatMessage>, actions: C
                 when (row) {
                     is ChatRow.Day -> DayLine(dayText(row.date, today))
                     ChatRow.News -> NewsLine()
-                    is ChatRow.Message ->
-                        MessageBubble(row, timeText(row.message.createdAt, zone, is24Hour), state.chats.canWrite, messageActions)
+                    is ChatRow.Message -> MessageBubble(
+                        row, timeText(row.message.createdAt, zone, is24Hour), state.chats.canWrite, messageActions, files,
+                        isOnline = state.problem == null,
+                    )
                 }
             }
             if (hasOlder) item(key = "older") { Older(state.olderProblem, actions.onLoadOlder) }
@@ -395,7 +470,7 @@ private fun ChatScreenPreview() {
                 news = messages[3].createdAt..messages[3].createdAt,
             ),
             box = ChatBox("On it"),
-            actions = ChatActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
+            actions = ChatActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, FilePickers({}, {}), {}, { false }, {}, {}),
             snackbar = {},
         )
     }
