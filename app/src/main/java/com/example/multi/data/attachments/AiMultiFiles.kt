@@ -251,6 +251,11 @@ internal class RoomAiMultiFiles(
         // At once, also when it has to wait for something else first.
         _status.update { it.coming(uuid, it.coming[uuid]) }
         scope.launch {
+            // It has just come, as the person tapped it.
+            if (uuid !in transfers && uuid in files.here.value.orEmpty()) {
+                _status.update { it.without(uuid) }
+                return@launch
+            }
             dao.setWanted(uuid)
             tried -= uuid
             timesDamaged -= uuid

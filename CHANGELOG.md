@@ -24,9 +24,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   file deleted on AI Multi goes from the phone too, and a phone that's almost
   full says so and gets no more files. The files stay out of Google Drive
   backups, and before you sign out, the app names the ones that no other device
-  has. It waits for AI Multi's half
-  (SamuelPinoP/AI-Multi-Task-Management#748); until then everything syncs as
-  before.
+  has. AI Multi's half is SamuelPinoP/AI-Multi-Task-Management#748.
 * **Sign in to AI Multi the first time you open the app** (#850). A new phone
   first offers Continue with Google, one tap in Android's own list of your
   accounts, Sign in with email, which opens AI Multi's page as before, and

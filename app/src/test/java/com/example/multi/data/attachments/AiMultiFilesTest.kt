@@ -473,6 +473,18 @@ class AiMultiFilesTest {
     }
 
     @Test
+    fun aFileThatIsTappedAsItComes_isHere_andNothingWaitsForIt() = runBlocking {
+        putNoteWithPhoto()
+        phone.syncAll()
+
+        phone.files.get(id)
+        phone.settle()
+
+        assertEquals("Removed from the phone later, it would be on its way forever", FilesStatus(), phone.files.status.value)
+        assertTrue(phone.has(id))
+    }
+
+    @Test
     fun aFileThatHasGoneOut_whileAiMultiStillAsksForIt_goesOnce_andNothingIsLeftToTry() = runBlocking {
         server.put("note", "n1", "title" to "Garden")
         phone.syncAll()
