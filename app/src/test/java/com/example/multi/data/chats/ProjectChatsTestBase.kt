@@ -15,12 +15,15 @@ import com.example.multi.testutil.FakeChatServer
 import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakePickedFiles
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Rule
@@ -71,7 +74,13 @@ internal abstract class ProjectChatsTestBase {
     }
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    protected val database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
+
+    /** Where the database runs its queries, and tells who observes it what changed, one after the other. */
+    private val queries = Executors.newSingleThreadExecutor()
+    protected val database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java)
+        .setQueryExecutor(queries)
+        .setTransactionExecutor(Dispatchers.IO.asExecutor())
+        .build()
     protected val server = FakeChatServer()
     protected val account = FakeAiMultiAccount().apply { status.value = AccountStatus.Connected(canWrite = true) }
     protected val drafts = FakeDraftStore()
@@ -102,6 +111,7 @@ internal abstract class ProjectChatsTestBase {
         main.close()
         server.close()
         database.close()
+        queries.shutdown()
     }
 
     /** The chats as the app makes them, with what the phone kept: also when the app starts again. */
@@ -137,6 +147,9 @@ internal abstract class ProjectChatsTestBase {
     protected fun test(block: suspend CoroutineScope.(RoomProjectChats) -> Unit) = runBlocking(main) { block(chats()) }
 
     protected suspend fun <T> within(wait: suspend CoroutineScope.() -> T): T = withTimeout(WAIT_MS, wait)
+
+    /** Waits until the app knows what was just written to the database, which first finds out that something changed, then asks what. */
+    protected suspend fun letTheAppKnow() = repeat(2) { withContext(queries.asCoroutineDispatcher()) {} }
 
     protected suspend fun ProjectChats.messages(projectId: String = SITE) = observeMessages(projectId).first()
     protected suspend fun ProjectChats.texts(projectId: String = SITE) = messages(projectId).map { it.text }
