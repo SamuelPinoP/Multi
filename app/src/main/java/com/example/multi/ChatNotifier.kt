@@ -36,7 +36,7 @@ class ChatNotifier(private val context: Context) : ChatNotifications {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_logo)
-            .setColor(ContextCompat.getColor(context, R.color.logo_ground))
+            .setColor(ContextCompat.getColor(context, R.color.logo))
             .setContentTitle(newMessagesText(unread, name))
             .setNumber(unread)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

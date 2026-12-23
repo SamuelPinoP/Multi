@@ -44,7 +44,7 @@
   /** The top bar: the menu, Multi's mark and search (#765). */
   function topBar() {
     return `<header class="topbar"><span class="iconbtn ink">${icon("menu", 22)}</span>`
-      + `<span class="brand"><span class="mark"><img src="../logo.svg" alt=""></span>Multi</span><span class="spacer"></span>`
+      + `<span class="brand"><img src="../logo.svg" alt="">AI Multi</span><span class="spacer"></span>`
       + `<span class="iconbtn ink">${icon("search", 21)}</span></header>`;
   }
 
@@ -312,7 +312,7 @@
   function menuOverHome() {
     const item = (name, label, on, n) => `<div class="nav-item${on ? " on" : ""}">${icon(name, 21)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ""}</div>`;
     return home() + `<div class="scrim"></div><nav class="drawer">`
-      + `<div class="dhead"><span class="brand"><span class="mark"><img src="../logo.svg" alt=""></span>Multi</span><span class="spacer"></span>`
+      + `<div class="dhead"><span class="brand"><img src="../logo.svg" alt="">AI Multi</span><span class="spacer"></span>`
       + `<span class="iconbtn">${icon("theme", 20)}</span><span class="iconbtn">${icon("close", 20)}</span></div>`
       + item("home", "Home", true) + item("tasks", "Tasks") + item("calendar", "Calendar") + item("notes", "Notes")
       + `<div class="nav-sep"></div>`

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The light on the ribbon where it lies on top of itself (#871). -->
+<gradient xmlns:android="http://schemas.android.com/apk/res/android"
+    android:endX="45.05"
+    android:endY="35.52"
+    android:startX="29.30"
+    android:startY="29.18"
+    android:type="linear">
+    <item android:color="#00FFFFFF" android:offset="0" />
+    <item android:color="#0FFFFFFF" android:offset="0.25" />
+    <item android:color="#33FFFFFF" android:offset="0.5" />
+    <item android:color="#0FFFFFFF" android:offset="0.75" />
+    <item android:color="#00FFFFFF" android:offset="1" />
+</gradient>

@@ -122,7 +122,7 @@ class NotificationReceiver : BroadcastReceiver() {
     ): NotificationCompat.Builder {
         return NotificationCompat.Builder(context, EVENT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_logo)
-            .setColor(ContextCompat.getColor(context, R.color.logo_ground))
+            .setColor(ContextCompat.getColor(context, R.color.logo))
             .setContentTitle("📅 $title")
             .setContentText(if (description.isNotBlank()) description else "Your event is coming up!")
             .setStyle(
@@ -147,7 +147,7 @@ class NotificationReceiver : BroadcastReceiver() {
     ): NotificationCompat.Builder {
         return NotificationCompat.Builder(context, EVENT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_logo)
-            .setColor(ContextCompat.getColor(context, R.color.logo_ground))
+            .setColor(ContextCompat.getColor(context, R.color.logo))
             .setContentTitle(title)
             .setContentText(description)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

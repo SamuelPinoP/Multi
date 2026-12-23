@@ -32,7 +32,7 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 
 | Part | What it is |
 |---|---|
-| **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is AI Multi's mark: the logo on a 26 dp square, followed by "AI Multi". Search sits on the right, after the page's own actions. A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
+| **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is AI Multi's mark: the logo, followed by "AI Multi". Search sits on the right, after the page's own actions. A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
 | **Search** | The top bar's search button opens it over the page in front ([#765](https://github.com/SamuelPinoP/Multi/issues/765)), in the same tab, with the keyboard up. Its field is in the top bar, after ←. Back from something it opened returns to the same words and results, where they were scrolled, and a new search starts empty. |
 | **Tabs** | Home, Tasks, +, Calendar and Notes, at the bottom of every screen. Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
@@ -82,7 +82,7 @@ On its own, the phone adds tasks, and the bar's placeholder says so: "Add a task
 
 ## Color
 
-These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/app/globals.css), unchanged, and the logo's two colors, which are the same in both themes. In code they are named colors in `Color.kt`, read as `MultiTheme.colors.accent`; a name loses its dash, so `accent-soft` is `accentSoft`.
+These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/app/globals.css), unchanged. The logo has [its own](#logo). In code they are named colors in `Color.kt`, read as `MultiTheme.colors.accent`; a name loses its dash, so `accent-soft` is `accentSoft`.
 
 | Token | Light | Dark | Used for |
 |---|---|---|---|
@@ -103,8 +103,6 @@ These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/
 | `warning`, `warning-soft` | `#9c5300`, `#f8e7cf` | `#f0ab5b`, `#3a2a15` | Due soon, Medium, items about to leave the trash |
 | `success`, `success-soft` | `#26733f`, `#d9eddf` | `#74cf90`, `#163020` | Due today, Saved, a day or goal done |
 | `success-ink` | `#ffffff` | `#0b2414` | Text on `success` |
-| `logo` | `#ffffff` | `#ffffff` | The logo's arrows and hub |
-| `logo-ground` | `#3ea590` | `#3ea590` | The square or circle behind them, and a reminder's accent |
 | Scrim | `#101a19` at 42% | `#000000` at 60% | Behind sheets and the menu |
 
 Material 3 components take their roles from these tokens:
@@ -138,11 +136,19 @@ Labels and projects take their color from AI Multi's palette of eight (`LABEL_CO
 
 ## Logo
 
-Multi's logo is five arrows with sharp, swept-back heads that turn counterclockwise round a hub: tasks, events, notes, goals and projects, working together round one center ([#844](https://github.com/SamuelPinoP/Multi/issues/844), [#848](https://github.com/SamuelPinoP/Multi/issues/848)). It's AI Multi's logo too.
+The logo is one ribbon woven into five round loops: tasks, events, notes, goals and projects, holding on to each other ([#844](https://github.com/SamuelPinoP/Multi/issues/844), [#871](https://github.com/SamuelPinoP/Multi/issues/871)). Its colors are soft and its corners round, so it's easy on the eyes.
 
-- **Colors:** white arrows and hub (`logo`) on seafoam (`logo-ground`), in the light theme as in the dark one. The seafoam is deep enough for 3:1 with white. Nothing recolors it, except where Android draws an app's icon in one color: themed icons and a notification's small icon.
-- **One drawing:** the logo is one arrow, `logo_arrow` in [`values/logo.xml`](app/src/main/res/values/logo.xml), on a 100 × 100 grid, turned five times, 72° apart, round the middle, and the hub, `logo_hub`, a circle of 11 in that middle. Each arrow's tail stops 14.2 from the middle, which leaves a seafoam gap round the hub, and the heads reach 46 from it. The top bar's picture (`ic_logo`), the app icon and [`docs/design/logo.svg`](docs/design/logo.svg) all draw those two paths, and `LogoTest` checks that they still do.
-- **App icon:** the logo on `logo-ground`. On the icon's 108 dp layer it reaches 23 dp from the middle, inside the 33 dp that no icon shape cuts. The logo alone makes the themed icon, and a reminder shows it as its small icon, with `logo-ground` as its accent.
+| Color | Value | Used for |
+|---|---|---|
+| `logo_from` | `#7accb6` | The ribbon at the top left, where the light comes from |
+| `logo` | `#3d9d90` | The ribbon in the middle, and a notification's accent |
+| `logo_to` | `#33839b` | The ribbon at the bottom right |
+| `logo_ground_from` | `#f2fbf8` | The app icon's ground, at the top left |
+| `logo_ground_to` | `#cbe6de` | The app icon's ground, at the bottom right |
+
+- **Colors:** the same in the light theme as in the dark one. Where the ribbon goes under itself it has a soft shadow, and where it lies on top, a soft light. In the app nothing is behind it: `logo` has at least 3:1 on `canvas` and `raised`, 3.07:1 and 3.27:1 in light, 5.91:1 and 4.46:1 in dark. Nothing recolors it, except where Android draws an app's icon in one color: themed icons and a notification's small icon.
+- **One drawing:** the ribbon is 11 wide on a 100 × 100 grid and made of circles and straight lines only. [`values/logo.xml`](app/src/main/res/values/logo.xml) holds its shape, its colors and how it's built, and its gradients are the `logo_…` files in `res/color`. The ribbon is cut 0.8 before each place where it goes under itself. In one color those cuts are 2.2, so they still show at 24 dp. The picture in color (`logo`), the one in one color (`ic_logo`), the app icon and [`docs/design/logo.svg`](docs/design/logo.svg) all draw that same ribbon, and `LogoTest` checks that they still do.
+- **App icon:** the logo in color on pale seafoam. On the icon's 108 dp layer it reaches 25.4 dp from the middle, inside the 33 dp that no icon shape cuts. `ic_logo` makes the themed icon, and a notification shows it as its small icon, with `logo` as its accent.
 
 ## Type
 
@@ -166,7 +172,7 @@ In code each style below is a named style, such as `MultiTheme.typography.pageTi
 ## Shape, spacing and size
 
 - **Corners:**
-  - 8 dp for chips, priority badges and the mark.
+  - 8 dp for chips and priority badges.
   - 12 dp for buttons, the +, fields, property chips, segmented controls and menu items.
   - 16 dp for cards and the AI box.
   - 24 dp for the top corners of sheets and the right side of the menu.
@@ -194,7 +200,7 @@ Motion uses the tokens in `Motion.kt`.
 | Component | Spec |
 |---|---|
 | **Top bar** | 56 dp on `canvas`, with no shadow. Its icon buttons are 48 dp, with 21 to 22 dp icons in `ink`. |
-| **AI Multi's mark** (`MultiMark`) | In the top bar and the menu's header: the logo, 21 dp wide, on a 26 dp `logo-ground` square with 8 dp corners, then "AI Multi" at 17 sp. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#844](https://github.com/SamuelPinoP/Multi/issues/844), [#848](https://github.com/SamuelPinoP/Multi/issues/848)). |
+| **AI Multi's mark** (`MultiMark`) | In the top bar, the menu's header and the sign-in offer: the logo in color, 28 dp, with nothing behind it, then "AI Multi" at 17 sp. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#871](https://github.com/SamuelPinoP/Multi/issues/871)). |
 | **Search field** (`SearchField`) | In Search's top bar, from ← to the right edge: 48 dp tall with 12 dp corners, on `surface` with a `line` border. A 20 dp search icon in `muted`, then the words in the row title style, or "Search tasks, events, notes, goals" in `muted` while there are none. With words, a `muted` × empties it. |
 | **Search results** (`SearchScreen`) | How many there are, such as "12 results", in `muted`. Then a card for each kind found, always in this order: Tasks, Events, Notes, Goals. Over each card, the kind in the label style and how many it has. A card lists five, the ones with the words in their title first, and ends with "Show all 23 notes" in `accent`. While nothing is typed, and when nothing is found, an empty state says so. |
 | **Search result** | A row of at least 56 dp: its kind's 20 dp icon in `muted` (for a task, a box that is checked once it's done), the title on up to two lines, then its details in `muted`: a task's due date and project as on Tasks, an event's day and place, when a note was edited, or a goal's days done. When the words aren't in what shows, up to two lines of the text that has them follow. The words are bold in `accent` wherever they show. |
@@ -308,7 +314,6 @@ Each of today's screens, and the piece of #754 that moves it.
 | `success` on `canvas` | "Saved", in the note editor | 5.46:1 | 10.18:1 | 4.5:1 |
 | `success` on `success-soft` | The check that marks today done | 4.75:1 | 7.49:1 | 3:1 |
 | `success-ink` on `success` | A day done, a goal done | 5.82:1 | 8.67:1 | 4.5:1 |
-| `logo` on `logo-ground` | The logo, in the top bar, the menu and the app icon | 3.00:1 | 3.00:1 | 3:1 |
 
 **Touch targets** are at least 48 × 48 dp, even where the visible part is smaller. The 22 dp check rings, the tappable chips, the 36 dp small buttons, the 44 dp send button and the icon buttons all sit in 48 dp targets. The +, the tabs, the ✦ button and the rows are 48 dp or more on their own.
 
@@ -406,7 +411,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `app/src/main/res/font/` | Geist and Geist Mono |
 | `app/src/main/assets/licenses/Geist-OFL.txt` | Their SIL Open Font License, which ships in the app |
 | `app/src/test/java/com/example/multi/ui/theme/DesignTokensTest.kt` | Checks the code's colors against this file |
-| `app/src/main/res/values/logo.xml` | The logo's arrow and its two colors |
+| `app/src/main/res/values/logo.xml`, `app/src/main/res/color/` | The logo's ribbon and colors, and its gradients |
 | `docs/design/logo.svg` | The logo, for documents and AI Multi |
 | `app/src/test/java/com/example/multi/ui/theme/LogoTest.kt` | Checks that every drawing of the logo is the same |
 | `app/src/main/java/com/example/multi/ui/components/` | The shared components, such as `MultiCard`, `Pill`, `SectionHeader` and `EmptyState` |

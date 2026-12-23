@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shadow on the ribbon where it goes under itself (#871), darkest beside the part on top. -->
+<gradient xmlns:android="http://schemas.android.com/apk/res/android"
+    android:endX="42.52"
+    android:endY="19.09"
+    android:startX="31.84"
+    android:startY="45.62"
+    android:type="linear">
+    <item android:color="#000C5A53" android:offset="0" />
+    <item android:color="#210C5A53" android:offset="0.154" />
+    <item android:color="#750C5A53" android:offset="0.28" />
+    <item android:color="#750C5A53" android:offset="0.72" />
+    <item android:color="#210C5A53" android:offset="0.846" />
+    <item android:color="#000C5A53" android:offset="1" />
+</gradient>

@@ -60,10 +60,6 @@ data class MultiColors(
     val successInk: Color,
     /** Behind sheets and the menu. */
     val scrim: Color,
-    /** The logo's arrows and hub (#848). The logo looks the same in both themes. */
-    val logo: Color,
-    /** The square or circle behind the logo. */
-    val logoGround: Color,
     /**
      * How each label and project color shows, as DESIGN.md's Label colors table
      * lists them: AI Multi's own color in light, and a lighter shade of it in
@@ -95,8 +91,6 @@ internal val LightMultiColors = MultiColors(
     successSoft = Color(0xFFD9EDDF),
     successInk = Color(0xFFFFFFFF),
     scrim = Color(0xFF101A19).copy(alpha = 0.42f),
-    logo = Color(0xFFFFFFFF),
-    logoGround = Color(0xFF3EA590),
     labelTones = mapOf(
         LabelColor.TEAL to Color(0xFF0F9488),
         LabelColor.BLUE to Color(0xFF2563EB),
@@ -132,8 +126,6 @@ internal val DarkMultiColors = MultiColors(
     successSoft = Color(0xFF163020),
     successInk = Color(0xFF0B2414),
     scrim = Color(0xFF000000).copy(alpha = 0.60f),
-    logo = Color(0xFFFFFFFF),
-    logoGround = Color(0xFF3EA590),
     labelTones = mapOf(
         LabelColor.TEAL to Color(0xFF2DD4BF),
         LabelColor.BLUE to Color(0xFF60A5FA),

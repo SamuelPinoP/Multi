@@ -298,12 +298,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   new ID is another app, so this way they still update the app on a phone, and
   it keeps what's in it. Firebase's settings for push messages need the release
   ID too (CONTRIBUTING.md, "Push messages").
-* **A new logo** (#844, #848): five white arrows with sharp, swept-back heads
-  that turn counterclockwise round a white hub, on seafoam. It's the app's
-  icon, with a one-color version for themed icons on Android 13 and later, and
-  it shows in the top bar, the menu, reminders and the Last Note widget. It
-  looks the same in light and dark. The old icon, Android's default green one,
-  is gone.
+* **A new logo** (#844, #871): one ribbon woven into five round loops, for
+  tasks, events, notes, goals and projects, in soft mint, seafoam and blue. It's
+  the app's icon, on pale seafoam, with a one-color version for themed icons on
+  Android 13 and later, and it shows in the top bar, the menu, notifications and
+  the Last Note widget. It looks the same in light and dark. The old icon,
+  Android's default green one, is gone.
 * **Tabs at the bottom, a menu and a + instead of the medallion** (#758).
   Multi opens on Home, with four tabs at the bottom: Home, Tasks, Calendar and
   Notes. Each tab keeps its own screens and where its list was scrolled, and
