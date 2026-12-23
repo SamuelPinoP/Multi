@@ -66,8 +66,8 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
 * **`Navigator`** is how a screen opens another or goes back. It only acts
   while its screen is the one in front, so a double tap opens one screen.
 * **Sections.** `Section` names the parts of the app: the four tabs (Home,
-  Tasks, Calendar and Notes), and Projects, Weekly Goals, Trash and Settings,
-  which the menu opens. Home is always at the bottom of the back stack; a
+  Tasks, Calendar and Notes), and AI, Projects, Chats, Weekly Goals, Trash and
+  Settings, which the menu opens. Home is always at the bottom of the back stack; a
   section's first screen sits right over it, and the screens opened from
   there over that. `Sections` switches between them with the navigation
   library's saved back stacks (`saveState` and `restoreState`), so each one
@@ -104,7 +104,8 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   that section's first screen, so Back goes there and then Home, and the
   other sections keep their screens. An event's or the daily reminder closes
   every screen that was open first, and an event's opens the calendar on its
-  day (`multi://open/calendar/2026-12-07`). Other
+  day (`multi://open/calendar/2026-12-07`). A new message's opens its
+  [chat](#project-chats) (`multi://open/chat/<project ID>`), over Chats. Other
   apps can send `MainActivity` an intent too, so `linkedScreen()` accepts only
   the screens that the app itself links to, and `MainActivity` drops everything
   else before the navigation library reads it.
@@ -952,8 +953,9 @@ sequenceDiagram
 ```
 
 * **A message says that something changed, never what**, so nothing that the
-  person wrote goes through Google, and it never becomes a notification.
-  The phone does nothing with a `type` it doesn't know. To Firebase, it is:
+  person wrote goes through Google, and it never becomes a notification: only
+  one about a [project's chat](#project-chats) does, which has a `type` of its
+  own. The phone does nothing with a `type` it doesn't know. To Firebase, it is:
 
   ```json
   {"message": {"fid": "<the address>", "data": {"type": "changed"}, "android": {"collapse_key": "changed"}}}
@@ -1072,6 +1074,115 @@ shows as they are. These mean something more:
 * **Apply and Cancel** that come too late answer with the `proposal` too, which
   says what became of it.
 
+### Project chats
+
+Each project on AI Multi has a chat for the people in it. On a phone that is
+connected to AI Multi, the person reads and writes in them (#858), from Chats
+in the menu, from the project's row on the Projects page and from a
+notification. `ProjectChats` (`data/chats`) is one for the whole app:
+`RoomProjectChats`, with `ChatServer` for AI Multi's API. The Chats page
+(`ChatsViewModel`) and a chat (`ChatViewModel`) show what it has.
+
+```mermaid
+sequenceDiagram
+    participant A as Someone on AI Multi
+    participant M as AI Multi
+    participant P as PushMessageService
+    participant C as ProjectChats
+    A->>M: a message
+    M->>P: "chat", with the project's ID, through Firebase
+    P->>C: onMessage()
+    alt that chat is on the screen
+        C->>M: what changed since the last answer?
+        M->>C: the new message, and the chat is read
+    else
+        C->>C: one more unread message, and the chat's notification
+    end
+```
+
+* **AI Multi has the chats, and the phone keeps a copy** of the ones the person
+  opened, in `chats` and `chat_messages`, so that a chat opens right away, also
+  offline. They don't go through [sync](#sync-with-ai-multi). The first time, a
+  chat comes with its newest 50 messages and a `cursor`; after that, the phone
+  asks for what changed since the cursor. Older messages come a page at a time
+  while the person scrolls up.
+* **The phone asks only when there's a reason**: the person opens Chats or a
+  chat, scrolls up or sends something, or a push message says that there's news
+  in the chat on the screen. It never asks on a timer, and it asks nothing for a
+  message in another chat, or while the phone has no network. The one on the
+  screen is `shown`: its page says so with `show()` and `hide()`, also when the
+  app goes to the background.
+* **Several messages at once lead to two requests at most**: the one that is
+  running, and one after it for all that came meanwhile.
+* **A notification for each chat**, "New message in Website redesign", with how
+  many there are once there's more than one. It never says who wrote or what,
+  since the push message doesn't either. Its Android channel, `project_chats`, is
+  apart from the reminders', so each has its own switch. It goes when the chat
+  opens, here or, once the phone asks for the list, on another device.
+* **A push message can come late**, after the phone has the message already.
+  `upToDateAt` is up to when, by AI Multi's clock, the phone knows of every
+  message in a chat, and one from before that is no news.
+* **Android may have started the app just for that message**, or to send what
+  waits, with no screen. So `ProjectChats` has the phone's connection read
+  first (`AiMultiAccount.currentStatus()`), which asks AI Multi nothing.
+* **A message goes out once.** The phone gives it its ID and keeps it before
+  sending it, so it's there when the app closes, and AI Multi takes an ID once,
+  so the phone sends it again after an answer that never came. It is in one of
+  these states (`MessageState`): being sent, waiting for a connection, refused
+  with AI Multi's reason and "Try again", or sent. The messages of a chat go one
+  after another, in the order they were written. `ChatSendService`, a job that
+  Android runs once there's a connection, sends what waits, also when the app is
+  closed. One that is edited or deleted while nobody knows whether AI Multi has
+  it is first deleted there, and the new text goes as a new message.
+* **Text that isn't sent stays** in the box ([Drafts](#drafts)), also while the
+  person edits another message, whose own text comes in its place until then.
+* **What the person can't see any more goes from the phone**: a chat with its
+  messages, what waits in it, its draft and its notification, once AI Multi
+  says that the person isn't in the project, or once the project leaves with a
+  sync. Signing out takes all of them.
+
+An AI Multi from before the chats answers 404 without an `error`. The app then
+has no Chats until it starts again, or until a push message about a chat comes.
+Not here yet: showing and sending files (#859). A message says how many it has.
+
+#### The chats' API
+
+`ChatServer` is the phone's side of `/api/mobile/chats`, with the access token
+as a bearer token. AI Multi's side is SamuelPinoP/AI-Multi-Task-Management#746,
+and `FakeChatServer` stands in for it in tests. Times are UTC, such as
+`2026-12-22T21:05:11.123Z`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /` | | `chats`, the latest first: `projectId`, `name`, `color`, `unread`, and `lastMessage` or null, with its text on one line |
+| `GET /{projectId}?read=1` | | The newest 50 messages |
+| `GET /{projectId}?read=1&since={cursor}` | | What changed since that answer |
+| `GET /{projectId}?before={older}` | | The 50 messages before those |
+| `POST /{projectId}/messages` | `id`, `text` and `read` | `message`: 201, or 200 if it was there already |
+| `POST /{projectId}/messages/{id}` | `text` | `message`, edited |
+| `DELETE /{projectId}/messages/{id}` | | The message is gone, also if it was already |
+
+* **A message** has an `id`, its `author` (`id` and `name`), whether it's `mine`,
+  its `text`, `createdAt`, `editedAt` or null, and its `files`, each with an
+  `id`, a `name`, a `type` and a `size`. Their order is `createdAt`, then `id`.
+* **An open chat** answers with `messages`, the oldest first, the IDs of the
+  `deleted` ones, the `cursor` for the next time, `newSince`, up to when the
+  person had read the chat before, and `reset`: true means that the phone drops
+  its copy and starts from these messages, as when too much has changed. Then
+  `older` is where the ones before them are, or null. `read=1` marks the chat as
+  read.
+* **`read`** in a message says whether sending it marks the chat as read. A
+  message that waited for a connection doesn't: the person hasn't seen what came
+  meanwhile.
+* **What an error means:** 404 with an `error` is a chat the person isn't in any
+  more, 404 without one an AI Multi without chats, and 410 a message that was
+  deleted. 429 and 5xx are for later. Any other `error` is the reason, which the
+  person reads; "Try again" then sends the message with a new `id`, as 409, an ID
+  that another message has, asks for.
+* **The push message** is `{"type": "chat", "projectId": "…"}`, one for each new
+  message, to the phones of the project's other people. Its priority is high, so
+  it also reaches a phone that sleeps.
+
 ### Saving what is open on screen
 
 Sync can change an item while the person has it open. So an edit is what the
@@ -1089,7 +1200,8 @@ swiped away and a restart of the phone. `DraftStore` (`SharedDraftStore` in
 the app, `FakeDraftStore` in tests) keeps each box's fields under the box's
 name: `event:new`, `event:<id>`, `goal:new`, `goal:<id>`, `mindset:new` and
 `mindset:edit:<text>`, as mindsets have no lasting ID, `ai-bar` for the
-[AI bar](#ai-bar), whose text the AI page's box shows too, `quick-add` for
+[AI bar](#ai-bar), whose text the AI page's box shows too, `chat:<project ID>`
+for a [project's chat](#project-chats), `quick-add` for
 Home's quick add line ([Home screen](#home-screen)), and `search` for the words
 in [Search](#search). It also keeps which box each screen had open, by the
 screen's route. Each change is written at once, with SharedPreferences'
@@ -1201,7 +1313,9 @@ was opened, and an event's reminder. Only labels, projects and tasks carry
 their uuid in their models, because tasks refer to them by it.
 Migration 16 → 17 gave every existing row a uuid, and an `updatedAt` from the
 best time it had: when a note was last opened, when a trashed note or event was
-deleted, and otherwise the time of the migration.
+deleted, and otherwise the time of the migration. The [project
+chats](#project-chats) have neither: AI Multi has them, and the phone only keeps
+a copy.
 
 ### Deletes that sync: `deletedAt` and `purged`
 
@@ -1243,7 +1357,8 @@ point, and `setNotesRepository()`, `setEventsRepository()`,
 `setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
 `setAudioFiles()`, `setAudioRecorder()`, `setAudioPlayer()`,
 `setAiMultiAccount()`, `setGoogleAccounts()`, `setAiMultiSync()`,
-`setAssistant()` and `setDraftStore()` seams for instrumentation tests. It
+`setAssistant()`, `setProjectChats()` and `setDraftStore()` seams for
+instrumentation tests. It
 is the only code that opens the database (`EventDatabase.getInstance()`):
 screens, receivers and the widget all go through a repository.
 
@@ -1282,7 +1397,7 @@ screens, receivers and the widget all go through a repository.
 | `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `SharedDraftStoreTest` | Robolectric, on a fixed clock | a draft kept for its box until it's dropped, also for the app started again; new fields in place of the old ones, a deleted text kept as empty, and nothing kept as no draft; a draft and an open box kept for 7 days from their last change, reading not counting as one, then dropped; the box open on each screen; and the first use dropping every old or unreadable entry and leaving the rest |
-| `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done |
+| `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done; and reminders at the same moment all show |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
 | `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
@@ -1306,17 +1421,20 @@ screens, receivers and the widget all go through a repository.
 | `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; letting every recognizer go |
 | `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; letting the player go when the editor closes |
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, version 24 adds empty chat tables, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
 | `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
 | `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, and nothing once the person left |
 | `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
 | `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, and parents that AI Multi doesn't have or refuses |
 | `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, the app open or not, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
-| `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, other messages start none, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
+| `RoomProjectChatsTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | the list and a chat as they come and as the phone keeps them, offline too; asking only for what changed; which messages notify, also in an app that Android just started, and what they ask; a message sent once whatever happens to its answer, waiting offline, in its order, refused, edited and deleted; and what leaves the phone when the person leaves a project or signs out |
+| `ChatRowsTest`, `ChatViewModelTest` | pure JVM; Robolectric | a chat's days, authors and the "New messages" line, times in the list and what TalkBack reads; what is typed staying until it's sent, editing in the same box, and older messages asked for once |
+| `ChatNotifierTest`, `ChatSendServiceTest` | Robolectric | one notification for each chat, which opens it, on a channel of its own; and what waits going out once there's a connection, also after a restart, and later again when it doesn't work |
+| `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, one about a chat goes to the chats and starts none, other messages do nothing, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
 | `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |
-| `OAuthAiMultiAccountTest` | Robolectric + a stand-in for AI Multi over real HTTP | signing in with AI Multi's page and with Google's ID token, creating an account, what each refusal means, who is signed in, AI Multi's addresses kept for an hour and only at its own address, tokens renewed one at a time and kept over a restart, a connection that AI Multi ended, signing out, and no token in the log |
+| `OAuthAiMultiAccountTest` | Robolectric + a stand-in for AI Multi over real HTTP | signing in with AI Multi's page and with Google's ID token, creating an account, what each refusal means, who is signed in, also in an app that Android just started, without asking AI Multi, AI Multi's addresses kept for an hour and only at its own address, tokens renewed one at a time and kept over a restart, a connection that AI Multi ended, signing out, and no token in the log |
 | `CredentialManagerGoogleAccountsTest` | Robolectric + a stand-in for Credential Manager | what Google is asked for, and each way its list can end |
 | `SignInPageTest` | Robolectric + AppAuth's own activities | the way to AI Multi's page and back from the browser: Allow, Cancel, a closed page, an answer to another request and an error, and only the app's own scheme comes back |
 | `AccountViewModelTest`, `AccountNoticeTest` | Robolectric + `kotlinx-coroutines-test`; pure JVM | each way to sign in, what opens for it and the first sync after it, Google offered only once AI Multi says so, what each ending says, with email always left, one thing at a time, uploading and signing out |
@@ -1331,6 +1449,7 @@ screens, receivers and the widget all go through a repository.
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
 | `AssistantTest` | instrumented, on an Android 15 emulator in CI | with a fake assistant: the bar asking it only on Send, with the chat there when it opens again; the AI page without the bar, where a proposal changes nothing before Apply; without a connection, the text staying and the phone adding it by itself; the page opening again with half a sentence, and nothing asked; and Chat history opening a past chat |
+| `ChatsTest` | instrumented, on an Android 15 emulator in CI | with fake chats: a chat read from the menu and a message sent; a notification's link opening its chat, where the next message comes by itself; what is typed there again after the app is closed; a message edited and deleted by holding it; older ones while scrolling up; and a chat from Projects, gone after signing out |
 | `TypingFastTest` | instrumented, on an Android 15 emulator in CI | typing faster than the app draws losing no letter in the AI bar and on Home's quick add line |
 | `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; what is typed on the quick add line there again after the app is closed |
 | `SearchTest` | instrumented, on an Android 15 emulator in CI | Search from the top bar: the words found in every kind and nothing in the trash, with how many results TalkBack says; a note opened, and Back to the same results; a task, an event and a goal changed over them; the app opening again on the search with its sheet, and the next search empty; and typing with 5,000 notes |
@@ -1346,6 +1465,6 @@ screens, receivers and the widget all go through a repository.
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
 | `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
 | `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, and those that share or delete the notes selected, have their name and their click for TalkBack |
-| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash in the menu, its rows and its filter, a label in "Edit labels", the quick add line on Home, the text fields of the label picker and the AI bar, and a change of the assistant's to confirm; and that each still has its click, its heading, and whether it's selected or folded |
+| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash and Chats in the menu, the rows of Trash and its filter, a chat in the list and a message with what can be done with it, a label in "Edit labels", the quick add line on Home, the text fields of the label picker and the AI bar, and a change of the assistant's to confirm; and that each still has its click, its heading, and whether it's selected or folded |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

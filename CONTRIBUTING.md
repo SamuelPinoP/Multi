@@ -209,6 +209,9 @@ adb shell run-as com.example.multi am broadcast --user 0 \
   -a com.google.android.c2dm.intent.RECEIVE --es type changed
 ```
 
+For a new message in a [project's chat](ARCHITECTURE.md#project-chats), end it
+with `--es type chat --es projectId <the project's ID>` instead.
+
 ## Continuous integration
 
 [`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and
@@ -357,7 +360,8 @@ marks rows deleted instead of removing them: see
 A table that is part of another's rows, such as `task_labels`, gets none of
 these: writing it sets its owner's `updatedAt` instead. Sync's own tables,
 `sync_items` and `sync_state`, get none either, nor does what only sync writes,
-such as `project_members`.
+such as `project_members`, or a copy of what AI Multi keeps, such as `chats` and
+`chat_messages`.
 
 A new column of a note, task, event, label or project stays on the phone, and
 sync leaves it as it is. If AI Multi has it too, map it in `SyncKind` and

@@ -6,6 +6,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Your projects' chats** (#858), on a phone that is signed in to AI Multi. The
+  menu has Chats, with how many have new messages, and each project on the
+  Projects page opens its own. Read and write there, edit or delete your
+  messages by holding them, and scroll up for older ones. A chat you opened
+  before opens right away, offline too, and a message you write offline goes out
+  once there's a connection, also if the app is closed by then. When someone
+  else writes, one notification for each chat says so, without their name or
+  their words, and a tap opens it; Android's settings have a switch for them of
+  their own. Files show as a number until #859.
 * **Sign in to AI Multi the first time you open the app** (#850). A new phone
   first offers Continue with Google, one tap in Android's own list of your
   accounts, Sign in with email, which opens AI Multi's page as before, and
@@ -410,6 +419,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Reminders that come at the same moment all show** (#858). Two in the same
+  thousandth of a second had the same number for Android, and the second one took
+  the first one's place.
 * **A task moved to a project that was just deleted is in no project on both
   sides** (#856). When AI Multi's answer said that the project was gone right
   after the task was moved there on the phone, the phone took the task out of
