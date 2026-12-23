@@ -221,6 +221,17 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate23To24_addsEmptyChatTables_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 23).use { db -> insertRows(db, version23Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 24, true, EventDatabase.MIGRATION_23_24).use { db ->
+            assertRowsUnchanged(db, version23Rows)
+            assertEquals(emptyList<List<Any?>>(), db.query("SELECT * FROM chats").toRows())
+            assertEquals(emptyList<List<Any?>>(), db.query("SELECT * FROM chat_messages").toRows())
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -512,6 +523,12 @@ class EventDatabaseMigrationTest {
         ),
     )
 
+    private val version23Rows = version22Rows + listOf(
+        Row(
+            "project_members", "projectUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d18", "memberId" to "person-2", "name" to "Ana Ruiz",
+        ),
+    )
+
     private fun insertRows(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.forEach { row ->
             val values = ContentValues()
@@ -531,7 +548,11 @@ class EventDatabaseMigrationTest {
     private fun assertRowsUnchanged(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.groupBy { it.table }.forEach { (table, tableRows) ->
             val columns = tableRows.first().values.keys.joinToString { "`$it`" }
-            val key = if (table == "sync_items") "uuid" else "id"
+            val key = when (table) {
+                "sync_items" -> "uuid"
+                "project_members" -> "memberId"
+                else -> "id"
+            }
             assertEquals(
                 "rows in $table",
                 tableRows.sortedWith(compareBy { it.values[key] as Comparable<*> }).map { it.values.values.toList() },

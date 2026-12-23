@@ -441,7 +441,8 @@ private fun Reminder(time: LocalTime) {
 
 /**
  * The box to type in, and Send. A line break goes in as a space, since the
- * text becomes a title, and the keyboard's action key sends.
+ * text becomes a title, and the keyboard's action key sends, unless the text
+ * [breaksLines], as a message in a project's chat does (#858).
  *
  * @param focusesOnOpen whether it comes up with the keyboard, once the sheet is on screen.
  */
@@ -455,6 +456,8 @@ internal fun Composer(
     focusesOnOpen: Boolean,
     onType: (String) -> Unit,
     onSend: () -> Unit,
+    breaksLines: Boolean = false,
+    sendLabel: String = "Send",
 ) {
     val colors = MultiTheme.colors
     var value by rememberTyped(text)
@@ -483,7 +486,7 @@ internal fun Composer(
         BasicTextField(
             value = value,
             onValueChange = { typed ->
-                val text = typed.text.replace(LINE_BREAK, ' ')
+                val text = if (breaksLines) typed.text else typed.text.replace(LINE_BREAK, ' ')
                 // The keyboard also says which word it underlines, sometimes once Send has emptied the box and before
                 // the box shows it: that types nothing, or the text sent would come back (#845).
                 val changed = text != value.text
@@ -493,7 +496,10 @@ internal fun Composer(
             enabled = enabled,
             textStyle = textStyle,
             cursorBrush = SolidColor(colors.accent),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = if (breaksLines) ImeAction.Default else ImeAction.Send,
+            ),
             keyboardActions = KeyboardActions(onSend = { onSend() }),
             maxLines = 5,
             decorationBox = { field ->
@@ -511,7 +517,7 @@ internal fun Composer(
                 .onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = label },
         )
-        SendCircle(ready = canSend, onClick = onSend)
+        SendCircle(ready = canSend, label = sendLabel, onClick = onSend)
     }
 }
 

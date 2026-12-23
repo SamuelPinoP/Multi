@@ -51,8 +51,14 @@ interface AiMultiAccount {
     /** [address] as its pages' links start, such as "https://ai-multi.example". */
     val origin: String
 
-    /** Null until the saved connection has been read, which [refresh] does. */
+    /** Null until the saved connection has been read, which [currentStatus], [refresh] and [accessToken] do. */
     val status: StateFlow<AccountStatus?>
+
+    /**
+     * [status], read from the phone first if nobody has yet, such as in an app
+     * that Android started for a push message. It asks AI Multi nothing.
+     */
+    suspend fun currentStatus(): AccountStatus
 
     /**
      * Registers the app with AI Multi and makes the request that opens the
@@ -198,6 +204,11 @@ class OAuthAiMultiAccount(
         null
     } catch (e: JSONException) {
         null
+    }
+
+    override suspend fun currentStatus(): AccountStatus = status.value ?: change {
+        load()
+        checkNotNull(status.value)
     }
 
     override suspend fun refresh(force: Boolean) = change {

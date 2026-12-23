@@ -160,10 +160,10 @@ private fun SparkButton(label: String, onOpen: () -> Unit) {
 /**
  * Send: a 44 dp circle with an arrow, filled with AI Multi's gradient once
  * there is text to send. In the resting bar it only shows that; in the open
- * bar it's the button, with [onClick].
+ * bar it's the button, with [onClick], which TalkBack calls [label].
  */
 @Composable
-internal fun SendCircle(ready: Boolean, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+internal fun SendCircle(ready: Boolean, modifier: Modifier = Modifier, label: String = "Send", onClick: (() -> Unit)? = null) {
     val colors = MultiTheme.colors
     val fill = if (ready) {
         Modifier.background(Brush.linearGradient(listOf(colors.aiFrom, colors.aiTo)), CircleShape)
@@ -177,7 +177,7 @@ internal fun SendCircle(ready: Boolean, modifier: Modifier = Modifier, onClick: 
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .clickable(enabled = ready, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Send" }
+            .semantics { contentDescription = label }
     }
     Box(contentAlignment = Alignment.Center, modifier = modifier.then(button).size(44.dp).then(fill)) {
         Icon(

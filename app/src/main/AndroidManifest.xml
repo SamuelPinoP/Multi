@@ -12,8 +12,9 @@
     <!-- An audio note goes on recording with the screen off, with a notification (#737). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- AI Multi: signing in (#740), sync (#741) and its push messages (#742), for which Firebase's library adds two more
-         permissions. Nothing else in the app uses the network. -->
+    <!-- AI Multi: signing in (#740), sync (#741), its assistant (#766), its project chats (#858) and its push messages
+         (#742), for which Firebase's library adds two more permissions. One of them, ACCESS_NETWORK_STATE, also lets
+         ChatSendService wait for a connection. Nothing else in the app uses the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Credential Manager (#850) brings these for apps that keep passwords. This one only asks it for a Google account. -->
     <uses-permission
@@ -113,8 +114,8 @@
             </intent-filter>
         </activity>
         <!-- Gets AI Multi's push messages (#742). Firebase knows this phone by its installation ID, and only from when the
-             app registers it, which sync does once the phone is connected. Messages never become notifications, so Google
-             Play services doesn't get to show any as Multi. -->
+             app registers it, which sync does once the phone is connected. The app makes the notifications of chats (#858)
+             itself, so Google Play services doesn't get to show any as Multi. -->
         <service
             android:name=".PushMessageService"
             android:exported="false">
@@ -131,6 +132,11 @@
         <meta-data
             android:name="firebase_messaging_notification_delegation_enabled"
             android:value="false" />
+        <!-- Sends the chat messages that were written without a connection once there is one (#858). -->
+        <service
+            android:name=".ChatSendService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Keeps an audio note recording with the screen off, and shows its notification (#737). -->
         <service
             android:name=".AudioNoteService"

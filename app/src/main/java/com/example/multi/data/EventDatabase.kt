@@ -36,6 +36,9 @@ import com.example.multi.TrashedEvent
 import com.example.multi.TrashedTask
 import com.example.multi.WeeklyGoal
 import com.example.multi.WeeklyGoalRecord
+import com.example.multi.data.chats.ChatDao
+import com.example.multi.data.chats.ChatEntity
+import com.example.multi.data.chats.ChatMessageEntity
 import com.example.multi.data.sync.SyncDao
 import com.example.multi.data.sync.SyncItemEntity
 import com.example.multi.data.sync.SyncStateEntity
@@ -88,7 +91,9 @@ import java.util.UUID
  * `project_members` is part of its project in the same way. Only sync writes
  * it: the phone doesn't change who is in a project.
  *
- * What sync itself remembers is in tables of its own: see `SyncTables.kt`.
+ * What sync itself remembers is in tables of its own: see `SyncTables.kt`. So
+ * is the phone's copy of AI Multi's project chats, which don't sync: see
+ * `ChatTables.kt`.
  */
 
 /** A new random UUID v4, in lowercase, for a new row's `uuid`. */
@@ -619,6 +624,8 @@ interface ProjectDao {
         ProjectMemberEntity::class,
         SyncItemEntity::class,
         SyncStateEntity::class,
+        ChatEntity::class,
+        ChatMessageEntity::class,
     ],
     version = EventDatabase.LATEST_VERSION
 )
@@ -632,6 +639,7 @@ abstract class EventDatabase : RoomDatabase() {
     abstract fun labelDao(): LabelDao
     abstract fun projectDao(): ProjectDao
     abstract fun syncDao(): SyncDao
+    abstract fun chatDao(): ChatDao
 
     companion object {
         /**
@@ -639,7 +647,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 23
+        const val LATEST_VERSION = 24
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -749,10 +757,33 @@ abstract class EventDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 24 adds the phone's copy of the project chats (#858):
+         * `chats` and `chat_messages`, both empty. It changes nothing else.
+         */
+        internal val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `chats` (`projectId` TEXT NOT NULL, `name` TEXT NOT NULL, `color` TEXT, " +
+                        "`unread` INTEGER NOT NULL, `cursor` TEXT, `older` TEXT, " +
+                        "`upToDateAt` INTEGER NOT NULL, `last_author` TEXT, `last_isMine` INTEGER, `last_text` TEXT, " +
+                        "`last_files` INTEGER, `last_at` INTEGER, PRIMARY KEY(`projectId`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `chat_messages` (`id` TEXT NOT NULL, `projectId` TEXT NOT NULL, " +
+                        "`authorId` TEXT NOT NULL, `author` TEXT NOT NULL, `isMine` INTEGER NOT NULL, `text` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `isEdited` INTEGER NOT NULL DEFAULT 0, " +
+                        "`files` TEXT NOT NULL DEFAULT '[]', `state` TEXT NOT NULL, `mayBeThere` INTEGER NOT NULL DEFAULT 0, " +
+                        "`problem` TEXT, PRIMARY KEY(`id`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_messages_projectId` ON `chat_messages` (`projectId`)")
+            }
+        }
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
-            MIGRATION_22_23,
+            MIGRATION_22_23, MIGRATION_23_24,
         )
 
         fun getInstance(context: Context): EventDatabase {

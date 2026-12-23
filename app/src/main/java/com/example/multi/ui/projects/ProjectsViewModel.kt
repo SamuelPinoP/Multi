@@ -10,12 +10,14 @@ import com.example.multi.Task
 import com.example.multi.cleanProjectName
 import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
+import com.example.multi.data.chats.ProjectChats
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -74,6 +76,8 @@ data class ProjectsUiState(
     /** The project open in the sheet, or null when the sheet is closed. */
     val editor: ProjectDraft? = null,
     val message: ProjectsMessage? = null,
+    /** The projects that have a chat on AI Multi (#858), by uuid. */
+    val withChat: Set<String> = emptySet(),
 ) {
     /** Every project in use, in its section's order. */
     val projects: List<Project> get() = sections.flatMap { section -> section.projects.map { it.project } }
@@ -90,8 +94,10 @@ data class ProjectsUiState(
  *
  * A sheet closed without saving keeps what was typed in it, as the task
  * sheet does, until Discard throws it away, with Undo.
+ *
+ * @param chats null in a build without AI Multi's address, where projects have no chat.
  */
-class ProjectsViewModel(private val repository: TasksRepository) : ViewModel() {
+class ProjectsViewModel(private val repository: TasksRepository, chats: ProjectChats? = null) : ViewModel() {
 
     private val editor = MutableStateFlow<ProjectDraft?>(null)
     private val message = MutableStateFlow<ProjectsMessage?>(null)
@@ -110,12 +116,14 @@ class ProjectsViewModel(private val repository: TasksRepository) : ViewModel() {
             repository.observeTasks().orNone("Couldn't count the tasks"),
             editor,
             message,
-        ) { projects, tasks, editor, message ->
+            chats?.observeProjectsWithChat()?.catch { emit(emptySet()) } ?: flowOf(emptySet()),
+        ) { projects, tasks, editor, message, withChat ->
             ProjectsUiState(
                 sections = projectSections(projects, tasks),
                 isLoading = false,
                 editor = editor,
                 message = message,
+                withChat = withChat,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -196,15 +204,15 @@ class ProjectsViewModel(private val repository: TasksRepository) : ViewModel() {
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        /** Factory so the screen can hand in the repository from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(repository: TasksRepository): ViewModelProvider.Factory =
+        /** Factory so the screen can hand in what the [com.example.multi.di.ServiceLocator] provides. */
+        fun factory(repository: TasksRepository, chats: ProjectChats?): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(ProjectsViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return ProjectsViewModel(repository) as T
+                    return ProjectsViewModel(repository, chats) as T
                 }
             }
     }
