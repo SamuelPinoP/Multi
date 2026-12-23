@@ -60,7 +60,11 @@ class AttachmentWordsTest {
         val contract = file(name = "Rent contract.pdf", type = "application/pdf")
         assertEquals("Photo", titleOf(listOf(photo, contract)))
         assertEquals("Video", titleOf(listOf(video, photo)))
-        assertEquals("Rent contract.pdf", titleOf(listOf(contract, photo)))
+        // Without the end of its name: a note's title gets a capital after every period, so ".pdf" would be ".Pdf".
+        assertEquals("Rent contract", titleOf(listOf(contract, photo)))
+        assertEquals("Minutes 3.5", titleOf(listOf(contract.copy(name = "Minutes 3.5.docx"))))
+        assertEquals("README", titleOf(listOf(contract.copy(name = "README"))))
+        assertEquals(".pdf", titleOf(listOf(contract.copy(name = ".pdf"))))
         assertNull(titleOf(emptyList()))
         assertEquals(listOf("1 file", "20 files"), listOf(filesCount(1), filesCount(20)))
     }

@@ -203,8 +203,8 @@ The files on the note have a ViewModel of their own, `AttachmentsViewModel`: see
 uuid, which `NoteEditorViewModel.filesOf` has once the note is saved, so a new
 note is saved as soon as files are picked for it (`saveForFiles()`). A note with
 files and nothing typed in it stays, and when the person leaves it's called
-after the first one, "Photo" or a file's name: AI Multi only takes notes with a
-title or a text.
+after the first one, "Photo" or a file's name without its ending: AI Multi only
+takes notes with a title or a text.
 
 A note can be open in two editors at once: the widget opens it over the screen
 in front, also when an editor that has the note already is there or below

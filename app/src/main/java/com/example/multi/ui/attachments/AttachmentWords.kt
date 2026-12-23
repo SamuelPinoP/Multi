@@ -44,9 +44,17 @@ internal fun Attachment.spoken(): String = listOfNotNull(name, about(), news()).
 /** "2 files", for how many there are. */
 internal fun filesCount(count: Int): String = if (count == 1) "1 file" else "$count files"
 
-/** What to call a note with nothing on it but [files], or null without any. A photo's own name is often just a number. */
-internal fun titleOf(files: List<Attachment>): String? =
-    files.firstOrNull()?.let { first -> if (first.isPhoto) "Photo" else if (first.isVideo) "Video" else first.name }
+/**
+ * What to call a note with nothing on it but [files], or null without any: after the first one, as "Rent contract" for
+ * "Rent contract.pdf". A photo's own name is often just a number.
+ */
+internal fun titleOf(files: List<Attachment>): String? = files.firstOrNull()?.let { first ->
+    when {
+        first.isPhoto -> "Photo"
+        first.isVideo -> "Video"
+        else -> first.name.substringBeforeLast('.').ifBlank { first.name }
+    }
+}
 
 /** Why files weren't attached, in one message. */
 internal fun refusalMessage(refusals: List<String>): String? = when (refusals.size) {

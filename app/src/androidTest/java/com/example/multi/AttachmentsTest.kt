@@ -246,11 +246,11 @@ class AttachmentsTest {
         // Nothing is typed in the note, which stays for the file on it.
         pressBack()
         waitUntilGone(addFiles)
-        tap(card("Contract.pdf"))
+        tap(card("Contract"))
         waitFor(addFiles)
         waitFor(card("Contract.pdf"))
-        waitFor(hasText("Contract.pdf") and hasSetTextAction())
-        assertEquals(listOf("Contract.pdf" to ""), runBlocking { notes.getNotes() }.map { it.header to it.content })
+        waitFor(hasText("Contract") and hasSetTextAction())
+        assertEquals(listOf("Contract" to ""), runBlocking { notes.getNotes() }.map { it.header to it.content })
     }
 
     private companion object {
