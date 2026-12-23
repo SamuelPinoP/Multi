@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The app icon's ground (#871), on the 108 dp layer of an adaptive icon: pale seafoam, and a soft shadow under the ribbon. -->
+<!-- The app icon's ground (#871), on the 108 dp layer of an adaptive icon: pale seafoam, and a soft shadow under the logo. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"

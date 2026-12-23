@@ -308,7 +308,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   new ID is another app, so this way they still update the app on a phone, and
   it keeps what's in it. Firebase's settings for push messages need the release
   ID too (CONTRIBUTING.md, "Push messages").
-* **A new logo** (#844, #871): one ribbon woven into five round loops, for
+* **A new logo** (#844, #871, #877): five ribbon arrows woven together, for
   tasks, events, notes, goals and projects, in soft mint, seafoam and blue. It's
   the app's icon, on pale seafoam, with a one-color version for themed icons on
   Android 13 and later, and it shows in the top bar, the menu, notifications and

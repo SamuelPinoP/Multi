@@ -1,29 +1,109 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The logo in color (#871), for the top bar, the menu and the app icon: the ribbon, then the shadow and the light at its five crossings. -->
+<!--
+    The logo in color (#877), for the top bar, the menu and the app icon: one arrow, turned five
+    times. One color runs over all five, from the top left to the bottom right, so each arrow's
+    gradient is turned back as far as the arrow is turned. The half of its head that faces the top
+    left is lighter, and the other half darker.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="54dp"
     android:height="54dp"
     android:viewportWidth="100"
     android:viewportHeight="100">
-    <path android:fillColor="@color/logo_ribbon" android:pathData="@string/logo_ribbon" />
     <group android:pivotX="50" android:pivotY="50" android:rotation="0">
+        <path android:pathData="@string/logo_arrow">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerColor="@color/logo"
+                    android:endColor="@color/logo_to"
+                    android:endX="78"
+                    android:endY="83"
+                    android:startColor="@color/logo_from"
+                    android:startX="22"
+                    android:startY="17"
+                    android:type="linear" />
+            </aapt:attr>
+        </path>
         <path android:fillColor="@color/logo_shade" android:pathData="@string/logo_shade" />
         <path android:fillColor="@color/logo_light" android:pathData="@string/logo_light" />
+        <path android:fillColor="#29FFFFFF" android:pathData="@string/logo_head_left" />
+        <path android:fillColor="#1F0C5A53" android:pathData="@string/logo_head_right" />
     </group>
     <group android:pivotX="50" android:pivotY="50" android:rotation="72">
+        <path android:pathData="@string/logo_arrow">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerColor="@color/logo"
+                    android:endColor="@color/logo_to"
+                    android:endX="90.04"
+                    android:endY="33.57"
+                    android:startColor="@color/logo_from"
+                    android:startX="9.96"
+                    android:startY="66.43"
+                    android:type="linear" />
+            </aapt:attr>
+        </path>
         <path android:fillColor="@color/logo_shade" android:pathData="@string/logo_shade" />
         <path android:fillColor="@color/logo_light" android:pathData="@string/logo_light" />
+        <path android:fillColor="#29FFFFFF" android:pathData="@string/logo_head_left" />
+        <path android:fillColor="#1F0C5A53" android:pathData="@string/logo_head_right" />
     </group>
     <group android:pivotX="50" android:pivotY="50" android:rotation="144">
+        <path android:pathData="@string/logo_arrow">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerColor="@color/logo"
+                    android:endColor="@color/logo_to"
+                    android:endX="46.74"
+                    android:endY="6.84"
+                    android:startColor="@color/logo_from"
+                    android:startX="53.26"
+                    android:startY="93.16"
+                    android:type="linear" />
+            </aapt:attr>
+        </path>
         <path android:fillColor="@color/logo_shade" android:pathData="@string/logo_shade" />
         <path android:fillColor="@color/logo_light" android:pathData="@string/logo_light" />
+        <path android:fillColor="#1F0C5A53" android:pathData="@string/logo_head_left" />
+        <path android:fillColor="#29FFFFFF" android:pathData="@string/logo_head_right" />
     </group>
     <group android:pivotX="50" android:pivotY="50" android:rotation="216">
+        <path android:pathData="@string/logo_arrow">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerColor="@color/logo"
+                    android:endColor="@color/logo_to"
+                    android:endX="7.95"
+                    android:endY="39.76"
+                    android:startColor="@color/logo_from"
+                    android:startX="92.05"
+                    android:startY="60.24"
+                    android:type="linear" />
+            </aapt:attr>
+        </path>
         <path android:fillColor="@color/logo_shade" android:pathData="@string/logo_shade" />
         <path android:fillColor="@color/logo_light" android:pathData="@string/logo_light" />
+        <path android:fillColor="#1F0C5A53" android:pathData="@string/logo_head_left" />
+        <path android:fillColor="#29FFFFFF" android:pathData="@string/logo_head_right" />
     </group>
     <group android:pivotX="50" android:pivotY="50" android:rotation="288">
+        <path android:pathData="@string/logo_arrow">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerColor="@color/logo"
+                    android:endColor="@color/logo_to"
+                    android:endX="27.27"
+                    android:endY="86.83"
+                    android:startColor="@color/logo_from"
+                    android:startX="72.73"
+                    android:startY="13.17"
+                    android:type="linear" />
+            </aapt:attr>
+        </path>
         <path android:fillColor="@color/logo_shade" android:pathData="@string/logo_shade" />
         <path android:fillColor="@color/logo_light" android:pathData="@string/logo_light" />
+        <path android:fillColor="#1F0C5A53" android:pathData="@string/logo_head_left" />
+        <path android:fillColor="#29FFFFFF" android:pathData="@string/logo_head_right" />
     </group>
 </vector>

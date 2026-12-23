@@ -24,8 +24,8 @@ import com.example.multi.ui.theme.MultiTheme
  * AI Multi's mark, for the top bar, the menu and the sign-in offer: the logo,
  * then "AI Multi". TalkBack reads it once, as "AI Multi".
  *
- * The logo (#871) is a ribbon woven into five loops, in its own colors in both
- * themes, with nothing behind it. It's a picture, so it keeps its size when the
+ * The logo (#877) is five ribbon arrows woven together, in their own colors in both
+ * themes, with nothing behind them. It's a picture, so it keeps its size when the
  * phone's text is bigger, and only the word grows.
  */
 @Composable
