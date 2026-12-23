@@ -66,6 +66,14 @@ class NotificationReceiverTest {
         assertEquals(setOf(Screen.WeeklyGoals(), Screen.Calendar(day = LocalDate.now())), screens.toSet())
     }
 
+    /** Events can have their reminders at the same moment, and each has to show. */
+    @Test
+    fun remindersInTheSameMillisecond_allShow() {
+        repeat(20) { NotificationReceiver().onReceive(context, Intent().putExtra("event_type", "event_reminder")) }
+
+        assertEquals(20, notifications.size)
+    }
+
     @Test
     fun everyReminder_showsTheLogo() = runBlocking {
         val repository = FakeWeeklyGoalsRepository(listOf(goal(frequency = 3, days = "C------")))
