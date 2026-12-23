@@ -9,6 +9,9 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -37,16 +40,23 @@ class AccountScreenTest {
 
     private var status: AccountStatus by mutableStateOf(AccountStatus.Connected(canWrite = true))
     private var sync by mutableStateOf(SyncStatus())
+    private var isPhoneFull by mutableStateOf(false)
+    private var onlyHere by mutableStateOf(emptyList<String>())
     private var uploads = 0
+    private val answers = mutableListOf<String>()
 
     @Before
     fun setUp() = composeRule.setContent {
         MultiTheme {
             AccountScreen(
-                state = AccountUiState("ai-multi.example", status, offersGoogle = true, sync = sync),
+                state = AccountUiState(
+                    "ai-multi.example", status, offersGoogle = true, sync = sync, isPhoneFull = isPhoneFull, onlyHere = onlyHere,
+                ),
                 signIn = SignInActions({}, {}, {}),
                 onSignOut = {},
                 onUpload = { uploads++ },
+                onSignOutAnyway = { answers += "sign out" },
+                onStayConnected = { answers += "stay" },
             )
         }
     }
@@ -160,5 +170,35 @@ class AccountScreenTest {
         show(AccountStatus.SignedOut)
         assertAbsent("Upload")
         assertShown("This app asks before it uploads what is on this phone already.")
+    }
+
+    @Test
+    fun itSaysThatFilesSyncToo_onceAiMultiHasThem_andWhenThePhoneIsAlmostFull() {
+        show(SyncStatus(syncedAt = 1_800_000_000_000L))
+        assertShown("Notes, tasks, labels, projects and one-day events sync")
+        assertShown("Weekly goals, reminders, files on notes and tasks, recordings")
+        assertAbsent("almost full")
+
+        show(sync.copy(files = true))
+        assertShown("Notes and tasks with their files, labels, projects and one-day events sync")
+        assertShown("Weekly goals, reminders, recordings, and events")
+
+        isPhoneFull = true
+        composeRule.waitForIdle()
+        assertShown("This phone is almost full, so new files on your tasks and notes don't come to it.")
+    }
+
+    @Test
+    fun beforeSigningOut_itNamesTheFilesThatNoOtherDeviceHas() {
+        onlyHere = listOf("roses.jpg")
+        composeRule.onNodeWithText("Sign out of AI Multi?").assertIsDisplayed()
+        composeRule.onNodeWithText("No other device has “roses.jpg” yet. It stays on this phone", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf("stay"), answers)
+
+        onlyHere = listOf("a.jpg", "b.pdf", "c.zip", "d.png", "e.txt")
+        composeRule.onNodeWithText("No other device has “a.jpg”, “b.pdf”, “c.zip” and 2 more yet. They stay", substring = true).assertIsDisplayed()
+        composeRule.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(listOf("stay", "sign out"), answers)
     }
 }

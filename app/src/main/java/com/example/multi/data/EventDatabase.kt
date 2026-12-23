@@ -36,6 +36,9 @@ import com.example.multi.TrashedEvent
 import com.example.multi.TrashedTask
 import com.example.multi.WeeklyGoal
 import com.example.multi.WeeklyGoalRecord
+import com.example.multi.data.attachments.AttachmentDao
+import com.example.multi.data.attachments.AttachmentEntity
+import com.example.multi.data.attachments.AttachmentStateEntity
 import com.example.multi.data.chats.ChatDao
 import com.example.multi.data.chats.ChatEntity
 import com.example.multi.data.chats.ChatMessageEntity
@@ -92,7 +95,9 @@ import java.util.UUID
  * it: the phone doesn't change who is in a project.
  *
  * What sync itself remembers is in tables of its own: see `SyncTables.kt`. So
- * is the phone's copy of AI Multi's project chats, which don't sync: see
+ * are the files attached to tasks and notes, which AI Multi lists with their
+ * item but which come and go by themselves: see `AttachmentTables.kt`. So is
+ * the phone's copy of AI Multi's project chats, which don't sync: see
  * `ChatTables.kt`.
  */
 
@@ -401,6 +406,10 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id AND $NOT_DELETED")
     fun observeNote(id: Long): Flow<NoteEntity?>
 
+    /** The uuid of the note [id], in use or in the trash, or null if there is none any more. */
+    @Query("SELECT uuid FROM notes WHERE id = :id AND purged = 0")
+    suspend fun getUuid(id: Long): String?
+
     /** Leaves `updatedAt`: opening a note isn't a change to it. */
     @Query("UPDATE notes SET lastOpened = :time WHERE id = :id AND $NOT_DELETED")
     suspend fun markOpened(id: Long, time: Long)
@@ -624,6 +633,8 @@ interface ProjectDao {
         ProjectMemberEntity::class,
         SyncItemEntity::class,
         SyncStateEntity::class,
+        AttachmentEntity::class,
+        AttachmentStateEntity::class,
         ChatEntity::class,
         ChatMessageEntity::class,
     ],
@@ -639,6 +650,7 @@ abstract class EventDatabase : RoomDatabase() {
     abstract fun labelDao(): LabelDao
     abstract fun projectDao(): ProjectDao
     abstract fun syncDao(): SyncDao
+    abstract fun attachmentDao(): AttachmentDao
     abstract fun chatDao(): ChatDao
 
     companion object {
@@ -647,7 +659,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 24
+        const val LATEST_VERSION = 25
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -758,10 +770,34 @@ abstract class EventDatabase : RoomDatabase() {
         }
 
         /**
-         * Version 24 adds the phone's copy of the project chats (#858):
-         * `chats` and `chat_messages`, both empty. It changes nothing else.
+         * Version 24 adds what the phone knows about the files attached to
+         * tasks and notes (#864): `attachments`, and `attachment_state`, which
+         * says how far the phone has come with them. Both are empty. It
+         * changes nothing else.
          */
         internal val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `attachments` (`uuid` TEXT NOT NULL, `kind` TEXT NOT NULL, `itemUuid` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `size` INTEGER NOT NULL, " +
+                        "`checksum` TEXT NOT NULL, `previewType` TEXT, `preview` TEXT, `attached` INTEGER NOT NULL DEFAULT 0, " +
+                        "`formerUuid` TEXT, `wanted` INTEGER NOT NULL DEFAULT 0, `removed` INTEGER NOT NULL DEFAULT 0, " +
+                        "`deleted` INTEGER NOT NULL DEFAULT 0, `problem` TEXT, PRIMARY KEY(`uuid`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_attachments_kind_itemUuid` ON `attachments` (`kind`, `itemUuid`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `attachment_state` (`id` INTEGER NOT NULL, `version` TEXT, `againAt` INTEGER, " +
+                        "`failures` INTEGER NOT NULL DEFAULT 0, `forWifi` INTEGER NOT NULL DEFAULT 0, `noRoomFor` INTEGER, " +
+                        "PRIMARY KEY(`id`))"
+                )
+            }
+        }
+
+        /**
+         * Version 25 adds the phone's copy of the project chats (#858):
+         * `chats` and `chat_messages`, both empty. It changes nothing else.
+         */
+        internal val MIGRATION_24_25 = object : Migration(24, 25) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `chats` (`projectId` TEXT NOT NULL, `name` TEXT NOT NULL, `color` TEXT, " +
@@ -783,7 +819,7 @@ abstract class EventDatabase : RoomDatabase() {
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
-            MIGRATION_22_23, MIGRATION_23_24,
+            MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
         )
 
         fun getInstance(context: Context): EventDatabase {

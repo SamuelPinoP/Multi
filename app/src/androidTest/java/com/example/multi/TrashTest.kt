@@ -71,9 +71,9 @@ class TrashTest {
         LastVisitedPreferences.forget(context)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "trash-test"))
-        notes = RoomNotesRepository(database, recordings, now = ::clock)
+        notes = RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context), now = ::clock)
         events = RoomEventsRepository(database, now = ::clock)
-        tasks = RoomTasksRepository(database, now = ::clock)
+        tasks = RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context), now = ::clock)
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.

@@ -5,14 +5,19 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.RoomNotesRepository
+import com.example.multi.data.attachments.AttachedFiles
+import com.example.multi.data.attachments.FilesOf
+import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.testutil.FakeAudioFiles
 import com.example.multi.testutil.UUID_V4
+import com.example.multi.testutil.attach
 import com.example.multi.testutil.row
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -27,6 +32,7 @@ class RoomNotesRepositoryTest {
     private lateinit var db: EventDatabase
     private lateinit var repository: RoomNotesRepository
     private val files = FakeAudioFiles()
+    private lateinit var attachedFiles: AttachedFiles
     private var clock = 1_000_000L
 
     @Before
@@ -35,9 +41,11 @@ class RoomNotesRepositoryTest {
         db = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java)
             .allowMainThreadQueries()
             .build()
+        attachedFiles = PrivateAttachedFiles(context)
         repository = RoomNotesRepository(
             database = db,
             audioFiles = files,
+            attachedFiles = attachedFiles,
             ioDispatcher = Dispatchers.Unconfined,
             now = { clock },
         )
@@ -558,5 +566,106 @@ class RoomNotesRepositoryTest {
         assertEquals(listOf(recording), files.deleted)
         assertEquals(setOf(otherRecording), files.names)
         assertEquals(cleared, content(id))
+    }
+
+    // Attached files (#864): a note keeps them until it is deleted for good, and AI Multi says when the ones it had can go.
+
+    @Test
+    fun attachedFiles_stayWhileTheNoteCanComeBack_andGoWithItForGood() = runBlocking {
+        val id = repository.insert(Note(header = "Garden", content = "Roses", created = 1, lastOpened = 1))
+        val uuid = saved(id).uuid
+        val onlyHere = db.attach(attachedFiles, "note", uuid)
+        val onAiMulti = db.attach(attachedFiles, "note", uuid, attached = true)
+        val ofATask = db.attach(attachedFiles, "task", uuid)
+        val other = db.attach(attachedFiles, "note", saved(repository.insert(Note(header = "Other", content = "2"))).uuid)
+
+        repository.moveToTrash(listOf(repository.getNote(id)!!))
+        assertEquals(setOf(onlyHere, onAiMulti, ofATask, other), attachedFiles.list())
+        repository.deleteForever(trash().single())
+
+        assertEquals(setOf(onAiMulti, ofATask, other), attachedFiles.list())
+        assertEquals("Nothing here knows them any more", setOf(ofATask, other), db.attachmentDao().getKnown().toSet())
+    }
+
+    @Test
+    fun attachedFiles_goWithEveryOtherWayOfDeletingForGood() = runBlocking {
+        val deletions = listOf<suspend (Note) -> Unit>(
+            { repository.delete(it) },
+            {
+                repository.moveToTrash(listOf(it))
+                repository.emptyTrash()
+            },
+            {
+                repository.moveToTrash(listOf(it))
+                clock += 31L * 24 * 60 * 60 * 1000
+                repository.purgeExpiredTrash()
+            },
+        )
+        for ((index, deleteForGood) in deletions.withIndex()) {
+            val id = repository.insert(Note(header = "Garden", content = "Roses", created = 1, lastOpened = 1))
+            db.attach(attachedFiles, "note", saved(id).uuid)
+
+            deleteForGood(repository.getNote(id)!!)
+
+            assertEquals("$index", emptySet<String>(), attachedFiles.list())
+        }
+    }
+
+    @Test
+    fun aNotesFiles_goByItsUuid_alsoInTheTrash_untilItIsGoneForGood() = runBlocking {
+        val id = repository.insert(Note(header = "Garden", content = "Roses"))
+        val item = FilesOf.note(saved(id).uuid)
+        assertEquals(item, repository.filesOf(id))
+
+        repository.moveToTrash(repository.getNotes())
+        assertEquals(item, repository.filesOf(id))
+
+        repository.emptyTrash()
+        assertNull(repository.filesOf(id))
+        assertNull(repository.filesOf(99))
+    }
+
+    @Test
+    fun howManyFilesEachNoteHas_followsEveryChange() = runBlocking {
+        val garden = repository.insert(Note(header = "Garden", content = "Roses"))
+        repository.insert(Note(header = "Shed", content = "Tools"))
+        suspend fun fileOn(kind: String) = db.attach(attachedFiles, kind, saved(garden).uuid, attached = true)
+        suspend fun counts() = repository.observeFileCounts().first()
+        assertEquals(emptyMap<Long, Int>(), counts())
+
+        val roses = fileOn("note")
+        fileOn("note")
+        fileOn("task")
+        assertEquals(mapOf(garden to 2), counts())
+
+        db.attachmentDao().setDeleted(roses)
+        assertEquals(mapOf(garden to 1), counts())
+    }
+
+    @Test
+    fun aNoteHasFiles_whenTheyAreHere_orOnAiMulti_orBeingAdded() = runBlocking {
+        suspend fun addNote() = repository.insert(Note(header = "Garden", content = "Roses"))
+        suspend fun fileOn(id: Long, attached: Boolean = false) = db.attach(attachedFiles, "note", saved(id).uuid, attached = attached)
+        assertFalse(repository.hasFiles(addNote()))
+        assertFalse(repository.hasFiles(99))
+
+        val here = addNote()
+        fileOn(here)
+        assertTrue(repository.hasFiles(here))
+
+        val elsewhere = addNote()
+        attachedFiles.delete(fileOn(elsewhere, attached = true))
+        assertTrue(repository.hasFiles(elsewhere))
+
+        val deleted = addNote()
+        db.attachmentDao().setDeleted(fileOn(deleted, attached = true))
+        assertFalse(repository.hasFiles(deleted))
+
+        val onItsWay = addNote()
+        val file = fileOn(onItsWay)
+        attachedFiles.delete(file)
+        assertFalse("The app ended while it was being added", repository.hasFiles(onItsWay))
+        attachedFiles.start(file)
+        assertTrue(repository.hasFiles(onItsWay))
     }
 }

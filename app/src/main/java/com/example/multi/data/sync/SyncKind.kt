@@ -104,9 +104,9 @@ internal const val MEMBERS = "members"
 
 /*
  * What the first version of sync didn't have, by the names the API gives it.
- * The phone says that it knows both, and leaves out whatever AI Multi doesn't
- * say it knows too: an AI Multi from before would take a subtask for a task of
- * its own.
+ * The phone says that it knows all of them, and leaves out whatever AI Multi
+ * doesn't say it knows too: an AI Multi from before would take a subtask for a
+ * task of its own.
  */
 
 /** Subtasks sync, as tasks with a [PARENT_ID] (#855). */
@@ -114,6 +114,12 @@ internal const val SUBTASKS = "subtasks"
 
 /** Projects have [MEMBERS], and tasks an [ASSIGNEE_ID] (#855). */
 internal const val ASSIGNEES = "assignees"
+
+/**
+ * Tasks and notes have files (#864), under this name among their fields too. The phone only reads them, so they aren't
+ * among its [Fields]: see [ServerItem.attachments].
+ */
+internal const val ATTACHMENTS = "attachments"
 
 /** An item as one side had it once, which `sync_items` keeps as JSON. */
 internal data class ItemCopy(val fields: Fields, val deleted: Boolean) {

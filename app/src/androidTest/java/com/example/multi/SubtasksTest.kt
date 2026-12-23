@@ -60,7 +60,7 @@ class SubtasksTest {
         }
         LastVisitedPreferences.forget(context)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        tasks = RoomTasksRepository(database)
+        tasks = RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setTasksRepository(tasks)
     }
 

@@ -107,4 +107,13 @@ class NoteItemTest {
         assertTrue(audio.isAudio)
         assertFalse(plain.isFile || plain.isAudio || plain.event != null)
     }
+
+    @Test
+    fun aNoteWithFilesOnIt_saysHowMany_andOpensLikeAnyOther() {
+        val item = noteItem(Note(header = "Garden", content = "Roses"), files = 2)
+
+        assertEquals(2, item.files)
+        assertFalse(item.isFile)
+        assertEquals(0, noteItem(Note(header = "Garden", content = "Roses")).files)
+    }
 }

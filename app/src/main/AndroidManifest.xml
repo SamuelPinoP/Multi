@@ -12,10 +12,12 @@
     <!-- An audio note goes on recording with the screen off, with a notification (#737). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- AI Multi: signing in (#740), sync (#741), its assistant (#766), its project chats (#858) and its push messages
-         (#742), for which Firebase's library adds two more permissions. One of them, ACCESS_NETWORK_STATE, also lets
-         ChatSendService wait for a connection. Nothing else in the app uses the network. -->
+    <!-- AI Multi: signing in (#740), sync (#741) with the files on tasks and notes (#864), its assistant (#766), its project
+         chats (#858) and its push messages (#742), for which Firebase's library adds one more permission. Nothing else in the
+         app uses the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Files go on when there's a connection again, and videos wait for Wi-Fi (#864). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Credential Manager (#850) brings these for apps that keep passwords. This one only asks it for a Google account. -->
     <uses-permission
         android:name="android.permission.USE_BIOMETRIC"
@@ -135,6 +137,11 @@
         <!-- Sends the chat messages that were written without a connection once there is one (#858). -->
         <service
             android:name=".ChatSendService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Goes on with the files on tasks and notes while the app is closed (#864). Only Android can start it. -->
+        <service
+            android:name=".AttachmentJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Keeps an audio note recording with the screen off, and shows its notification (#737). -->

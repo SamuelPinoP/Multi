@@ -70,7 +70,7 @@ class VoiceCommandHomeTest {
         }
         LastVisitedPreferences.forget(context) // So the app opens on the home screen.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        tasks = RoomTasksRepository(database)
+        tasks = RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context))
         events = RoomEventsRepository(database)
         ServiceLocator.setTasksRepository(tasks)
         ServiceLocator.setEventsRepository(events)

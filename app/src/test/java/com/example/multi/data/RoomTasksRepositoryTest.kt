@@ -7,7 +7,10 @@ import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.TrashedTask
+import com.example.multi.data.attachments.AttachedFiles
+import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.testutil.UUID_V4
+import com.example.multi.testutil.attach
 import com.example.multi.testutil.row
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -28,6 +31,7 @@ class RoomTasksRepositoryTest {
 
     private lateinit var db: EventDatabase
     private lateinit var repository: RoomTasksRepository
+    private lateinit var attachedFiles: AttachedFiles
     private var clock = 1_000_000L
     private val day = 24L * 60 * 60 * 1000
 
@@ -37,7 +41,8 @@ class RoomTasksRepositoryTest {
         db = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        repository = RoomTasksRepository(database = db, ioDispatcher = Dispatchers.Unconfined, now = { clock })
+        attachedFiles = PrivateAttachedFiles(context)
+        repository = RoomTasksRepository(db, attachedFiles, ioDispatcher = Dispatchers.Unconfined, now = { clock })
     }
 
     @After
@@ -332,6 +337,33 @@ class RoomTasksRepositoryTest {
         assertEquals(0L, saved(recent)["purged"])
         assertEquals(listOf(recent), trash().map { it.task.id })
         assertEquals(listOf(inUse), tasks().map { it.id })
+    }
+
+    @Test
+    fun attachedFiles_stayWhileTheTaskCanComeBack_andGoWithItForGood() = runBlocking {
+        val id = repository.insert(bills)
+        val onlyHere = db.attach(attachedFiles, "task", uuidOf(id))
+        val onAiMulti = db.attach(attachedFiles, "task", uuidOf(id), attached = true)
+        val other = db.attach(attachedFiles, "task", uuidOf(repository.insert(Task(title = "Buy groceries"))))
+
+        repository.moveToTrash(id)
+        assertEquals(setOf(onlyHere, onAiMulti, other), attachedFiles.list())
+        repository.deleteForever(id)
+
+        assertEquals("AI Multi says when the one that it has can go", setOf(onAiMulti, other), attachedFiles.list())
+        assertEquals(listOf(other), db.attachmentDao().getKnown())
+    }
+
+    @Test
+    fun attachedFiles_goWithTheTrashOfOver30Days() = runBlocking {
+        val id = repository.insert(bills)
+        db.attach(attachedFiles, "task", uuidOf(id))
+        repository.moveToTrash(id)
+        clock += 31 * day
+
+        repository.purgeExpiredTrash()
+
+        assertTrue(attachedFiles.list().isEmpty())
     }
 
     @Test

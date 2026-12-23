@@ -221,10 +221,22 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
-    fun migrate23To24_addsEmptyChatTables_andKeepsEveryRow() {
+    fun migrate23To24_addsEmptyTablesForFiles_andKeepsEveryRow() {
         helper.createDatabase(TEST_DB, 23).use { db -> insertRows(db, version23Rows) }
 
         helper.runMigrationsAndValidate(TEST_DB, 24, true, EventDatabase.MIGRATION_23_24).use { db ->
+            assertRowsUnchanged(db, version23Rows)
+            for (table in listOf("attachments", "attachment_state")) {
+                assertEquals(table, emptyList<List<Any?>>(), db.query("SELECT * FROM $table").toRows())
+            }
+        }
+    }
+
+    @Test
+    fun migrate24To25_addsEmptyChatTables_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 24).use { db -> insertRows(db, version23Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 25, true, EventDatabase.MIGRATION_24_25).use { db ->
             assertRowsUnchanged(db, version23Rows)
             assertEquals(emptyList<List<Any?>>(), db.query("SELECT * FROM chats").toRows())
             assertEquals(emptyList<List<Any?>>(), db.query("SELECT * FROM chat_messages").toRows())
@@ -267,6 +279,8 @@ class EventDatabaseMigrationTest {
                 assertTrue(database.labelDao().observeLabels().first().isEmpty())
                 assertTrue(database.projectDao().observeProjects().first().isEmpty())
                 assertNull(database.syncDao().getState())
+                assertTrue(database.attachmentDao().getKnown().isEmpty())
+                assertNull(database.attachmentDao().getState())
             }
         } finally {
             database.close()
@@ -523,7 +537,21 @@ class EventDatabaseMigrationTest {
         ),
     )
 
-    private val version23Rows = version22Rows + listOf(
+    /** Version 23's rows: version 22's, with no subtasks and nobody assigned, and a subtask with someone on a shared project. */
+    private val version23Rows = version22Rows.map { row ->
+        when (row.table) {
+            "tasks" -> row.with("parentUuid" to null).with("assigneeId" to null)
+            "sync_state" -> row.with("knows" to "subtasks assignees")
+            else -> row
+        }
+    } + listOf(
+        Row(
+            "tasks", "id" to 4L, "title" to "Buy a washer", "description" to "", "status" to "TODO",
+            "priority" to "NONE", "dueDate" to null, "completedAt" to null, "createdAt" to 1_700_001_200_000L,
+            "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d19", "updatedAt" to 1_700_001_200_000L,
+            "deletedAt" to null, "purged" to 0L, "projectUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d15",
+            "parentUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d17", "assigneeId" to "person-2",
+        ),
         Row(
             "project_members", "projectUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d18", "memberId" to "person-2", "name" to "Ana Ruiz",
         ),

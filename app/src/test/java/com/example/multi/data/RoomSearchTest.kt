@@ -8,6 +8,7 @@ import com.example.multi.Event
 import com.example.multi.Note
 import com.example.multi.Task
 import com.example.multi.TaskStatus
+import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.testutil.FakeAudioFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -42,9 +43,10 @@ class RoomSearchTest {
         db = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        notes = RoomNotesRepository(db, FakeAudioFiles(), ioDispatcher = Dispatchers.Unconfined, now = { clock })
+        val attachedFiles = PrivateAttachedFiles(context)
+        notes = RoomNotesRepository(db, FakeAudioFiles(), attachedFiles, ioDispatcher = Dispatchers.Unconfined, now = { clock })
         events = RoomEventsRepository(db, ioDispatcher = Dispatchers.Unconfined, now = { clock })
-        tasks = RoomTasksRepository(db, ioDispatcher = Dispatchers.Unconfined, now = { clock })
+        tasks = RoomTasksRepository(db, attachedFiles, ioDispatcher = Dispatchers.Unconfined, now = { clock })
     }
 
     @After

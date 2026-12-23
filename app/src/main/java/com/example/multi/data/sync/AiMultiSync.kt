@@ -7,8 +7,8 @@ import com.example.multi.data.EventDatabase
 import com.example.multi.data.EventReminders
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
-import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.AuthServerException
+import com.example.multi.data.attachments.AiMultiFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +41,7 @@ import java.time.ZoneId
  * @property refused what AI Multi can't have as it is here, with the reason. It stays on the phone.
  * @property firstUpload what was on the phone before it was connected, or null when there is nothing to say about it.
  * @property push whether AI Multi tells the phone when something changes there, so that it syncs then too (#742).
+ * @property files whether AI Multi has the files on tasks and notes too (#864).
  */
 data class SyncStatus(
     val running: Boolean = false,
@@ -49,6 +50,7 @@ data class SyncStatus(
     val refused: List<RefusedItem> = emptyList(),
     val firstUpload: FirstUpload? = null,
     val push: Boolean = false,
+    val files: Boolean = false,
 )
 
 /** What was on the phone before it was connected, which goes to AI Multi once and only if the person says yes (#743). */
@@ -125,7 +127,9 @@ interface AiMultiSync {
  * it, so nothing is lost if the app ends at any moment: the next sync goes on
  * from there.
  *
+ * @param files goes on with the files on tasks and notes (#864) after each sync, which says whether there's news about them.
  * @param bundles when what the person changes while the app is open goes to AI Multi.
+ * @param lock held during each sync, so there's one at a time. [files] holds it while it changes something on AI Multi.
  * @param scope outlives the screens, so leaving the app doesn't stop a sync.
  * @param messagePause how long a message waits for the ones right behind it, so they all lead to one sync.
  */
@@ -135,7 +139,9 @@ internal class RoomAiMultiSync(
     private val server: SyncServer,
     private val messages: PushMessages,
     private val reminders: EventReminders,
+    private val files: AiMultiFiles,
     private val bundles: ChangeBundles,
+    private val lock: Mutex,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
@@ -151,9 +157,7 @@ internal class RoomAiMultiSync(
     private class Outgoing(val change: Change, val rowUpdatedAt: Long?)
 
     private val dao = database.syncDao()
-
-    /** One sync at a time. */
-    private val lock = Mutex()
+    private val attachments = database.attachmentDao()
     private val progress = MutableStateFlow(Progress())
 
     /** Whether the app is on screen. */
@@ -185,7 +189,7 @@ internal class RoomAiMultiSync(
 
     override val status: Flow<SyncStatus> =
         combine(progress, dao.observeState(), dao.observeRefused(), firstUpload, push) { progress, state, refused, firstUpload, push ->
-            SyncStatus(progress.running, state?.syncedAt, progress.problem, refused, firstUpload, push)
+            SyncStatus(progress.running, state?.syncedAt, progress.problem, refused, firstUpload, push, ATTACHMENTS in state?.known.orEmpty())
         }
 
     override fun onOpen() {
@@ -231,6 +235,8 @@ internal class RoomAiMultiSync(
         scope.launch {
             delay(messagePause)
             lock.withLock { run(unless = { !isNews(sentAt) }) }
+            // Android lets the app run for the message until this returns, and there may be a file to get (#864).
+            files.settle()
         }.join()
     }
 
@@ -285,7 +291,7 @@ internal class RoomAiMultiSync(
             }
             if (!isRegistered) messages.register()
             progress.value = Progress(running = true)
-            exchangeEverything(token)
+            files.onSynced(exchangeEverything(token))
             null
         } catch (e: CancellationException) {
             progress.value = Progress()
@@ -303,6 +309,7 @@ internal class RoomAiMultiSync(
 
     /** Each time that a phone without a connection would sync, in case it was offline when it signed out. */
     private fun forgetConnection() {
+        files.onSynced(null)
         progress.value = Progress()
         firstUploadTotal.value = 0
         isRegistered = false
@@ -314,19 +321,13 @@ internal class RoomAiMultiSync(
     private suspend fun accessToken(rejected: String? = null): String? = try {
         account.accessToken(rejected)
     } catch (e: AuthServerException) {
-        val problem = when (e.problem) {
-            AuthProblem.Unreachable -> SyncProblem.Unreachable
-            AuthProblem.Off -> SyncProblem.Unavailable
-            AuthProblem.Busy -> SyncProblem.Busy
-            // Only signing in with Google has the rest.
-            else -> SyncProblem.Failed
-        }
-        throw SyncException(problem, "No access token", e)
+        throw SyncException(e.problem.toSyncProblem(), "No access token", e)
     }
 
-    /** Sends and reads until neither side has more. */
-    private suspend fun exchangeEverything(firstToken: String) {
+    /** Sends and reads until neither side has more, and returns the version of AI Multi's files, if it has files for the app. */
+    private suspend fun exchangeEverything(firstToken: String): String? {
         var token = firstToken
+        var filesVersion: String? = null
         var renewed = false
         var startedOver = false
         var more = true
@@ -346,7 +347,7 @@ internal class RoomAiMultiSync(
                 when {
                     e.problem == SyncProblem.Unauthorized && !renewed -> {
                         renewed = true
-                        token = accessToken(rejected = token) ?: return
+                        token = accessToken(rejected = token) ?: return null
                     }
                     e.problem in setOf(SyncProblem.OtherAccount, SyncProblem.Expired) && state != null && !startedOver -> {
                         startedOver = true
@@ -369,11 +370,13 @@ internal class RoomAiMultiSync(
                 continue
             }
             more = answer.more
+            filesVersion = answer.files.takeIf { ATTACHMENTS in answer.knows }
             // What changed while AI Multi was answering may not be in the answer.
             if (!more) upToDateAt = answer.time?.let { it - (answeredAt - askedAt).coerceAtLeast(0) } ?: 0L
             if (more && answer.cursor == state?.cursor) throw SyncException(SyncProblem.Failed, "The cursor doesn't move")
         }
         dao.finish(now())
+        return filesVersion
     }
 
     /**
@@ -403,6 +406,9 @@ internal class RoomAiMultiSync(
             firstUploadTotal.value = 0
             dao.clearItems()
             dao.clearState()
+            // Each file goes with its task or note, as a new one.
+            attachments.attachAllAgain()
+            attachments.clearState()
         } else {
             dao.saveState(state.copy(cursor = null, full = true))
             dao.forgetWhatWasSeen()
@@ -515,7 +521,9 @@ internal class RoomAiMultiSync(
             }
             for (item in answer.items) take(items, item, clockBehind)
             val full = state?.full == true
-            if (full && !answer.more) dao.getUnseen().forEach { gone(items, checkNotNull(SyncKind.of(it.kind)), it.uuid, deletedAt = null) }
+            if (full && !answer.more) {
+                dao.getUnseen().forEach { gone(items, checkNotNull(SyncKind.of(it.kind)), it.uuid, deletedAt = null, isDeleted = false) }
+            }
             // What AI Multi knows since the phone last read everything counts once the phone has read it all again.
             val knows = if (state?.cursor == null) answer.knows else answer.knows intersect state.known
             dao.saveState(
@@ -553,7 +561,8 @@ internal class RoomAiMultiSync(
                 }
             }
             Outcome.Conflict -> result.item?.let { item ->
-                if (item.isTooLong()) dao.saveItem(answered.copy(problem = TOO_LONG)) else take(items, item, clockBehind)
+                if (item.isTooLong()) dao.saveItem(answered.copy(problem = TOO_LONG))
+                take(items, item, clockBehind)
             }
             Outcome.Gone -> gone(items, kind, change.uuid, deletedAt = null)
             Outcome.Refused -> {
@@ -576,8 +585,15 @@ internal class RoomAiMultiSync(
         }
     }
 
-    /** Saves what AI Multi says about an item: merges it with what the phone did to the item since the last sync. */
+    /** Saves what AI Multi says about an item, and which files are on it. */
     private suspend fun take(items: PhoneItems, item: ServerItem, clockBehind: Long) {
+        merge(items, item, clockBehind)
+        // Also on an item that is too long to sync itself.
+        item.attachments?.let { items.saveAttachments(item.kind, item.uuid, it) }
+    }
+
+    /** Merges an item of AI Multi's with what the phone did to it since the last sync. */
+    private suspend fun merge(items: PhoneItems, item: ServerItem, clockBehind: Long) {
         val kind = item.kind
         val fields = item.fields ?: return gone(items, kind, item.uuid, item.deletedAt)
         val known = dao.getItem(kind.key, item.uuid)
@@ -628,9 +644,13 @@ internal class RoomAiMultiSync(
      * AI Multi doesn't have the item any more. It goes to the phone's trash,
      * or away if it has none. If it changed on the phone since AI Multi last
      * had it, it goes back to AI Multi as a new one, or waits with the first
-     * upload if it was doing that.
+     * upload if it was doing that. Its files (#864) go with it, also from the
+     * phone's trash if it comes back from there.
+     *
+     * @param isDeleted whether AI Multi deleted it for good. Otherwise it may also be that the person can't see it any more,
+     *   such as after they left its project, and then its files aren't theirs to keep.
      */
-    private suspend fun gone(items: PhoneItems, kind: SyncKind, uuid: String, deletedAt: Long?) {
+    private suspend fun gone(items: PhoneItems, kind: SyncKind, uuid: String, deletedAt: Long?, isDeleted: Boolean = true) {
         val phone = items.get(kind, uuid)
         // A subtask made here meanwhile can't go to AI Multi with this parent, so it goes by itself.
         if (kind == SyncKind.TASK) dao.lookAgainAtSubtasks(uuid)
@@ -638,7 +658,9 @@ internal class RoomAiMultiSync(
         val known = dao.getItem(kind.key, uuid)
         val copy = known?.copy?.let(ItemCopy::of)
         val unchanged = copy != null && !copy.deleted && kind.changes(copy, phone.fields).isEmpty()
-        if (!phone.deleted && !unchanged) {
+        val goesBack = !phone.deleted && !unchanged
+        if (goesBack || isDeleted) attachments.attachAgain(kind.key, uuid) else attachments.forgetAttachedTo(kind.key, uuid)
+        if (goesBack) {
             dao.saveItem(SyncItemEntity(kind.key, uuid, waiting = known?.waiting ?: 0, seen = true))
         } else {
             if (!phone.deleted) items.save(kind, uuid, phone.fields, deletedAt ?: now(), phone.updatedAt)

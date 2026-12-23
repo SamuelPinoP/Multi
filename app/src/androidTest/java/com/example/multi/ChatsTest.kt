@@ -142,7 +142,7 @@ class ChatsTest {
         }
         LastVisitedPreferences.forget(context)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        val tasks = RoomTasksRepository(database)
+        val tasks = RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context))
         project = runBlocking {
             tasks.insertProject(Project(uuid = "", name = "Website redesign", color = null))
             tasks.observeProjects().first().single().uuid

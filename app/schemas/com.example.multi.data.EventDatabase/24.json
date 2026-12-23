@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "d13d7616e1023321f93486c4710b76c6",
+    "identityHash": "46209c82dd1bebd3eb376a16ea7f1dc0",
     "entities": [
       {
         "tableName": "events",
@@ -949,13 +949,31 @@
         "foreignKeys": []
       },
       {
-        "tableName": "chats",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`projectId` TEXT NOT NULL, `name` TEXT NOT NULL, `color` TEXT, `unread` INTEGER NOT NULL, `cursor` TEXT, `older` TEXT, `upToDateAt` INTEGER NOT NULL, `last_author` TEXT, `last_isMine` INTEGER, `last_text` TEXT, `last_files` INTEGER, `last_at` INTEGER, PRIMARY KEY(`projectId`))",
+        "tableName": "attachments",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uuid` TEXT NOT NULL, `kind` TEXT NOT NULL, `itemUuid` TEXT NOT NULL, `position` INTEGER NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `size` INTEGER NOT NULL, `checksum` TEXT NOT NULL, `previewType` TEXT, `preview` TEXT, `attached` INTEGER NOT NULL DEFAULT 0, `formerUuid` TEXT, `wanted` INTEGER NOT NULL DEFAULT 0, `removed` INTEGER NOT NULL DEFAULT 0, `deleted` INTEGER NOT NULL DEFAULT 0, `problem` TEXT, PRIMARY KEY(`uuid`))",
         "fields": [
           {
-            "fieldPath": "projectId",
-            "columnName": "projectId",
+            "fieldPath": "uuid",
+            "columnName": "uuid",
             "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "itemUuid",
+            "columnName": "itemUuid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
             "notNull": true
           },
           {
@@ -965,144 +983,65 @@
             "notNull": true
           },
           {
-            "fieldPath": "color",
-            "columnName": "color",
+            "fieldPath": "type",
+            "columnName": "type",
             "affinity": "TEXT",
-            "notNull": false
+            "notNull": true
           },
           {
-            "fieldPath": "unread",
-            "columnName": "unread",
+            "fieldPath": "size",
+            "columnName": "size",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
-            "fieldPath": "cursor",
-            "columnName": "cursor",
+            "fieldPath": "checksum",
+            "columnName": "checksum",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "previewType",
+            "columnName": "previewType",
             "affinity": "TEXT",
             "notNull": false
           },
           {
-            "fieldPath": "older",
-            "columnName": "older",
+            "fieldPath": "preview",
+            "columnName": "preview",
             "affinity": "TEXT",
             "notNull": false
           },
           {
-            "fieldPath": "upToDateAt",
-            "columnName": "upToDateAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "last.author",
-            "columnName": "last_author",
-            "affinity": "TEXT",
-            "notNull": false
-          },
-          {
-            "fieldPath": "last.isMine",
-            "columnName": "last_isMine",
-            "affinity": "INTEGER",
-            "notNull": false
-          },
-          {
-            "fieldPath": "last.text",
-            "columnName": "last_text",
-            "affinity": "TEXT",
-            "notNull": false
-          },
-          {
-            "fieldPath": "last.files",
-            "columnName": "last_files",
-            "affinity": "INTEGER",
-            "notNull": false
-          },
-          {
-            "fieldPath": "last.at",
-            "columnName": "last_at",
-            "affinity": "INTEGER",
-            "notNull": false
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "projectId"
-          ]
-        },
-        "indices": [],
-        "foreignKeys": []
-      },
-      {
-        "tableName": "chat_messages",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `projectId` TEXT NOT NULL, `authorId` TEXT NOT NULL, `author` TEXT NOT NULL, `isMine` INTEGER NOT NULL, `text` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `isEdited` INTEGER NOT NULL DEFAULT 0, `files` TEXT NOT NULL DEFAULT '[]', `state` TEXT NOT NULL, `mayBeThere` INTEGER NOT NULL DEFAULT 0, `problem` TEXT, PRIMARY KEY(`id`))",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "projectId",
-            "columnName": "projectId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "authorId",
-            "columnName": "authorId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "author",
-            "columnName": "author",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "isMine",
-            "columnName": "isMine",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "text",
-            "columnName": "text",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "createdAt",
-            "columnName": "createdAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "isEdited",
-            "columnName": "isEdited",
+            "fieldPath": "attached",
+            "columnName": "attached",
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
           },
           {
-            "fieldPath": "files",
-            "columnName": "files",
+            "fieldPath": "formerUuid",
+            "columnName": "formerUuid",
             "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "wanted",
+            "columnName": "wanted",
+            "affinity": "INTEGER",
             "notNull": true,
-            "defaultValue": "'[]'"
+            "defaultValue": "0"
           },
           {
-            "fieldPath": "state",
-            "columnName": "state",
-            "affinity": "TEXT",
-            "notNull": true
+            "fieldPath": "removed",
+            "columnName": "removed",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           },
           {
-            "fieldPath": "mayBeThere",
-            "columnName": "mayBeThere",
+            "fieldPath": "deleted",
+            "columnName": "deleted",
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
@@ -1117,27 +1056,80 @@
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
-            "id"
+            "uuid"
           ]
         },
         "indices": [
           {
-            "name": "index_chat_messages_projectId",
+            "name": "index_attachments_kind_itemUuid",
             "unique": false,
             "columnNames": [
-              "projectId"
+              "kind",
+              "itemUuid"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_messages_projectId` ON `${TABLE_NAME}` (`projectId`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_attachments_kind_itemUuid` ON `${TABLE_NAME}` (`kind`, `itemUuid`)"
           }
         ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "attachment_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `version` TEXT, `againAt` INTEGER, `failures` INTEGER NOT NULL DEFAULT 0, `forWifi` INTEGER NOT NULL DEFAULT 0, `noRoomFor` INTEGER, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "version",
+            "columnName": "version",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "againAt",
+            "columnName": "againAt",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "failures",
+            "columnName": "failures",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "forWifi",
+            "columnName": "forWifi",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "noRoomFor",
+            "columnName": "noRoomFor",
+            "affinity": "INTEGER",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
         "foreignKeys": []
       }
     ],
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd13d7616e1023321f93486c4710b76c6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '46209c82dd1bebd3eb376a16ea7f1dc0')"
     ]
   }
 }

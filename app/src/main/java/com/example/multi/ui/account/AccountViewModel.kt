@@ -10,6 +10,7 @@ import com.example.multi.data.account.AuthServerException
 import com.example.multi.data.account.GoogleAccounts
 import com.example.multi.data.account.GoogleAnswer
 import com.example.multi.data.account.GoogleSignInRequest
+import com.example.multi.data.attachments.AiMultiFiles
 import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.SyncStatus
 import kotlinx.coroutines.Job
@@ -57,6 +58,10 @@ data class AccountUiState(
     val googleRequest: GoogleSignInRequest? = null,
     /** How sync is going, which only counts while the phone is connected. */
     val sync: SyncStatus = SyncStatus(),
+    /** Whether the phone is too full for the files on tasks and notes. */
+    val isPhoneFull: Boolean = false,
+    /** The names of the files that no other device has, to ask about before signing out, or none. */
+    val onlyHere: List<String> = emptyList(),
 ) {
     val isBusy: Boolean get() = busyWith != null
 }
@@ -66,19 +71,23 @@ data class AccountUiState(
  * (#850): signing in, in three steps (the request, AI Multi's own page in the
  * browser or Google's list of the phone's accounts, and its answer), which
  * starts the first sync (#741), uploading what was on the phone before (#743),
- * and signing out. Opening the page checks that AI Multi hasn't ended the
+ * and signing out, which asks first if there are files that only this phone
+ * has (#864). Opening the page checks that AI Multi hasn't ended the
  * connection.
  */
 class AccountViewModel(
     private val account: AiMultiAccount,
     private val sync: AiMultiSync,
+    private val files: AiMultiFiles,
     private val googleAccounts: GoogleAccounts,
 ) : ViewModel() {
 
     private val page = MutableStateFlow(AccountUiState(account.address, origin = account.origin))
 
     val uiState: StateFlow<AccountUiState> =
-        combine(page, account.status, sync.status) { page, status, sync -> page.copy(status = status, sync = sync) }
+        combine(page, account.status, sync.status, files.isPhoneFull) { page, status, sync, isPhoneFull ->
+            page.copy(status = status, sync = sync, isPhoneFull = isPhoneFull)
+        }
             .stateIn(viewModelScope, SharingStarted.Eagerly, page.value.copy(status = account.status.value))
 
     init {
@@ -148,7 +157,20 @@ class AccountViewModel(
     /** Lets what was on the phone before it was connected go to AI Multi, or tries again (#743). */
     fun upload() = sync.onUpload()
 
+    /** Signs out, or asks first: once this phone is signed out, no other device can get the files that only it has. */
     fun signOut() = work(AccountWork.SigningOut) {
+        val onlyHere = files.namesOnlyHere()
+        if (onlyHere.isEmpty()) leave() else page.update { it.copy(onlyHere = onlyHere) }
+    }
+
+    fun signOutAnyway() {
+        stayConnected()
+        work(AccountWork.SigningOut) { leave() }
+    }
+
+    fun stayConnected() = page.update { it.copy(onlyHere = emptyList()) }
+
+    private suspend fun leave() {
         // On its own, so that signing out never waits for Google Play services.
         viewModelScope.launch { googleAccounts.forget() }
         val isTold = account.signOut()
@@ -191,14 +213,14 @@ class AccountViewModel(
 
     companion object {
         /** Factory so the screen can hand in what's in the [com.example.multi.di.ServiceLocator]. */
-        fun factory(account: AiMultiAccount, sync: AiMultiSync, googleAccounts: GoogleAccounts): ViewModelProvider.Factory =
+        fun factory(account: AiMultiAccount, sync: AiMultiSync, files: AiMultiFiles, googleAccounts: GoogleAccounts): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(AccountViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return AccountViewModel(account, sync, googleAccounts) as T
+                    return AccountViewModel(account, sync, files, googleAccounts) as T
                 }
             }
     }

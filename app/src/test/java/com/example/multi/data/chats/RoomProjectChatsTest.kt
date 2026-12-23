@@ -8,6 +8,7 @@ import com.example.multi.data.EventDatabase
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AuthProblem
+import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeChatServer
 import com.example.multi.testutil.FakeDraftStore
@@ -152,7 +153,7 @@ class RoomProjectChatsTest {
 
     /** Makes a project on the phone, and returns its ID. */
     private suspend fun project(name: String): String {
-        val tasks = RoomTasksRepository(database)
+        val tasks = RoomTasksRepository(database, PrivateAttachedFiles(ApplicationProvider.getApplicationContext<Context>()))
         tasks.insertProject(Project(uuid = "", name = name, color = null))
         return tasks.observeProjects().first().single { it.name == name }.uuid
     }

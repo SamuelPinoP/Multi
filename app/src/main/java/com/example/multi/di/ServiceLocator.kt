@@ -42,6 +42,17 @@ import com.example.multi.data.account.OAuthAiMultiAccount
 import com.example.multi.data.assistant.AiMultiAssistant
 import com.example.multi.data.assistant.Assistant
 import com.example.multi.data.assistant.AssistantServer
+import com.example.multi.data.attachments.AiMultiFiles
+import com.example.multi.data.attachments.AttachedFiles
+import com.example.multi.data.attachments.AttachmentServer
+import com.example.multi.data.attachments.AttachmentsRepository
+import com.example.multi.data.attachments.ContentPickedFiles
+import com.example.multi.data.attachments.PrivateAttachedFiles
+import com.example.multi.data.attachments.RoomAiMultiFiles
+import com.example.multi.data.attachments.RoomAttachmentsRepository
+import com.example.multi.data.attachments.ScheduledFileJobs
+import com.example.multi.data.attachments.SmallPreviews
+import com.example.multi.data.attachments.isOnUnmeteredConnection
 import com.example.multi.data.chats.ChatServer
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.chats.RoomProjectChats
@@ -54,6 +65,7 @@ import com.example.multi.util.isOnline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * Minimal dependency-injection container.
@@ -64,8 +76,9 @@ import kotlinx.coroutines.SupervisorJob
  * (see [setNotesRepository], [setEventsRepository], [setEventReminders],
  * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences],
  * [setTasksRepository], [setSpeechToText], [setAudioFiles],
- * [setAudioRecorder], [setAudioPlayer], [setAiMultiAccount],
- * [setGoogleAccounts], [setAiMultiSync], [setAssistant], [setProjectChats]
+ * [setAttachedFiles], [setAttachmentsRepository], [setAudioRecorder],
+ * [setAudioPlayer], [setAiMultiAccount], [setGoogleAccounts],
+ * [setAiMultiSync], [setAiMultiFiles], [setAssistant], [setProjectChats]
  * and [setDraftStore]) let instrumentation tests substitute fakes.
  */
 object ServiceLocator {
@@ -110,6 +123,18 @@ object ServiceLocator {
     private var audioFilesInstance: AudioFiles? = null
 
     @Volatile
+    private var attachedFilesOverride: AttachedFiles? = null
+
+    @Volatile
+    private var attachedFilesInstance: AttachedFiles? = null
+
+    @Volatile
+    private var attachmentsRepositoryOverride: AttachmentsRepository? = null
+
+    @Volatile
+    private var attachmentsRepositoryInstance: AttachmentsRepository? = null
+
+    @Volatile
     private var audioRecorderOverride: AudioRecorder? = null
 
     @Volatile
@@ -132,6 +157,15 @@ object ServiceLocator {
 
     @Volatile
     private var aiMultiSyncInstance: AiMultiSync? = null
+
+    @Volatile
+    private var aiMultiFilesOverride: AiMultiFiles? = null
+
+    @Volatile
+    private var aiMultiFilesInstance: AiMultiFiles? = null
+
+    /** What sync and the files on tasks and notes hold in turn, so neither undoes what the other just did on AI Multi. */
+    private val aiMultiChanges = Mutex()
 
     @Volatile
     private var assistantOverride: Assistant? = null
@@ -161,7 +195,9 @@ object ServiceLocator {
     }
 
     private fun createNotesRepository(context: Context): NotesRepository {
-        return RoomNotesRepository(EventDatabase.getInstance(context.applicationContext), provideAudioFiles(context))
+        return RoomNotesRepository(
+            EventDatabase.getInstance(context.applicationContext), provideAudioFiles(context), provideAttachedFiles(context),
+        )
     }
 
     fun provideEventsRepository(context: Context): EventsRepository {
@@ -196,7 +232,7 @@ object ServiceLocator {
         tasksRepositoryOverride?.let { return it }
         return tasksRepositoryInstance ?: synchronized(this) {
             tasksRepositoryInstance ?: RoomTasksRepository(
-                EventDatabase.getInstance(context.applicationContext)
+                EventDatabase.getInstance(context.applicationContext), provideAttachedFiles(context),
             ).also { tasksRepositoryInstance = it }
         }
     }
@@ -212,6 +248,33 @@ object ServiceLocator {
             audioFilesInstance ?: PrivateAudioFiles(context.applicationContext).also { audioFilesInstance = it }
         }
     }
+
+    /** Where the files attached to tasks and notes are (#864): `files/attachments/` in the app's private storage. */
+    fun provideAttachedFiles(context: Context): AttachedFiles {
+        attachedFilesOverride?.let { return it }
+        return attachedFilesInstance ?: synchronized(this) {
+            attachedFilesInstance ?: PrivateAttachedFiles(context.applicationContext).also { attachedFilesInstance = it }
+        }
+    }
+
+    /** The files on tasks and notes for their pages (#865), one for the whole app: a file goes on being added when its page closes. */
+    fun provideAttachmentsRepository(context: Context): AttachmentsRepository {
+        attachmentsRepositoryOverride?.let { return it }
+        return attachmentsRepositoryInstance ?: synchronized(this) {
+            attachmentsRepositoryInstance ?: createAttachmentsRepository(context.applicationContext).also {
+                attachmentsRepositoryInstance = it
+            }
+        }
+    }
+
+    private fun createAttachmentsRepository(context: Context) = RoomAttachmentsRepository(
+        database = EventDatabase.getInstance(context),
+        files = provideAttachedFiles(context),
+        picked = ContentPickedFiles(context),
+        previews = SmallPreviews(),
+        sync = provideAiMultiFiles(context),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 
     /**
      * The audio note being recorded, one for the whole app, since recording
@@ -283,10 +346,35 @@ object ServiceLocator {
             server = SyncServer(BuildConfig.AI_MULTI_URL),
             messages = FirebasePushMessages(context),
             reminders = provideEventReminders(context),
+            files = checkNotNull(provideAiMultiFiles(context)),
             bundles = ChangeBundles(scope),
+            lock = aiMultiChanges,
             scope = scope,
         )
     }
+
+    /**
+     * Keeps the files on tasks and notes in step with AI Multi (#864), one for the whole app, since it goes on when the
+     * person leaves the app. Null in a build without AI Multi's address.
+     */
+    fun provideAiMultiFiles(context: Context): AiMultiFiles? {
+        aiMultiFilesOverride?.let { return it }
+        val account = provideAiMultiAccount(context) ?: return null
+        return aiMultiFilesInstance ?: synchronized(this) {
+            aiMultiFilesInstance ?: createAiMultiFiles(context.applicationContext, account).also { aiMultiFilesInstance = it }
+        }
+    }
+
+    private fun createAiMultiFiles(context: Context, account: AiMultiAccount): AiMultiFiles = RoomAiMultiFiles(
+        database = EventDatabase.getInstance(context),
+        files = provideAttachedFiles(context),
+        account = account,
+        server = AttachmentServer(BuildConfig.AI_MULTI_URL),
+        jobs = ScheduledFileJobs(context),
+        changes = aiMultiChanges,
+        isUnmetered = context::isOnUnmeteredConnection,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 
     /**
      * The chat with AI Multi's assistant (#766), one for the whole app: the AI bar and the AI page show the same one.
@@ -379,6 +467,16 @@ object ServiceLocator {
         audioFilesOverride = files
     }
 
+    /** Test hook: keep attached files somewhere else, for example in a test's own folder. */
+    fun setAttachedFiles(files: AttachedFiles?) {
+        attachedFilesOverride = files
+    }
+
+    /** Test hook: force a specific repository implementation. */
+    fun setAttachmentsRepository(repository: AttachmentsRepository?) {
+        attachmentsRepositoryOverride = repository
+    }
+
     /** Test hook: record with [recorder] instead of the microphone, in an audio note recorder made again. */
     fun setAudioRecorder(recorder: AudioRecorder?) {
         audioRecorderOverride = recorder
@@ -403,6 +501,11 @@ object ServiceLocator {
     /** Test hook: replace sync with AI Multi, for example with a fake. */
     fun setAiMultiSync(sync: AiMultiSync?) {
         aiMultiSyncOverride = sync
+    }
+
+    /** Test hook: replace how files keep in step with AI Multi, for example with a fake. */
+    fun setAiMultiFiles(files: AiMultiFiles?) {
+        aiMultiFilesOverride = files
     }
 
     /** Test hook: replace AI Multi's assistant, for example with a fake. */
@@ -435,6 +538,10 @@ object ServiceLocator {
         speechToTextOverride = null
         audioFilesOverride = null
         audioFilesInstance = null
+        attachedFilesOverride = null
+        attachedFilesInstance = null
+        attachmentsRepositoryOverride = null
+        attachmentsRepositoryInstance = null
         audioRecorderOverride = null
         audioNoteRecorderInstance = null
         audioPlayerOverride = null
@@ -443,6 +550,8 @@ object ServiceLocator {
         googleAccountsOverride = null
         aiMultiSyncOverride = null
         aiMultiSyncInstance = null
+        aiMultiFilesOverride = null
+        aiMultiFilesInstance = null
         assistantOverride = null
         assistantInstance = null
         projectChatsOverride = null

@@ -9,6 +9,7 @@ import com.example.multi.LabelColor
 import com.example.multi.Project
 import com.example.multi.ProjectStatus
 import com.example.multi.Task
+import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.testutil.UUID_V4
 import com.example.multi.testutil.row
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +41,7 @@ class RoomTaskLabelsAndProjectsTest {
         db = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        repository = RoomTasksRepository(database = db, ioDispatcher = Dispatchers.Unconfined, now = { clock })
+        repository = RoomTasksRepository(db, PrivateAttachedFiles(context), ioDispatcher = Dispatchers.Unconfined, now = { clock })
     }
 
     @After

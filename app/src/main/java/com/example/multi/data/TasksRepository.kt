@@ -14,6 +14,7 @@ import com.example.multi.TaskStatus
 import com.example.multi.TrashedTask
 import com.example.multi.cleanLabelName
 import com.example.multi.cleanProjectName
+import com.example.multi.data.attachments.AttachedFiles
 import com.example.multi.labelNameKey
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -181,11 +182,14 @@ internal fun completedAt(saved: TaskEntity?, status: TaskStatus, now: Long): Lon
  * `createdAt`, `updatedAt`, `deletedAt` and `purged`, and a task's
  * `completedAt` (see the top of `EventDatabase.kt`).
  *
+ * @param attachedFiles where the files attached to tasks (#864) are, to delete them with their tasks. AI Multi says when the
+ *   ones that it has can go.
  * @param ioDispatcher injected so tests run the database work on their own thread.
  * @param now injected clock, so the times it writes are testable.
  */
 class RoomTasksRepository(
     private val database: EventDatabase,
+    private val attachedFiles: AttachedFiles,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) : TasksRepository {
@@ -299,10 +303,9 @@ class RoomTasksRepository(
     }
 
     override suspend fun deleteForever(id: Long): Unit = withContext(ioDispatcher) {
-        database.withTransaction {
+        deleteForGood {
             taskDao.clearLabelsInTrash(id)
             taskDao.purge(id, time = now())
-            taskDao.freeSubtasksOfDeletedTasks()
         }
     }
 
@@ -316,10 +319,19 @@ class RoomTasksRepository(
     }
 
     /** Deletes for good the tasks in the trash deleted before [deletedBefore], with which labels they had. */
-    private suspend fun purgeTrash(deletedBefore: Long, time: Long) = database.withTransaction {
+    private suspend fun purgeTrash(deletedBefore: Long, time: Long) = deleteForGood {
         taskDao.clearLabelsOfTrash(deletedBefore)
         taskDao.purgeTrash(deletedBefore, time)
-        taskDao.freeSubtasksOfDeletedTasks()
+    }
+
+    /** Runs [purge], which deletes tasks for good, and then deletes the files that were on them. */
+    private suspend fun deleteForGood(purge: suspend () -> Unit) {
+        val attached = database.withTransaction {
+            purge()
+            taskDao.freeSubtasksOfDeletedTasks()
+            database.attachmentDao().takeFilesOfPurged()
+        }
+        attached.forEach(attachedFiles::delete)
     }
 
     override fun observeLabels(): Flow<List<Label>> =

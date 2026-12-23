@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.Note
 import com.example.multi.TrashedNote
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.attachments.FilesOf
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.trash.TrashMessage
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -990,5 +992,128 @@ class NoteEditorViewModelTest {
         advanceUntilIdle()
         assertFalse(viewModel.saveFailed.value)
         assertEquals("Dune.\nThe Hobbit.\nEmma.\nPersuasion.", repository.currentNotes.single().content)
+    }
+
+    // Files on the note (#865).
+
+    @Test
+    fun theFilesAreOnTheNote_onceItIsSaved() = runTest(dispatcher) {
+        val repository = repositoryWith()
+        val viewModel = openEditor(repository, newNote)
+        assertNull(viewModel.filesOf.value)
+
+        viewModel.onContentChange("Milk", 4)
+        advanceUntilIdle()
+        assertEquals(repository.filesOf(viewModel.noteId), viewModel.filesOf.value)
+        assertNotNull(viewModel.filesOf.value)
+
+        viewModel.onContentChange("", 0)
+        advanceUntilIdle()
+        assertNull("The emptied note is deleted", viewModel.filesOf.value)
+
+        val trash = FakeNotesRepository(
+            initialTrash = listOf(TrashedNote(id = 9, header = "Old list", content = "Milk", created = 1, deleted = deletedAt)),
+        )
+        assertEquals("Also one in the trash", FilesOf.note("note-9"), openEditor(trash, NoteEditorArgs(noteId = 9, trashed = true)).filesOf.value)
+    }
+
+    @Test
+    fun pickingFilesForANewNote_savesIt_andItStaysWithNothingTypedInIt() = runTest(dispatcher) {
+        val repository = repositoryWith()
+        val viewModel = openEditor(repository, newNote)
+        // The picker is over the editor, which is in front again before the files come.
+        viewModel.saveOnLeave()
+        viewModel.onReturn()
+
+        val item = viewModel.saveForFiles()
+
+        val id = repository.currentNotes.single().id
+        assertEquals(repository.filesOf(id), item)
+        viewModel.saveOnLeave() // While they're being copied.
+        viewModel.onReturn()
+        advanceUntilIdle()
+        assertEquals(listOf(id), repository.currentNotes.map { it.id })
+
+        repository.fileCounts.value += id to 1
+        viewModel.onFilesAdded()
+        advanceUntilIdle()
+        viewModel.onContentChange("Milk", 4)
+        viewModel.onContentChange("", 0)
+        advanceUntilIdle()
+        assertEquals("It has files", listOf(id), repository.currentNotes.map { it.id })
+        assertEquals(id, viewModel.noteId)
+    }
+
+    @Test
+    fun aNewNote_whoseFilesWereAllRefused_goesAway() = runTest(dispatcher) {
+        val repository = repositoryWith()
+        val viewModel = openEditor(repository, newNote)
+        viewModel.saveForFiles()
+
+        viewModel.onFilesAdded()
+        advanceUntilIdle()
+
+        assertTrue(repository.currentNotes.isEmpty())
+        assertEquals(0L, viewModel.noteId)
+
+        // It's still there to type in, and to add others to.
+        viewModel.onContentChange("Milk", 4)
+        advanceUntilIdle()
+        assertEquals(listOf("Milk"), repository.currentNotes.map { it.content })
+    }
+
+    @Test
+    fun aNoteWithOnlyFiles_opensAgain() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries.copy(header = "", content = "", attachmentUri = null))
+        repository.fileCounts.value += groceries.id to 1
+
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        assertTrue(viewModel.ready.value)
+        assertEquals(listOf(groceries.id), repository.currentNotes.map { it.id })
+    }
+
+    @Test
+    fun leavingANoteWithOnlyFiles_givesItATitle_whichShows() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries.copy(header = "", content = "", attachmentUri = null))
+        repository.fileCounts.value += groceries.id to 1
+        val viewModel = openEditor(repository, argsFor(groceries))
+        val revision = viewModel.revision.value
+
+        viewModel.saveOnLeave() // To the picker, for another file.
+        viewModel.onReturn()
+        advanceUntilIdle()
+        assertEquals("", repository.currentNotes.single().header)
+
+        viewModel.saveOnLeave(title = "Photo")
+        advanceUntilIdle()
+        assertEquals("Photo", repository.currentNotes.single().header)
+
+        viewModel.onReturn()
+        advanceUntilIdle()
+        assertEquals("Photo", viewModel.header)
+        assertTrue(viewModel.revision.value > revision)
+    }
+
+    @Test
+    fun aNoteWithATitleOrAText_keepsThem_andANewOneWithoutFilesIsntSaved() = runTest(dispatcher) {
+        val repository = repositoryWith(bookList.copy(header = ""))
+        openEditor(repository, argsFor(bookList)).saveOnLeave(title = "Photo")
+        openEditor(repository, newNote).saveOnLeave(title = "Photo")
+        advanceUntilIdle()
+        assertEquals(listOf("" to bookList.content), repository.currentNotes.map { it.header to it.content })
+    }
+
+    @Test
+    fun aNoteThatCantBeSaved_takesNoFiles_andSaysSo() = runTest(dispatcher) {
+        val repository = repositoryWith()
+        val viewModel = openEditor(repository, newNote)
+        repository.failWrites = true
+
+        assertNull(viewModel.saveForFiles())
+
+        assertEquals("disk full", viewModel.errorMessage.value)
+        assertTrue(viewModel.saveFailed.value)
+        assertTrue(repository.currentNotes.isEmpty())
     }
 }

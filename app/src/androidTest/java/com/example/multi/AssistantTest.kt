@@ -129,7 +129,7 @@ class AssistantTest {
         LastVisitedPreferences.forget(context)
         AiBarPreferences.setPlace(context, AiBarPlace.BAR)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        tasks = RoomTasksRepository(database)
+        tasks = RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setTasksRepository(tasks)
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))

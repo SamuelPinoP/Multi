@@ -78,7 +78,7 @@ class AudioNoteTest {
         folder.deleteRecursively()
         context.getSharedPreferences("audio_notes", Context.MODE_PRIVATE).edit().clear().commit()
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        repository = RoomNotesRepository(database, files)
+        repository = RoomNotesRepository(database, files, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setNotesRepository(repository)
         ServiceLocator.setAudioFiles(files)
         ServiceLocator.setSpeechToText(speech)
