@@ -85,8 +85,10 @@ class SignInOfferTest {
         val pages = CopyOnWriteArrayList<Boolean>()
         val idTokens = CopyOnWriteArrayList<String>()
 
+        override suspend fun currentStatus() = status.value ?: AccountStatus.SignedOut.also { status.value = it }
+
         override suspend fun refresh(force: Boolean) {
-            if (status.value == null) status.value = AccountStatus.SignedOut
+            currentStatus()
         }
 
         override suspend fun offersGoogle() = true
