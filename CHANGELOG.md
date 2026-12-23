@@ -286,12 +286,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   new ID is another app, so this way they still update the app on a phone, and
   it keeps what's in it. Firebase's settings for push messages need the release
   ID too (CONTRIBUTING.md, "Push messages").
-* **A new logo** (#844, #848): five white arrows with sharp, swept-back heads
-  that turn counterclockwise round a white hub, on seafoam. It's the app's
-  icon, with a one-color version for themed icons on Android 13 and later, and
-  it shows in the top bar, the menu, reminders and the Last Note widget. It
-  looks the same in light and dark. The old icon, Android's default green one,
-  is gone.
+* **A new logo** (#844, #871): one ribbon woven into five round loops, for
+  tasks, events, notes, goals and projects, in soft mint, seafoam and blue. It's
+  the app's icon, on pale seafoam, with a one-color version for themed icons on
+  Android 13 and later, and it shows in the top bar, the menu, reminders and the
+  Last Note widget. It looks the same in light and dark. The old icon, Android's
+  default green one, is gone.
 * **Tabs at the bottom, a menu and a + instead of the medallion** (#758).
   Multi opens on Home, with four tabs at the bottom: Home, Tasks, Calendar and
   Notes. Each tab keeps its own screens and where its list was scrolled, and
@@ -429,6 +429,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Reminders that come at the same moment all show** (#871). Each took its
+  number from the clock, so two within one millisecond had the same number, and
+  Android replaced the first with the second. Now each gets the next number.
+  `NotificationReceiverTest` sends fifty at once.
 * **A task moved to a project that was just deleted is in no project on both
   sides** (#856). When AI Multi's answer said that the project was gone right
   after the task was moved there on the phone, the phone took the task out of
