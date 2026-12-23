@@ -18,10 +18,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicInteger
 
 const val EVENT_CHANNEL_ID = "event_channel"
 const val EVENT_CHANNEL_NAME = "Event Reminders"
 const val EVENT_CHANNEL_DESCRIPTION = "Notifications for calendar events"
+
+/**
+ * The number of the last reminder shown. Each gets the next one, because Android replaces a
+ * notification with a later one that has the same number. It starts from the time, so a reminder
+ * that is still there from before the app was last closed isn't replaced either.
+ */
+private val lastReminderId = AtomicInteger(System.currentTimeMillis().toInt())
 
 /**
  * BroadcastReceiver that displays a notification when triggered by AlarmManager.
@@ -59,11 +67,8 @@ class NotificationReceiver : BroadcastReceiver() {
             else -> createGeneralNotification(context, title, description)
         }
 
-        // Generate a unique notification ID based on the current time
-        val notificationId = System.currentTimeMillis().toInt()
-
         try {
-            NotificationManagerCompat.from(context).notify(notificationId, notification.build())
+            NotificationManagerCompat.from(context).notify(lastReminderId.incrementAndGet(), notification.build())
         } catch (e: SecurityException) {
             // Handle the case where notification permission is not granted
             e.printStackTrace()
@@ -86,9 +91,8 @@ class NotificationReceiver : BroadcastReceiver() {
             "You have daily activities to do.",
             pendingIntent
         )
-        val id = System.currentTimeMillis().toInt()
         try {
-            NotificationManagerCompat.from(context).notify(id, notification.build())
+            NotificationManagerCompat.from(context).notify(lastReminderId.incrementAndGet(), notification.build())
         } catch (e: SecurityException) {
             e.printStackTrace()
         }

@@ -67,6 +67,16 @@ class NotificationReceiverTest {
     }
 
     @Test
+    fun remindersThatComeAtTheSameMoment_allShow() {
+        val reminder = Intent().putExtra("event_type", "event_reminder").putExtra("title", "Dentist").putExtra("description", "At 5")
+
+        // Many of them within one millisecond, which is as fine as a phone's clock gets.
+        repeat(50) { NotificationReceiver().onReceive(context, reminder) }
+
+        assertEquals(50, notifications.size)
+    }
+
+    @Test
     fun everyReminder_showsTheLogo() = runBlocking {
         val repository = FakeWeeklyGoalsRepository(listOf(goal(frequency = 3, days = "C------")))
         NotificationReceiver().showDailyActivityReminder(context, repository)
