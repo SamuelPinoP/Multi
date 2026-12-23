@@ -273,6 +273,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   runs, for now (#816).
 
 ### Changed
+* **The task list moves its rows with Compose 1.7's own `animateItem`** (#820)
+  instead of `animateItemPlacement`, which Compose 1.7 deprecates. The rows
+  slide to their new places as before, and don't fade.
 * **Release builds sign in to the real AI Multi** (#846), at the same address as
   the build on the owner's phone. Until now they had none, so they didn't offer
   to sign in. The build stops if that address is empty or isn't https.
