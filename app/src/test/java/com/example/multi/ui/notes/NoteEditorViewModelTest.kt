@@ -936,6 +936,29 @@ class NoteEditorViewModelTest {
         assertEquals(150L, viewModel.edited.value)
     }
 
+    /** The keyboard goes on from the letters it typed: a box that has others loses the next ones (#863). */
+    @Test
+    fun smallLetters_stayAsTyped_andAreSharedAndSavedWithCapitals() = runTest(dispatcher) {
+        val repository = repositoryWith()
+        val viewModel = openEditor(repository, newNote)
+
+        viewModel.onHeaderChange("plans. and lists")
+        viewModel.onContentChange("hello there. next one ", 22)
+        advanceUntilIdle()
+
+        assertEquals("plans. and lists" to "hello there. next one ", viewModel.header to viewModel.content)
+        assertEquals("Plans. And lists" to "Hello there. Next one ", viewModel.currentNote().run { header to content })
+        assertEquals("Plans. And lists" to "Hello there. Next one", repository.currentNotes.single().run { header to content })
+    }
+
+    @Test
+    fun aTrashedNote_isSharedAsItIs() = runTest(dispatcher) {
+        val old = TrashedNote(id = 4, header = "old list", content = "milk. eggs", created = 100, deleted = 50)
+        val viewModel = openEditor(FakeNotesRepository(initialTrash = listOf(old)), NoteEditorArgs(noteId = 4, trashed = true))
+
+        assertEquals("old list" to "milk. eggs", viewModel.currentNote().run { header to content })
+    }
+
     @Test
     fun aNewNote_isEditedOnceItIsSaved_andNoLongerOnceItIsEmptied() = runTest(dispatcher) {
         val repository = repositoryWith()

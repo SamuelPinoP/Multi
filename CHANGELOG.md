@@ -451,6 +451,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Typing fast in a note no longer loses letters** (#863). When the keyboard
+  didn't write a sentence's capital itself, the app changed the letter in the
+  box. Android then connects the keyboard to the box again, and what is typed
+  meanwhile is lost: "hello there. next one" became "Hllo there. Nt one". Now
+  the box keeps each letter as typed, and the capitals are in what shows, and in
+  what is saved, copied and shared. `TypingFastTest` checks both the title and
+  the text.
 * **All unit tests pass on Windows too** (#872). The four tests of
   `PicturesTest` use Android's own graphics, which Robolectric 4.11.1 has for
   Linux and macOS only, so `testDebugUnitTest` failed on every Windows PC while

@@ -335,11 +335,11 @@ class NoteEditorViewModel(
         }
     }
 
-    /** The note as it is on screen, for sharing. */
+    /** The note as it is on screen, for sharing: its sentences start with a capital, but in the trash it stays as it is. */
     fun currentNote(): Note = Note(
         id = noteId,
-        header = header,
-        content = content,
+        header = if (readOnly) header else header.capitalizeSentences(),
+        content = if (readOnly) content else content.capitalizeSentences(),
         created = created,
         lastOpened = lastOpened,
         scroll = scroll,
@@ -502,10 +502,7 @@ class NoteEditorViewModel(
                     _edited.value = null
                 }
             } else {
-                val formatted = note.copy(
-                    header = note.header.trim().capitalizeSentences(),
-                    content = note.content.trim().capitalizeSentences(),
-                )
+                val formatted = note.copy(header = note.header.trim(), content = note.content.trim())
                 if (noteId == 0L || from == null) {
                     noteId = repository.insert(formatted)
                     lastSaved = formatted
