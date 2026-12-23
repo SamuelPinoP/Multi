@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -122,7 +123,7 @@ private const val DEFAULT_TEXT_SIZE = 20
 /** The space on both sides of the note. */
 private val PAGE_MARGIN = 20.dp
 
-/** How high the page has to be above the keyboard for the note's files to stay, with room for a few lines of text under them. */
+/** How high the page above the keyboard has to be for the note's files to stay, with room for a few lines of text under them. */
 private val HEIGHT_WITH_FILES = 360.dp
 
 /**
@@ -164,8 +165,11 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
     val files = attachmentsState.filesOn(filesOf)
     // Whether the person is in one of Android's pickers. They come back with the files, so they haven't left the note.
     var picking by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     val pickers = rememberFilePickers(onOpen = { picking = true }) { picked ->
         picking = false
+        // The keyboard closes, so that the files show on a low screen too.
+        if (picked.isNotEmpty()) focus.clearFocus()
         attachments.add(picked, to = { viewModel.saveForFiles() }, then = { viewModel.onFilesAdded() })
     }
 
@@ -300,12 +304,12 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
 
         val density = LocalDensity.current
         val keyboard = WindowInsets.ime
-        var pageHeight by remember { mutableIntStateOf(0) }
+        // The page ends above the keyboard. It has room until it has been measured.
+        var pageHeight by remember { mutableIntStateOf(Int.MAX_VALUE) }
         // On a low screen, the files step aside for the keyboard: the text needs the room.
         val hasRoomForFiles by remember(density, keyboard) {
             derivedStateOf {
-                val covered = keyboard.getBottom(density)
-                covered == 0 || pageHeight - covered >= with(density) { HEIGHT_WITH_FILES.roundToPx() }
+                keyboard.getBottom(density) == 0 || pageHeight >= with(density) { HEIGHT_WITH_FILES.roundToPx() }
             }
         }
 

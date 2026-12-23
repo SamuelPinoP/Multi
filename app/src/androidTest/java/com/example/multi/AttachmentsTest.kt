@@ -11,6 +11,8 @@ import android.os.Build
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.content.FileProvider
@@ -48,6 +51,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -235,6 +239,9 @@ class AttachmentsTest {
         tap(hasText("New note") and hasClickAction())
 
         add(contract, picker = "Files")
+        waitFor(card("Contract.pdf"))
+        // The keyboard closed, so the file shows on a low screen too.
+        composeRule.onAllNodes(isFocused() and hasSetTextAction()).assertCountEquals(0)
         tap(card("Contract.pdf"))
         composeRule.waitUntil(TIMEOUT_MS) { opened != null }
         val shared = checkNotNull(opened)
@@ -251,6 +258,27 @@ class AttachmentsTest {
         waitFor(card("Contract.pdf"))
         waitFor(hasText("Contract") and hasSetTextAction())
         assertEquals(listOf("Contract" to ""), runBlocking { notes.getNotes() }.map { it.header to it.content })
+    }
+
+    @Test
+    fun aNotesFiles_stay_whileItsKeyboardIsUp() {
+        // Where the keyboard leaves less room than this, they step aside for the text.
+        assumeTrue("The screen is low", context.resources.configuration.screenHeightDp >= 800)
+        val contract = File(otherFolder, "Contract.pdf").apply { writeText("%PDF-1.4 Rent") }
+        val note = runBlocking {
+            val id = notes.insert(Note(header = "Rent", content = "Sign it"))
+            val item = checkNotNull(notes.filesOf(id))
+            val picked = FileProvider.getUriForFile(context, provider, contract).toString()
+            assertEquals(emptyList<String>(), ServiceLocator.provideAttachmentsRepository(context).add(item, listOf(picked)))
+            id
+        }
+        app = ActivityScenario.launch(linkIntent(context, Screen.Note(note)))
+        waitFor(card("Contract.pdf"))
+
+        composeRule.waitForTheKeyboard()
+
+        composeRule.onNode(isFocused() and hasSetTextAction()).assertExists()
+        composeRule.onNode(card("Contract.pdf")).assertIsDisplayed()
     }
 
     private companion object {
