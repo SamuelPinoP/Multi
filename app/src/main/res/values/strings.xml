@@ -1,8 +1,0 @@
-<resources>
-    <string name="app_name">AI Multi</string>
-    <string name="open_last_note">Open last note</string>
-    <plurals name="words_count">
-        <item quantity="one">%d word</item>
-        <item quantity="other">%d words</item>
-    </plurals>
-</resources>
