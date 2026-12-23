@@ -53,6 +53,12 @@ new phone shows first (#850):
 which the tests' own `AndroidManifest.xml` gives to the test runner, answers the
 offer before every test.
 
+The app keeps what is typed in a sheet or the AI bar, and which sheet is open,
+on the phone ([Drafts](ARCHITECTURE.md#drafts)), so the next test would find it
+there. A test that opens one keeps drafts in a file of its own, cleared before
+each test, as [`DraftsTest`](app/src/androidTest/java/com/example/multi/DraftsTest.kt)
+does (#827).
+
 A test also waits for what it sets off before it goes on. CI's emulator is
 slower than yours, so a test that doesn't wait passes on your PC and fails on
 CI now and then. `waitForIdle()` waits only for Compose:
