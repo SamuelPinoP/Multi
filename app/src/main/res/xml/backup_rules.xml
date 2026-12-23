@@ -13,4 +13,6 @@
     <exclude domain="sharedpref" path="ai_multi_push.xml" />
     <!-- The open chat with AI Multi's assistant (#766). It is on AI Multi, and the new phone has to connect first. -->
     <exclude domain="sharedpref" path="ai_multi_chat.xml" />
+    <!-- Whether the offer to sign in was answered (#850). A new phone isn't signed in, so it offers it again. -->
+    <exclude domain="sharedpref" path="ai_multi_offer.xml" />
 </full-backup-content>

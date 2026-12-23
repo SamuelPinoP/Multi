@@ -8,8 +8,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
 import androidx.core.view.isEmpty
 import androidx.core.view.isNotEmpty
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -19,6 +21,7 @@ import com.example.multi.ui.navigation.MultiApp
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkedScreen
 import com.example.multi.util.LastVisitedPreferences
+import com.example.multi.util.SignInOfferPreferences
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -51,7 +54,9 @@ class MainActivity : ComponentActivity() {
                     eventsRepository = ServiceLocator.provideEventsRepository(context),
                     tasksRepository = ServiceLocator.provideTasksRepository(context),
                     isMakingAudioNote = { ServiceLocator.provideAudioNoteRecorder(context).isMakingNote },
-                    offersAccount = ServiceLocator.provideAiMultiAccount(context) != null,
+                    account = ServiceLocator.provideAiMultiAccount(context),
+                    isOfferAnswered = SignInOfferPreferences.isAnswered(context),
+                    answerOffer = { SignInOfferPreferences.setAnswered(context) },
                 )
             }
         }
@@ -66,8 +71,12 @@ class MainActivity : ComponentActivity() {
         // names, and other apps can send this activity an intent: it only sees the app's own links.
         intent = Intent(intent).replaceExtras(null as Bundle?).apply { if (linkedScreen(data) == null) data = null }
         lifecycleScope.launch {
-            val first = viewModel.firstScreen.filterNotNull().first()
-            setContent { MultiApp(first = first, links = links.receiveAsFlow()) }
+            viewModel.firstScreen.filterNotNull().first()
+            val links = links.receiveAsFlow()
+            setContent {
+                val first by viewModel.firstScreen.collectAsStateWithLifecycle()
+                MultiApp(first = checkNotNull(first), links = links, onNotNow = viewModel::declineOffer)
+            }
         }
         drawOnceThereIsAScreen()
     }
@@ -75,7 +84,8 @@ class MainActivity : ComponentActivity() {
     /**
      * Holds the first frame until the first screen is there, so Android's start
      * screen stays instead of an empty page. Only a note takes a moment, while
-     * the phone looks whether it still has it.
+     * the phone looks whether it still has it, and the first start, while it
+     * looks whether it's signed in to AI Multi.
      */
     private fun drawOnceThereIsAScreen() {
         val content = findViewById<ViewGroup>(android.R.id.content)
@@ -108,6 +118,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        linkedScreen(intent.data)?.let { links.trySend(it) }
+        linkedScreen(intent.data)?.let {
+            viewModel.hideOffer()
+            links.trySend(it)
+        }
     }
 }

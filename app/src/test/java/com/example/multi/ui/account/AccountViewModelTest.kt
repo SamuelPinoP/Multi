@@ -3,11 +3,13 @@ package com.example.multi.ui.account
 import android.net.Uri
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AuthProblem
+import com.example.multi.data.account.GoogleAnswer
 import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.ItemCounts
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiSync
+import com.example.multi.testutil.FakeGoogleAccounts
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +42,9 @@ class AccountViewModelTest {
     private val allowed = SignInResult.Allowed(AuthorizationResponse.Builder(request).setAuthorizationCode("code").build())
     private val account = FakeAiMultiAccount(request)
     private val sync = FakeAiMultiSync()
+    private val googleAccounts = FakeGoogleAccounts()
+
+    private fun newViewModel() = AccountViewModel(account, sync, googleAccounts)
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -50,15 +55,15 @@ class AccountViewModelTest {
     @Test
     fun openingThePage_asksAiMultiWhetherThePhoneIsStillConnected() {
         account.onServer = AccountStatus.Disconnected
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = newViewModel()
         assertEquals(listOf(true), account.refreshes)
         assertEquals(AccountStatus.Disconnected, viewModel.uiState.value.status)
     }
 
     @Test
-    fun connecting_opensThePageOnce_andEndsConnected() {
-        val viewModel = AccountViewModel(account, sync)
-        viewModel.connect()
+    fun signingIn_opensThePageOnce_andEndsConnected() {
+        val viewModel = newViewModel()
+        viewModel.signIn()
         assertEquals(request, viewModel.uiState.value.signInRequest)
         viewModel.signInPageOpened()
         assertNull(viewModel.uiState.value.signInRequest)
@@ -72,9 +77,9 @@ class AccountViewModelTest {
     }
 
     @Test
-    fun connecting_startsTheFirstSync_andThePageSaysHowItGoes_andUploads() {
-        val viewModel = AccountViewModel(account, sync)
-        viewModel.connect()
+    fun signingIn_startsTheFirstSync_andThePageSaysHowItGoes_andUploads() {
+        val viewModel = newViewModel()
+        viewModel.signIn()
         account.problem = AuthProblem.Unreachable
         viewModel.signInPageClosed(allowed)
         assertTrue("Not while it isn't connected", sync.asked.isEmpty())
@@ -92,25 +97,145 @@ class AccountViewModelTest {
     }
 
     @Test
-    fun aSecondTapWhileConnecting_doesNothing() {
+    fun aSecondTapWhileSigningIn_doesNothing() {
         account.gate = CompletableDeferred()
-        val viewModel = AccountViewModel(account, sync)
-        viewModel.connect()
-        viewModel.connect()
-        assertEquals(1, account.started)
+        val viewModel = newViewModel()
+        viewModel.signIn()
+        viewModel.signIn()
+        viewModel.continueWithGoogle()
+        assertEquals(1, account.started.size)
+        assertNull(viewModel.uiState.value.googleRequest)
+    }
+
+    @Test
+    fun creatingAnAccount_asksForThePageThatMakesOne() {
+        val viewModel = newViewModel()
+        viewModel.signIn(newAccount = true)
+        assertEquals(listOf(true), account.started)
+        assertEquals(request, viewModel.uiState.value.signInRequest)
+    }
+
+    @Test
+    fun google_isOfferedOnceAiMultiSaysSo_andOnlyToSomeoneSignedOut() {
+        account.googleGate = CompletableDeferred()
+        val viewModel = newViewModel()
+        assertNull("Nobody knows yet", viewModel.uiState.value.offersGoogle)
+        account.googleGate!!.complete(Unit)
+        assertEquals(true, viewModel.uiState.value.offersGoogle)
+
+        account.onServer = AccountStatus.Connected(canWrite = true)
+        account.googleGate = null
+        account.googleLooks = 0
+        val signedIn = newViewModel()
+        signedIn.lookForGoogle()
+        assertNull(signedIn.uiState.value.offersGoogle)
+        assertEquals("AI Multi isn't asked for nothing", 0, account.googleLooks)
+
+        signedIn.signOut()
+        assertEquals(true, signedIn.uiState.value.offersGoogle)
+    }
+
+    @Test
+    fun aPhoneThatWasOffline_looksForGoogleAgain_whenThePageComesBack() {
+        account.offersGoogle = false
+        val viewModel = newViewModel()
+        assertEquals(false, viewModel.uiState.value.offersGoogle)
+
+        account.offersGoogle = true
+        viewModel.lookForGoogle()
+        assertEquals(true, viewModel.uiState.value.offersGoogle)
+    }
+
+    @Test
+    fun continuingWithGoogle_opensItsList_andSignsIn_withTheFirstSync() {
+        val viewModel = newViewModel()
+        viewModel.continueWithGoogle()
+        assertEquals(account.googleRequest, viewModel.uiState.value.googleRequest)
+        assertTrue(viewModel.uiState.value.isBusy)
+
+        viewModel.googleAnswered(GoogleAnswer.Picked("the.id.token"))
+
+        assertEquals(listOf("the.id.token"), account.idTokens)
+        assertEquals(listOf("connect"), sync.asked)
+        val state = viewModel.uiState.value
+        assertEquals(AccountStatus.Connected(canWrite = true, email = "ana@example.com"), state.status)
+        assertNull(state.googleRequest)
+        assertFalse(state.isBusy)
+        assertNull(state.notice)
+    }
+
+    @Test
+    fun whateverGooglesListAnswers_isTold_andTheOtherWaysStillWork() {
+        val viewModel = newViewModel()
+        mapOf(
+            GoogleAnswer.Closed to AccountNotice.GoogleClosed,
+            GoogleAnswer.NoAccount to AccountNotice.NoGoogleAccount,
+            GoogleAnswer.NoPlayServices to AccountNotice.NoPlayServices,
+            GoogleAnswer.Failed to AccountNotice.GoogleFailed,
+        ).forEach { (answer, notice) ->
+            viewModel.continueWithGoogle()
+            assertNull(viewModel.uiState.value.notice)
+            viewModel.googleAnswered(answer)
+            assertEquals(notice, viewModel.uiState.value.notice)
+            assertNull(viewModel.uiState.value.googleRequest)
+            assertFalse(viewModel.uiState.value.isBusy)
+        }
+        assertTrue(account.idTokens.isEmpty())
+
+        viewModel.signIn()
+        viewModel.signInPageClosed(allowed)
+        assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
+        assertNull(viewModel.uiState.value.notice)
+    }
+
+    @Test
+    fun eachRefusalOfGoogleSignIn_isTold_beforeAndAfterTheList() {
+        val viewModel = newViewModel()
+        mapOf(
+            AuthProblem.GoogleFailed to AccountNotice.GoogleFailed,
+            AuthProblem.GoogleUnreachable to AccountNotice.GoogleUnreachable,
+            AuthProblem.UnknownApp to AccountNotice.UnknownApp,
+            AuthProblem.UnconfirmedEmail to AccountNotice.UnconfirmedEmail,
+            AuthProblem.AccountExists to AccountNotice.AccountExists,
+            AuthProblem.NoNewAccounts to AccountNotice.NoNewAccounts,
+            AuthProblem.Ended to AccountNotice.Expired,
+            AuthProblem.Unreachable to AccountNotice.Unreachable,
+        ).forEach { (problem, notice) ->
+            account.googleProblem = null
+            viewModel.continueWithGoogle()
+            account.googleProblem = problem
+            viewModel.googleAnswered(GoogleAnswer.Picked("the.id.token"))
+            assertEquals(notice, viewModel.uiState.value.notice)
+            assertFalse(viewModel.uiState.value.isBusy)
+
+            viewModel.continueWithGoogle()
+            assertEquals(notice, viewModel.uiState.value.notice)
+            assertNull(viewModel.uiState.value.googleRequest)
+        }
+        assertTrue("Not while nobody is signed in", sync.asked.isEmpty())
+        assertEquals("It may work the next time", true, viewModel.uiState.value.offersGoogle)
+    }
+
+    @Test
+    fun googleTurnedOffMeanwhile_isSaid_andNoLongerOffered() {
+        val viewModel = newViewModel()
+        account.googleProblem = AuthProblem.GoogleOff
+        viewModel.continueWithGoogle()
+        assertEquals(AccountNotice.GoogleOff, viewModel.uiState.value.notice)
+        assertEquals(false, viewModel.uiState.value.offersGoogle)
     }
 
     @Test
     fun theAnswerCounts_whenAndroidEndedTheAppMeanwhile() {
         // A new ViewModel, which never asked for the page.
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = newViewModel()
         viewModel.signInPageClosed(allowed)
         assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
     }
 
     @Test
     fun whatWentWrong_isTold_andTheButtonWorksAgain() {
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = newViewModel()
         mapOf(
             AuthProblem.Unreachable to AccountNotice.Unreachable,
             AuthProblem.Off to AccountNotice.Off,
@@ -119,22 +244,22 @@ class AccountViewModelTest {
             AuthProblem.Failed to AccountNotice.Failed,
         ).forEach { (problem, notice) ->
             account.problem = problem
-            viewModel.connect()
+            viewModel.signIn()
             assertEquals(notice, viewModel.uiState.value.notice)
             assertFalse(viewModel.uiState.value.isBusy)
         }
         account.problem = null
 
-        viewModel.connect()
+        viewModel.signIn()
         assertNull(viewModel.uiState.value.notice)
         viewModel.signInPageClosed(SignInResult.Cancelled)
         assertEquals(AccountNotice.Cancelled, viewModel.uiState.value.notice)
 
-        viewModel.connect()
+        viewModel.signIn()
         viewModel.signInPageClosed(SignInResult.Failed)
         assertEquals(AccountNotice.Failed, viewModel.uiState.value.notice)
 
-        viewModel.connect()
+        viewModel.signIn()
         viewModel.noBrowser()
         assertEquals(AccountNotice.NoBrowser, viewModel.uiState.value.notice)
         assertNull(viewModel.uiState.value.signInRequest)
@@ -144,11 +269,12 @@ class AccountViewModelTest {
     @Test
     fun signingOut_saysWhenAiMultiCouldNotBeTold() {
         account.onServer = AccountStatus.Connected(canWrite = true)
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = newViewModel()
         viewModel.signOut()
         assertEquals(AccountStatus.SignedOut, viewModel.uiState.value.status)
         assertNull(viewModel.uiState.value.notice)
         assertEquals("AI Multi's messages have to stop", listOf("sign out"), sync.asked)
+        assertEquals("Google's list starts afresh for whoever signs in next", 1, googleAccounts.forgotten)
 
         account.canTellServer = false
         viewModel.signOut()

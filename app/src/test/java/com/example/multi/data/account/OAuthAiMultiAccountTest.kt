@@ -56,6 +56,11 @@ class OAuthAiMultiAccountTest {
         account.finishSignIn(request.answeredWith(server.allow(request.toUri().toString(), write)))
     }
 
+    /** The person picks their account in Google's list. */
+    private fun continueWithGoogle(email: String = "ana@example.com") = runBlocking {
+        account.finishGoogleSignIn(server.googleToken(account.startGoogleSignIn().nonce, email))
+    }
+
     private fun problemOf(block: suspend () -> Unit): AuthProblem =
         assertThrows(AuthServerException::class.java) { runBlocking { block() } }.problem
 
@@ -90,6 +95,184 @@ class OAuthAiMultiAccountTest {
         assertNull(reopened.status.value)
         reopened.refresh()
         assertEquals(AccountStatus.Connected(canWrite = true), reopened.status.value)
+    }
+
+    @Test
+    fun creatingAnAccount_opensTheSamePage_onSignUp() = runBlocking {
+        val request = account.startSignIn(newAccount = true)
+
+        assertEquals("create", request.prompt)
+        account.finishSignIn(request.answeredWith(server.allow(request.toUri().toString())))
+        assertEquals(AccountStatus.Connected(canWrite = true), account.status.value)
+        assertNull("Someone with an account gets the log-in page", account.startSignIn().prompt)
+    }
+
+    @Test
+    fun google_isOfferedOnlyWhileAiMultiSaysSo() = runBlocking {
+        assertTrue(account.offersGoogle())
+
+        server.offersGoogle = false
+        assertFalse(newAccount().offersGoogle())
+        assertEquals(AuthProblem.GoogleOff, problemOf { newAccount().startGoogleSignIn() })
+
+        // Out of reach, or an AI Multi that the app can't sign in to at all.
+        server.isOn = false
+        assertFalse(newAccount().offersGoogle())
+        server.close()
+        assertFalse(newAccount().offersGoogle())
+    }
+
+    @Test
+    fun googlesWord_becomesTokens_whichOutliveTheApp_andRenew() = runBlocking {
+        val request = account.startGoogleSignIn()
+        assertEquals(FakeAuthorizationServer.SERVER_CLIENT_ID, request.serverClientId)
+        assertTrue("Not before the person picked an account", server.requestsTo("/api/oauth/register").isEmpty())
+
+        val idToken = server.googleToken(request.nonce)
+        account.finishGoogleSignIn(idToken)
+
+        val asked = server.requestsTo("/api/mobile/google").single()
+        assertEquals("application/x-www-form-urlencoded", asked.headers["content-type"])
+        assertEquals(idToken, asked.form["id_token"])
+        assertEquals("read write offline_access", asked.form["scope"])
+        val registration = JSONObject(server.requestsTo("/api/oauth/register").single().body)
+        assertEquals("com.example.multi:/oauth2redirect", registration.getJSONArray("redirect_uris").getString(0))
+
+        val connected = AccountStatus.Connected(canWrite = true, email = "ana@example.com")
+        assertEquals(connected, account.status.value)
+        val first = store.read()!!
+        oneHourLater()
+        val reopened = newAccount()
+        reopened.refresh()
+        assertEquals(connected, reopened.status.value)
+        assertNotEquals(first.accessToken, store.read()!!.accessToken)
+        assertEquals(1, server.connectedApps)
+    }
+
+    @Test
+    fun lookingForGoogle_andSigningInWithinTheHour_readTheMetadataOnce() = runBlocking {
+        val metadata = "/.well-known/oauth-authorization-server"
+        account.offersGoogle()
+        account.startSignIn()
+        continueWithGoogle()
+        assertEquals(1, server.requestsTo(metadata).size)
+
+        oneHourLater()
+        server.offersGoogle = false
+        assertFalse(account.offersGoogle())
+        assertEquals(2, server.requestsTo(metadata).size)
+    }
+
+    @Test
+    fun googleTurnedOffMeanwhile_isNoLongerOffered() = runBlocking {
+        assertTrue(account.offersGoogle())
+        server.offersGoogle = false
+
+        assertEquals(AuthProblem.GoogleOff, problemOf { account.startGoogleSignIn() })
+        assertFalse(account.offersGoogle())
+        // The other way in still works.
+        signIn()
+        assertEquals(AccountStatus.Connected(canWrite = true), account.status.value)
+    }
+
+    @Test
+    fun aGooglePartTheAppCantUse_neverStopsTheOtherSignIn() = runBlocking {
+        val google = JSONObject()
+            .put("server_client_id", "id")
+            .put("nonce_endpoint", "${server.origin}/api/mobile/google/nonce")
+            .put("token_endpoint", "${server.origin}/api/mobile/google")
+        val metadata = JSONObject()
+            .put("issuer", server.origin)
+            .put("authorization_endpoint", "${server.origin}/oauth/authorize")
+            .put("token_endpoint", "${server.origin}/api/oauth/token")
+            .put("registration_endpoint", "${server.origin}/api/oauth/register")
+        listOf(
+            JSONObject(google.toString()).put("token_endpoint", "https://elsewhere.example/google"),
+            JSONObject(google.toString()).put("nonce_endpoint", "https://elsewhere.example/nonce"),
+            JSONObject(google.toString()).apply { remove("server_client_id") },
+        ).forEach { broken ->
+            server.broken["/.well-known/oauth-authorization-server"] = 200 to metadata.put("google_sign_in", broken).toString()
+            val account = newAccount()
+            assertFalse("With $broken", account.offersGoogle())
+            assertEquals(AuthProblem.GoogleOff, problemOf { account.startGoogleSignIn() })
+            account.startSignIn()
+        }
+    }
+
+    @Test
+    fun eachRefusalOfGoogleSignIn_hasItsOwnReason_andLeavesNoTokens() {
+        fun refusal(error: String) = """{"error":"$error","error_description":"Not this time"}"""
+        val google = "/api/mobile/google"
+        mapOf(
+            (400 to refusal("invalid_grant")) to AuthProblem.GoogleFailed,
+            (400 to refusal("unauthorized_client")) to AuthProblem.UnknownApp,
+            (400 to refusal("invalid_nonce")) to AuthProblem.Ended,
+            (400 to refusal("unverified_email")) to AuthProblem.UnconfirmedEmail,
+            (400 to refusal("account_exists")) to AuthProblem.AccountExists,
+            (400 to refusal("signup_disabled")) to AuthProblem.NoNewAccounts,
+            (400 to refusal("invalid_scope")) to AuthProblem.GoogleFailed,
+            (401 to refusal("invalid_client")) to AuthProblem.GoogleFailed,
+            (429 to refusal("temporarily_unavailable")) to AuthProblem.Busy,
+            (503 to refusal("server_error")) to AuthProblem.GoogleUnreachable,
+            (503 to "<html>") to AuthProblem.Unreachable,
+            (500 to "") to AuthProblem.GoogleFailed,
+        ).forEach { (answer, problem) ->
+            server.broken[google] = answer
+            assertEquals("After $answer", problem, problemOf { continueWithGoogle() })
+        }
+        server.broken[google] = 404 to """{"error":"Not found"}"""
+        assertEquals(AuthProblem.GoogleOff, problemOf { continueWithGoogle() })
+
+        server.broken.clear()
+        server.broken["/api/mobile/google/nonce"] = 429 to refusal("temporarily_unavailable")
+        assertEquals(AuthProblem.Busy, problemOf { account.startGoogleSignIn() })
+        assertNull(store.read())
+        assertNotEquals(AccountStatus.Connected(canWrite = true), account.status.value)
+
+        // Every try starts again with a nonce of its own.
+        server.broken.clear()
+        continueWithGoogle()
+        assertEquals(AccountStatus.Connected(canWrite = true, email = "ana@example.com"), account.status.value)
+    }
+
+    @Test
+    fun aNonceWorksOnce() = runBlocking {
+        val idToken = server.googleToken(account.startGoogleSignIn().nonce)
+        account.finishGoogleSignIn(idToken)
+        assertEquals(AuthProblem.Ended, problemOf { account.finishGoogleSignIn(idToken) })
+    }
+
+    @Test
+    fun theEmailAddress_isAiMultis_onceItsAnswersHaveIt() {
+        continueWithGoogle(email = "ana@gmail.example")
+        assertEquals("ana@gmail.example", (account.status.value as AccountStatus.Connected).email)
+
+        // The person has another address there.
+        server.email = "ana@example.com"
+        oneHourLater()
+        runBlocking { account.refresh() }
+        assertEquals("ana@example.com", (account.status.value as AccountStatus.Connected).email)
+
+        // And it stays after an answer without it.
+        server.email = null
+        oneHourLater()
+        runBlocking { account.refresh() }
+        assertEquals("ana@example.com", (account.status.value as AccountStatus.Connected).email)
+
+        // The next person's sign-in doesn't show the last one's.
+        runBlocking { account.signOut() }
+        signIn()
+        assertNull((account.status.value as AccountStatus.Connected).email)
+    }
+
+    @Test
+    fun aConnectionFromBeforeTheAppKeptTheEmailAddress_stillWorks() {
+        signIn()
+        assertNull(store.read()!!.email)
+        server.email = "ana@example.com"
+        oneHourLater()
+        runBlocking { account.refresh() }
+        assertEquals(AccountStatus.Connected(canWrite = true, email = "ana@example.com"), account.status.value)
     }
 
     @Test
@@ -258,10 +441,11 @@ class OAuthAiMultiAccountTest {
         assertEquals(AuthProblem.Busy, problemOf { account.startSignIn() })
         server.broken.clear()
 
+        // The app that was just open still knows AI Multi's addresses, and one that starts now asks for them.
         server.broken[metadata] = 200 to "<html>Welcome to the hotel's Wi-Fi</html>"
-        assertEquals(AuthProblem.Failed, problemOf { account.startSignIn() })
+        assertEquals(AuthProblem.Failed, problemOf { newAccount().startSignIn() })
         server.broken[metadata] = 302 to ""
-        assertEquals(AuthProblem.Failed, problemOf { account.startSignIn() })
+        assertEquals(AuthProblem.Failed, problemOf { newAccount().startSignIn() })
 
         server.close()
         assertEquals(AuthProblem.Unreachable, problemOf { account.startSignIn() })
@@ -296,6 +480,24 @@ class OAuthAiMultiAccountTest {
         listOf(first.accessToken, first.refreshToken, "aim_").forEach { secret ->
             assertFalse(secret in saved)
             assertFalse(secret in logged)
+        }
+    }
+
+    @Test
+    fun googlesWord_andTheEmailAddress_areNeverLogged_norKeptInTheOpen() {
+        ShadowLog.clear()
+        val idToken = server.googleToken(runBlocking { account.startGoogleSignIn() }.nonce)
+        server.broken["/api/mobile/google"] = 400 to """{"error":"account_exists","error_description":"ana@example.com"}"""
+        val refused = assertThrows(AuthServerException::class.java) { runBlocking { account.finishGoogleSignIn(idToken) } }
+        server.broken.clear()
+        continueWithGoogle()
+
+        val saved = preferences.all.toString()
+        val logged = ShadowLog.getLogs().joinToString("\n") { "${it.msg} ${it.throwable}" }
+        listOf(idToken, "ana@example.com").forEach { secret ->
+            assertFalse(secret in saved)
+            assertFalse(secret in logged)
+            assertFalse(secret in refused.toString())
         }
     }
 

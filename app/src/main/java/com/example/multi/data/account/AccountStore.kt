@@ -18,6 +18,8 @@ class SavedAccount(
     val expiresAt: Long,
     /** What the tokens allow, separated by spaces: "read", and "write" if the person chose it. */
     val scope: String,
+    /** The account's email address, or null while the app doesn't know it. */
+    val email: String?,
 )
 
 /** Keeps the connection to AI Multi between runs of the app. */
@@ -58,6 +60,7 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
                 refreshToken = json.getString(REFRESH_TOKEN),
                 expiresAt = json.getLong(EXPIRES_AT),
                 scope = json.getString(SCOPE),
+                email = json.textOrNull(EMAIL),
             )
         } catch (e: GeneralSecurityException) {
             null
@@ -78,6 +81,7 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
             .put(REFRESH_TOKEN, account.refreshToken)
             .put(EXPIRES_AT, account.expiresAt)
             .put(SCOPE, account.scope)
+            .put(EMAIL, account.email)
         val encrypted = try {
             cipher.encrypt(json.toString().toByteArray())
         } catch (e: GeneralSecurityException) {
@@ -114,5 +118,6 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
         const val REFRESH_TOKEN = "refreshToken"
         const val EXPIRES_AT = "expiresAt"
         const val SCOPE = "scope"
+        const val EMAIL = "email"
     }
 }

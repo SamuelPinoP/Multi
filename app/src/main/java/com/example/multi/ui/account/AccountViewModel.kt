@@ -7,48 +7,75 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.AuthServerException
+import com.example.multi.data.account.GoogleAccounts
+import com.example.multi.data.account.GoogleAnswer
+import com.example.multi.data.account.GoogleSignInRequest
 import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.SyncStatus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.openid.appauth.AuthorizationRequest
 
-/** What the AI Multi page tells the person under its button. */
+/** What the AI Multi page tells the person by its buttons. */
 enum class AccountNotice {
     Unreachable, Off, Busy, Expired, Failed, NoBrowser, Cancelled,
+
+    // Only after Continue with Google (#850): what its list of accounts ended with, and what AI Multi refuses.
+    GoogleClosed, NoGoogleAccount, NoPlayServices, GoogleFailed, GoogleOff, GoogleUnreachable,
+    UnknownApp, UnconfirmedEmail, AccountExists, NoNewAccounts,
 
     /** Signed out here, but AI Multi couldn't be told. */
     StillListed,
 }
 
-/** Immutable snapshot the AI Multi page renders from. */
+/** What the page can be in the middle of. Its buttons wait for it. */
+enum class AccountWork { SigningIn, SigningOut }
+
+/** Immutable snapshot the AI Multi page and the offer to sign in render from. */
 data class AccountUiState(
     val address: String,
     /** Null until it's known. */
     val status: AccountStatus? = null,
-    /** Signing in or out right now. */
-    val isBusy: Boolean = false,
+    /** AI Multi's address as its pages' links start. */
+    val origin: String = "https://$address",
+    /** Whether AI Multi lets people continue with Google. Null until it's known, for someone signed out. */
+    val offersGoogle: Boolean? = null,
+    /** What is under way right now, or null. */
+    val busyWith: AccountWork? = null,
     val notice: AccountNotice? = null,
     /** The sign-in page to open now, once. */
     val signInRequest: AuthorizationRequest? = null,
+    /** What to open Google's list of accounts with. It stays until the list has answered. */
+    val googleRequest: GoogleSignInRequest? = null,
     /** How sync is going, which only counts while the phone is connected. */
     val sync: SyncStatus = SyncStatus(),
-)
+) {
+    val isBusy: Boolean get() = busyWith != null
+}
 
 /**
- * Owns the AI Multi page (#740): signing in, in three steps (the request, AI
- * Multi's own page in the browser, and its answer), which starts the first
- * sync (#741), uploading what was on the phone before (#743), and signing out.
- * Opening the page checks that AI Multi hasn't ended the connection.
+ * Owns the AI Multi page (#740) and the offer to sign in on the first launch
+ * (#850): signing in, in three steps (the request, AI Multi's own page in the
+ * browser or Google's list of the phone's accounts, and its answer), which
+ * starts the first sync (#741), uploading what was on the phone before (#743),
+ * and signing out. Opening the page checks that AI Multi hasn't ended the
+ * connection.
  */
-class AccountViewModel(private val account: AiMultiAccount, private val sync: AiMultiSync) : ViewModel() {
+class AccountViewModel(
+    private val account: AiMultiAccount,
+    private val sync: AiMultiSync,
+    private val googleAccounts: GoogleAccounts,
+) : ViewModel() {
 
-    private val page = MutableStateFlow(AccountUiState(account.address))
+    private val page = MutableStateFlow(AccountUiState(account.address, origin = account.origin))
 
     val uiState: StateFlow<AccountUiState> =
         combine(page, account.status, sync.status) { page, status, sync -> page.copy(status = status, sync = sync) }
@@ -56,51 +83,93 @@ class AccountViewModel(private val account: AiMultiAccount, private val sync: Ai
 
     init {
         viewModelScope.launch { account.refresh(force = true) }
+        viewModelScope.launch { account.status.map { it.isSignedOut() }.distinctUntilChanged().collect { lookForGoogle() } }
     }
 
-    fun connect() = work(stayBusy = true) {
-        val request = account.startSignIn()
+    private fun AccountStatus?.isSignedOut() = this == AccountStatus.SignedOut || this == AccountStatus.Disconnected
+
+    private var look: Job? = null
+
+    /** Asks AI Multi whether people can continue with Google. Again when the page comes back, if the phone was offline. */
+    fun lookForGoogle() {
+        if (look?.isActive == true || !account.status.value.isSignedOut() || page.value.offersGoogle == true) return
+        look = viewModelScope.launch {
+            val offersGoogle = account.offersGoogle()
+            page.update { it.copy(offersGoogle = offersGoogle) }
+        }
+    }
+
+    /** Opens AI Multi's own page, which starts with signing up for a [newAccount]. */
+    fun signIn(newAccount: Boolean = false) = work(stayBusy = true) {
+        val request = account.startSignIn(newAccount)
         page.update { it.copy(signInRequest = request) }
     }
 
     fun signInPageOpened() = page.update { it.copy(signInRequest = null) }
 
-    fun noBrowser() = page.update { it.copy(signInRequest = null, isBusy = false, notice = AccountNotice.NoBrowser) }
+    fun noBrowser() = page.update { it.copy(signInRequest = null, busyWith = null, notice = AccountNotice.NoBrowser) }
 
     /** Also after Android ended the app while the sign-in page was open: [result] has all it takes. */
     fun signInPageClosed(result: SignInResult) {
         when (result) {
             is SignInResult.Allowed -> {
-                page.update { it.copy(isBusy = false) }
+                page.update { it.copy(busyWith = null) }
                 work {
                     account.finishSignIn(result.response)
                     sync.onConnect()
                 }
             }
-            SignInResult.Cancelled -> page.update { it.copy(isBusy = false, notice = AccountNotice.Cancelled) }
-            SignInResult.Failed -> page.update { it.copy(isBusy = false, notice = AccountNotice.Failed) }
+            SignInResult.Cancelled -> page.update { it.copy(busyWith = null, notice = AccountNotice.Cancelled) }
+            SignInResult.Failed -> page.update { it.copy(busyWith = null, notice = AccountNotice.Failed) }
+        }
+    }
+
+    fun continueWithGoogle() = work(stayBusy = true) {
+        val request = account.startGoogleSignIn()
+        page.update { it.copy(googleRequest = request) }
+    }
+
+    fun googleAnswered(answer: GoogleAnswer) {
+        val notice = when (answer) {
+            is GoogleAnswer.Picked -> null
+            GoogleAnswer.Closed -> AccountNotice.GoogleClosed
+            GoogleAnswer.NoAccount -> AccountNotice.NoGoogleAccount
+            GoogleAnswer.NoPlayServices -> AccountNotice.NoPlayServices
+            GoogleAnswer.Failed -> AccountNotice.GoogleFailed
+        }
+        page.update { it.copy(googleRequest = null, busyWith = null, notice = notice) }
+        if (answer !is GoogleAnswer.Picked) return
+        work {
+            account.finishGoogleSignIn(answer.idToken)
+            sync.onConnect()
         }
     }
 
     /** Lets what was on the phone before it was connected go to AI Multi, or tries again (#743). */
     fun upload() = sync.onUpload()
 
-    fun signOut() = work {
+    fun signOut() = work(AccountWork.SigningOut) {
+        // On its own, so that signing out never waits for Google Play services.
+        viewModelScope.launch { googleAccounts.forget() }
         val isTold = account.signOut()
         sync.onSignOut()
         if (!isTold) page.update { it.copy(notice = AccountNotice.StillListed) }
     }
 
     /** Runs [block] unless something is already going on, and says what went wrong. With [stayBusy], it isn't over yet. */
-    private fun work(stayBusy: Boolean = false, block: suspend () -> Unit) {
+    private fun work(what: AccountWork = AccountWork.SigningIn, stayBusy: Boolean = false, block: suspend () -> Unit) {
         if (page.value.isBusy) return
-        page.update { it.copy(isBusy = true, notice = null) }
+        page.update { it.copy(busyWith = what, notice = null) }
         viewModelScope.launch {
             try {
                 block()
-                if (!stayBusy) page.update { it.copy(isBusy = false) }
+                if (!stayBusy) page.update { it.copy(busyWith = null) }
             } catch (e: AuthServerException) {
-                page.update { it.copy(isBusy = false, notice = e.problem.notice()) }
+                page.update {
+                    // Turned off since the page looked.
+                    val offersGoogle = if (e.problem == AuthProblem.GoogleOff) false else it.offersGoogle
+                    it.copy(busyWith = null, notice = e.problem.notice(), offersGoogle = offersGoogle)
+                }
             }
         }
     }
@@ -111,18 +180,25 @@ class AccountViewModel(private val account: AiMultiAccount, private val sync: Ai
         AuthProblem.Busy -> AccountNotice.Busy
         AuthProblem.Ended -> AccountNotice.Expired
         AuthProblem.Failed -> AccountNotice.Failed
+        AuthProblem.GoogleOff -> AccountNotice.GoogleOff
+        AuthProblem.GoogleUnreachable -> AccountNotice.GoogleUnreachable
+        AuthProblem.GoogleFailed -> AccountNotice.GoogleFailed
+        AuthProblem.UnknownApp -> AccountNotice.UnknownApp
+        AuthProblem.UnconfirmedEmail -> AccountNotice.UnconfirmedEmail
+        AuthProblem.AccountExists -> AccountNotice.AccountExists
+        AuthProblem.NoNewAccounts -> AccountNotice.NoNewAccounts
     }
 
     companion object {
-        /** Factory so the screen can hand in the account and sync from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(account: AiMultiAccount, sync: AiMultiSync): ViewModelProvider.Factory =
+        /** Factory so the screen can hand in what's in the [com.example.multi.di.ServiceLocator]. */
+        fun factory(account: AiMultiAccount, sync: AiMultiSync, googleAccounts: GoogleAccounts): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(AccountViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return AccountViewModel(account, sync) as T
+                    return AccountViewModel(account, sync, googleAccounts) as T
                 }
             }
     }

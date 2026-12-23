@@ -7,7 +7,8 @@ import java.util.Base64
 /**
  * AI Multi's OAuth server on this computer, for tests: the same addresses,
  * answers and checks as its `src/lib/mcp/oauth-server.ts`, over real HTTP.
- * [allow] stands for that button on its sign-in page.
+ * [allow] stands for that button on its sign-in page, and [googleToken] for
+ * Google, whose word AI Multi takes for who someone is (#850).
  */
 class FakeAuthorizationServer : LocalServer() {
 
@@ -19,6 +20,15 @@ class FakeAuthorizationServer : LocalServer() {
     @Volatile
     var issuer = origin
 
+    /** Whether people can continue with Google. */
+    @Volatile
+    var offersGoogle = true
+
+    /** The account's email address in the token answers. Null leaves it out, as before SamuelPinoP/AI-Multi-Task-Management#760. */
+    @Volatile
+    var email: String? = null
+
+    private val nonces = mutableSetOf<String>()
     private val clients = mutableMapOf<String, String>()
     private val codes = mutableMapOf<String, Code>()
     private val grants = mutableListOf<Grant>()
@@ -43,6 +53,13 @@ class FakeAuthorizationServer : LocalServer() {
         return "${asked.getValue("redirect_uri")}?code=$code&state=${asked.getValue("state")}&iss=$origin"
     }
 
+    /** What Google answers once the person picks the account [email] for the sign-in with [nonce]. Nobody signed it. */
+    fun googleToken(nonce: String, email: String = "ana@example.com"): String {
+        val claims = JSONObject().put("aud", SERVER_CLIENT_ID).put("nonce", nonce).put("email", email)
+        return listOf("""{"alg":"RS256"}""", claims.toString(), "signature")
+            .joinToString(".") { Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray()) }
+    }
+
     /** The person disconnects the app on the Connected apps page. */
     @Synchronized
     fun disconnectApps() = grants.clear()
@@ -59,7 +76,19 @@ class FakeAuthorizationServer : LocalServer() {
                 .put("token_endpoint", "$origin/api/oauth/token")
                 .put("registration_endpoint", "$origin/api/oauth/register")
                 .put("revocation_endpoint", "$origin/api/oauth/revoke")
+                .apply {
+                    if (!offersGoogle) return@apply
+                    put(
+                        "google_sign_in",
+                        JSONObject()
+                            .put("server_client_id", SERVER_CLIENT_ID)
+                            .put("nonce_endpoint", "$origin/api/mobile/google/nonce")
+                            .put("token_endpoint", "$origin/api/mobile/google"),
+                    )
+                }
                 .toString()
+            "POST /api/mobile/google/nonce" -> if (offersGoogle) nonce() else NOT_FOUND
+            "POST /api/mobile/google" -> if (offersGoogle) google(request.form) else NOT_FOUND
             "POST /api/oauth/register" -> register(JSONObject(request.body))
             "POST /api/oauth/token" -> token(request.form)
             "POST /api/oauth/revoke" -> {
@@ -74,6 +103,22 @@ class FakeAuthorizationServer : LocalServer() {
         val id = "aim_ci_${++made}"
         clients[id] = app.getJSONArray("redirect_uris").getString(0)
         return 201 to JSONObject().put("client_id", id).put("client_name", app.getString("client_name")).toString()
+    }
+
+    private fun nonce(): Pair<Int, String> {
+        val nonce = "nonce-${++made}"
+        nonces += nonce
+        return 200 to JSONObject().put("nonce", nonce).put("expires_in", 300).toString()
+    }
+
+    private fun google(form: Map<String, String>): Pair<Int, String> {
+        val clientId = form["client_id"]
+        if (clientId == null || clientId !in clients) return refuse("invalid_client", 401)
+        val claims = JSONObject(Base64.getUrlDecoder().decode(form.getValue("id_token").split(".")[1]).decodeToString())
+        if (claims.getString("aud") != SERVER_CLIENT_ID) return refuse("invalid_grant")
+        // It works once.
+        if (!nonces.remove(claims.getString("nonce"))) return refuse("invalid_nonce")
+        return Grant(clientId, "aim_rt_${++made}", form["scope"] ?: "read").also { grants += it }.tokens()
     }
 
     private fun token(form: Map<String, String>): Pair<Int, String> {
@@ -109,6 +154,7 @@ class FakeAuthorizationServer : LocalServer() {
         .put("expires_in", 3600)
         .put("refresh_token", refreshToken)
         .put("scope", scope)
+        .put("email", email)
         .toString()
 
     private fun refuse(error: String, status: Int = 400) =
@@ -116,4 +162,11 @@ class FakeAuthorizationServer : LocalServer() {
 
     private fun challenge(verifier: String) = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+
+    companion object {
+        /** AI Multi's own client ID at Google, which Android's account list needs. */
+        const val SERVER_CLIENT_ID = "ai-multi.apps.googleusercontent.com"
+
+        private val NOT_FOUND = 404 to """{"error":"Not found"}"""
+    }
 }

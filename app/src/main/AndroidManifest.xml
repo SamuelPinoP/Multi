@@ -15,6 +15,13 @@
     <!-- AI Multi: signing in (#740), sync (#741) and its push messages (#742), for which Firebase's library adds two more
          permissions. Nothing else in the app uses the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Credential Manager (#850) brings these for apps that keep passwords. This one only asks it for a Google account. -->
+    <uses-permission
+        android:name="android.permission.USE_BIOMETRIC"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.USE_FINGERPRINT"
+        tools:node="remove" />
 
     <!-- Multi works without a microphone: its button is hidden then. -->
     <uses-feature
@@ -89,10 +96,12 @@
             </intent-filter>
         </activity>
         <!-- Brings the browser back from AI Multi's sign-in page (#740). AppAuth's own declaration with the app's ID
-             as the scheme, so it follows the ID when that changes (#745). -->
+             as the scheme, so it follows the ID when that changes (#745). It's an AppCompat activity, which crashes in the
+             app's theme since Google sign-in brought a newer Fragment library (#850): this is AppAuth's own, see-through. -->
         <activity
             android:name="net.openid.appauth.RedirectUriReceiverActivity"
             android:exported="true"
+            android:theme="@style/Theme.AppCompat.Translucent.NoTitleBar"
             tools:node="replace">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
