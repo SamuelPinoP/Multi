@@ -1,5 +1,6 @@
 package com.example.multi.data.chats
 
+import com.example.multi.data.attachments.Attachment
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -69,6 +70,21 @@ interface ProjectChats {
     /** The messages of a chat that the phone has, the oldest first, and at the end the ones that aren't on AI Multi yet. */
     fun observeMessages(projectId: String): Flow<List<ChatMessage>>
 
+    /** What the phone has of the files of the messages. */
+    fun observeFiles(): Flow<ChatFileStates>
+
+    /**
+     * Gets a file of a message to this phone, unless it's here already. Once
+     * it has started to come, it comes to the end. If nobody waits for it any
+     * more before that, it doesn't start.
+     *
+     * @return whether it's here now. If not, [observeFiles] says why.
+     */
+    suspend fun getFile(projectId: String, file: ChatFile): Boolean
+
+    /** The person has opened a file, so the phone keeps it longer than others. */
+    suspend fun onFileOpened(id: String)
+
     /**
      * A chat came on the screen: gets what's new in it and marks it as read,
      * without waiting. [shown] says how that goes. Until [hide], its new
@@ -82,7 +98,25 @@ interface ProjectChats {
     /** Asks for what's new in the chat on the screen once more, as after a problem. */
     fun retry()
 
-    /** Keeps a message to send, which goes without waiting, or else once there's a connection. */
+    /** The files in a chat's box, which go with the next message, also the ones that are still being added. */
+    fun observeBoxFiles(projectId: String): Flow<List<Attachment>>
+
+    /**
+     * Adds the files that the person picked, by their [uris], to a chat's box.
+     * They show there at once, and go on being added if the page closes
+     * meanwhile.
+     *
+     * @return why some of them weren't added, in words for the person.
+     */
+    suspend fun addFiles(projectId: String, uris: List<String>): List<String>
+
+    /** Takes a file out of a chat's box. */
+    suspend fun removeFile(projectId: String, id: String)
+
+    /**
+     * Keeps a message to send, with the files in the chat's box, which goes
+     * without waiting, or else once there's a connection.
+     */
     suspend fun send(projectId: String, text: String)
 
     /** Sends a message once more that AI Multi didn't take. */

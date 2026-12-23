@@ -158,12 +158,13 @@ internal fun AttachmentsStrip(
 internal class FilePickers(val pickPhotos: () -> Unit, val pickFiles: () -> Unit)
 
 /**
+ * @param most how many photos and videos the person can pick at once.
  * @param onOpen runs as one of them opens, which takes the person out of the app for a moment.
  * @param onPicked gets the URIs of what the person picked, or none when they went back.
  */
 @Composable
-internal fun rememberFilePickers(onOpen: () -> Unit = {}, onPicked: (List<String>) -> Unit): FilePickers {
-    val photos = rememberLauncherForActivityResult(PickMultipleVisualMedia(MAX_FILES)) { onPicked(it.map(Uri::toString)) }
+internal fun rememberFilePickers(most: Int = MAX_FILES, onOpen: () -> Unit = {}, onPicked: (List<String>) -> Unit): FilePickers {
+    val photos = rememberLauncherForActivityResult(PickMultipleVisualMedia(most)) { onPicked(it.map(Uri::toString)) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { onPicked(it.map(Uri::toString)) }
     val opening by rememberUpdatedState(onOpen)
     return remember(photos, files) {
@@ -220,7 +221,7 @@ private fun AddFiles(pickers: FilePickers, modifier: Modifier = Modifier, button
  *
  * @return false when there's no such app.
  */
-private fun Context.open(attachment: Attachment): Boolean {
+internal fun Context.open(attachment: Attachment): Boolean {
     val file = attachment.file ?: return false
     val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file, attachment.name)
     val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, attachment.type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

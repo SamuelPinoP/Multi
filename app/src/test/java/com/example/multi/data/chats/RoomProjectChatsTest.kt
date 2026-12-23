@@ -1,172 +1,23 @@
 package com.example.multi.data.chats
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import com.example.multi.Project
-import com.example.multi.data.EventDatabase
-import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.account.AccountStatus
-import com.example.multi.data.account.AuthProblem
-import com.example.multi.data.attachments.PrivateAttachedFiles
-import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeChatServer
-import com.example.multi.testutil.FakeDraftStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.Executors
 
-/** The project chats (#858), over real HTTP, with a server that answers as AI Multi does. */
-@RunWith(RobolectricTestRunner::class)
-class RoomProjectChatsTest {
-
-    /** The notifications that show, by chat, and every one that was shown. */
-    private class Notifications : ChatNotifications {
-        val shown = linkedMapOf<String, String>()
-        val all = CopyOnWriteArrayList<String>()
-        var hasSwitch = false
-
-        override fun addSwitch() {
-            hasSwitch = true
-        }
-
-        override fun show(projectId: String, name: String?, unread: Int) {
-            shown[projectId] = "$unread in $name"
-            all += "$unread in $name"
-        }
-
-        override fun cancel(projectId: String) {
-            shown.remove(projectId)
-        }
-
-        override fun cancelAll() = shown.clear()
-    }
-
-    /** Whether Android is to send what waits. */
-    private class Outbox : ChatOutbox {
-        var isWaiting = false
-
-        override fun sendWhenConnected() {
-            isWaiting = true
-        }
-
-        override fun cancel() {
-            isWaiting = false
-        }
-    }
-
-    private val database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), EventDatabase::class.java).build()
-    private val server = FakeChatServer()
-    private val account = FakeAiMultiAccount().apply { status.value = AccountStatus.Connected(canWrite = true) }
-    private val drafts = FakeDraftStore()
-    private val notifications = Notifications()
-    private val outbox = Outbox()
-
-    /** Whether Android says that the phone has a network. */
-    @Volatile
-    private var hasNetwork = true
-
-    /** One thread for all of it, as the app's main thread is. */
-    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val everything = SupervisorJob()
-    private var scope = CoroutineScope(SupervisorJob(everything) + main)
-
-    @After
-    fun tearDown() {
-        // What still runs would open the database again after it closes, and fail in the middle of another test.
-        runBlocking { within { everything.cancelAndJoin() } }
-        main.close()
-        server.close()
-        database.close()
-    }
-
-    /** The chats as the app makes them, with what the phone kept: also when the app starts again. */
-    private fun newChats() =
-        RoomProjectChats(
-            database, account, ChatServer(server.origin, isOnline = { hasNetwork }), drafts, notifications, outbox, scope,
-            now = { server.now },
-        )
-
-    private suspend fun chats(): RoomProjectChats {
-        val chats = newChats()
-        within { chats.state.first { it.availability != ChatAvailability.UNKNOWN } }
-        return chats
-    }
-
-    /**
-     * The app ends, with all that was under way in it, and Android starts it
-     * again, such as for a push message: with no screen, nobody has read the
-     * phone's connection yet.
-     */
-    private fun restarted(): RoomProjectChats {
-        scope.cancel()
-        scope = CoroutineScope(SupervisorJob(everything) + main)
-        account.saved = account.status.value
-        account.status.value = null
-        return newChats()
-    }
-
-    private fun test(block: suspend CoroutineScope.(RoomProjectChats) -> Unit) = runBlocking(main) { block(chats()) }
-
-    private suspend fun <T> within(wait: suspend CoroutineScope.() -> T): T = withTimeout(WAIT_MS, wait)
-
-    private suspend fun ProjectChats.messages(projectId: String = SITE) = observeMessages(projectId).first()
-    private suspend fun ProjectChats.texts(projectId: String = SITE) = messages(projectId).map { it.text }
-    private suspend fun ProjectChats.chat(projectId: String = SITE) = observeChat(projectId).first()
-
-    /** Waits until the chat has these messages. */
-    private suspend fun ProjectChats.waitFor(vararg texts: String, projectId: String = SITE) =
-        within { observeMessages(projectId).first { messages -> messages.map { it.text } == texts.toList() } }
-
-    private suspend fun ProjectChats.waitForState(state: MessageState, text: String) =
-        within { observeMessages(SITE).first { messages -> messages.any { it.text == text && it.state == state } } }
-
-    /** Opens a chat, as its page does, and waits for the answer. */
-    private suspend fun ProjectChats.open(projectId: String = SITE): ShownChat {
-        show(projectId)
-        return within { shown.first { it?.projectId == projectId && !it.isLoading } }!!
-    }
-
-    private suspend fun problemOf(work: suspend () -> Unit): ChatProblem = try {
-        work()
-        throw AssertionError("It worked")
-    } catch (e: ChatException) {
-        e.problem
-    }
-
-    private fun website() = server.add(SITE, "Website redesign")
-
-    /** Makes a project on the phone, and returns its ID. */
-    private suspend fun project(name: String): String {
-        val tasks = RoomTasksRepository(database, PrivateAttachedFiles(ApplicationProvider.getApplicationContext<Context>()))
-        tasks.insertProject(Project(uuid = "", name = name, color = null))
-        return tasks.observeProjects().first().single { it.name == name }.uuid
-    }
-
-    /** Every request fails while this runs, as without a connection. */
-    private suspend fun offline(block: suspend () -> Unit) {
-        account.problem = AuthProblem.Unreachable
-        block()
-        account.problem = null
-    }
+/** The project chats (#858). */
+internal class RoomProjectChatsTest : ProjectChatsTestBase() {
 
     // Opening and reading
 
@@ -176,7 +27,7 @@ class RoomProjectChatsTest {
         server.add("trip", "Trip")
         server.add("garden", "Garden")
         server.post(SITE, "Ana Ruiz", "Copy is\nready")
-        server.post("trip", "Leo Park", "", files = 2)
+        server.post("trip", "Leo Park", "", files = listOf("Lake.jpg", "Tickets.pdf"))
 
         chats.refreshChats()
 
@@ -742,7 +593,7 @@ class RoomProjectChatsTest {
         account.status.value = AccountStatus.SignedOut
         within { chats.observeChats().first { it.isEmpty() } }
 
-        assertEquals(emptyList<String>(), database.chatDao().getUnsent())
+        assertEquals(emptyList<String>(), database.chatDao().getChatsToSend())
         assertEquals(emptyList<String>(), chats.texts())
         assertEquals("Other pages' text stays", setOf("event:new"), drafts.drafts.keys)
         assertEquals(emptyMap<String, String>(), notifications.shown)
@@ -843,10 +694,5 @@ class RoomProjectChatsTest {
         assertEquals(ChatProblem.Busy("AI Multi is being updated."), problemOf { chats.refreshChats() })
         server.broken[FakeChatServer.PATH] = 502 to "Bad gateway"
         assertEquals(ChatProblem.Unreachable, problemOf { chats.refreshChats() })
-    }
-
-    private companion object {
-        const val SITE = "site"
-        const val WAIT_MS = 10_000L
     }
 }

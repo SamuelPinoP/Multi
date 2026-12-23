@@ -51,7 +51,7 @@ data class ChatMessageEntity(
     val text: String,
     val createdAt: Long,
     @ColumnInfo(defaultValue = "0") val isEdited: Boolean = false,
-    /** Its files as JSON, as AI Multi writes them. */
+    /** Its files as JSON, as AI Multi writes them. Until AI Multi has it, they're the phone's own: see [ChatFiles]. */
     @ColumnInfo(defaultValue = "[]") val files: String = "[]",
     val state: MessageState = MessageState.SENT,
     /** Whether the phone has sent it without getting an answer, so that AI Multi may have it. */
@@ -109,16 +109,24 @@ interface ChatDao {
     @Query("SELECT * FROM chat_messages WHERE id = :id")
     suspend fun getMessage(id: String): ChatMessageEntity?
 
+    /** The chats in which the phone still has something to tell AI Multi. */
+    @Query("SELECT DISTINCT projectId FROM chat_messages WHERE state IN ('SENDING', 'WAITING', 'DELETED')")
+    suspend fun getChatsToSend(): List<String>
+
     /**
-     * What the phone still has to tell AI Multi, the oldest first. A message
-     * that takes the place of another goes after that one is deleted, so that
-     * nobody sees both.
+     * What the phone still has to tell AI Multi in a chat, the oldest first. A
+     * message that takes the place of another goes after that one is deleted,
+     * so that nobody sees both.
      */
     @Query(
-        "SELECT id FROM chat_messages WHERE state IN ('SENDING', 'WAITING', 'DELETED') " +
+        "SELECT id FROM chat_messages WHERE projectId = :projectId AND state IN ('SENDING', 'WAITING', 'DELETED') " +
             "ORDER BY createdAt, state = 'DELETED' DESC, id"
     )
-    suspend fun getUnsent(): List<String>
+    suspend fun getUnsent(projectId: String): List<String>
+
+    /** The files of the messages that AI Multi doesn't have yet. */
+    @Query("SELECT files FROM chat_messages WHERE state <> 'SENT'")
+    suspend fun getUnsentFiles(): List<String>
 
     /** Keeps [message], in place of what the phone had of it. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)

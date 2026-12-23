@@ -6,6 +6,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Photos, videos and files in your projects' chats** (#859). Photos show in
+  their message and open over the whole screen with a tap, to zoom in and swipe
+  through the message's others. Videos play in the app, and any other file opens
+  in the app you have for it. The paperclip beside the box adds up to 5 photos,
+  videos or files to a message, from Android's own pickers, and each has a × to
+  take it out again. They stay in the box when the app closes, and go with a
+  message you write offline once there's a connection. A file that's too big, or
+  of a kind that AI Multi doesn't take, says so right away. Videos come only when
+  you tap them. A file you opened before opens again without a download: the
+  phone keeps up to 200 MB of them, and signing out deletes them all.
 * **Your projects' chats** (#858), on a phone that is signed in to AI Multi. The
   menu has Chats, with how many have new messages, and each project on the
   Projects page opens its own. Read and write there, edit or delete your
@@ -14,7 +24,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   once there's a connection, also if the app is closed by then. When someone
   else writes, one notification for each chat says so, without their name or
   their words, and a tap opens it; Android's settings have a switch for them of
-  their own. Files show as a number until #859.
+  their own.
 * **Photos, videos and files on tasks and notes** (#865). A task's sheet and the
   note editor have "Add files", which opens Android's own pickers: choose
   several photos, videos or files at once, and each shows right away. Tap a

@@ -1261,7 +1261,63 @@ sequenceDiagram
 
 An AI Multi from before the chats answers 404 without an `error`. The app then
 has no Chats until it starts again, or until a push message about a chat comes.
-Not here yet: showing and sending files (#859). A message says how many it has.
+
+#### Files in the chats
+
+Messages can have photos, videos and files (#859). They look and open as the
+ones on [tasks and notes](#files-on-tasks-and-notes) do, but nothing passes them on
+between devices: AI Multi keeps them with their message, in Cloudflare R2, and
+the phone gets what the person looks at.
+
+```mermaid
+sequenceDiagram
+    participant U as The person
+    participant C as ProjectChats
+    participant M as AI Multi
+    participant R as Cloudflare R2
+    U->>C: picks photos
+    C->>C: copies them to the app, into the chat's box
+    U->>C: Send
+    C->>C: keeps the message with its files
+    C->>M: where do these files go?
+    M->>C: a link for each, for 10 minutes
+    C->>R: the files
+    C->>M: the message, with what M calls the files
+    Note over C: later, for someone else's photo
+    C->>M: where are the photos on the screen?
+    M->>C: a link for each
+    C->>R: the photos
+```
+
+* **The app's token never goes to R2**, whose links say by themselves who may
+  use them. `AttachmentServer` moves the bytes, as it does for tasks and notes.
+* **`ChatFiles` keeps them in the app's private storage**, one folder for each
+  chat. The ones that the person adds are in `files/chat-files/`, which no backup
+  takes, until AI Multi has their message. The ones from AI Multi are in
+  `cache/chat-files/`: up to 200 MB, and the ones that weren't opened for longest
+  go first. Android may empty that folder too, and the files come again when
+  they're needed. What the person sent moves there, so it doesn't come back as a
+  download.
+* **The box** (`ChatBoxFiles`) takes up to 5 files. A picked file is copied to the
+  app at once, since Android lets the app read it only for a while. The same
+  rules as for tasks and notes (`FileRules`) refuse one that's too big or of
+  another kind. The files in a box are in its [draft](#drafts), so they're there
+  again after the app closes, and only the person's Send or × takes them out.
+* **The files go first, then their message** (`RoomProjectChats.deliver()`). The
+  phone notes each one that's there, so after a lost connection only the others go
+  again. AI Multi keeps a file without a message for an hour; when it says 422,
+  the phone sends the files once more. The chats don't wait for one another, so a
+  big video in one doesn't hold a message in the next. While the app is closed,
+  Android gives `ChatSendService` some minutes at a time, so a big video on a slow
+  connection may only get there once the app is open again.
+* **Taking a message back stops its files**, and editing its text doesn't.
+* **`ChatDownloads` gets them**, three at a time. A photo comes when it shows on
+  the screen, and not if the person has scrolled past it before its turn. A video
+  or any other file comes when the person taps it, and then opens if they're still
+  in the chat. The photos on the screen ask for their links in one request.
+* **A deleted message takes its files along**, as do leaving the project and
+  signing out. When the app starts connected, it deletes the files that no chat,
+  message or box has any more.
 
 #### The chats' API
 
@@ -1276,9 +1332,11 @@ and `FakeChatServer` stands in for it in tests. Times are UTC, such as
 | `GET /{projectId}?read=1` | | The newest 50 messages |
 | `GET /{projectId}?read=1&since={cursor}` | | What changed since that answer |
 | `GET /{projectId}?before={older}` | | The 50 messages before those |
-| `POST /{projectId}/messages` | `id`, `text` and `read` | `message`: 201, or 200 if it was there already |
+| `POST /{projectId}/uploads` | `files`, each with a `name` and a `size` | `uploads`, in the same order: `id`, `url`, `headers` and `expiresAt` |
+| `POST /{projectId}/messages` | `id`, `text`, `uploads` and `read` | `message`: 201, or 200 if it was there already |
 | `POST /{projectId}/messages/{id}` | `text` | `message`, edited |
 | `DELETE /{projectId}/messages/{id}` | | The message is gone, also if it was already |
+| `GET /{projectId}/files?ids={id},{id}` | | `files`, up to 50: `id`, `url` and `expiresAt`. One that's gone is left out |
 
 * **A message** has an `id`, its `author` (`id` and `name`), whether it's `mine`,
   its `text`, `createdAt`, `editedAt` or null, and its `files`, each with an
@@ -1289,12 +1347,17 @@ and `FakeChatServer` stands in for it in tests. Times are UTC, such as
   its copy and starts from these messages, as when too much has changed. Then
   `older` is where the ones before them are, or null. `read=1` marks the chat as
   read.
+* **A file goes** with a `PUT` to its `url`, with exactly its `headers`, before
+  `expiresAt`, 10 minutes later. Its message has the IDs from `uploads`, within an
+  hour, and answers with new ones, which are the files' for good. A `GET` of a
+  link from `files` gets one. Neither has the access token.
 * **`read`** in a message says whether sending it marks the chat as read. A
   message that waited for a connection doesn't: the person hasn't seen what came
   meanwhile.
 * **What an error means:** 404 with an `error` is a chat the person isn't in any
   more, 404 without one an AI Multi without chats, and 410 a message that was
-  deleted. 429 and 5xx are for later. Any other `error` is the reason, which the
+  deleted. 422 is a file that isn't there, or not all of it, so the files go
+  again. 429 and 5xx are for later. Any other `error` is the reason, which the
   person reads; "Try again" then sends the message with a new `id`, as 409, an ID
   that another message has, asks for.
 * **The push message** is `{"type": "chat", "projectId": "…"}`, one for each new
@@ -1319,7 +1382,8 @@ the app, `FakeDraftStore` in tests) keeps each box's fields under the box's
 name: `event:new`, `event:<id>`, `goal:new`, `goal:<id>`, `mindset:new` and
 `mindset:edit:<text>`, as mindsets have no lasting ID, `ai-bar` for the
 [AI bar](#ai-bar), whose text the AI page's box shows too, `chat:<project ID>`
-for a [project's chat](#project-chats), `quick-add` for
+and `chat-files:<project ID>` for the text and the files in the box of a
+[project's chat](#project-chats), `quick-add` for
 Home's quick add line ([Home screen](#home-screen)), and `search` for the words
 in [Search](#search). It also keeps which box each screen had open, by the
 screen's route. Each change is written at once, with SharedPreferences'
@@ -1556,7 +1620,9 @@ screens, receivers and the widget all go through a repository.
 | `AttachmentsViewModelTest`, `AttachmentWordsTest` | pure JVM + `kotlinx-coroutines-test` | only the files of the page in front, adding them and what the refused ones say, asking before one is deleted and when it's the last copy, what fails; and the words for each state, a note called after its first file |
 | `ZoomTest` | pure JVM | a photo zoomed in around the fingers, up to 5 times, moved no further than its edges, and whole again in the middle |
 | `RoomProjectChatsTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | the list and a chat as they come and as the phone keeps them, offline too; asking only for what changed; which messages notify, also in an app that Android just started, and what they ask; a message sent once whatever happens to its answer, waiting offline, in its order, refused, edited and deleted; and what leaves the phone when the person leaves a project or signs out |
-| `ChatRowsTest`, `ChatViewModelTest` | pure JVM; Robolectric | a chat's days, authors and the "New messages" line, times in the list and what TalkBack reads; what is typed staying until it's sent, editing in the same box, and older messages asked for once |
+| `RoomProjectChatsFilesTest` | Robolectric + in-memory Room + a stand-in for AI Multi and one for R2 over real HTTP | files in the box, over a restart too, and why some aren't taken; a message with files sent once, offline too, with nothing sent twice and the token never sent to R2; what AI Multi lost going again; a message edited or taken back while its files go, and a big file that holds no other chat; files of others coming once, their links asked for together, and what a file says that doesn't come; and what is deleted with a message, a project, the account and at the next start |
+| `ChatFilesTest` | pure JVM + a real folder | the files that weren't opened for longest going past the limit, no half files, a file that is deleted while it comes, one that Android took away, and IDs that aren't names |
+| `ChatRowsTest`, `ChatViewModelTest` | pure JVM; Robolectric | a chat's days, authors and the "New messages" line, times in the list and what TalkBack reads; what is typed staying until it's sent, files in the box going with it, editing in the same box, and older messages asked for once |
 | `ChatNotifierTest`, `ChatSendServiceTest` | Robolectric | one notification for each chat, which opens it, on a channel of its own; and what waits going out once there's a connection, also after a restart, and later again when it doesn't work |
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, one about a chat goes to the chats and starts none, other messages do nothing, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
@@ -1576,7 +1642,7 @@ screens, receivers and the widget all go through a repository.
 | `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
 | `AssistantTest` | instrumented, on an Android 15 emulator in CI | with a fake assistant: the bar asking it only on Send, with the chat there when it opens again; the AI page without the bar, where a proposal changes nothing before Apply; without a connection, the text staying and the phone adding it by itself; the page opening again with half a sentence, and nothing asked; and Chat history opening a past chat |
-| `ChatsTest` | instrumented, on an Android 15 emulator in CI | with fake chats: a chat read from the menu and a message sent; a notification's link opening its chat, where the next message comes by itself; what is typed there again after the app is closed; a message edited and deleted by holding it; older ones while scrolling up; and a chat from Projects, gone after signing out |
+| `ChatsTest` | instrumented, on an Android 15 emulator in CI | with fake chats: a chat read from the menu and a message sent; a notification's link opening its chat, where the next message comes by itself; what is typed there again after the app is closed; a message edited and deleted by holding it; older ones while scrolling up; a photo picked, there again after the app is closed, sent, opened and deleted; photos, a video and a PDF from others coming once and opening; and a chat from Projects, gone after signing out |
 | `TypingFastTest` | instrumented, on an Android 15 emulator in CI | typing faster than the app draws losing no letter in the AI bar and on Home's quick add line |
 | `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; what is typed on the quick add line there again after the app is closed |
 | `SearchTest` | instrumented, on an Android 15 emulator in CI | Search from the top bar: the words found in every kind and nothing in the trash, with how many results TalkBack says; a note opened, and Back to the same results; a task, an event and a goal changed over them; the app opening again on the search with its sheet, and the next search empty; and typing with 5,000 notes |

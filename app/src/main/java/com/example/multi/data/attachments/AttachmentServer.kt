@@ -86,11 +86,14 @@ internal class CheckInAnswer(
     val againSeconds: Long?,
 )
 
-/** A file in the cloud, behind a [link] that works for some minutes. */
-internal class FileToGet(val uuid: String, val type: String, val size: Long, val checksum: String, val link: String)
+/**
+ * A file in the cloud, behind a [link] that works for some minutes. Its
+ * [checksum] is null when AI Multi doesn't say it, as for one in a chat.
+ */
+internal class FileToGet(val uuid: String, val type: String, val size: Long, val checksum: String?, val link: String)
 
-/** Where to send a file, with the [headers] to send along. It has to have this [checksum]. */
-internal class FileToSend(val uuid: String, val checksum: String, val link: String, val headers: Map<String, String>)
+/** Where to send a file, with the [headers] to send along. It has to have this [checksum], unless that's null. */
+internal class FileToSend(val uuid: String, val checksum: String?, val link: String, val headers: Map<String, String>)
 
 /**
  * What attaching a file answers.
@@ -222,7 +225,8 @@ internal class AttachmentServer(private val origin: String) {
                 output.fd.sync()
             }
             if (size < connection.contentLength) throw IOException("Only a part of the file came")
-            if (size < file.size || digest.toHex() != file.checksum) throw DamagedFileException("The file isn't as it was attached")
+            val isDamaged = file.checksum != null && digest.toHex() != file.checksum
+            if (size < file.size || isDamaged) throw DamagedFileException("The file isn't as it was attached")
         } finally {
             connection.disconnect()
         }

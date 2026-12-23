@@ -434,6 +434,7 @@ private fun Reminder(time: LocalTime) {
  * [breaksLines], as a message in a project's chat does (#858).
  *
  * @param focusesOnOpen whether it comes up with the keyboard, once the sheet is on screen.
+ * @param start a button before the text, if there is one.
  */
 @Composable
 internal fun Composer(
@@ -447,6 +448,7 @@ internal fun Composer(
     onSend: () -> Unit,
     breaksLines: Boolean = false,
     sendLabel: String = "Send",
+    start: (@Composable () -> Unit)? = null,
 ) {
     val colors = MultiTheme.colors
     var value by rememberTyped(text)
@@ -470,8 +472,10 @@ internal fun Composer(
             .padding(3.dp)
             .background(colors.surface, shape)
             .border(1.dp, if (focused) colors.accent.copy(alpha = 0.45f) else colors.line, shape)
-            .padding(start = 16.dp, top = 6.dp, end = 6.dp, bottom = 6.dp),
+            .padding(start = if (start == null) 16.dp else 0.dp, top = 6.dp, end = 6.dp, bottom = 6.dp),
     ) {
+        // Its icon has room around it already.
+        start?.invoke()
         BasicTextField(
             value = value,
             onValueChange = { typed ->

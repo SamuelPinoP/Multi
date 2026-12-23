@@ -107,6 +107,13 @@ internal fun refusalOf(name: String, size: Long?): String? = when {
 /** What to say of a file that turned out too big while it was read, when nobody knows how big it is. */
 internal fun tooBig(name: String): String = "“$name” is too big. It can be up to ${maxMegabytes(name)} MB."
 
+/** What to say of a file that another app didn't let this one read. Its [name] may not be known then. */
+internal fun unreadable(name: String?): String =
+    "${if (name == null) "A file" else "“$name”"} couldn't be read, so it wasn't attached."
+
+/** What to say of a file that the phone is too full for. */
+internal fun noRoomFor(name: String): String = "There's no room for “$name” on this phone. Free some space, then try again."
+
 /** What to say of the 21st file. */
 internal fun tooMany(name: String): String = "There's room for $MAX_FILES files here, so “$name” wasn't attached."
 

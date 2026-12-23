@@ -50,6 +50,10 @@ abstract class LocalServer : AutoCloseable {
     @Volatile
     var cutsNextFile = false
 
+    /** Runs once a request's headers are there, and gets its path. Until then, the phone can't send much of its body. */
+    @Volatile
+    var beforeBody: (path: String) -> Unit = {}
+
     /** Runs between two lines of an answer, with the first one on its way. False cuts the answer off there. */
     @Volatile
     var betweenLines: () -> Boolean = { true }
@@ -82,9 +86,15 @@ abstract class LocalServer : AutoCloseable {
         val (method, path) = (input.readLine() ?: return).split(" ")
         val headers = generateSequence { input.readLine()?.ifEmpty { null } }
             .associate { it.substringBefore(":").lowercase() to it.substringAfter(":").trim() }
+        beforeBody(path)
         val body = ByteArray(headers["content-length"]?.toInt() ?: 0)
         var read = 0
-        while (read < body.size) read += input.read(body, read, body.size - read).also { check(it > 0) }
+        while (read < body.size) {
+            val count = input.read(body, read, body.size - read)
+            // The phone doesn't send the rest.
+            if (count < 0) return
+            read += count
+        }
         val request = Request(method, path, headers, body)
         requests += request
         val file = synchronized(this) { if (isOn && !broken.containsKey(path)) file(request) else null }

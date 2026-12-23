@@ -3,17 +3,16 @@ package com.example.multi.ui.chats
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -37,9 +36,12 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.data.chats.ChatMessage
@@ -65,9 +67,17 @@ private class Choice(val label: String, val icon: ImageVector, val onPick: () ->
  *
  * @param time when it was sent, such as "4:05 PM".
  * @param canWrite whether the person can change their own messages.
+ * @param isOnline whether AI Multi answers.
  */
 @Composable
-internal fun MessageBubble(row: ChatRow.Message, time: String, canWrite: Boolean, actions: MessageActions) {
+internal fun MessageBubble(
+    row: ChatRow.Message,
+    time: String,
+    canWrite: Boolean,
+    actions: MessageActions,
+    files: FileActions,
+    isOnline: Boolean = true,
+) {
     val message = row.message
     val side = if (message.isMine) Alignment.End else Alignment.Start
     val choices = buildList {
@@ -102,7 +112,13 @@ internal fun MessageBubble(row: ChatRow.Message, time: String, canWrite: Boolean
         ) {
             Box {
                 var isMenuOpen by remember { mutableStateOf(false) }
-                Bubble(message, message.spoken(time), time, choices, onHold = { isMenuOpen = choices.isNotEmpty() })
+                val onHold = { isMenuOpen = choices.isNotEmpty() }
+                Bubble(message, message.spoken(time), time, choices, onHold) {
+                    if (message.files.isNotEmpty()) {
+                        val margin = Modifier.padding(start = 5.dp, top = 5.dp, end = 5.dp)
+                        MessageFiles(message.id, message.files, files, isOnline, onHold, margin)
+                    }
+                }
                 DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
                     choices.forEach { choice ->
                         DropdownMenuItem(
@@ -121,8 +137,16 @@ internal fun MessageBubble(row: ChatRow.Message, time: String, canWrite: Boolean
     }
 }
 
+/** @param files the message's, under its text, which is no wider than they are. */
 @Composable
-private fun Bubble(message: ChatMessage, spoken: String, time: String, choices: List<Choice>, onHold: () -> Unit) {
+private fun Bubble(
+    message: ChatMessage,
+    spoken: String,
+    time: String,
+    choices: List<Choice>,
+    onHold: () -> Unit,
+    files: @Composable () -> Unit,
+) {
     val colors = MultiTheme.colors
     val haptics = LocalHapticFeedback.current
     val look = if (message.isMine) {
@@ -132,8 +156,10 @@ private fun Bubble(message: ChatMessage, spoken: String, time: String, choices: 
             .background(colors.surface, OthersShape)
             .border(1.dp, colors.line, OthersShape)
     }
-    Box(
+    val hasFiles = message.files.isNotEmpty()
+    Column(
         modifier = Modifier
+            .widthIn(max = if (hasFiles) FILES_WIDTH + 10.dp else Dp.Unspecified)
             .then(look)
             .pointerInput(onHold) {
                 detectTapGestures(
@@ -143,7 +169,43 @@ private fun Bubble(message: ChatMessage, spoken: String, time: String, choices: 
                     },
                 )
             }
+            .semantics { isTraversalGroup = true },
+    ) {
+        val text: @Composable () -> Unit = {
+            Text(message.text, style = MultiTheme.typography.body.copy(lineHeight = 21.sp), color = colors.ink)
+        }
+        val sentAt = if (message.isEdited) "Edited · $time" else time
+        // TalkBack says all of it at once, and then one file after the other.
+        when {
+            !hasFiles -> Spoken(spoken, choices, Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                text()
+                SentAt(sentAt, Modifier.align(Alignment.End))
+            }
+            message.text.isEmpty() -> {
+                files()
+                Spoken(spoken, choices, Modifier.align(Alignment.End).padding(start = 14.dp, top = 5.dp, end = 14.dp, bottom = 9.dp)) {
+                    SentAt(sentAt)
+                }
+            }
+            else -> {
+                Spoken(spoken, choices, Modifier.padding(start = 14.dp, top = 9.dp, end = 14.dp, bottom = 4.dp)) { text() }
+                files()
+                SentAt(
+                    sentAt,
+                    Modifier.align(Alignment.End).padding(start = 14.dp, top = 3.dp, end = 14.dp, bottom = 9.dp).clearAndSetSemantics {},
+                )
+            }
+        }
+    }
+}
+
+/** Texts of a message that TalkBack says [spoken] for, which it would read a second time otherwise. */
+@Composable
+private fun Spoken(spoken: String, choices: List<Choice>, modifier: Modifier = Modifier, texts: @Composable ColumnScope.() -> Unit) {
+    Box(
+        Modifier
             .semantics(mergeDescendants = true) {
+                traversalIndex = -1f
                 contentDescription = spoken
                 customActions = choices.map { choice ->
                     CustomAccessibilityAction(choice.label) {
@@ -152,34 +214,21 @@ private fun Bubble(message: ChatMessage, spoken: String, time: String, choices: 
                     }
                 }
             }
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .then(modifier),
     ) {
-        // The description stands for these texts, which TalkBack would read a second time otherwise.
-        Column(Modifier.clearAndSetSemantics {}) {
-            if (message.text.isNotEmpty()) {
-                Text(message.text, style = MultiTheme.typography.body.copy(lineHeight = 21.sp), color = colors.ink)
-            }
-            if (message.files.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.padding(top = if (message.text.isEmpty()) 0.dp else 4.dp),
-                ) {
-                    Icon(Icons.Default.AttachFile, contentDescription = null, tint = colors.muted, modifier = Modifier.size(16.dp))
-                    Text(filesText(message.files.size), style = MultiTheme.typography.body.copy(lineHeight = 21.sp), color = colors.ink)
-                }
-            }
-            Text(
-                text = if (message.isEdited) "Edited · $time" else time,
-                style = MultiTheme.typography.small.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
-                color = colors.muted,
-                textAlign = TextAlign.End,
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .padding(top = 2.dp),
-            )
-        }
+        Column(Modifier.clearAndSetSemantics {}, content = texts)
     }
+}
+
+@Composable
+private fun SentAt(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MultiTheme.typography.small.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+        color = MultiTheme.colors.muted,
+        textAlign = TextAlign.End,
+        modifier = modifier.padding(top = 2.dp),
+    )
 }
 
 /** How far a message is that isn't on AI Multi yet, and what the person can do about one that it doesn't take. */

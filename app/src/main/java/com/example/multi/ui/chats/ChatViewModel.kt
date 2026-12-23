@@ -4,14 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.multi.data.DraftStore
+import com.example.multi.data.attachments.Attachment
+import com.example.multi.data.attachments.FileState
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ChatException
+import com.example.multi.data.chats.ChatFile
+import com.example.multi.data.chats.ChatFileStates
 import com.example.multi.data.chats.ChatMessage
 import com.example.multi.data.chats.ChatProblem
 import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.chats.chatDraftBox
+import com.example.multi.ui.attachments.refusalMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +41,8 @@ data class ChatUiState(
     val isLoadingOlder: Boolean = false,
     /** Why the older messages didn't come, or null. */
     val olderProblem: ChatProblem? = null,
+    /** What the phone has of the messages' files. */
+    val files: ChatFileStates = ChatFileStates(),
     /** Something to say once. */
     val message: String? = null,
 ) {
@@ -44,10 +51,12 @@ data class ChatUiState(
 }
 
 /**
- * What's typed in a chat's box: a new message, or the new text of one that is
- * there. The new message waits while the person edits another one.
+ * What's in a chat's box: a new message, or the new text of one that is there.
+ * The new message waits while the person edits another one.
+ *
+ * @property files the new message's, some of which may still be on their way into the app.
  */
-data class ChatBox(val newText: String = "", val edit: Edit? = null) {
+data class ChatBox(val newText: String = "", val edit: Edit? = null, val files: List<Attachment> = emptyList()) {
 
     /** @property hasFiles whether the message has files, so that its text can be left out. */
     data class Edit(val messageId: String, val text: String, val hasFiles: Boolean, val isSaving: Boolean = false)
@@ -55,7 +64,11 @@ data class ChatBox(val newText: String = "", val edit: Edit? = null) {
     val text: String get() = edit?.text ?: newText
 
     val canSend: Boolean
-        get() = if (edit == null) newText.isNotBlank() else !edit.isSaving && (edit.hasFiles || edit.text.isNotBlank())
+        get() = if (edit == null) {
+            (newText.isNotBlank() || files.isNotEmpty()) && files.all { it.state is FileState.Here }
+        } else {
+            !edit.isSaving && (edit.hasFiles || edit.text.isNotBlank())
+        }
 }
 
 /**
@@ -99,6 +112,8 @@ class ChatViewModel(
                 olderProblem = page.olderProblem,
                 message = page.message,
             )
+        }.combine(chats.observeFiles()) { state, files ->
+            state.copy(files = files)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ChatUiState(chats.state.value))
     }
 
@@ -115,6 +130,9 @@ class ChatViewModel(
                     state.availability == ChatAvailability.NOT_CONNECTED ||
                         (shown?.projectId == projectId && shown.problem == ChatProblem.Gone)
                 }.collect { isOver -> if (isOver) changeBox { ChatBox() } }
+            }
+            viewModelScope.launch {
+                chats.observeBoxFiles(projectId).collect { files -> _box.update { it.copy(files = files) } }
             }
         }
     }
@@ -194,6 +212,27 @@ class ChatViewModel(
             changeBox { box -> if (box.edit?.messageId == edit.messageId) box.copy(edit = edit.takeIf { !isOver }) else box }
             say(problem)
         }
+    }
+
+    /** Puts the files that the person picked in the box, by their [uris]. */
+    fun addFiles(uris: List<String>) {
+        if (chats == null || uris.isEmpty()) return
+        viewModelScope.launch {
+            val refusal = refusalMessage(chats.addFiles(projectId, uris)) ?: return@launch
+            page.update { it.copy(message = refusal) }
+        }
+    }
+
+    /** Takes a file out of the box. */
+    fun removeFile(file: Attachment) {
+        viewModelScope.launch { chats?.removeFile(projectId, file.uuid) }
+    }
+
+    /** Gets a file of a message to this phone, unless it's here. Returns whether it is then. */
+    suspend fun getFile(file: ChatFile): Boolean = chats?.getFile(projectId, file) ?: false
+
+    fun onFileOpened(file: Attachment) {
+        viewModelScope.launch { chats?.onFileOpened(file.uuid) }
     }
 
     /** Puts a message of the person's in the box, to change its text. */
