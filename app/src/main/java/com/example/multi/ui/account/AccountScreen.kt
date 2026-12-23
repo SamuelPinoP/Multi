@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -17,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,13 +41,13 @@ import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.theme.MultiTheme
 
 /**
- * The AI Multi page: whether this phone is connected, the button that changes
+ * The AI Multi page: whether this phone is signed in, the buttons that change
  * it, how sync is going, and uploading what was on the phone before.
  */
 @Composable
 fun AccountScreen(
     state: AccountUiState,
-    onConnect: () -> Unit,
+    signIn: SignInActions,
     onSignOut: () -> Unit,
     onUpload: () -> Unit,
     modifier: Modifier = Modifier,
@@ -68,12 +65,13 @@ fun AccountScreen(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (status) {
                     is AccountStatus.Connected -> {
-                        Heading(Icons.Outlined.CloudDone, colors.accent, "Connected to AI Multi", state.address)
+                        val title = status.email?.let { "Signed in as $it" } ?: "Signed in to AI Multi"
+                        Heading(Icons.Outlined.CloudDone, colors.accent, title, state.address)
                         Text(
                             if (status.canWrite) {
                                 "This app may see and change your work on AI Multi."
                             } else {
-                                "This app may only see your work on AI Multi. To let it make changes, sign out and connect again."
+                                "This app may only see your work on AI Multi. To let it make changes, sign out, then sign in again."
                             },
                             style = MultiTheme.typography.body,
                         )
@@ -82,33 +80,24 @@ fun AccountScreen(
                             onClick = onSignOut,
                             enabled = !state.isBusy,
                             shape = MaterialTheme.shapes.small,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) { Text(if (state.isBusy) "Signing out…" else "Sign out") }
+                            modifier = Modifier.wide(),
+                        ) { Text(if (state.busyWith == AccountWork.SigningOut) "Signing out…" else "Sign out") }
                     }
                     AccountStatus.Disconnected -> {
-                        Heading(Icons.Outlined.CloudOff, colors.warning, "AI Multi disconnected this phone", state.address)
-                        Text("Connect again to use your AI Multi account here.", style = MultiTheme.typography.body)
-                        ConnectButton(state.isBusy, onConnect)
+                        Heading(Icons.Outlined.CloudOff, colors.warning, "AI Multi signed this phone out", state.address)
+                        Text("Sign in again to use your AI Multi account here.", style = MultiTheme.typography.body)
+                        SignInButtons(state, signIn)
                     }
                     AccountStatus.SignedOut -> {
-                        Heading(Icons.Outlined.Cloud, colors.accent, "Use your AI Multi account", state.address)
+                        Heading(Icons.Outlined.Cloud, colors.accent, "Sign in to AI Multi", state.address)
                         Text(
-                            "You sign in on AI Multi's own page, in your browser, so this app never sees your password.",
+                            "With email, you sign in on AI Multi's own page, in your browser, so this app never sees your password.",
                             style = MultiTheme.typography.body,
                         )
-                        ConnectButton(state.isBusy, onConnect)
+                        SignInButtons(state, signIn)
                     }
                 }
-                state.notice?.let { notice ->
-                    Text(
-                        text = notice.text(state.address),
-                        style = MultiTheme.typography.secondary,
-                        color = if (notice == AccountNotice.Cancelled) colors.muted else colors.danger,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
+                if (status !is AccountStatus.Connected) SignInNews(state)
             }
         }
         if (status is AccountStatus.Connected) {
@@ -129,7 +118,7 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
     Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             status !is AccountStatus.Connected -> Hint(
-                "Once connected, your notes, tasks, labels, projects and one-day events are the same here and on AI Multi. " +
+                "Once you sign in, your notes, tasks, labels, projects and one-day events are the same here and on AI Multi. " +
                     "This app asks before it uploads what is on this phone already."
             )
             sync.problem == SyncProblem.Unavailable -> Unit
@@ -148,7 +137,7 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
             )
         }
         if (status is AccountStatus.Connected && !status.canWrite && sync.firstUpload != null) {
-            Hint("What was on this phone before you connected isn't on AI Multi yet.")
+            Hint("What was on this phone before you signed in isn't on AI Multi yet.")
         }
         Hint("Weekly goals, reminders, attachments, recordings, and events that repeat or have no day stay on this phone.")
     }
@@ -205,35 +194,6 @@ private fun Heading(icon: ImageVector, tint: Color, title: String, address: Stri
     }
 }
 
-@Composable
-private fun ConnectButton(isBusy: Boolean, onConnect: () -> Unit) =
-    WideButton(if (isBusy) "Connecting…" else "Connect to AI Multi", onConnect, enabled = !isBusy)
-
-/** The page's primary button. */
-@Composable
-internal fun WideButton(text: String, onClick: () -> Unit, enabled: Boolean = true) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = MaterialTheme.shapes.small,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp),
-    ) { Text(text) }
-}
-
-private fun AccountNotice.text(address: String) = when (this) {
-    AccountNotice.Unreachable -> "Couldn't reach $address. Check your connection and try again."
-    AccountNotice.Off -> "This AI Multi doesn't let the app sign in yet."
-    AccountNotice.Busy -> "Too many tries. Wait a few minutes, then try again."
-    AccountNotice.Expired -> "That sign-in ran out of time. Try again."
-    AccountNotice.Failed -> "Something went wrong while signing in. Try again."
-    AccountNotice.NoBrowser -> "Signing in needs a browser, such as Chrome, and this phone doesn't have one turned on."
-    AccountNotice.Cancelled -> "Not connected: you closed AI Multi's page or tapped Cancel."
-    AccountNotice.StillListed ->
-        "Signed out here, but AI Multi couldn't be told. Also disconnect AI Multi for Android on AI Multi, in Integrations › Connected apps."
-}
-
 /** "Synced today at 14:05", or with the day when that was another one, as the phone writes times and days. */
 private fun syncedText(context: Context, time: Long): String {
     val hour = DateUtils.formatDateTime(context, time, DateUtils.FORMAT_SHOW_TIME)
@@ -245,7 +205,7 @@ private fun SyncProblem.text() = when (this) {
     SyncProblem.Unavailable -> "This AI Multi doesn't sync with the app yet. Your work stays on this phone."
     SyncProblem.Unreachable -> "Couldn't reach AI Multi. $TRIES_AGAIN"
     SyncProblem.Busy -> "AI Multi is busy. $TRIES_AGAIN"
-    SyncProblem.Unauthorized -> "AI Multi didn't accept this phone's connection. Sign out and connect again."
+    SyncProblem.Unauthorized -> "AI Multi didn't accept this phone's sign-in. Sign out, then sign in again."
     SyncProblem.OtherAccount, SyncProblem.Expired, SyncProblem.Failed -> "Something went wrong while syncing. $TRIES_AGAIN"
 }
 
@@ -256,6 +216,11 @@ private const val TRIES_AGAIN = "Your changes are safe here, and the app tries a
 @Composable
 private fun AccountScreenPreview() {
     MultiTheme {
-        AccountScreen(AccountUiState("ai-multi.example", AccountStatus.SignedOut, notice = AccountNotice.Cancelled), {}, {}, {})
+        AccountScreen(
+            state = AccountUiState("ai-multi.example", AccountStatus.SignedOut, offersGoogle = true, notice = AccountNotice.Cancelled),
+            signIn = SignInActions({}, {}, {}),
+            onSignOut = {},
+            onUpload = {},
+        )
     }
 }

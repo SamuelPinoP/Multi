@@ -56,7 +56,7 @@ fun AssistantDestination(
             onNewChat = chat::startNewChat,
             onRename = chat::rename,
             onDelete = chat::delete,
-            onConnect = { navigator.open(Screen.Account) },
+            onSignIn = { navigator.open(Screen.Account) },
             phoneCard = barState.item?.let { item ->
                 {
                     PhoneCard(

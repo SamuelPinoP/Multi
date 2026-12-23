@@ -37,12 +37,17 @@ class SignInPageTest {
         val start = AuthorizationManagementActivity.createStartForResultIntent(context, request, Intent(Intent.ACTION_VIEW))
         val activity = Robolectric.buildActivity(AuthorizationManagementActivity::class.java, start).setup()
         activity.pause()
-        if (redirect != null) {
-            activity.newIntent(AuthorizationManagementActivity.createResponseHandlingIntent(context, Uri.parse(redirect)))
-        }
+        if (redirect != null) activity.newIntent(takenBack(redirect))
         activity.resume()
         val result = shadowOf(activity.get())
         return SignInPage().parseResult(result.resultCode, result.resultIntent)
+    }
+
+    /** Opens [redirect] as the browser does, and returns what brings it to the activity that waits for it. */
+    private fun takenBack(redirect: String): Intent {
+        val fromBrowser = Intent(Intent.ACTION_VIEW, Uri.parse(redirect))
+        val receiver = Robolectric.buildActivity(RedirectUriReceiverActivity::class.java, fromBrowser).setup()
+        return shadowOf(receiver.get()).nextStartedActivity
     }
 
     @Test

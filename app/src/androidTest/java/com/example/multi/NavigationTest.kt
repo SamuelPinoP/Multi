@@ -566,7 +566,7 @@ class NavigationTest {
     fun theMenu_reachesEverySection_andThoseNotInTheTabs_lightNone() {
         openApp()
         listOf(
-            "AI" to hasText("Connect to AI Multi"),
+            "AI" to hasText("Sign in to AI Multi"),
             "Projects" to hasText("No projects yet"),
             "Weekly Goals" to goals,
             "Trash" to trash,

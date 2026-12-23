@@ -6,6 +6,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Sign in to AI Multi the first time you open the app** (#850). A new phone
+  first offers Continue with Google, one tap in Android's own list of your
+  accounts, Sign in with email, which opens AI Multi's page as before, and
+  Create account. Not now closes it for good: the app works on its own, and
+  Settings › AI Multi keeps the same choices. The first sync starts right after
+  signing in, and the app still asks before it uploads what was on the phone.
+  "Connect to AI Multi" is now "Sign in", and the page says "Signed in as" with
+  your address once AI Multi tells the app who you are, at once with Google. If
+  signing in doesn't work, the app says why and what to do. Google's button
+  shows only where AI Multi has Google sign-in on for the app.
 * **Subtasks and assignees** (#855). A task's sheet lists its subtasks: add
   them one after another, check them off, and tap one to edit or delete it. The
   list and Home say how many are done, such as "2/5". In a project that others

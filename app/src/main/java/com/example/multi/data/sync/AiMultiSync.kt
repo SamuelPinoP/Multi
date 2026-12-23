@@ -318,7 +318,8 @@ internal class RoomAiMultiSync(
             AuthProblem.Unreachable -> SyncProblem.Unreachable
             AuthProblem.Off -> SyncProblem.Unavailable
             AuthProblem.Busy -> SyncProblem.Busy
-            AuthProblem.Ended, AuthProblem.Failed -> SyncProblem.Failed
+            // Only signing in with Google has the rest.
+            else -> SyncProblem.Failed
         }
         throw SyncException(problem, "No access token", e)
     }

@@ -28,7 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The AI Multi page asks before it uploads what was on the phone, and says how that goes (#743). */
+/** The AI Multi page says who is signed in (#850), asks before it uploads what was on the phone, and says how that goes (#743). */
 @RunWith(AndroidJUnit4::class)
 class AccountScreenTest {
 
@@ -42,12 +42,22 @@ class AccountScreenTest {
     @Before
     fun setUp() = composeRule.setContent {
         MultiTheme {
-            AccountScreen(AccountUiState("ai-multi.example", status, sync = sync), onConnect = {}, onSignOut = {}, onUpload = { uploads++ })
+            AccountScreen(
+                state = AccountUiState("ai-multi.example", status, offersGoogle = true, sync = sync),
+                signIn = SignInActions({}, {}, {}),
+                onSignOut = {},
+                onUpload = { uploads++ },
+            )
         }
     }
 
     private fun show(newSync: SyncStatus) {
         sync = newSync
+        composeRule.waitForIdle()
+    }
+
+    private fun show(newStatus: AccountStatus) {
+        status = newStatus
         composeRule.waitForIdle()
     }
 
@@ -60,18 +70,37 @@ class AccountScreenTest {
         .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)!!
 
     @Test
+    fun itSaysWhoIsSignedIn_orHowToSignIn() {
+        assertShown("Signed in to AI Multi") // An AI Multi that doesn't say who.
+        assertAbsent("Create account")
+
+        show(AccountStatus.Connected(canWrite = true, email = "ana@example.com"))
+        assertShown("Signed in as ana@example.com")
+
+        listOf(
+            AccountStatus.SignedOut to "Sign in to AI Multi",
+            AccountStatus.Disconnected to "AI Multi signed this phone out",
+        ).forEach { (signedOut, title) ->
+            show(signedOut)
+            assertShown(title)
+            listOf("Continue with Google", "Sign in with email", "Create account").forEach { assertShown(it) }
+            assertAbsent("Signed in")
+        }
+    }
+
+    @Test
     fun itSaysWhatItWouldUpload_andAsksFirst() {
         show(SyncStatus(syncedAt = 1_800_000_000_000L, firstUpload = FirstUpload.Offered(ItemCounts(notes = 212, events = 40, tasks = 18, inTrash = 12))))
 
         assertShown("Upload what was on this phone?")
-        assertShown("212 notes, 40 events and 18 tasks from before you connected are only on this phone.")
+        assertShown("212 notes, 40 events and 18 tasks from before you signed in are only on this phone.")
         assertShown("12 of them are in the trash")
         assertEquals(0, uploads)
         tap("Upload")
         assertEquals(1, uploads)
 
         show(sync.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 1))))
-        assertShown("1 note from before you connected is only on this phone. Upload it to have it on AI Multi too.")
+        assertShown("1 note from before you signed in is only on this phone. Upload it to have it on AI Multi too.")
         assertAbsent("trash")
     }
 
@@ -90,7 +119,7 @@ class AccountScreenTest {
         assertAbsent("Try again")
 
         show(SyncStatus(syncedAt = 1_800_000_000_000L, firstUpload = FirstUpload.Done))
-        assertShown("What was on this phone before you connected is on AI Multi now.")
+        assertShown("What was on this phone before you signed in is on AI Multi now.")
 
         show(sync.copy(refused = listOf(RefusedItem("A book", "It's too long to sync."))))
         assertShown("except what's under “Only on this phone”.")
@@ -123,13 +152,12 @@ class AccountScreenTest {
         show(offered)
         assertAbsent("Upload")
 
-        status = AccountStatus.Connected(canWrite = false)
+        show(AccountStatus.Connected(canWrite = false))
         show(offered.copy(syncedAt = 1_800_000_000_000L))
         assertAbsent("Upload")
-        assertShown("What was on this phone before you connected isn't on AI Multi yet.")
+        assertShown("What was on this phone before you signed in isn't on AI Multi yet.")
 
-        status = AccountStatus.SignedOut
-        composeRule.waitForIdle()
+        show(AccountStatus.SignedOut)
         assertAbsent("Upload")
         assertShown("This app asks before it uploads what is on this phone already.")
     }
