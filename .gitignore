@@ -1,0 +1,22 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+# Ignore downloaded command line tools
+android-commandlinetools.zip
+# Ignore IDE and Kotlin related directories
+.idea/
+.kotlin/
+# Firebase's settings for this PC (#742): CONTRIBUTING.md, "Push messages"
+google-services.json

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <!-- Window background shown during cold start, before Compose draws.
+         Matches MultiTheme's canvas so there is no flash. -->
+    <color name="brand_background_light">#FFF6F8F7</color>
+    <color name="brand_background_dark">#FF0A0F0E</color>
+    <!-- Toast surface: the dark theme's raised color, which reads on both themes. -->
+    <color name="brand_toast">#FF202B2A</color>
+</resources>

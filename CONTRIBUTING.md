@@ -1,0 +1,392 @@
+# Contributing to Multi
+
+The rules for people and AI agents (issues, pull requests, and what needs the
+owner's OK) are in [AGENTS.md](AGENTS.md).
+
+## Prerequisites
+
+* JDK 21, such as Eclipse Temurin 21, with `JAVA_HOME` pointing at it. On
+  Windows: `winget install EclipseAdoptium.Temurin.21.JDK`.
+* The Android SDK with API 35. On Windows it's in `%LOCALAPPDATA%\Android\Sdk`;
+  Gradle finds it through `local.properties` or `ANDROID_HOME`.
+* Android Studio is optional: building, testing and the emulator work without
+  it. Without it, add or update SDK packages with Google's free
+  [command-line tools](https://developer.android.com/studio#command-line-tools-only)
+  (`sdkmanager`).
+
+## Building & testing from the command line
+
+On Windows, run `.\gradlew.bat` in place of `./gradlew`.
+
+```bash
+# Unit tests (fast, no device needed)
+./gradlew testDebugUnitTest
+
+# Static analysis
+./gradlew lintDebug
+
+# Debug APK -> app/build/outputs/apk/debug/
+./gradlew assembleDebug
+
+# Instrumented tests (app/src/androidTest) on a running emulator
+./gradlew connectedDebugAndroidTest
+```
+
+CI runs all of these on every push and pull request: see
+[Continuous integration](#continuous-integration).
+
+`connectedDebugAndroidTest` installs the app on every connected emulator and
+phone and uninstalls it when the tests end, which deletes the app's data
+there. Run it on an emulator, with the phone you use the app on unplugged.
+
+Instrumented tests drive the app through Compose's test APIs
+(`onNodeWithText(…).performClick()` and the like), which reach the app's views
+directly. Don't use Espresso's view actions or key presses (`pressBack()`,
+`closeSoftKeyboard()`, `typeText()`): they wait for the app's window to have
+the focus, which an emulator doesn't promise, and a key press goes to the
+keyboard first while it's opening. For Back, call the activity's
+`onBackPressedDispatcher.onBackPressed()`, as `AudioNoteTest` does (#796).
+
+In a test the app opens on its own screens, not on the offer to sign in that a
+new phone shows first (#850):
+[`SignInOfferAnswered`](app/src/androidTest/java/com/example/multi/SignInOfferAnswered.kt),
+which the tests' own `AndroidManifest.xml` gives to the test runner, answers the
+offer before every test.
+
+A test also waits for what it sets off before it goes on. CI's emulator is
+slower than yours, so a test that doesn't wait passes on your PC and fails on
+CI now and then. `waitForIdle()` waits only for Compose:
+
+- A screen opens before it has read the database or a file, so wait for the note
+  itself, not only for the screen it's on.
+- Android hands a link to an app that is open a moment later: open links with
+  `composeRule.openLink(…)`, which waits for that.
+- The keyboard tells a text field things on its own, such as which word it
+  underlines, and sometimes late.
+- The keyboard comes up a moment after a field gets the focus, and moves a
+  sheet's buttons up. `performClick()` can then press where a button was. So in a
+  test that opens a sheet or a text field, press with `tap()`
+  ([`Keyboard.kt`](app/src/androidTest/java/com/example/multi/Keyboard.kt)).
+- A flow that the test itself changes is changed on the main thread
+  (`runOnUiThread { … }`), as the app does. From the test's own thread, a change
+  now and then never reaches the screen.
+
+The keyboard also covers more of CI's screen than of most others, and a list
+draws only its rows on screen. So scroll to a row before you look for it
+(`performScrollToNode(…)`), also when yours shows it. `adb shell wm size
+1080x2300` leaves a Pixel 6 emulator as little room as CI's has, and `adb shell
+wm size reset` undoes it.
+
+Before you open a pull request, run new and changed tests twice: once with
+[`SlowBackgroundWork`](app/src/androidTest/java/com/example/multi/SlowBackgroundWork.kt),
+which makes the database and the files late, so a test that doesn't wait for
+them fails every time, and once without it. CI runs them the same way on the
+pull request and then five times more, so a test that fails only now and then
+fails there, before it reaches `master`. Repeating them is CI's job, as in
+larger projects: on a PC it took about 45 minutes of one session (#814). CI
+repeats only the `@Test` functions that the pull request adds or changes, or
+their whole class when it changes something they share, such as a helper or
+`@Before`, and splits the work over four emulators at once (#832).
+
+```bash
+./gradlew connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.multi.NavigationTest \
+  -Pandroid.testInstrumentationRunnerArguments.listener=com.example.multi.SlowBackgroundWork
+```
+
+When a test still fails only now and then, find out what came late and let the
+test do that itself at the worst moment, so it fails every time. Then fix the
+cause. `NavigationTest` does this with the keyboard (#804).
+
+### Lint baseline
+
+Pre-existing lint findings (deprecated APIs, etc.) are recorded in
+`app/lint-baseline.xml`. Lint fails the build only on **new** issues. When you
+knowingly clear an existing one, regenerate the baseline:
+
+```bash
+./gradlew updateLintBaseline
+```
+
+Do not add new entries to the baseline to silence your own code.
+
+### Signing in to a local AI Multi
+
+Debug builds connect to the AI Multi on the PC that runs the emulator,
+`http://10.0.2.2:3000`, all but the one CI publishes for the owner's phone
+([The owner's phone](#the-owners-phone)). Never use AI Multi's production site
+or its previews.
+
+1. In a clone of [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management),
+   follow its README to run it with a local database, with
+   `MOBILE_APP_ENABLED="true"` and a `MCP_TOKEN_SECRET` in `.env`, and
+   without `APP_BASE_URL`.
+2. Add `allowedDevOrigins: ["10.0.2.2"]` to its `next.config.ts`, without
+   committing it. Otherwise its pages open on the emulator without their
+   scripts.
+3. Run `npm run dev`, then tap Sign in with email in Multi: on the screen that
+   a new install opens with, or in the menu (☰), Settings, AI Multi.
+
+Logging in there ends on "This site can't be reached", because the development
+server sends the browser to `localhost`. The login worked: go back to Multi and
+tap Sign in with email again.
+
+The app offers to sign in only until the first Not now. To see that screen
+again, delete the emulator's data for the app:
+`adb shell pm clear com.example.multi`.
+
+**Continue with Google** (#850) shows only while AI Multi offers it. To try it
+with your local AI Multi:
+
+1. Set up Google sign-in in its `.env` first, as its `.env.example` says:
+   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, of a Web application client in
+   a Google Cloud project of your own. It's free.
+2. In the same project, make an Android client (Google Auth Platform, Clients)
+   for the package name `com.example.multi` and the SHA-1 of your debug key,
+   which `./gradlew :app:signingReport` prints. Put its client ID in
+   `GOOGLE_ANDROID_CLIENT_IDS` in `.env`. It isn't a secret.
+3. Restart `npm run dev`. Its `/.well-known/oauth-authorization-server` now has
+   `google_sign_in`.
+4. Open Multi on an emulator with Google Play services and a Google account.
+   Without an account, Google's own page to add one opens instead of its list.
+
+If the button isn't there, AI Multi doesn't offer it yet; the app looks again
+after an hour, or when it starts again. If Multi says "Google sign-in didn't
+work", the client's package name or SHA-1 isn't your build's:
+`adb logcat -s GoogleAccounts` shows Google's reason. The tests need none of
+this: they have stand-ins for AI Multi and for Google.
+
+Sync starts as soon as the phone is signed in
+(SamuelPinoP/AI-Multi-Task-Management#688), and the AI bar, the AI page and
+Home's microphone talk to AI Multi's assistant (#715, #744). With
+`AI_PROVIDER="fake"` in AI Multi's `.env`, its assistant answers without a
+key and without asking a real model.
+
+### Push messages
+
+AI Multi tells the phone that something changed through Firebase Cloud
+Messaging. That needs Firebase's settings for the app, `google-services.json`,
+which isn't in the repository. Without it, as in CI's checks, everything builds
+and works the same, and the phone just gets no push messages. CI's build for
+[the owner's phone](#the-owners-phone) takes it from a secret. To get them in
+your own builds:
+
+1. Make a project in the [Firebase console](https://console.firebase.google.com).
+   It's free and works without Google Analytics.
+2. Add two Android apps to it, one for each of the app's IDs (#745):
+   `io.github.samuelpinop.aimulti` (release builds) and `com.example.multi`
+   (debug builds, until the app is on Google Play) as the package name.
+3. Once both are there, download `google-services.json` into `app/`: one file
+   holds the settings of every app in the project. Git ignores it: never
+   commit it.
+4. Build again, and use an emulator with Google Play services.
+
+A `google-services.json` without the build's ID stops the build. One made
+before #745, for `com.example.multi` alone, stops release builds:
+
+```text
+No matching client found for package name 'io.github.samuelpinop.aimulti'
+```
+
+Add an Android app with the package name it names to the same Firebase
+project, then download `google-services.json` again and put it in `app/` in
+place of the old one. Or delete the file to build without push messages. On
+Windows, Gradle keeps the file open after a build: if Windows says it's in use,
+run `./gradlew --stop`, or close Android Studio, first.
+
+Gradle keeps the settings in the `build` folders: if you take the file away
+later, run `./gradlew clean` too.
+
+AI Multi sends the messages with a key of the same Firebase project, so a phone
+only gets them from an AI Multi that has it
+(SamuelPinoP/AI-Multi-Task-Management#689). You can also hand one to a debug
+build yourself, with or without the settings. If the app is connected to AI
+Multi, it syncs two seconds later:
+
+```bash
+adb shell run-as com.example.multi am broadcast --user 0 \
+  -n com.example.multi/com.google.firebase.iid.FirebaseInstanceIdReceiver \
+  -a com.google.android.c2dm.intent.RECEIVE --es type changed
+```
+
+## Continuous integration
+
+[`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and
+every push to `master`. Each one shows up on its own on the pull request, and
+the emulator tests also show their four parts:
+
+| Check | What it runs | It fails when |
+| --- | --- | --- |
+| **Unit tests** | `testDebugUnitTest`, and the tests of the CI scripts in `.github/scripts` | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was; or a CI script's test fails |
+| **Android Lint** | `lintDebug` | lint finds an error that isn't in the baseline |
+| **Build debug APK** | `assembleDebug` | the app doesn't build, or the database changed without its exported schema in `app/schemas/` (see [Room schema changes](#room-schema-changes)) |
+| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` in four parts at once, each on a fresh emulator ([`ci_emulator_tests.sh`](.github/scripts/ci_emulator_tests.sh)). Each part runs a quarter of all the tests once. On a pull request, it first runs its share of the tests that the pull request adds or changes, once with the app's background work late and then five times. Those are the changed `@Test` functions, or every test of their class when the pull request changes something they share: a helper, `@Before` or `@After`, a rule, a field, or an import that other code uses ([`ci_changed_tests.py`](.github/scripts/ci_changed_tests.py)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs, or a part is cancelled or runs out of time |
+
+Each run's summary page lists the test results, those of each part of the
+emulator tests on their own, and any new lint findings, and
+links the debug APK so you can install a pull request's build on a phone.
+Failed tests and lint errors also appear next to their line in the pull
+request. Reports and the APK are kept for 14 days. CI runs on GitHub's
+runners, which are free for a public repository, and never uses Vercel.
+
+On CI, libraries come from Google's copy of Maven Central first
+([`settings.gradle.kts`](settings.gradle.kts)), because Maven Central now and
+then turns GitHub's shared runners away (`429 Too Many Requests`). The Android
+that Robolectric runs the unit tests on comes the same way, as the
+`robolectricAndroid` dependency, so nothing in CI downloads from Maven Central
+around Gradle and its cache.
+
+A ruleset on `master`, "Protect master", accepts changes only through pull
+requests, blocks force pushes and deleting the branch, and lets a pull request
+merge only once all four checks pass. It matches the checks by job name, so
+renaming a job in `ci.yml` needs the owner to update the ruleset as well;
+otherwise pull requests wait for a check that never reports. The emulator
+tests' parts aren't in the ruleset: the job named "Emulator tests (Android 15)"
+passes only when all of them do, so adding or removing a part needs no change
+there.
+
+## The owner's phone
+
+Every merge to `master` reaches the owner's phone by itself (#822):
+
+1. Once the four checks pass on a push to `master`, the **Publish to the
+   owner's phone** job in [`ci.yml`](.github/workflows/ci.yml) builds the debug
+   APK, signed with the owner's debug keystore from the `DEBUG_KEYSTORE_BASE64`
+   secret, as version `1.0.<run number>`. It publishes it as a
+   [GitHub Release](https://github.com/SamuelPinoP/Multi/releases). That takes
+   about 15 minutes after the merge.
+2. [Obtainium](https://github.com/ImranR98/Obtainium), a free and open-source
+   app on the phone, checks the releases and installs the new one. On Android
+   12 and later it does that in the background, with no tap, once it has
+   installed AI Multi the first time. To get a release at once, open Obtainium
+   and pull down to check.
+
+The published APK is the same debug build Android Studio installs, with the app
+ID `com.example.multi` and signed with the same key, so it installs over the
+app on the phone and keeps its notes, tasks and goals. That's why debug builds
+keep the ID from before #745 until the app is on Google Play: to Android a new
+ID is another app. An APK signed with any other key can't either: Android would
+ask to uninstall AI Multi first, which deletes them. The job checks the APK's
+signature before it publishes.
+
+It differs in two things:
+
+* **It connects to the real AI Multi,**
+  `https://ai-multi-task-management-vercel.vercel.app`, so the owner can sign
+  in, sync and use AI Multi's assistant on the phone (#854). The job gives
+  Gradle that address as `-PmultiAiMultiUrl`, and checks that the APK has it
+  before it publishes. It must be exactly the `issuer` in AI Multi's
+  `/.well-known/oauth-authorization-server`. Every other build, CI's other jobs
+  too, uses the [local AI Multi](#signing-in-to-a-local-ai-multi), and release
+  builds have no AI Multi yet (#846). Only the owner signs in to production.
+* **It gets AI Multi's [push messages](#push-messages)** (#856), so what
+  changes on AI Multi reaches the phone at once. The job puts Firebase's
+  settings, from the `GOOGLE_SERVICES_JSON_BASE64` secret, in
+  `app/google-services.json`, and checks that the APK has them. Without that
+  secret it says so in the run, stays green and publishes a build that syncs at
+  all the other moments.
+
+Every release is public, like the code: anyone can download the APK, and read
+Firebase's settings in it. Those only say which Firebase project is meant, and
+[aren't secret](https://firebase.google.com/docs/projects/api-keys): every app
+that uses Firebase has them in its APK. The key that sends the messages never
+leaves AI Multi.
+
+Pull requests never publish. Without the `DEBUG_KEYSTORE_BASE64` secret the job
+publishes nothing, says so in the run's summary, and stays green.
+
+A build from a PC has version 1, lower than the phone's, so `adb install`
+needs `-r -d` to put it on the phone, and only the owner's PC has the key that
+the phone accepts. It connects to the local AI Multi, which the phone can't
+reach, so disconnect the phone in Settings › AI Multi first. The next release
+brings the real AI Multi back.
+
+### One-time setup (owner)
+
+1. Add the keystore as a secret. This reads the file and hands it to `gh`
+   without showing it:
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | gh secret set DEBUG_KEYSTORE_BASE64 --repo SamuelPinoP/Multi
+   ```
+
+   Keep a copy of `debug.keystore` somewhere safe outside the repository: a
+   secret can't be read back, and without that key the phone's AI Multi can only
+   be replaced by uninstalling it.
+2. On the phone, install Obtainium from its
+   [releases page](https://github.com/ImranR98/Obtainium/releases).
+3. In Obtainium, tap **Add App**, enter `https://github.com/SamuelPinoP/Multi`
+   and add it. Don't uninstall the app first.
+4. Tap the app's **Install** or **Update** once. Android asks to let Obtainium
+   install apps, then to update AI Multi.
+5. In Obtainium's settings, turn on background updates and pick how often it
+   checks.
+6. For push messages, add Firebase's settings as a secret too. In the folder of
+   the clone whose `app/` has the `google-services.json` from [Push
+   messages](#push-messages):
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\app\google-services.json")) | gh secret set GOOGLE_SERVICES_JSON_BASE64 --repo SamuelPinoP/Multi
+   ```
+
+   The next merge to `master` builds with it. Do this again whenever you
+   download a new `google-services.json`. If it isn't that file, or doesn't have
+   `com.example.multi` in it, the job fails and says so. AI Multi also needs the
+   same Firebase project's key: `FIREBASE_SERVICE_ACCOUNT` in its README.
+
+## Room schema changes
+
+`EventDatabase` (`events.db`) holds everyone's notes, events, tasks, labels, projects and goals,
+so a schema change must never lose a row:
+
+1. Bump `EventDatabase.LATEST_VERSION`.
+2. Write a `Migration(old, new)` in `EventDatabase` and add it to
+   `ALL_MIGRATIONS`.
+3. Build once. Room exports the new schema to
+   `app/schemas/com.example.multi.data.EventDatabase/<version>.json`. Commit it,
+   and never edit an exported schema: the migration tests check against it.
+4. Add a test to `EventDatabaseMigrationTest` that fills the old version with
+   data, migrates it and checks every row.
+
+A new table also gets a `uuid` column with a unique index and an `updatedAt`
+column, which only its repository writes: see
+[IDs that sync](ARCHITECTURE.md#ids-that-sync-uuid-and-updatedat). If people
+can delete its rows, it also gets `deletedAt` and `purged`, and its repository
+marks rows deleted instead of removing them: see
+[Deletes that sync](ARCHITECTURE.md#deletes-that-sync-deletedat-and-purged).
+A table that is part of another's rows, such as `task_labels`, gets none of
+these: writing it sets its owner's `updatedAt` instead. Sync's own tables,
+`sync_items` and `sync_state`, get none either, nor does what only sync writes,
+such as `project_members`.
+
+A new column of a note, task, event, label or project stays on the phone, and
+sync leaves it as it is. If AI Multi has it too, map it in `SyncKind` and
+`PhoneItems`, and add it to AI Multi's API first: see
+[Sync with AI Multi](ARCHITECTURE.md#sync-with-ai-multi).
+
+There is no destructive fallback: a missing migration stops the app at start
+instead of deleting data. Only databases older than version 15, from before
+migrations were written, still start over. Installing an older build over a
+newer database also stops at start; uninstall the app first if you mean to
+start fresh.
+
+## Branching & PRs
+
+* Branch off `master`, e.g. `feature/…`, `fix/…`, `chore/…`.
+* Keep `master` deployable; open a pull request rather than pushing to it.
+* A PR should build green in CI before review.
+
+## Code conventions
+
+* Kotlin official style (`kotlin.code.style=official`), 4-space indent.
+* **New features follow MVVM**: a screen's composable renders, `ViewModel` holds state and
+  logic, a `Repository` interface owns data access. See [ARCHITECTURE.md](ARCHITECTURE.md).
+* No data access from composables or `MainActivity` — go through a repository.
+* Every new piece of non-UI logic ships with a unit test. Prefer pure-JVM tests
+  with a fake over Robolectric where possible.
+* Room schema changes follow [Room schema changes](#room-schema-changes) above.
+
+## Commit messages
+
+Short imperative subject line ("Add notes repository", not "Added"/"Adds").
+Reference the area touched when useful ("notes:", "calendar:", "ci:").

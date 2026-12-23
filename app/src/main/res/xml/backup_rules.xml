@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   What Android 11 and lower back up to Google Drive, and move to a new phone.
+   See https://developer.android.com/guide/topics/data/autobackup
+-->
+<full-backup-content>
+    <!-- Audio notes' recordings stay out of Google Drive (#737); their notes and words are backed up.
+         These rules also apply to a move to a new phone. -->
+    <exclude domain="file" path="audio/" />
+    <!-- So do the files attached to tasks and notes (#864), which can be far more than a backup takes. -->
+    <exclude domain="file" path="attachments/" />
+    <!-- AI Multi's tokens (#740) are locked with a key that never leaves this phone, so a copy is useless. -->
+    <exclude domain="sharedpref" path="ai_multi_account.xml" />
+    <!-- Where AI Multi sends this phone's push messages (#742). Another phone has its own. -->
+    <exclude domain="sharedpref" path="ai_multi_push.xml" />
+    <!-- The open chat with AI Multi's assistant (#766). It is on AI Multi, and the new phone has to connect first. -->
+    <exclude domain="sharedpref" path="ai_multi_chat.xml" />
+    <!-- Whether the offer to sign in was answered (#850). A new phone isn't signed in, so it offers it again. -->
+    <exclude domain="sharedpref" path="ai_multi_offer.xml" />
+</full-backup-content>

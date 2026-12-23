@@ -1,0 +1,174 @@
+package com.example.multi.ui.navigation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.multi.ui.components.MultiMark
+import com.example.multi.ui.theme.MultiTheme
+
+/** The menu's items, in groups: the tabs; AI; then Projects, Weekly Goals and Trash; then Settings. */
+private val MenuGroups = listOf(
+    Section.tabs,
+    listOf(Section.AI),
+    listOf(Section.PROJECTS, Section.WEEKLY_GOALS, Section.TRASH),
+    listOf(Section.SETTINGS),
+)
+
+private fun Section.menuIcon(): ImageVector = when (this) {
+    Section.HOME -> Icons.Outlined.Home
+    Section.TASKS -> Icons.Outlined.CheckBox
+    Section.CALENDAR -> Icons.Outlined.CalendarMonth
+    Section.NOTES -> Icons.Outlined.Description
+    Section.AI -> Icons.Outlined.AutoAwesome
+    Section.PROJECTS -> Icons.Outlined.Folder
+    Section.WEEKLY_GOALS -> Icons.Outlined.Flag
+    Section.TRASH -> Icons.Outlined.Delete
+    Section.SETTINGS -> Icons.Outlined.Settings
+}
+
+/**
+ * The menu that ☰ slides in (#758): Multi's mark, the light and dark switch
+ * and × in its header, then every section, with the [current] one selected
+ * and the number of items in the trash.
+ *
+ * @param isDark whether the app shows its dark theme, so the switch offers the other one.
+ * @param offersAi whether this build has the AI page.
+ */
+@Composable
+fun AppMenu(
+    current: Section,
+    offersAi: Boolean,
+    trashCount: Int,
+    isDark: Boolean,
+    onOpen: (Section) -> Unit,
+    onSwitchTheme: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val colors = MultiTheme.colors
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(start = 16.dp, end = 4.dp),
+        ) {
+            MultiMark(Modifier.weight(1f))
+            IconButton(onClick = onSwitchTheme) {
+                Icon(
+                    imageVector = if (isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    contentDescription = if (isDark) "Light theme" else "Dark theme",
+                    tint = colors.ink,
+                )
+            }
+            IconButton(onClick = onClose) {
+                Icon(Icons.Default.Close, contentDescription = "Close the menu", tint = colors.ink)
+            }
+        }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            MenuGroups.filter { offersAi || Section.AI !in it }.forEachIndexed { index, group ->
+                if (index > 0) HorizontalDivider(color = colors.line, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                group.forEach { section ->
+                    MenuItem(
+                        icon = section.menuIcon(),
+                        label = section.label,
+                        selected = section == current,
+                        count = trashCount.takeIf { section == Section.TRASH },
+                        onClick = { onOpen(section) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** "no items", "1 item" or "3 items", as TalkBack reads a count. */
+private fun itemsText(count: Int): String = when (count) {
+    0 -> "no items"
+    1 -> "1 item"
+    else -> "$count items"
+}
+
+/**
+ * One of the menu's sections: at least 48 dp, `accent` on `accent-soft` while
+ * it's in front. TalkBack reads a count with its noun: "Trash, 3 items".
+ */
+@Composable
+private fun MenuItem(icon: ImageVector, label: String, selected: Boolean, count: Int?, onClick: () -> Unit) {
+    val colors = MultiTheme.colors
+    val tint = if (selected) colors.accent else colors.muted
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) colors.accentSoft else Color.Transparent)
+            .selectable(selected = selected, onClick = onClick)
+            .padding(horizontal = 12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(
+            text = label,
+            style = MultiTheme.typography.rowTitle,
+            fontWeight = if (selected) FontWeight.SemiBold else null,
+            color = if (selected) colors.accent else colors.ink,
+            modifier = Modifier
+                .weight(1f)
+                // Here and not on the number, which an empty trash doesn't show.
+                .semantics { if (count != null) contentDescription = "$label, ${itemsText(count)}" },
+        )
+        if (count != null && count > 0) {
+            Text(
+                text = count.toString(),
+                style = MultiTheme.typography.numbers,
+                color = colors.muted,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
+    }
+}

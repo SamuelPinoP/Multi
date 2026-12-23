@@ -1,0 +1,1479 @@
+# Architecture
+
+Multi is a single-module Android app written in **Kotlin** with a **Jetpack
+Compose** UI and **Room** persistence, in a testable **MVVM + repository**
+architecture: composable screens render state from ViewModels, and only
+repositories touch the database. One activity hosts every screen.
+
+## Layers
+
+```mermaid
+flowchart TD
+    subgraph UI["UI layer (Compose)"]
+        A["NotesDestination\n(thin renderer)"]
+    end
+    subgraph VM["Presentation layer"]
+        B["NotesViewModel\nStateFlow&lt;NotesUiState&gt;"]
+    end
+    subgraph DATA["Data layer"]
+        C["NotesRepository\n(interface)"]
+        D["RoomNotesRepository"]
+        E["Room: NoteDao"]
+        F[("events.db\n(SQLite)")]
+    end
+    subgraph DI["Wiring"]
+        G["ServiceLocator"]
+    end
+
+    A -- "collectAsStateWithLifecycle()" --> B
+    A -- "user intents\n(moveToTrash, importNote)" --> B
+    B --> C
+    C -.implemented by.-> D
+    D --> E --> F
+    G -- "provides" --> C
+    A -- "asks for repo" --> G
+
+    subgraph TEST["Unit tests (JVM, no device)"]
+        H["FakeNotesRepository"]
+    end
+    H -.implements.-> C
+    B -. "tested against" .-> H
+```
+
+### UI layer — `NotesDestination`
+
+Holds **no business logic and no data**. It collects an immutable
+`NotesUiState` from the ViewModel with `collectAsStateWithLifecycle()` and
+forwards user actions (delete selection, import file) as function calls. Purely
+visual state — selection mode, which rows are checked, whether the share menu is
+open — stays local to the composable via `remember`.
+
+### Navigation
+
+`MainActivity` is the app's only activity (#739). It hosts `MultiApp`
+(`ui/navigation/`): one Compose Navigation graph that starts on Home, inside
+the shell that every screen shares, with the tabs, the + and the menu (#758).
+
+* **`Screen`** names every screen with its typed arguments, such as
+  `Screen.Note(id)`, and turns them into the route the graph uses. An argument
+  is an ID, or the few words a new item starts with, never a saved item's
+  contents: the screen reads those from its repository.
+* **A destination** is a composable named after its screen, such as
+  `NotesDestination`. Its ViewModels are scoped to its place in the back
+  stack: they outlive a covered screen and are cleared when it closes. A
+  covered screen leaves the composition, so what must be there on the way back
+  goes in the ViewModel or `rememberSaveable`, an open dialog included.
+* **`Navigator`** is how a screen opens another or goes back. It only acts
+  while its screen is the one in front, so a double tap opens one screen.
+* **Sections.** `Section` names the parts of the app: the four tabs (Home,
+  Tasks, Calendar and Notes), and Projects, Weekly Goals, Trash and Settings,
+  which the menu opens. Home is always at the bottom of the back stack; a
+  section's first screen sits right over it, and the screens opened from
+  there over that. `Sections` switches between them with the navigation
+  library's saved back stacks (`saveState` and `restoreState`), so each one
+  keeps its screens, what they show and where their lists were scrolled.
+  Tapping the section in front again closes its screens down to its first
+  one, and there scrolls its list to the top (`ScrollsToTopOnReselect`). Back
+  on a section's first screen goes Home, and Back on Home leaves the app.
+  Home keeps no screens of its own: what it opens goes in the section it
+  belongs to (`Screen.section()`). [Search](#search) is the exception: it
+  opens over the screen in front, Home too, in the same section, and over
+  Home it closes when another section opens. The section in front is kept
+  apart from the back stack, which the library doesn't let the app read. The
+  Calendar tab is one page (#761): a link to a day, or a new event to fill
+  in, takes its place instead of opening over it.
+* **The shell** (`MultiApp`) holds what the sections share: the tab bar, the
+  menu, the snackbars, the theme and where the AI bar rests
+  (`ShellViewModel`), the task sheet that the + opens over any screen
+  (`TaskSheetHost`), and the [AI bar](#ai-bar) above the tabs, with the chat
+  it shares with the AI page (`AssistantViewModel`). One
+  `TasksViewModel` serves the sheet and the Tasks tab, so the sheet keeps its
+  text while the person moves around. A screen learns from `LocalPageChrome` whether it is a
+  section's first screen, which shows ☰ and Multi's mark, or one opened over
+  it, which shows ←.
+* **`LeaveEffect`** runs when the person leaves a screen for another one or
+  leaves the app. The editors save there.
+* **The focus goes with its screen.** As soon as another screen comes in front,
+  the shell clears the focus, which also closes the keyboard (#765). The shell
+  hides the tabs while a field of the screen in front has the focus and the
+  keyboard is up, and Compose doesn't tell it when a screen takes its focus away
+  with it.
+* **Links into the app:** the widget and the notifications open
+  `linkIntent(context, screen)`, an intent to `MainActivity` with the screen in
+  its data (`multi://open/note/7`). The screen opens in its own section, over
+  that section's first screen, so Back goes there and then Home, and the
+  other sections keep their screens. An event's or the daily reminder closes
+  every screen that was open first, and an event's opens the calendar on its
+  day (`multi://open/calendar/2026-12-07`). Other
+  apps can send `MainActivity` an intent too, so `linkedScreen()` accepts only
+  the screens that the app itself links to, and `MainActivity` drops everything
+  else before the navigation library reads it.
+* **The app reopens on the screen the person left** (#756), in the same
+  section (#758). `LastVisitedPreferences` keeps the route of the screen in
+  front and its section, and
+  `MainViewModel` chooses the first screen: the one a link asks for, or else
+  the kept one. When that one has nothing to show any more, as a deleted note
+  or a form for something new, its list opens instead, and a route that no
+  screen has opens Home. An app that Android brings back keeps its own back
+  stack. After a crash the app opens on Home, so a screen that crashes can't
+  lock the person out. Once the screen is chosen, `MainViewModel` drops what
+  has been in the notes, events and tasks trash for over 30 days. The screen
+  then opens the box that was open on it again, with what was typed there
+  ([Drafts](#drafts)).
+* **The first start offers to sign in** to [AI Multi](#ai-multi-account)
+  (#850), before the first screen and without the tabs: `SignInOffer` takes the
+  shell's place while `FirstScreen.offersSignIn` is true. `MainViewModel` makes
+  the offer only in a build with AI Multi's address, on a phone that is signed
+  out and whose person hasn't answered yet, and never over a link's screen: the
+  next start makes it then. Signing in, Not now and Back are answers, which
+  `SignInOfferPreferences` keeps for good, and closing the app isn't one. Its
+  file stays out of backups, because a new phone isn't signed in. After signing
+  in there, the app opens on its first screen, or on the AI Multi page if
+  anything was on the phone before, since that page asks whether to upload it.
+
+To add a screen, add it to `Screen` and `ScreenTypes`, and its destination to
+`MultiApp`. `ScreenTest` fails while one is missing.
+
+### Presentation layer — `NotesViewModel`
+
+* Exposes a single `StateFlow<NotesUiState>` built by `combine`-ing the notes
+  stream with a transient error channel, then `stateIn(WhileSubscribed(5s))` so
+  collection stops shortly after the screen goes to the background and resumes
+  on return.
+* The list is **reactive**: it is derived from a Room `Flow`, so edits made by
+  the note editor, the home-screen widget or the trash bin appear automatically.
+  This removed the old `onResume { reload() }` workaround.
+* All mutations (`moveToTrash`, `importNote`) run in `viewModelScope` and route
+  failures into `errorMessage` instead of crashing.
+* An imported file becomes a note with [the file on it](#files-on-tasks-and-notes)
+  (#865). One that can't be on a note stays where it is, and the note opens it
+  there (`Note.attachmentUri`), as notes imported before do.
+* Each note comes as a `NoteItem` (`ui/notes/NoteItem.kt`, #762): its title, or
+  else its first line; the start of its text; its words; when its title or text
+  last changed (`Note.updatedAt`); how many files are on it; and the event it
+  belongs to, with that event's title as it is now, from `EventsRepository`.
+  They are worked out off the main thread (`flowOn` an injected dispatcher), so
+  a long note doesn't slow the list. Events that can't be read leave the notes
+  as they are, without the event's title.
+
+### Data layer — `NotesRepository`
+
+An interface with two implementations:
+
+| Implementation | Used by | Backed by |
+| --- | --- | --- |
+| `RoomNotesRepository` | production | Room DAOs + SQLite |
+| `FakeNotesRepository` | unit tests | in-memory `MutableStateFlow` |
+
+`RoomNotesRepository` injects its `CoroutineDispatcher` and a `now: () -> Long`
+clock so trash retention and `updatedAt` are deterministic under test.
+
+### Note editor
+
+The rest of Notes goes through the same repository:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `NoteEditorViewModel` | `NoteEditorDestination` | opening a note, saving it as you type and when you leave, deleting a note whose title and text were emptied, unless it has files, saving a new one for the files that are picked for it, moving it to the trash, the cursor and scroll positions it reopens at, when the note was last edited (`edited`) and whether the last save failed (`saveFailed`) |
+
+The editor's text fields hold what you type and hand each change to
+`NoteEditorViewModel`, which saves the note one save at a time, so a new note
+is inserted once however fast you type. Each save runs in `NonCancellable`, so
+it finishes even if the screen closes meanwhile. A note opened from the
+[Trash](#trash) is read-only, and nothing about it is saved. Its ⋯ restores it
+or deletes it forever; the editor then closes and says which.
+
+The editor says when the note was last edited (#762). `edited` is the note's
+`updatedAt` as it was read, the time of a save that changed its title or text,
+or what sync brought. Moving the cursor and the capitals the editor adds are
+not edits, by the same rule as `syncsAs`. It is null while a new note isn't
+saved yet, once an emptied note is deleted, and for a note in the trash.
+`saveFailed` is true from a save that fails until one works again, and the top
+bar says "Not saved" meanwhile.
+
+The editor gets only a note's ID. `NoteEditorViewModel` reads the note from
+`NotesRepository`, which has every edit, and the editor shows it once it has
+it. When Android ends the app's process while the editor is in the background,
+the ID is in the destination's saved state, also for a note that was new, so
+the same note is read again when the user comes back. If the note is gone by
+then, the notes list opens instead.
+
+The files on the note have a ViewModel of their own, `AttachmentsViewModel`: see
+[Files on tasks and notes](#files-on-tasks-and-notes). They go by the note's
+uuid, which `NoteEditorViewModel.filesOf` has once the note is saved, so a new
+note is saved as soon as files are picked for it (`saveForFiles()`). A note with
+files and nothing typed in it stays, and when the person leaves it's called
+after the first one, "Photo" or a file's name without its ending: AI Multi only
+takes notes with a title or a text.
+
+A note can be open in two editors at once: the widget opens it over the screen
+in front, also when an editor that has the note already is there or below
+(#799). So an editor that the user comes back to reads its note again before it
+shows it. If the other editor changed the note, this one goes on from what was
+saved there, with its cursor and scroll position; if not, it goes on as it was;
+and if the note is gone, it closes. The editors share one queue for their reads
+and writes, so the note is read after the other editor's last save.
+
+The keyboard can still report to an editor that the user left, for example which
+word it underlines. A report that changes neither the text nor the cursor isn't
+saved. And from when the user leaves until the editor has read its note again,
+each save looks at the saved note first, and never replaces a newer one.
+
+### Events
+
+Events follow the same pattern. `EventsRepository` (`RoomEventsRepository`
+in the app, `FakeEventsRepository` in tests) owns the events and their trash,
+which the [Trash](#trash) shows. Two ViewModels have the rest:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `CalendarViewModel` | `CalendarDestination`, the Calendar tab | the view and the day in front, and what is on each day ([Calendar](#calendar)) |
+| `EventEditorViewModel` | `EventEditorHost`, the event sheet on the Calendar tab | creating and editing an event, its reminder and its note, moving it to the trash, Undo, and the text kept until it's saved ([Drafts](#drafts)) |
+
+Saving is plain code in `ui/events/SaveEvent.kt`. `createEvent()` keeps a new
+event only if its reminder can be set. `updateEvent()` sets the reminder again
+when its time, the event's date or its words changed (#771), and keeps the
+change only if that works. `restoreEvent()` brings an event back from the
+trash with its reminder.
+
+Reminders go through `EventReminders`, an interface over AlarmManager
+(`AlarmEventReminders`, which calls `NotificationScheduler.kt`), so the
+ViewModels are tested with `FakeEventReminders`. `BootReceiver` reschedules
+every reminder after a reboot with `EventReminders.rescheduleAll()`.
+
+### Weekly Goals
+
+Weekly Goals follow the same pattern. `WeeklyGoalsRepository`
+(`RoomWeeklyGoalsRepository` in the app, `FakeWeeklyGoalsRepository` in tests)
+owns the goals, the past weeks they were closed into (`weekly_goal_records`)
+and the days they were done on (`daily_completions`). What the screen keeps in
+SharedPreferences (the mindset cards, each goal's description, the cards'
+order and the week whose goals were all done) goes through
+`WeeklyGoalsPreferences` (`SharedWeeklyGoalsPreferences` in the app,
+`FakeWeeklyGoalsPreferences` in tests). Three ViewModels share the work:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `WeeklyGoalsViewModel` | `WeeklyGoalsDestination` | the goals and the new week, marking days done or missed, the confetti and the "Week Completed!" dialog, the mindset cards, the descriptions and the cards' order |
+| `GoalEditorViewModel` | `GoalEditorHost`, the goal and mindset sheets over Weekly Goals | which sheet is open, and what is typed in it until it's saved ([Drafts](#drafts)); `WeeklyGoalsViewModel` then saves or deletes what the sheet was for |
+| `RecordViewModel` | `RecordDestination`, the Past weeks page | the new week, the past weeks, newest first, and deleting them |
+
+The screens are drawn in `ui/goals` (#763): the page in `WeeklyGoalsScreen.kt`,
+its cards, which Past weeks shows too, in `GoalCards.kt`, the sheets in
+`GoalSheets.kt`, and the confetti, the dialog and the glow of a finished week in
+`WeekCelebration.kt`. What they say, on screen and to TalkBack, is plain code in
+`GoalTexts.kt`.
+
+The new week is plain code: `rollOverWeek()` in `data/WeekRollover.kt` takes the
+goals and today's date and returns the past weeks to save and the goals to
+start over. `closeFinishedWeeks()` runs it in one transaction before the list
+shows, on Weekly Goals and on Past weeks, as the app can open on either. Both
+ViewModels take a `Clock`, so tests choose the day. The midnight "Daily
+Activities" reminder in `NotificationReceiver` reads the goals through the
+repository too.
+
+### Calendar
+
+The Calendar tab (#761) is one page, `CalendarDestination`, with three views
+(`CalendarView`): Agenda, Month and Goals. It opens on the one used last
+(`LastCalendarPreferences`), and a link to a day opens Agenda on it.
+
+| ViewModel | Owns |
+| --- | --- |
+| `CalendarViewModel` | the view and the day selected, kept in its `SavedStateHandle`, and what is on each day: the events, the tasks due while Settings shows them (`CalendarPreferences`), and the titles of events' notes |
+| `GoalsCalendarViewModel`, while Goals shows | the days goals were done, as far as the calendar goes |
+
+Which days things fall on is plain code. `EventDate` in `util/EventUtils.kt`
+reads an event's saved date, one day or a weekly repeat, and `EventDays` finds
+a day's events. `CalendarDays` in `ui/calendar` adds the tasks and makes the
+agenda: the day selected, then the next ones with something on them. Events
+without a date are listed last, under "No date".
+
+When Goals opens, `GoalsCalendarViewModel` starts the new week, as Weekly
+Goals does, then marks this week's earlier days that were never marked as
+missed (`markEarlierDaysMissed()`), as the calendar always has. The page
+follows the database through Room `Flow`s, so a change made on another screen
+shows when you come back.
+
+### Tasks
+
+Tasks are shaped like AI Multi's: a title, a description, a status (`TODO`,
+`IN_PROGRESS`, `DONE`), a priority (`NONE` to `URGENT`), an optional due date
+with no time, when each was created and completed, an optional project and
+labels, the task it's a subtask of, and who it's assigned to. `TasksRepository`
+(`RoomTasksRepository` in the app, `FakeTasksRepository` in tests) owns them,
+their trash, and the labels and projects, and two ViewModels use it:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `TasksViewModel` | `TasksDestination`, the Tasks tab, and the task sheet that the + opens over any screen (#758) | the list in its groups, the Project and Labels filters, the sheet that creates and edits a task with its project and labels, checking a task off or opening it again, moving it to the trash, and Undo; through `SubtaskActions`, adding a subtask, checking it off and opening it from its task's sheet; and, through `TaskOrganizer`, creating, renaming, recoloring and deleting labels and creating projects from the sheet's pickers |
+| `ProjectsViewModel` | `ProjectsDestination`, which the menu opens (#758) | the projects by status with their open tasks, and the sheet that creates, renames, recolors, completes and archives a project |
+
+Labels and projects follow AI Multi's rules (#735). A `Label` has a name, a
+color from AI Multi's palette (`LabelColor`, stored as the hex value AI Multi
+stores) and a scope: personal, or one project's. A task carries only labels of
+its own scope, 20 at most, so moving it to another project drops the old
+project's labels; names are unique in a scope ignoring case, and a scope has at
+most 100 labels. A `Project` has a name, a color and a status, `ACTIVE`,
+`COMPLETED` or `ARCHIVED`; an archived project takes no new tasks, and projects
+have no trash. Tasks refer to their project and labels by uuid
+(`Task.projectUuid`, `Task.labelUuids`), so `Label` and `Project` carry their
+uuids, which only the repository makes. `task_labels` (`taskUuid`,
+`labelUuid`) is part of its task: it has no uuid or `updatedAt` of its own, and
+changing a task's labels, or deleting a label it has, sets the task's
+`updatedAt`. Deleting a label takes it off every task and leaves a tombstone.
+The sheet's pickers create labels and projects through the `TaskOrganizer`
+interface, so they are previewed without a ViewModel.
+
+Subtasks and assignees follow AI Multi's rules too (#855):
+
+* **A subtask is a task** whose `Task.parentUuid` is the uuid of another one,
+  which can't be a subtask itself. It's always in its parent's project: a task
+  that moves takes its subtasks with it, and they lose their labels and their
+  assignee. The person never changes what a task is a subtask of.
+* **It shows inside its parent,** in that one's sheet, and not in the list.
+  Where the parent doesn't show, as when the filters hide it or it's in the
+  trash, the subtask shows by itself (`withoutShownSubtasks()`), so nothing
+  disappears. Home's numbers, its Focus, the Calendar and Search count and show
+  every subtask, and Tasks shows all that a number on Home counts.
+* **Deleting a task deletes only that one.** Its subtasks stay, and are its
+  subtasks again if it's restored. Once it's gone for good they are tasks of
+  their own, except those that AI Multi has: it deletes them with their task,
+  so the next sync moves them to the phone's trash.
+* **An assignee is one of the project's members,** `Project.members`, by their
+  ID on AI Multi (`Task.assigneeId`). Only sync knows and writes who they are,
+  in `project_members`, which is part of its project as `task_labels` is of its
+  task. A project that nobody shares has none, and its tasks no assignee.
+* **What a row says about other rows,** such as "2/5", "Subtask of Plan the
+  trip" or the assignee's name, comes from `TaskFamily`, built from every task
+  and project in use.
+* **A subtask's sheet is a sheet of its own.** Closing it, whichever way, goes
+  back to its task's if it was opened from there, with what was typed in both.
+  What is done to subtasks in their task's sheet is saved at once; only the one
+  being typed waits for Add, Done on the keyboard, or Save.
+
+How the list groups and describes tasks is plain code in
+`ui/tasks/TaskSections.kt`: `taskSections()` puts the open tasks in Overdue,
+Today, Upcoming and No due date, each by due date, then priority, Urgent first,
+then oldest first, and the done ones last, most recently done first;
+`dueLabel()` gives "3 days late", "Yesterday", "Today", "Tomorrow" or the date
+and what it means, and `rowDueLabel()` only the day once a task is done;
+`taskDescription()` is what TalkBack reads for a row; and `TaskListFilter`
+shows the tasks in any chosen project, where null stands for no project, with
+any chosen label, and drops the projects and labels that are gone. The
+repository decides `completedAt` as AI Multi does: now when a task becomes done,
+unchanged while it stays done, and cleared when it is open again. The sheet
+keeps what was typed in it when it is closed without saving, the new task's and
+each task's apart, while the screen is open; only Discard throws it away, and
+its Undo brings it back. A deleted task stays in the [Trash](#trash) for 30
+days, and the snackbar's Undo brings it back too.
+
+### Trash
+
+The deleted notes, events and tasks show in one list (#764). Each kind still
+belongs to its own repository, and one ViewModel puts them together:
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `TrashViewModel` | `TrashDestination`, which the menu opens, and the Notes tab's ⋯ | the 30-day purge before the list shows, the list, restoring an item (an event with its reminder), deleting one forever, and emptying the trash, or only one kind of it |
+
+What is the same for every kind is plain code in `ui/trash/TrashItem.kt`.
+`trashItems()` makes one list of `TrashItem`s, the last one deleted first, and
+gives each task its project and labels. `ofKind()` is the filter, `counted()`
+says how many of each kind there are ("2 notes and 1 task"), and `daysLeft()`
+counts the days until the purge, from 30 down to 1. When one kind can't be
+read, the person is told, and the others still show.
+
+The screen remembers which kind shows and which item is open.
+`Screen.Trash(kind)` only says what shows at first, such as the notes for the
+Notes tab. A tap opens a note in the [editor](#note-editor), and an event or a
+task in `TrashItemSheet`, which shows what it had. Deleting forever is there,
+not on the rows, and always asks first. The button at the top deletes what the
+filter shows and nothing else.
+
+### Speech to text
+
+The note editor and the task sheet turn speech into text with the recognizer
+Android already has, with no library, no server and no key (#736).
+`SpeechToText` (`AndroidSpeechToText` in the app, `FakeSpeechToText` in tests)
+listens once and reports, as a `Flow`, the microphone turning on, the words so
+far, and then what was said or why it failed. It tries the on-device
+recognizer first, from Android 12, then the phone's regular recognizer
+offline, then online, and moves on only when one can't take the phone's
+language or reach its service before it heard a word. It destroys the
+recognizers it tried only when listening ends: destroying one while the next
+connects to the same recognition service can disconnect the next one too.
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `DictationViewModel` | `NoteEditorDestination` and `TasksDestination`, one each | whether the phone can turn speech into text, and the listening state: idle, listening with the words so far, the text waiting for the editor, or what went wrong |
+
+The editors reach it through the `Dictation` interface, so the task sheet is
+tested without a ViewModel. What is said goes in at the cursor of the field
+last typed in, and how is plain code in `ui/voice/Dictation.kt`: `dictate()`
+puts the words in place of the selection, with spaces on either side and a
+capital where a sentence starts, and `microphoneStep()` decides whether a tap
+on the microphone listens, says why Multi wants it, or points to Settings.
+When the editor goes to the background, listening stops and what was heard
+goes in when it is back; closing the task sheet drops it.
+
+### Spoken requests
+
+Home has a microphone button too: say "Create an event on Saturday the 12th,
+camping trip", and the event sheet opens with "Camping trip" on that date
+(#738). The sentence is understood on the phone, with rules and no AI, so it
+is free and works offline. On a phone connected to AI Multi, it goes to
+[its assistant](#ai-multis-assistant) first (#744), and this is the fallback.
+Nothing is saved until the person taps the editor's button, or Apply.
+
+* **To the assistant, as text.** `VoiceCommands` hands what was heard to
+  `SpokenRequests.ask()`, which `AiBarViewModel` answers: the words go as a
+  question of their own, so what is typed in the bar stays, and the bar's
+  sheet opens on the answer and the changes to apply, even while the bar
+  rests hidden (`AiBarUiState.isSpoken`). No sound leaves the phone, and
+  each request counts as one of the day's messages.
+* **Back to the phone, with why.** A request the assistant can't take comes
+  back on `SpokenRequests.returned`: no connection, today's
+  `MESSAGES_A_DAY` used up, AI Multi's planner answering for the AI (its
+  own daily limit, for one), an answer that broke off before it proposed
+  anything, or another question still on its way. The sheet closes, the
+  shell's snackbar says why (`ReturnedWhy`), and the sentence is understood
+  on the phone, as without a connection. An AI Multi without an assistant for
+  the app sends it back with nothing to say.
+* **The notice.** Before the person's first question, AI Multi wants them to
+  agree to its notice: the sheet shows it, and "Agree and send" sends what was
+  heard.
+
+How a sentence is understood is plain code in `ui/voice/VoiceCommand.kt`:
+`parseVoiceCommand()` finds what to make (an event, a task or a note), the
+first day said, an event's time, and the title and the description, and says
+when the day is a guess. Its words are all in `ui/voice/VoiceWords.kt`, one
+`VoiceWords` per language, matched without case or accents: English and
+Spanish so far, so another language is another `VoiceWords`.
+`voiceWordsFor()` picks the phone's language, the one the recognizer listens
+in, and any other language is understood as English.
+`ui/voice/VoiceCommandScreens.kt` turns the result into the `Screen` that opens
+its editor: the Calendar tab opens the event sheet with an `EventPrefill`,
+where the time said is the reminder's until events get a start time (#769);
+the task list opens the new-task sheet with a `TaskDraft` through `TasksViewModel.newTask(draft)`; and a note opens in the note editor.
+A guessed day shows in the form or the sheet as a line saying what to check
+(`TaskDraft.dateNote`, never saved), until a date is picked. `VoiceCommands`
+in `ui/voice/VoiceCommandUi.kt` does this on Home, with the same
+`DictationViewModel` as the editors, and asks "What should AI Multi make?" when
+the sentence doesn't say.
+
+### AI bar
+
+The AI bar (#759, `ui/aibar`) adds a task, an event or a note from any
+screen. It understands what is typed with the same `parseVoiceCommand()` as a
+spoken request, and a sentence that doesn't say what to make is a task, as its
+placeholder, "Add a task…", says, and nothing leaves the phone. Once the phone
+is connected to AI Multi, the bar writes to
+[its assistant](#ai-multis-assistant) instead (#766), and the rest stays as
+the way to add something without it: "Add it on this phone instead".
+
+* **One text for the whole app.** `AiBarViewModel` belongs to the shell, so
+  every screen shows the same text, and it keeps the text, whether the bar is
+  open, and what Send made in the `DraftStore` as each changes, in the box
+  `ai-bar` ([Drafts](#drafts)). Closing Multi or restarting the phone loses
+  nothing: the bar opens again as it was, over the screen the app reopens on.
+  A link closes the bar, so its screen shows.
+* **Send, Save and Edit.** Send turns the text into an `AiBarItem` and shows
+  it on a card, where a task's date and priority, or an event's date, can be
+  set. Save saves it as a task, a note, or an event with its reminder
+  (`createEvent()`, which the event sheet uses too), and only then
+  drops the text; if it can't be saved, the bar opens again with everything
+  and says why. Edit opens the item's editor filled in, as a spoken request
+  does (`AiBarItem.editor()`), and the bar is empty again. The task sheet
+  keeps its text only while the app runs (#816), so the bar keeps a copy in
+  its box until that sheet closes.
+* **Where it rests.** `AiBarPlace` is the bar, the ✦ button or hidden, kept in
+  `AiBarPreferences` and read and changed through `ShellViewModel.aiBar`: the
+  bar's ⋯ menu and Settings change it. `AiBarDock` draws the bar or the ✦
+  over the bottom of the page, above the tabs, and `LocalAiBarSpace` says how
+  much room it takes: 72 dp for the bar, 76 dp for the ✦, none while hidden.
+  `SegmentPage` ends every page that much higher, and the past weeks' list
+  ends with that much space, so the bar never covers a page's last row, a
+  field or a button. While the page's keyboard is up, the bar steps aside
+  with the tabs, and the space with it. Both are back as soon as the keyboard
+  begins to close, so until it has closed, the page adds only what the bar
+  needs above it. Snackbars show above the bar.
+* **Open,** it is a sheet over the page (`AiBarSheetHost`, `AiBarSheet`),
+  which ⌄, Back and a swipe down close, keeping the text. What went wrong
+  while saving shows in the sheet's own snackbar, since the sheet covers the
+  page's.
+* **The box shows each letter at once.** Its text goes to the ViewModel and
+  comes back from its state. Collected with `collectAsStateWithLifecycle()`
+  alone, it comes back a moment late, and someone who types fast lost letters,
+  as the box took the older text for a change from outside. A box like this,
+  and Home's quick add line, uses `collectTyped()` and `rememberTyped()`
+  (`ui/components/TypedText.kt`).
+
+### Audio notes
+
+An audio note keeps its recording on the phone, with what was said as its text
+(#737). The recording is AAC in an `.m4a` file of its own in the app's private
+`files/audio/` folder, which Google Drive backups leave out
+(`backup_rules.xml` and `data_extraction_rules.xml`); the note's `audioFile`
+column names it, and its text is backed up with the note. Migration 20 → 21
+added that column, empty for every note it found. `AudioFiles`
+(`PrivateAudioFiles` in the app, `FakeAudioFiles` in tests) makes, lists and
+deletes the files, and never touches one whose name isn't a recording's.
+
+`AudioNoteRecorder`, one for the app, makes a note in a way that depends on
+the phone:
+
+* From Android 13 it keeps the audio and types what is said while it records.
+  `AndroidAudioRecorder` reads the microphone at 16 kHz, encodes AAC with
+  `MediaCodec` into the file with `MediaMuxer`, and hands the same audio to
+  `PipedTranscriber`, which a recognizer reads through a pipe
+  (`RecognizerIntent.EXTRA_AUDIO_SOURCE`) in one segmented session. It tries
+  the recognizers speech to text tries, in the same order, and the next one
+  gets the audio from the start, kept until the first words. A recognizer
+  that reports nothing for 5 seconds, as Google's online recognizer does after
+  a pause, is cancelled, and listens again once it reports that session's end,
+  so the late report isn't taken for the new session's. A problem with the
+  words never stops the recording.
+* Before Android 13 the recording page offers a choice, which
+  `AudioNotePreferences` remembers: keep the audio without words, or type what
+  is said with `SpeechToText` and keep no audio.
+* Without a microphone, the notes list has no button for it.
+
+The recording goes on with the screen off: `AudioNoteService` is a foreground
+service of type `microphone`, whose notification counts the time and can stop
+it. Stopping saves the note through `NotesRepository` and opens it in the
+editor; Discard, a problem, or a note that can't be saved deletes the file. A
+recording that the app's end interrupted leaves a file no note names, and the
+recorder deletes those once it is made, before anything records.
+
+| ViewModel | Used by | Owns |
+| --- | --- | --- |
+| `AudioNoteViewModel` | `AudioNoteDestination` | the ways this phone can make a note and the one chosen, the recorder's state (idle, recording with its words, saving, or what went wrong), and the time it shows, once a second |
+| `NotePlayerViewModel` | `NoteEditorDestination`, for an audio note | the player: opening the recording, or saying it's missing or can't be played; play, pause, the position while it plays, and seeking |
+
+The repository keeps the recording through edits, the trash and back, and
+deletes the file once the note is deleted for good: Delete forever, Empty
+trash, the 30-day purge, or deleting without the trash. An audio note whose
+title and text were emptied stays, with its recording.
+
+### AI Multi account
+
+Signing in to AI Multi (#740) uses its OAuth 2.1 server, so the app gets tokens
+and never sees the password. `AiMultiAccount` (`OAuthAiMultiAccount` in the
+app, `FakeAiMultiAccount` in tests) owns the connection. Two screens sign in,
+each with its own `AccountViewModel` and the same buttons (`SignInButtons`):
+the AI Multi page, `AccountDestination`, which Settings opens (#758), and the
+offer on the [first start](#navigation), `SignInOfferDestination` (#850).
+
+**Sign in with email** opens AI Multi's own page. **Create account** opens the
+same page with `prompt=create`, which starts it on signing up:
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant M as Multi
+    participant B as Custom Tab
+    participant A as AI Multi
+    P->>M: Sign in with email
+    M->>A: read its metadata, register the app
+    M->>B: open the sign-in page (PKCE challenge, state)
+    P->>B: log in, Allow
+    B->>M: <app ID>:/oauth2redirect?code&state
+    M->>A: trade the code and the PKCE secret
+    A->>M: access token (an hour) and refresh token
+```
+
+**Continue with Google** (#850) needs no browser and no Allow:
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant M as Multi
+    participant G as Google Play services
+    participant A as AI Multi
+    M->>A: read its metadata: is Google sign-in on?
+    P->>M: Continue with Google
+    M->>A: ask for a nonce
+    M->>G: open the list of accounts (AI Multi's client ID, the nonce)
+    P->>G: pick an account
+    G->>M: ID token
+    M->>A: register the app, send the ID token
+    A->>M: access token (an hour) and refresh token
+```
+
+* **AppAuth** (`net.openid:appauth`) makes the PKCE secret and the `state`,
+  opens the page in a Custom Tab through `SignInPage`, and checks the `state`
+  of the answer. The answer has everything the next step needs, so it works
+  even if Android ended the app while the page was open. Its activities are
+  AppCompat ones, and crash without an AppCompat theme in the manifest.
+* **`GoogleAccounts`** (`CredentialManagerGoogleAccounts` in the app,
+  `FakeGoogleAccounts` in tests) has Android's Credential Manager show Google's
+  list, and says how it ended: an account, closed, none on the phone, no Google
+  Play services, or failed. The ID token it brings is Google's word for who the
+  person is. Only AI Multi checks it, with a nonce that works once, so every
+  try starts with a new one.
+* **Google's button shows only where AI Multi offers it:** its metadata has
+  `google_sign_in`, with its client ID at Google, while that's on
+  (SamuelPinoP/AI-Multi-Task-Management#725). The app keeps the metadata for an
+  hour, as AI Multi lets it, so looking for Google and then signing in asks
+  once. Google gives the ID token only to a build whose app ID and signing key
+  have a client in AI Multi's Google Cloud project.
+* **What goes wrong has its own words:** AI Multi's error codes become an
+  `AuthProblem`, and `AccountNotice` says what happened and what to do. Nothing
+  that goes wrong with Google stops the email buttons.
+* **Who is signed in** (`AccountStatus.Connected.email`) is what AI Multi's
+  token answer says, once it does (SamuelPinoP/AI-Multi-Task-Management#760),
+  or else the address in Google's ID token. Without either, the page says
+  "Signed in to AI Multi".
+* **`AuthServer`** makes the other requests itself. It takes addresses from AI
+  Multi's metadata only if they are at the address the build names, and it
+  never sends a request twice. `askAiMulti()` is the plain HTTP under it and
+  under sync.
+* **A refresh token works once.** AI Multi ends the connection when one comes
+  back a second time, so `OAuthAiMultiAccount` is one per app, makes one change
+  at a time, and finishes it even if its screen closes.
+* **When it talks to AI Multi:** when the person signs in or out or opens one
+  of the two screens, and when the app opens with an expired token. Never on a
+  timer, and never with a token that still works. If AI Multi says the connection has
+  ended, the tokens are deleted and the page says so; any other failure leaves
+  the connection as it was. [Sync](#sync-with-ai-multi) has its own moments.
+* **`EncryptedAccountStore`** keeps the tokens in SharedPreferences, encrypted
+  with an AES-256 key that Android Keystore makes and never gives out
+  (`KeystoreTokenCipher`). The file stays out of backups, and nothing about a
+  token is ever logged.
+* **The address is the build's** (`AI_MULTI_URL` in `app/build.gradle.kts`):
+  debug builds use a local AI Multi, and may use http only with it. The one CI
+  publishes for the owner's phone uses the real AI Multi,
+  `https://ai-multi-task-management-vercel.vercel.app`, which the publish job
+  passes as the Gradle property `multiAiMultiUrl` (#854). The build stops if
+  that isn't an https address with nothing after the host, the shape of AI
+  Multi's `issuer`. Release builds have none until the owner decides (#846), so
+  `provideAiMultiAccount()` is null and the app doesn't offer to sign in.
+* The redirect's scheme is the app's ID, from the manifest and
+  `Context.packageName`: `io.github.samuelpinop.aimulti`, and
+  `com.example.multi` in debug builds until the app is on Google Play (#745).
+  AI Multi lets only the app's IDs sign in as the app (`MOBILE_APP_IDS` in its
+  `src/lib/mobile/app.ts`).
+
+### Sync with AI Multi
+
+`AiMultiSync` (`RoomAiMultiSync` in the app, `FakeAiMultiSync` in tests) keeps
+the phone's notes, tasks, labels, projects and one-day events the same as AI
+Multi's while the phone is connected (#741). One sync runs at a time, outside
+the screens, and only at these moments:
+
+* **The app opens:** once per visit, from `MainActivity.onStart()`, unless a
+  sync finished in the last 15 seconds and there is nothing to send.
+* **Something changes while it is open:** three seconds after the last change,
+  so what changes close together goes in one request, and never less than ten
+  seconds after the request before it ([below](#changes-while-the-app-is-open),
+  #856).
+* **The person leaves it:** from `onStop()`, and only if the phone has
+  something that AI Multi doesn't.
+* **The person connects the phone,** or starts the
+  [first upload](#the-first-upload) (#743).
+* **AI Multi says something changed there,** in a
+  [push message](#push-messages) (#742).
+
+It never runs on a timer, and a sync that fails isn't tried again by itself:
+what it didn't get done waits for the next one.
+
+```mermaid
+sequenceDiagram
+    participant D as events.db
+    participant M as Multi
+    participant A as AI Multi
+    M->>D: what changed since the last sync? Mark it as sent
+    M->>A: those changes and the cursor
+    A->>M: what became of each change, what changed there, the next cursor
+    M->>D: save it all and the cursor in one transaction
+    Note over M,A: again only while either side has more
+```
+
+When nothing changed, a sync is this one request.
+
+* **The repositories don't know about sync.** What it knows is in two tables of
+  its own, which migration 21 → 22 added. `sync_items` has AI Multi's version
+  of each item, a copy of the item as AI Multi last had it, what the phone sent
+  and hasn't heard back about, and the item's `updatedAt` when there was
+  nothing to send: a row with another `updatedAt` may have something.
+  `sync_state` has the account, the cursor, when a sync last finished, and
+  what AI Multi [knows](#what-each-side-knows). The
+  [files on tasks and notes](#files-on-tasks-and-notes) have two more.
+* **Only changes move.** `SyncKind.changes()` compares the item with its copy
+  and sends the fields that differ. A note that was only opened has none.
+* **Nothing is lost if the app ends at any moment.** An item counts as sent
+  once AI Multi says that it has it, and the cursor moves in the transaction
+  that saves what came before it. A change that was never answered goes out
+  again just as it was, before anything newer, so AI Multi's answer tells the
+  phone's own change from someone else's.
+* **A tombstone goes** once AI Multi has the delete, or if it never had the
+  item. Every other tombstone stays until then.
+* **The first answer comes before the first change.** It says which account
+  this is. What is on the phone at that moment isn't sent: it waits for the
+  [first upload](#the-first-upload), except a project or a label that a task
+  made later needs. The same happens when the phone is connected to another
+  account. Connecting the same one again goes on from where sync was.
+* **Reminders follow.** An event that AI Multi changed has its reminder set
+  again, and one that it deleted has its reminder cancelled.
+
+#### Changes while the app is open
+
+A task that is marked done on the phone is on AI Multi a few seconds later
+(#856). In a project that others are in too, AI Multi's live updates then show
+it as done on the open pages of everyone in it. What only the person can see
+shows on their own open pages with SamuelPinoP/AI-Multi-Task-Management#744, and
+without it once they come back to the page.
+
+Each request uses up some of AI Multi's free plan, so `ChangeBundles` decides
+when one goes out, and nothing but a change leads to one.
+
+* **The database says what changed.** `SyncDao.observeChangesSince()` has the
+  rows that may have something to send and changed since the app was opened. An
+  item that wasn't there before, or that has a new `updatedAt`, is a change.
+  Reading an item, scrolling a note and setting a reminder leave its
+  `updatedAt` alone, a sync writes it together with the one in `sync_items`,
+  and after a request that failed the row is the same as before, so none of
+  these leads to a request.
+* **One request for each bundle.** Someone who writes on while a request is
+  under way has more to send as soon as it is over. While the app is open, that
+  goes with the next bundle instead of in this sync. When the app isn't open, a
+  sync goes on until nothing is left to send.
+* **Leaving the app sends the rest at once**, and ends the waiting. A request
+  that is under way goes on.
+* **It costs little.** Someone who changes a few things and leaves makes one
+  request, as before: it goes out while the app is open, and there is nothing
+  left to send on leaving. Someone who keeps changing things makes one for each
+  bundle, at most six a minute.
+
+#### The first upload
+
+What was on the phone before it was connected goes to AI Multi once, and only
+after the person says yes on the AI Multi page (#743).
+
+* **The page says what would go.** `SyncStatus.firstUpload` counts the notes,
+  events, tasks, projects and labels that wait, and how many of them are in the
+  trash. What [can't go](#what-maps-to-what), such as an event without a day,
+  isn't counted.
+* **An upload is an ordinary sync.** `sync_items.waiting` is 1 for an item that
+  waits, 2 once the person said yes, and 0 again once AI Multi has the item or
+  refuses it. Sync passes over the items that wait and sends the others as new
+  ones, 100 at a time. So an upload that stops goes on with the next sync, also
+  in another run of the app, and one that runs twice adds nothing.
+* **Nothing on AI Multi is written over.** New items go beside what is there.
+  An item that AI Multi has already, or a label with a name that it has, is
+  merged like in any other sync.
+* **The trash goes to AI Multi's trash,** each item with the time it was
+  deleted, so it can come back on either side. After the first upload, what is
+  deleted before AI Multi has it isn't sent.
+* **The yes counts for one account.** With another one, everything waits again
+  and the page asks again.
+
+#### What maps to what
+
+An item has the same ID on both sides: the phone's `uuid` is AI Multi's `id`,
+whichever side made it.
+
+| AI Multi | Multi |
+| --- | --- |
+| Project: name, description, color, status, priority | The same |
+| Project: its members, by ID and name | `project_members`, which the phone only reads |
+| Label: name, color, project | The same, with the project's uuid |
+| Task: title, description, status, done at, priority, due date, project, labels | The same |
+| Task: its parent, by ID | `parentUuid` |
+| Task: its assignee, by ID | `assigneeId` |
+| Note: title, text | `header`, `content` |
+| Task and note: their files, in order | `attachments`, which a sync only reads. A file that is added or deleted on the phone has a request of its own: see [Files on tasks and notes](#files-on-tasks-and-notes) |
+| Event: title, description, location | `title`, `description`, `address` |
+| Event: the day of `startTime` | `date` |
+| Event: its time, with `hasStartTime` | Read and left as it is, not shown yet (#769) |
+
+Some things have no match, so they stay where they were made, and sync never
+clears them:
+
+* **On the phone:** weekly goals, reminders, the file an old note was imported
+  from (`attachmentUri`), recordings, where a note was read to, events without a
+  day, and events that repeat ("Every Monday").
+* **On AI Multi:** events that last for days or repeat, and what else its tasks,
+  notes and events have, such as a task's section or an event's end time.
+
+An event that is already on both sides stays on both when one of them makes it
+repeat, and keeps its day on the other. Deleting an item for good on the phone
+leaves it in AI Multi's trash, for as long as AI Multi keeps it there.
+
+An item over 1 MB, such as a note with a whole book in it, also stays where it
+was made: Android reads at most 2 MB of a row, and `sync_items` can have the
+item twice. The AI Multi page says so. The files on an item don't count: they
+come only from AI Multi, and aren't in `sync_items`.
+
+#### When both sides changed
+
+`SyncKind.merge()` compares both sides with the copy they last had in common,
+field by field, so two changes only meet when they are about the same thing:
+
+| What happened | What both sides get |
+| --- | --- |
+| Different fields changed | Both changes |
+| The same field changed | The later change |
+| A note's text changed on both | The later text, and the other one as a new note, "<title> (conflict copy)", unless the later text has all of it |
+| A task's labels changed on both | What either side added, without what either took away |
+| One side deleted it, the other changed it | The item, with its changes |
+| One side deleted a label or a project | The delete: they have no trash to come back from |
+| Both made a label with the same name | AI Multi's label, on the phone's tasks too |
+| A task moved to another project, a subtask of it was added on the other side | The subtask, in the project its parent is in now |
+| A task was assigned to someone who left the project meanwhile | The task, assigned to nobody |
+| AI Multi deleted a task for good, a subtask of it was added on the phone | That subtask, as a task of its own |
+
+Later means by AI Multi's clock: each answer says what time it is there, so a
+phone whose clock is wrong doesn't win or lose because of it.
+
+#### What each side knows
+
+The first version of sync had no subtasks and no assignees (#855), and an AI
+Multi from then would take a subtask for a task of its own. Files came later
+still (#864). So each side says what it knows, by the names `subtasks`,
+`assignees` and `attachments`:
+
+* **The phone says it in every request,** and AI Multi answers with the ones it
+  knows too. An app that says nothing gets the answers of the first version.
+* **What AI Multi doesn't know stays on the phone:** a subtask doesn't go
+  there, and isn't offered in the [first upload](#the-first-upload); `parentId`
+  and `assigneeId` aren't sent, and count as unchanged. If AI Multi goes back
+  to an older version, the phone hears of it in the answer to what it sent, and
+  sends that part again once AI Multi knows it. Without `attachments`, the phone
+  makes no request about files, and a file added on the phone stays on it.
+* **When AI Multi learns something new, the phone reads everything again,**
+  once: subtasks and files that haven't changed since are behind its cursor.
+  Then it sends its own.
+
+A subtask goes to AI Multi with its parent or after it, never before. If the
+parent waits for the first upload, it goes along, as a project does. If AI Multi
+won't ever have it, because it was deleted on the phone first, the subtask goes
+as a task of its own.
+
+#### The API
+
+`SyncServer` is the phone's side of `POST /api/mobile/sync`, with the access
+token as a bearer token. AI Multi's side is
+SamuelPinoP/AI-Multi-Task-Management#688, with subtasks and assignees in
+SamuelPinoP/AI-Multi-Task-Management#742 and files in
+SamuelPinoP/AI-Multi-Task-Management#748, and `FakeSyncServer` stands in for it
+in tests. The request:
+
+```json
+{
+  "account": "the account ID of the last answer, or null",
+  "cursor": "the cursor of the last answer, or null to read everything",
+  "changes": [
+    {"kind": "task", "id": "…", "version": "7", "deletedAt": null, "fields": {"title": "Call Ana"}}
+  ],
+  "knows": ["subtasks", "assignees", "attachments"],
+  "push": "the phone's address for push messages, left out if it has none"
+}
+```
+
+`version` is the one the change was made to, or null for a new item. `fields`
+has what changed, or everything for a new item. A new task, note or event with
+a `deletedAt` was in the phone's trash: AI Multi makes it in its own trash,
+deleted at that time. A request has at most 100 changes and about 1 MB. The
+answer:
+
+```json
+{
+  "account": "…",
+  "time": "2026-12-13T18:00:00.000Z",
+  "results": [{"kind": "task", "id": "…", "status": "saved", "version": "8"}],
+  "items": [
+    {"kind": "note", "id": "…", "version": "3", "updatedAt": "…", "deletedAt": null, "fields": {"title": "…", "content": "…"}}
+  ],
+  "cursor": "…",
+  "more": false,
+  "knows": ["subtasks", "assignees", "attachments"],
+  "files": "the version of all the files, for the phone to compare",
+  "push": true
+}
+```
+
+* **Fields by kind.** Times are UTC, days are `yyyy-MM-dd`, and an empty field
+  is null.
+  * `project`: `name`, `description`, `color`, `status`, `priority`,
+    `createdAt`, and one that the phone only reads: `members`, everyone in the
+    project, the person included, as `[{"id": "…", "name": "Ana"}]`, or `[]`
+    when nobody shares it
+  * `label`: `name`, `color`, `projectId`, `createdAt`
+  * `task`: `title`, `description`, `status`, `completedAt`, `priority`,
+    `dueDate`, `projectId`, `labelIds`, `parentId`, `assigneeId`, `createdAt`
+  * `note`: `title`, `content`, `createdAt`
+  * `event`: `title`, `description`, `location`, `date`, and three that the
+    phone only reads: `startTime` (`HH:mm`), `endDate` (its last day, when that
+    is another one) and `repeats` (`NONE` when it doesn't)
+  * `task` and `note` also have `attachments`, which the phone only reads: their
+    files in order, or `[]`, each with `id`, `name`, `type`, `size`, `checksum`,
+    `previewType` and `preview` (at most 8 KB, in base64). An answer that gets
+    too long leaves out some of the previews
+* **`knows`** is what this app syncs besides what the first version did, and the
+  answer has the ones AI Multi knows too: see
+  [What each side knows](#what-each-side-knows). `parentId` needs `subtasks`,
+  `members` and `assigneeId` need `assignees`, and the items' `attachments` and
+  the answer's `files` need `attachments`. To an app that doesn't say
+  `subtasks`, a subtask is a task that is gone (`fields` null). An item's
+  `version` covers all that this app gets of it, so a task and a project have
+  another one once this app gets more.
+* **A subtask is in its parent's project,** whatever the change says: the phone
+  leaves out its `projectId`, or gives the one it knows for a new one, and takes
+  AI Multi's. The parent can be in the trash. When a task moves, its
+  subtasks changed too, and so did every task whose assignee left the project.
+* **Deleting a task for good deletes its subtasks,** each with an item of its own
+  whose `fields` are null.
+* **A change is saved only if its `version` is the item's current one.** Its
+  `status` is one of these:
+
+  | `status` | When | What comes with it |
+  | --- | --- | --- |
+  | `saved` | AI Multi has the change now | The new `version`, and in `fields` only what it saved differently, such as a task without a label that it doesn't have |
+  | `conflict` | The item has another version | The `item` as it is there |
+  | `gone` | AI Multi doesn't have the item, and the change doesn't make it: it has a `version`, or it deletes a project or a label | |
+  | `refused` | AI Multi can't have the item like this, such as a subtask of a subtask or an assignee who isn't in the project | A `reason` for the person to read, and the `item` that has the name when a label's is taken |
+
+* **`items` is what changed there after `cursor`**, in pages while `more` is
+  true. An item may come twice but is never left out, and what the phone just
+  sent needn't come back. `fields` is null when the item is gone for good, when
+  the person can't see it any more.
+* **An item changed when anything here about it did**, also because its label
+  or project was deleted, or because someone joined or left the project.
+* **`push` goes with every request**, so telling AI Multi the phone's address
+  takes none of its own. AI Multi keeps the address with the connection, in
+  place of the one before, and takes it away from any other connection, since
+  the person may have signed in with another account. A request without one
+  changes nothing. The answer says true if AI Multi sends
+  [push messages](#push-messages) there, and the AI Multi page then says that
+  the phone also syncs when something changes on AI Multi.
+* **Other answers:** 401 gets a new access token once, 404 means that this AI
+  Multi doesn't sync, 409 that the token is another account's, and 410 that the
+  cursor is too old, so the phone reads everything again and drops what AI
+  Multi no longer has. A cursor's age counts from the answer that gave it.
+  After any other failure everything waits for the next sync.
+
+#### Files on tasks and notes
+
+Photos, videos and other files on a task or a note are on every device of
+everyone who can see it, and stay there (#864). AI Multi's cloud, Cloudflare R2,
+only passes them on: a file is deleted from it once every device has it, or
+after 7 days, and a device that still needs it then gets it from another one.
+This phone is one of those devices, while it's connected.
+
+```mermaid
+sequenceDiagram
+    participant M as Multi
+    participant A as AI Multi
+    participant R as Cloudflare R2
+    A->>M: a sync: which files there are, and their version
+    M->>A: check-in: the files that are here
+    A->>M: what to download, send and delete, with links
+    M->>R: download, or upload
+    M->>A: check-in: the files that are here now
+    Note over M,A: nothing more until a sync brings another version
+```
+
+* **The sync brings what there is to know** about each file: its name, type,
+  size, SHA-256 and a small preview, which `PhoneItems.saveAttachments()` puts in
+  the table `attachments` (migration 23 → 24).
+* **`AiMultiFiles` keeps the files themselves in step** (`RoomAiMultiFiles` in
+  the app, `FakeAiMultiFiles` in tests). It checks in once after the first
+  sync, and then only when a sync's `files` isn't the version of the last
+  check-in, after downloads and uploads, when the person asks for a file or
+  removes one, and when AI Multi or something that failed says to ask again. It
+  never asks on a timer. `attachment_state` has how far it has come.
+* **While the app is closed, Android's `JobScheduler` starts it** for what's
+  left (`FileJobs`, `AttachmentJobService`): a file that was on its way when the
+  app ended, another try after 30 seconds, 2 minutes, 10 minutes and then an
+  hour, the moment AI Multi named, or Wi-Fi for videos.
+* **A file is in `files/attachments/`,** under its ID (`AttachedFiles`), in the
+  app's private storage and out of Android's backups. It's there only once all
+  of it is and its SHA-256 matches. Until then its bytes are in a file ending in
+  `.part`, which the next run of the app deletes.
+* **Videos wait for a connection without a data limit,** unless the person opens
+  one. With less than 500 MB left after a file, the phone doesn't download it,
+  and the AI Multi page says that the phone is almost full.
+* **AI Multi says when a file can go.** The app deletes one only when a check-in
+  says so, or when AI Multi never had it. When AI Multi deletes a task or a note
+  for good, its files go with it there; if the item goes back from the phone,
+  they are attached again as new ones, so each gets a new ID, and `formerUuid`
+  has the old one until the file has its new name.
+* **Changes to files take turns with the sync,** in one `Mutex`: an answer of
+  the sync from before a file was attached would take it away again.
+* **Signing out leaves the files here,** as it does their tasks and notes. The
+  AI Multi page first asks which of them no other device has.
+
+**On the pages** (#865), `AttachmentsRepository` (`RoomAttachmentsRepository` in
+the app, `FakeAttachmentsRepository` in tests) puts the database, the storage
+and what `AiMultiFiles` is doing together, so each file comes as an `Attachment`
+with its `FileState`: here, being added, coming, missing with why, or removed
+from this phone. `AttachmentsViewModel` has the files of one task or note at a
+time for `AttachmentsSection`, in the task sheet, and for the note editor.
+
+* **Files work without AI Multi too.** They stay on the phone, and go with their
+  task or note once that goes up.
+* **The person picks them with Android's pickers,** `PickMultipleVisualMedia` and
+  `OpenMultipleDocuments`, which need no permission. `ContentPickedFiles` reads
+  what they gave.
+* **`FileRules.kt` has AI Multi's rules and words:** the types it takes by the
+  name's extension, 10 MB for a file and 100 MB for a video, and 20 files on a
+  task or a note. What it wouldn't take is refused before anything is copied.
+* **A file that's being added is in `attachments` from the start,** with an empty
+  `checksum`, so the page has one source and shows it at once. It isn't sent
+  before all of it is here. If the app ends meanwhile, nothing shows what is
+  left, and it's deleted.
+* **`SmallPreviews` makes the preview** of a photo or a video that other devices
+  show until they have the file: a JPEG of at most 8 KB.
+* **The app shows photos and videos itself,** with Android's `ImageDecoder` and
+  `VideoView`, over the whole screen (`AttachmentViewer`, in a window of its own:
+  `FullScreen`). Other files open in the app that the phone has for them, through
+  the `FileProvider`, which lets that one read only that file.
+* **Remove from this phone asks AI Multi first,** as only it knows whether another
+  device has the file. Delete is for every device of everyone, and for this phone
+  alone when AI Multi doesn't have the file.
+
+The requests of `AiMultiFiles`, all but the last two with the access token
+(`AttachmentServer`):
+
+| Request | What it does |
+| --- | --- |
+| `POST /api/mobile/attachments/device` | The check-in. It says `held`, every file that is here, and what happened since the last one: `sent`, `wanted`, `removed` and `damaged`. The answer has the new `version`, and what to do: `get` and `send` with links, `drop`, `noRoom`, `gone` (of the wanted ones, those that no device has any more), `last` (of the removed ones, those that stay because no other device has them) and `again`, in how many seconds to check in anyway |
+| `GET /api/mobile/attachments/device` | The files that only this phone has, before signing out |
+| `POST /api/mobile/attachments` | Attaches a file to a task or a note that AI Multi has. The answer can have a link to send it to |
+| `DELETE /api/mobile/attachments/{id}` | Deletes a file for everyone |
+| `GET` and `PUT` on a link | The file itself, straight from or to R2. A link works for about 10 minutes and says all there is to say, so these never have the token |
+
+A 404 without words for the person means that this AI Multi has no files for the
+app. What AI Multi refuses, such as a file that is too big, comes with words for
+the person, which the file keeps in `problem`.
+
+#### Push messages
+
+When something changes on AI Multi, it tells the person's other phones through
+Firebase Cloud Messaging, and they sync (#742). AI Multi's side is
+SamuelPinoP/AI-Multi-Task-Management#689.
+
+```mermaid
+sequenceDiagram
+    participant M as Multi
+    participant F as Firebase
+    participant A as AI Multi
+    M->>F: register this phone
+    F->>M: its address
+    M->>A: the address, in each sync
+    Note over A: something changes on the web or another phone
+    A->>F: "changed", to that address
+    F->>M: PushMessageService.onMessageReceived()
+    M->>A: sync
+```
+
+* **A message says that something changed, never what**, so nothing that the
+  person wrote goes through Google, and it never becomes a notification.
+  The phone does nothing with a `type` it doesn't know. To Firebase, it is:
+
+  ```json
+  {"message": {"fid": "<the address>", "data": {"type": "changed"}, "android": {"collapse_key": "changed"}}}
+  ```
+
+  With the collapse key, a phone that was off gets one message, not all that it
+  missed.
+* **The address is the phone's Firebase installation ID**, which replaced
+  Firebase's registration tokens in 2026. `PushMessages` (`FirebasePushMessages`
+  in the app, `FakePushMessages` in tests) keeps it between runs of the app, so
+  every request has it and sync never waits for Firebase. The first sync of each
+  run asks Firebase again, and one more request tells AI Multi when the address
+  is new. Until a phone is connected, Firebase isn't asked anything.
+* **Several messages in a row lead to one sync.** The first one waits two
+  seconds for the others. After that, a message from before the last sync has
+  nothing new, also when the person opened the app before it came:
+  `AiMultiSync.onChanged()` compares when Firebase got it with the `time` of AI
+  Multi's answer.
+* **Signing out ends the messages.** AI Multi forgets the address together with
+  the connection, and the phone tells Firebase. If it was offline, it does that
+  when the app opens next, or when the next message comes.
+* **Push is optional.** A phone without Google Play services, and a build
+  without Firebase's settings ([how to get
+  them](CONTRIBUTING.md#push-messages)), sync at the other moments.
+
+### AI Multi's assistant
+
+On a phone that is connected to AI Multi, the AI bar and the AI page are a
+chat with AI Multi's assistant (#766). It answers questions about the person's
+work and proposes tasks, events and notes, which AI Multi only makes once the
+person confirms them. `Assistant` (`data/assistant`) is the one chat that both
+show. There is no AI in the app and no key for one: AI Multi has both.
+
+* **A tap for each request.** Send asks, Apply and Cancel decide, and Chat
+  history loads the list. Nothing is asked when the app or the page opens, on a
+  timer, in the background or a second time by itself, as every message costs
+  AI Multi some of its free plan. The phone also stops at `MESSAGES_A_DAY` (15)
+  in a day of its own, below AI Multi's own limit. A message counts once its
+  answer has begun.
+* **The text stays until the AI has answered.** `Assistant.send()` says how it
+  went (`Sent`), and `AiBarViewModel` drops its text only on `ANSWERED`. No
+  connection, a limit, an answer that stops partway or the planner answering
+  for the AI bring it back to the box, and a question without a whole answer
+  leaves the chat with the next one.
+* **The phone's way is always there.** "Add it on this phone instead" makes the
+  task, the event or the note as the [AI bar](#ai-bar) does without AI Multi.
+  An AI Multi without an assistant for the app is asked once: until the app
+  starts again, the bar then works as if the phone weren't connected.
+* **Chats live on AI Multi.** The phone keeps only the open one, in
+  `ai_multi_chat`, so that it's there when the app opens again without asking
+  for it. It isn't in Android's backups, and signing out drops it.
+* **Sync does the rest.** The assistant reads what AI Multi has, so a change
+  that the phone hasn't sent goes first (`AiMultiSync.sendChanges()`, no request
+  without one). What Apply made comes with one sync right after it.
+* **What a change needs** is plain code in `Proposal.kt`: leaving a new project
+  out leaves out what goes in it, and picking it again brings that back
+  (`choices()`). A kind of change this app doesn't know is never picked, and
+  says to update the app.
+
+`AssistantViewModel` belongs to the shell, as the bar's does. The assistant's
+words show as they are, with their paragraphs, lists and bold
+(`answerBlocks()`), and a link in them isn't one to tap. Not here yet: opening
+what an answer used, and changing a proposal's words before Apply. Home's
+microphone speaks to it ([Spoken requests](#spoken-requests), #744).
+
+#### The assistant's API
+
+`AssistantServer` is the phone's side of `/api/mobile/agent`, with the access
+token as a bearer token. It's what AI Multi's web chat uses, with the token in
+place of the browser's session and the time zone in the request in place of its
+cookie. AI Multi's side is SamuelPinoP/AI-Multi-Task-Management#715, and
+`FakeAssistantServer` stands in for it in tests.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /chat` | `message`, `chatId` (none for a new chat) and `timeZone` ("America/New_York") | The answer, line by line (below) |
+| `GET /chats` | | `chats`: the `id`, `title` and `updatedAt` of each, the latest first |
+| `GET /chats/{id}` | | `id`, `title`, `updatedAt` and `messages`, each with its `role` (`USER`, `ASSISTANT` or `PLANNER`), `content`, `sources`, and `proposal` or null |
+| `POST /chats/{id}` | `title` | The chat has another name |
+| `DELETE /chats/{id}` | | The chat is gone for good |
+| `POST /notice` | `version` | The person agreed to the notice of this version |
+| `POST /proposals/{id}/apply` | `steps`, the indexes of the ones picked: `[0, 2]` | `proposal`, as it is now |
+| `POST /proposals/{id}/cancel` | | `proposal`, as it is now |
+
+An answer is `application/x-ndjson`: one JSON event a line, as soon as AI Multi
+has it. The phone reads these, by their `type`, and skips any other:
+
+| `type` | With | What it is |
+| --- | --- | --- |
+| `start` | `mode` (`agent` or `planner`), `message` | Who answers, and why when it's the planner |
+| `tool` | `label` | What the assistant looks at: "Checking your open tasks" |
+| `sources` | `items`, each with its `kind`, `id` and `title` | What it used |
+| `text` | `text` | More of the answer |
+| `notice` | `message` | Why the planner answers from here on, in place of the AI |
+| `proposal` | `proposal` | The changes to confirm |
+| `error` | `message` | What failed on AI Multi |
+| `done` | `chat` (`id`, `title`, `updatedAt`), or null | The last line. An answer that ends without it stopped partway |
+
+A `proposal` has its `id`, its `state` (`pending`, `applied`, `cancelled`,
+`expired` or `failed`), its `steps`, the indexes of the ones `applied`, and an
+`error`. A step has a `kind` and what it makes or changes: `create_project`,
+`create_task`, `update_task`, `complete_task`, `trash_task`, `create_event` and
+`create_note`, with AI Multi's fields for each. A step that goes in another
+one's item names it by its `ref`, and comes after it.
+
+A request that fails answers with `error`, words for the person, which the app
+shows as they are. These mean something more:
+
+* **401** gets a new access token once.
+* **An answer with a `notice`** (its `version`, `title`, `paragraphs` and
+  `privacyUrl`) wants the person to agree to it first. The app shows it, and
+  "Agree and send" sends `POST /notice` and then the question.
+* **404** without an `error` means that this AI Multi has no assistant for the
+  app. With one, the chat or the changes are gone.
+* **502, 503 and 504** are AI Multi out of reach.
+* **Apply and Cancel** that come too late answer with the `proposal` too, which
+  says what became of it.
+
+### Saving what is open on screen
+
+Sync can change an item while the person has it open. So an edit is what the
+person changed since the item was opened, and `update(item, from)` puts that on
+top of the item as it is saved now, as a rebase does (`data/Edits.kt`). A field
+they didn't touch keeps what sync brought. The note editor also watches its
+note: it shows what sync brings at once, and when both wrote in the text, the
+one on screen stays and the other becomes a conflict copy.
+
+### Drafts
+
+A box that doesn't save as the person types keeps what they typed until it's
+saved or discarded (#757), as on AI Multi: through another app, Multi being
+swiped away and a restart of the phone. `DraftStore` (`SharedDraftStore` in
+the app, `FakeDraftStore` in tests) keeps each box's fields under the box's
+name: `event:new`, `event:<id>`, `goal:new`, `goal:<id>`, `mindset:new` and
+`mindset:edit:<text>`, as mindsets have no lasting ID, `ai-bar` for the
+[AI bar](#ai-bar), whose text the AI page's box shows too, `quick-add` for
+Home's quick add line ([Home screen](#home-screen)), and `search` for the words
+in [Search](#search). It also keeps which box each screen had open, by the
+screen's route. Each change is written at once, with SharedPreferences'
+`apply()`. A draft or an open box untouched for 7 days is dropped, as on AI
+Multi: the old ones all together the first time the store is read.
+
+`EventEditorViewModel` and `GoalEditorViewModel` keep their sheets' text in
+it. A sheet opens with what its box kept on top of what is saved, and hands
+its ViewModel every change. Only the fields that differ from what is saved are
+kept, so what sync changes meanwhile shows under them, as in [Saving what is
+open on screen](#saving-what-is-open-on-screen). Closing a sheet with ×, Back or
+a swipe keeps the draft. Saving, Discard and deleting the item drop it, and
+Discard offers Undo. When the app reopens on a screen (#756), the screen opens
+the box it had open once what the box edits has loaded, or forgets it if that
+is gone. A spoken request starts a new event over with what was said, while
+"+ Event", which says nothing, opens the draft. A goal's description had a box
+of its own until #763, `goal-description:<id>`; what it kept joins the goal's.
+The task and project sheets still keep their drafts only while the app runs
+(#816).
+
+### Home screen
+
+`HomeDestination` is the Home tab: today at a glance (#760). `HomeViewModel`
+reads the Tasks and Weekly Goals repositories, and Weekly Goals' card order,
+and `HomeScreen` draws what it makes:
+
+* The day, the greeting for the time of day (`greeting()`), and what is due,
+  as AI Multi words it (`taskSummary()`). An injected ticker reads the clock
+  again at the start of each minute, and `shown()` each time Home shows, so the
+  day and the greeting follow the clock while Home is open.
+* Due today, Overdue and Done this week (`TaskStat`), with a bar for each day
+  from Sunday to Saturday, the week Weekly Goals uses. A number opens
+  `Screen.Tasks(stat = …)`: the task list with only the tasks it counts, all of
+  them, whatever the list's filters (`statSections()`), over the Tasks tab's
+  list.
+* The quick add line, which reads a day in what is typed with the spoken
+  request's rules (`parseVoiceCommand()`, #738); a day or priority picked with
+  its buttons wins. What is typed and picked is kept in the `quick-add` box
+  ([Drafts](#drafts)) until the task is added. Like the AI bar, it ignores the
+  keyboard sending the words just added once more (#818).
+* Focus: the open tasks overdue and due today, most urgent first, six at most
+  (`FOCUS_LIMIT`, as on AI Multi). Its rows are the task list's `TaskRow`, and
+  the app's one `TasksViewModel` opens a task in its sheet and checks one off,
+  with Undo.
+* This week's goals, in Weekly Goals' order, with the days done this week
+  capped at each goal's target. A goal whose week is over shows none done until
+  Weekly Goals starts its new week.
+
+A new person, with no task and no goal, is welcomed instead of the cards. A
+slice that can't be read shows its empty value. The next event and the one
+after it wait on events' start times (#769). `LastNoteWidget` opens the last
+opened note through `NotesRepository`.
+
+### Search
+
+`SearchDestination` is Search (#765), which the top bar's button opens over the
+screen in front. `SearchViewModel` asks each repository for the items that have
+the words typed, `ui/search/SearchResults.kt` puts them in order as plain code,
+and `SearchScreen` draws them. All of it runs on the phone: no network, and
+nothing on AI Multi's server.
+
+* **What is found:** an item with every word in its title or its text, in any
+  order, whatever their case, and inside longer words too (`SearchWords`).
+  Events are found by their address as well, and goals by why they matter. What
+  is in the trash is never found.
+* **The queries:** `SearchWords.query()` writes one for each table, for Room's
+  `@RawQuery`. They are plain `LIKE`s, which read every row: an index can't
+  find a part of a word, and a full-text one would need a migration, while
+  5,000 notes take a few hundredths of a second (`RoomSearchTest` has a limit).
+  SQLite's `LIKE` only knows the case of A to Z, so a word with other letters,
+  such as "café", also gets a `GLOB` with both cases of those. The notes come as
+  IDs, in order, and only the ones that are listed are read. There are few
+  goals, and why they matter is in preferences, so `goalGroup()` filters them.
+* **While typing:** the queries wait for 120 ms without a new letter, and the
+  results before stay until the new ones of every kind are here. They are
+  flows, so what sync or a sheet changes shows at once. When a kind can't be
+  read, the page says which, and the others still show. Each kind lists five
+  until "Show all", which lasts until other words are typed.
+* **Opening a result:** a task opens in the shell's sheet, and an event or a
+  goal in the Calendar's and Weekly Goals' own sheets, over the results. Those
+  two keep which sheet was left open under `search-event` and `search-goal`.
+  A note opens as its page, and Back returns to the same words and place.
+* **Keeping the words:** `SavedStateHandle` has them for when Android ends the
+  process, and the [drafts](#drafts) for when the app reopens on Search. The
+  button starts over with `startNewSearch()`.
+* **TalkBack** says how many results there are once the typing stops.
+  [DESIGN.md](DESIGN.md#accessibility) has the words, and why that text and the
+  list are made as they are.
+
+### IDs that sync: `uuid` and `updatedAt`
+
+Every row in the database also has a `uuid` and an `updatedAt` time, so that
+sync with AI Multi can match items across devices and ask only for what
+changed:
+
+* `uuid` is a random UUID v4 (`newUuid()`, from `java.util.UUID`) that the row
+  keeps for good. The `Long` `id` stays the local primary key, which routes,
+  reminder request codes and the widget use; `uuid` is the ID that syncs. A
+  note or an event keeps its uuid in the trash and when it comes back, and each
+  day a goal was done keeps its goal's uuid in `daily_completions.goalUuid`.
+* `updatedAt` is when the row last changed, in UTC epoch milliseconds. Of two
+  changes to the same thing, sync keeps the later.
+
+Only the Room repositories write them, with their injected clock, and sync with
+AI Multi's uuid and time: a new row gets a new uuid, every change sets
+`updatedAt`, and a row's uuid is read back from the database, never taken from a
+model. What stays on the phone is no change: where a note was read to, when it
+was opened, and an event's reminder. Only labels, projects and tasks carry
+their uuid in their models, because tasks refer to them by it.
+Migration 16 → 17 gave every existing row a uuid, and an `updatedAt` from the
+best time it had: when a note was last opened, when a trashed note or event was
+deleted, and otherwise the time of the migration.
+
+### Deletes that sync: `deletedAt` and `purged`
+
+Notes, events, tasks, labels, weekly goals and past weeks are never removed from the
+database, so that a delete made on the phone can sync too: a removed row can't tell the
+server it is gone, and the next sync would bring it back. Two columns say what
+was deleted:
+
+* `deletedAt` is null while the row is in use, and when it was deleted once it
+  is. The trash is the notes, events and tasks with a `deletedAt`, kept for 30
+  days, so an item keeps its `id` and `uuid` in the trash and when it comes
+  back. A
+  trashed event keeps its reminder time too, and `restoreEvent()` sets the
+  reminder again when the event is restored.
+* `purged` becomes true when a row is deleted for good: "Delete forever",
+  "Empty trash", the 30-day purge, and deleting without the trash (a note whose
+  title and text were emptied, a new event whose reminder couldn't be set, a
+  label, a goal or a past week, which have no trash). The row is then a tombstone: it
+  keeps its `uuid` and `deletedAt`, its `updatedAt` is when it became one, and
+  its text, attachment link and recording's name are cleared.
+
+Every list, count, calendar and reminder reads only the rows in use, the
+[Trash](#trash) reads the deleted ones, and nothing shows a tombstone. Each
+write checks where the row is in the same statement or transaction, so a note
+moved to the trash while its editor saves stays in the trash. Migration 17 → 18 moved
+`trashed_notes` and `trashed_events` into `notes` and `events`, with their
+uuids and the time each was deleted, and dropped them. Migration 18 → 19 added
+the `tasks` table, which has these columns from the start, and 19 → 20 the
+`labels` and `projects` tables, which have them too, and `tasks.projectUuid`.
+[Sync](#sync-with-ai-multi) removes a tombstone once AI Multi has the delete. On
+a phone that isn't connected they stay.
+
+### Wiring — `ServiceLocator`
+
+A hand-rolled DI container. The app is small enough that Hilt/Dagger would add
+more build cost than value; the service locator still gives a single wiring
+point, and `setNotesRepository()`, `setEventsRepository()`,
+`setEventReminders()`, `setWeeklyGoalsRepository()`,
+`setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
+`setAudioFiles()`, `setAttachedFiles()`, `setAttachmentsRepository()`,
+`setAudioRecorder()`, `setAudioPlayer()`, `setAiMultiAccount()`,
+`setGoogleAccounts()`, `setAiMultiSync()`, `setAiMultiFiles()`,
+`setAssistant()` and `setDraftStore()` seams for instrumentation tests. It
+is the only code that opens the database (`EventDatabase.getInstance()`):
+screens, receivers and the widget all go through a repository.
+
+## Testing strategy
+
+| Test | Type | What it proves |
+| --- | --- | --- |
+| `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, an imported file on its note or left where it is, how many files each note has, error handling, one-shot trash purge, each note's title, preview, words and when it was edited, its event's title as it is now, and events that can't be read |
+| `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled and audio notes, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording and one with files with those, a new note saved for its files, gone when none was taken and called after them, and what sync changes or deletes while the note is open, and when the note was last edited and whether its last save failed |
+| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, the files on a note staying while it can come back, how many there are and whether a note has any, and an edit put on top of what sync saved meanwhile |
+| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, a subtask in it by itself with what it's part of, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
+| `EventEditorViewModelTest`, `SaveEventTest` | pure JVM + `kotlinx-coroutines-test` | creating and editing events, what a closed sheet keeps, Discard and the trash with their Undo, an event's note, a reminder that follows the event's date, weekdays, time and words (#771) or can't be set, an edit that keeps what sync changed meanwhile, error messages |
+| `CalendarDaysTest`, `CalendarViewModelTest`, `EventPickersTest` | pure JVM + `kotlinx-coroutines-test` | what is on each day, the agenda and its later days, the dots, the weeks and months, the words the page and TalkBack say, the view and the day kept after Android ends the app, a new day after midnight, tasks shown or hidden, what can't be read, and the sheet's date and reminder rows |
+| `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event and goal sheets back from what their box keeps, what can't be read left empty, the date that weekdays make, the sheet as its event is saved, a spoken request filling it in, and which item each box edits |
+| `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write, and an edit put on top of what sync saved meanwhile |
+| `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
+| `AlarmEventRemindersTest` | Robolectric | reminders become alarms on the event's day and time, weekly events repeat, cancelling removes them |
+| `WeeklyGoalsViewModelTest`, `RecordViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the new week before the list shows, marking days, quick taps, celebrations, mindsets, descriptions, what the goal and mindset sheets save and delete, the cards' order, past weeks, error messages |
+| `GoalEditorViewModelTest` | pure JVM | the goal and mindset sheets: a name or words needed to save, only what the person changed kept, on top of what is saved; the sheet that was open coming back after the app closes, unless its goal is gone; closing keeping what was typed, Save and Delete dropping it, and Discard with its Undo, also while another sheet is open; what a closed sheet still sends changing nothing (#818); and a description typed before #763 joining its goal's sheet |
+| `GoalTextsTest` | pure JVM | the words of Weekly Goals and Past weeks: a week's dates in one month, in two and in another year, how much of the week is left, how often a goal is, and what TalkBack reads for a day and for the days done, over the target too |
+| `WeekRolloverTest` | pure JVM | the new week mid-week, on the Sunday boundary, after skipped weeks and across the new year |
+| `GoalsCalendarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the Goals view starts the new week and marks earlier days missed, once; the days goals were done grouped by date across week, month and year boundaries, as far as the calendar goes; the goals done on a day, with how far each is that week; error messages |
+| `TasksViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the groups and counts, creating and editing a task, a title needed to save, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, checking off and Undo back to the old status, opening a done task again, the trash and Undo, error messages, the labels and projects, the Project and Labels filters and what they drop, a new task starting in the project and label the list shows, a spoken task opening its sheet filled in and saved only on Create task, a task's project and labels kept on save and through a move to another project, creating, renaming, recoloring and deleting labels and creating projects, with AI Multi's words when a name is rejected, an open sheet that keeps what sync changed, and subtasks: inside their task or by themselves when that one doesn't show, added at once or with Save, checked off without an Undo, opened in a sheet that goes back to their task's however it closes, and the assignee kept on save and dropped by a move |
+| `ProjectsViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the projects by status with their open tasks, creating a project in the next palette color, a name needed to save, renaming, recoloring, completing and archiving, what a closed sheet keeps, Discard and its Undo, a failed save keeping the text, error messages |
+| `SearchWordsTest`, `SearchResultsTest` | pure JVM | the words typed and where a text has them, whatever their case; each kind's order, its first few and how many there are; the part of a long text that shows; what each result says on the page and to TalkBack |
+| `RoomSearchTest` | Robolectric + in-memory Room | tasks, events and notes found by words in their title or text, in any order and case, accented letters too, and by `%` and `_` as plain characters; nothing in the trash; title matches first; results that follow every change; and a word deep in 5,000 notes in under 2 seconds |
+| `SearchViewModelTest` | pure JVM + `kotlinx-coroutines-test` | every kind found while typing, one search for letters typed fast, the results before staying until the new ones are here, "Show all" until other words, a kind that can't be read, the day changing, the words back after Android ends the app or it opens again and a new search empty, and goals saved and deleted from their sheet |
+| `TaskSectionsTest` | pure JVM | the groups and their order by due date, priority and age, the done tasks most recently done first, All, Active and Done, due dates on either side of today and in another year, only the day for a done task, what TalkBack reads for a row with its project and labels, what the filters match and say, the label groups and the projects by status, which subtasks show by themselves, what a row says about a task's subtasks, parent and assignee, and the tasks each of Home's numbers counts, the week from Sunday in the phone's time zone |
+| `LabelsAndProjectsTest` | pure JVM | AI Multi's rules for label and project names, which names are the same label, and which palette color comes next |
+| `RoomTasksRepositoryTest` | Robolectric + in-memory Room | every field, with AI Multi's names for status and priority, a new uuid and creation time from the repository, `completedAt` set, kept and cleared as AI Multi does, `updatedAt` on every write, the trash as `deletedAt` and back with the task's ID and uuid, a task in the trash left as it is by later writes, the list of what is in it, deleting one forever or all of them, and the 30-day purge, into tombstones that nothing shows or brings back, the files on a task staying while it can come back, and an edit put on top of what sync saved meanwhile |
+| `RoomTaskLabelsAndProjectsTest` | Robolectric + in-memory Room | labels in their scope with a uuid and the next palette color, names cleaned, unique in a scope ignoring case and free again once deleted, at most 100 per scope, a task given only the labels in use in its scope and at most one project in use, project and labels kept through the trash, and gone with a task deleted forever, deleting a label taking it off every task and marking them changed, projects saved, renamed, recolored, completed and archived |
+| `RoomSubtasksTest` | Robolectric + in-memory Room | a subtask in its parent's project and staying there, none of a subtask, a task moving with its subtasks and what they lose, only someone in the project as assignee, and subtasks through their parent's trash, its way back and its end |
+| `TrashItemTest` | pure JVM | the three kinds in one list, the last one deleted first, the filter by kind, how many of each kind in words, a task's project and labels, also when they are gone, and the days left, from 30 down to 1 |
+| `TrashViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the 30-day purge of every kind before the list shows, restoring each kind, an event with its reminder, deleting one forever, emptying everything or one kind, what each says, and one kind that can't be read while the others still show |
+| `RoomWeeklyGoalsRepositoryTest` | Robolectric + in-memory Room | every goal field, the new week saved once, past weeks newest first, completions by date, uuids and `updatedAt` for goals, past weeks and days done, each day done keeping its goal's uuid, and deleted goals and past weeks as tombstones that nothing shows, changes or closes into a past week |
+| `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
+| `SharedDraftStoreTest` | Robolectric, on a fixed clock | a draft kept for its box until it's dropped, also for the app started again; new fields in place of the old ones, a deleted text kept as empty, and nothing kept as no draft; a draft and an open box kept for 7 days from their last change, reading not counting as one, then dropped; the box open on each screen; and the first use dropping every old or unreadable entry and leaving the rest |
+| `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done; reminders that come at the same moment all show, each with the logo |
+| `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
+| `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
+| `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
+| `VoiceCommandScreensTest` | Robolectric | which editor a spoken request opens, and what it starts with there |
+| `ScreenTest` | Robolectric | every screen has a destination, and its route gives back the same arguments, text with slashes, accents and question marks included, and each of Home's numbers its list; a kept route gives back its screen, and anything else gives none |
+| `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, what the app reopens on once a new note is saved, and a link to the screen in front opens nothing more |
+| `SectionsTest` | Robolectric | the app starting on Home, each tab and menu section keeping its own screens, tapping the section in front going to its first screen, Back going Home, a link opening in its own section, the Calendar tab's one page, which a link to a day or a new event opens in place, the section each screen belongs to, and which screens are a section's first |
+| `ShellViewModelTest`, `ThemePreferencesTest` | Robolectric | the theme following the phone until the person picks one, the menu's switch, the number of items in the trash, and where the AI bar rests, shown at once and kept |
+| `AiBarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the AI bar's text kept at once, open or closed, for a bar made again as after a restart; the keyboard's late text ignored; empty text not sent; Send showing what it makes, kept with its date on another day; the date and priority picked on the card; Save making a task, a note or an event with its reminder and only then dropping the text, once; an event waiting for "Alarms & reminders"; a failed save or reminder keeping everything; Edit handing the item to its editor, with the bar's copy of a task kept until the task sheet closes; and, with AI Multi's assistant, the text kept until it has answered, and what the phone adds by itself; and Home's spoken requests (#744): asked in the sheet with the typed text left alone, or sent back with why when there's no connection, the day's messages are used up, the planner answers, an answer broke off before a proposal or another question is on its way, kept for the notice's "Agree and send", and staying for a proposal to decide on |
+| `AiBarItemTest`, `AiBarEditorTest`, `AiBarPreferencesTest` | pure JVM; Robolectric | what Send makes of a sentence, in English and Spanish, a task when it doesn't say, with a guessed day's note; the item kept field by field and read back, an unreadable one left empty; what can be saved, and as what; the editor Edit opens, filled in; and where the bar rests, kept on the phone |
+| `AiMultiAssistantTest`, `ProposalTest` | Robolectric + a stand-in for AI Multi over real HTTP | a question and its answer as it arrives, in the same chat until a new one; the phone's changes sent first, and a sync after Apply; no connection, an answer that stops partway, the planner answering, a full chat and a limit all leaving the person their text; the notice agreed to before the first question; the messages a day, counted across starts; an AI Multi without an assistant asked once; a renewed token; the open chat there after the app starts again, without a request, and gone with the sign-out; a new chat stopping an answer; past chats opened, renamed and deleted; and every kind of change, what each needs, and one this app doesn't know |
+| `AssistantViewModelTest`, `ChatWordsTest` | pure JVM + `kotlinx-coroutines-test` | nothing asked when the chat opens; what is picked to apply; the list of chats, also when it can't load; and the words: each change under what it goes in, when an event is, what a task was before, an answer's paragraphs and lists, and what TalkBack says once an answer is over |
+| `MainViewModelTest` | Robolectric | the screen and section the app opens on, and whether it's a link: Home with nothing kept or an unknown route, the screen the person left in the section it was in, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; the offer to sign in before it on the first start only, until it's answered, and what opens after it; then the 30-day purge of every trash |
+| `AppLinksTest` | Robolectric | each link leads back to its screen, two links are never the same pending intent, and only the screens the app links to are accepted |
+| `LastScreenPreferencesTest` | Robolectric | the last route and its section are kept without what was typed, and forgotten when the app crashes, the calendar's last view, and the calendar a phone kept before #761 opening on its view |
+| `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
+| `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; Android's error codes |
+| `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, and a name that isn't a recording's never reaching a file |
+| `AudioNoteRecorderTest` | pure JVM + `kotlinx-coroutines-test` | the ways to make a note on each kind of phone; a recording's time and words and the note saved with them; words that stop while the recording goes on; Discard, a problem, a recording too short and a note that can't be saved leaving no file; text only listening again after each pause; whether a note is being made; and the recordings no note keeps deleted before anything records |
+| `AudioNoteViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the choice on older phones, remembered; recording the chosen way; the time each second while recording; a note saved with no page open not shown again, a recording still going shown by a new page; what each problem says |
+| `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; letting every recognizer go |
+| `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; letting the player go when the editor closes |
+| `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, version 24 adds empty tables for files, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
+| `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
+| `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, and nothing once the person left |
+| `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
+| `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, and parents that AI Multi doesn't have or refuses |
+| `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, the app open or not, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
+| `AiMultiFilesTest` | the same, with a stand-in for the storage that files wait in | files on tasks and notes: one check-in after the first sync and none without news; an AI Multi that doesn't know files yet; a photo that is here once the push message is over; one picked on this phone that is on the other's page; the token never going to the storage; downloads that stop halfway, come damaged or are gone, and when Android starts the app for them; videos on Wi-Fi; a phone that is almost full; files that another device needs, also from an app that was closed; what AI Multi refuses or has no room for; files deleted on either side, removed from this phone only, of a project the person left, and of a note that goes back as a new one; signing out and another account |
+| `PrivateAttachedFilesTest` | pure JVM | a file that is there only once all of it is, what stops halfway leaving nothing, another name for a file, room for everything else on the phone, and a name that isn't an ID never reaching a file |
+| `FileRulesTest` | pure JVM | which files AI Multi takes, by their extension, size and number, and the words for the ones it doesn't; names cleaned, given the extension of their type and cut; and sizes as a person reads them |
+| `ContentPickedFilesTest` | Robolectric + a stand-in for another app | a picked file's name, size and bytes, what an app doesn't say about it, and one that can't be read any more |
+| `PicturesTest` | Robolectric with Android's own graphics | a photo's preview: small, in its shape, at most 8 KB however many details it has, white where it's see-through, and none for a broken photo or another file |
+| `RoomAttachmentsRepositoryTest` | Robolectric + in-memory Room + a real folder | files added in the order picked, showing at once and never going away meanwhile; what isn't taken refused with nothing left behind, 20 on a note also when two pages add at once, a phone that is almost full; the app ending or the note deleted while one is added; each state a file can have; getting, removing and deleting one; and all of it without AI Multi |
+| `AttachmentsViewModelTest`, `AttachmentWordsTest` | pure JVM + `kotlinx-coroutines-test` | only the files of the page in front, adding them and what the refused ones say, asking before one is deleted and when it's the last copy, what fails; and the words for each state, a note called after its first file |
+| `ZoomTest` | pure JVM | a photo zoomed in around the fingers, up to 5 times, moved no further than its edges, and whole again in the middle |
+| `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, other messages start none, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
+| `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
+| `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |
+| `OAuthAiMultiAccountTest` | Robolectric + a stand-in for AI Multi over real HTTP | signing in with AI Multi's page and with Google's ID token, creating an account, what each refusal means, who is signed in, AI Multi's addresses kept for an hour and only at its own address, tokens renewed one at a time and kept over a restart, a connection that AI Multi ended, signing out, and no token in the log |
+| `CredentialManagerGoogleAccountsTest` | Robolectric + a stand-in for Credential Manager | what Google is asked for, and each way its list can end |
+| `SignInPageTest` | Robolectric + AppAuth's own activities | the way to AI Multi's page and back from the browser: Allow, Cancel, a closed page, an answer to another request and an error, and only the app's own scheme comes back |
+| `AccountViewModelTest`, `AccountNoticeTest` | Robolectric + `kotlinx-coroutines-test`; pure JVM | each way to sign in, what opens for it and the first sync after it, Google offered only once AI Multi says so, what each ending says, with email always left, one thing at a time, uploading and signing out |
+| `SignInOfferTest` | instrumented, on an Android 15 emulator in CI | the first start offers to sign in, with no tabs, until Not now, Back or signing in, also when the phone turns while Google's list is open; a link shows its screen instead; with a note on the phone, the page that asks to upload it opens; Settings has the same choices |
+| `SignInButtonsTest` | instrumented, on an Android 15 emulator in CI | the buttons stay in place while Google's isn't known yet and when something is said above them, wait while one is at work, and are all within reach with the largest text on a small phone; TalkBack hears how it goes; Google's terms open on AI Multi |
+| `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page says who is signed in or how to sign in, asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look; that files sync too once AI Multi has them, a phone that is almost full, and the files named before signing out that no other device has |
+| `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
+| `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
+| `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; the menu reaching every section with no tab lit, a deleted note opening over the Trash, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's, also after Back from a note that was typed in; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, in which tab, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; a note that sync changes while it's open; and the Notes tab's ⋯ menu staying open when the notes come late |
+| `VoiceCommandsTest` | instrumented, on an Android 15 emulator in CI | Home's spoken requests (#744): what is heard goes to AI Multi's assistant and opens no editor; one that comes back says why and opens its editor; without an assistant the editor opens at once; and one that comes back unclear asks what to make |
+| `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
+| `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
+| `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
+| `AssistantTest` | instrumented, on an Android 15 emulator in CI | with a fake assistant: the bar asking it only on Send, with the chat there when it opens again; the AI page without the bar, where a proposal changes nothing before Apply; without a connection, the text staying and the phone adding it by itself; the page opening again with half a sentence, and nothing asked; and Chat history opening a past chat |
+| `TypingFastTest` | instrumented, on an Android 15 emulator in CI | typing faster than the app draws losing no letter in the AI bar and on Home's quick add line |
+| `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; what is typed on the quick add line there again after the app is closed |
+| `SearchTest` | instrumented, on an Android 15 emulator in CI | Search from the top bar: the words found in every kind and nothing in the trash, with how many results TalkBack says; a note opened, and Back to the same results; a task, an event and a goal changed over them; the app opening again on the search with its sheet, and the next search empty; and typing with 5,000 notes |
+| `SearchScreenTest` | instrumented, on an Android 15 emulator in CI | the results starting from the top for other words and staying where they are for the same ones, a quick flick through them putting the keyboard away, and TalkBack told how many there are once, when the typing stops |
+| `SegmentPageTest` | instrumented, on an Android 15 emulator in CI | the end of a page above the AI bar, or above the keyboard while that still covers the bar |
+| `KeyboardTest` | instrumented, on an Android 15 emulator in CI | `tap()`, which the tests press with, finding a button that moves just then, as when the keyboard comes up |
+| `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its sheet open; Discard, with Undo, and Save leaving the next sheet empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
+| `CalendarTest` | instrumented, on an Android 15 emulator in CI | the Calendar tab's three views turning with swipes and arrows, two quick taps turning two months, what TalkBack reads for a day, an event and a task, tasks on their day until Settings hides them, the event sheet from a new repeating event with a reminder to the trash and Undo, an event's note, and a reminder's link to its day. The calendar library draws on Compose 1.7 (#819) |
+| `WeeklyGoalsTest` | instrumented, on an Android 15 emulator in CI | a new goal from its sheet to the page, where today is checked off or marked missed; its name changed, and deleting it asking first; the last goal done celebrating the week once and leading to Past weeks; a week that ended in Past weeks, where it can be deleted, while its goal starts over; a mindset added, hidden, changed and deleted; and the goals calendar opening from ⋯ |
+| `TrashTest` | instrumented, on an Android 15 emulator in CI | the Trash from the menu: notes, events and tasks in one list, the last one deleted first, with their days left; each restored, until it's empty; the filter, whose button deletes only what shows; a deleted task and event opened to read, also after Android makes the activity again, and deleted forever only after asking; a deleted note restored or deleted forever from its page; and, from the Notes tab, only the notes at first |
+| `SegmentedControlTest` | instrumented, on an Android 15 emulator in CI | the segments as wide as each other, and no word cut with the biggest font on a small phone |
+| `GoalCardsTest` | instrumented, on an Android 15 emulator in CI | what TalkBack finds on a goal's card, a mindset's and a past week's, and what a tap does on each of their parts: the goal opening from its card, its check marking only today, a day asking whether it was done or missed, a long description unfolding, the days of a past week only showing, and 48 dp to tap |
+| `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
+| `AttachmentsTest` | instrumented, on an Android 15 emulator in CI | with Android's pickers and other apps answering as they would: a photo added to a task, opened over the whole screen and deleted after asking; a video that plays in the app; a file on a new note, opened in its app, with the note called after it; and a note's files staying while its keyboard is up |
+| `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words, and how many files a note has; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
+| `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, those that share or delete the notes selected, and those that add files and open a file's menu, have their name and their click for TalkBack |
+| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash in the menu, its rows and its filter, a label in "Edit labels", the quick add line on Home, the text fields of the label picker and the AI bar, a change of the assistant's to confirm, and the files on a task, with their section's title; and that each still has its click, its heading, and whether it's selected or folded |
+
+All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).
