@@ -19,9 +19,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -69,15 +71,16 @@ import kotlinx.coroutines.launch
 
 /**
  * The projects page: the projects by status, Active, Completed and Archived,
- * each with its color and how many of its tasks are open; the New project
- * button; the sheet of the project being written; and the snackbar that
- * offers Undo.
+ * each with its color, how many of its tasks are open and its chat on AI
+ * Multi, if it has one (#858); the New project button; the sheet of the
+ * project being written; and the snackbar that offers Undo.
  */
 @Composable
 fun ProjectsScreen(
     state: ProjectsUiState,
     onNewProject: () -> Unit,
     onOpenProject: (Project) -> Unit,
+    onOpenChat: (Project) -> Unit,
     onDraftChange: (ProjectDraft) -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
@@ -131,7 +134,12 @@ fun ProjectsScreen(
                             Column {
                                 section.projects.forEachIndexed { index, summary ->
                                     if (index > 0) HorizontalDivider(color = colors.line, modifier = Modifier.padding(start = TextStart))
-                                    ProjectRow(summary, onOpen = { onOpenProject(summary.project) })
+                                    val project = summary.project
+                                    ProjectRow(
+                                        summary = summary,
+                                        onOpen = { onOpenProject(project) },
+                                        onOpenChat = if (project.uuid in state.withChat) ({ onOpenChat(project) }) else null,
+                                    )
                                 }
                             }
                         }
@@ -198,9 +206,9 @@ private fun ProjectSectionHeader(section: ProjectSection) {
     }
 }
 
-/** A project: its color, its name and how many of its tasks are open. A tap opens its sheet. */
+/** A project: its color, its name, how many of its tasks are open and its chat's button. A tap elsewhere opens its sheet. */
 @Composable
-private fun ProjectRow(summary: ProjectSummary, onOpen: () -> Unit) {
+private fun ProjectRow(summary: ProjectSummary, onOpen: () -> Unit, onOpenChat: (() -> Unit)?) {
     val colors = MultiTheme.colors
     val project = summary.project
     val open = openTasksText(summary.openTasks)
@@ -210,7 +218,7 @@ private fun ProjectRow(summary: ProjectSummary, onOpen: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(onClickLabel = "Edit", onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = if (onOpenChat == null) 16.dp else 4.dp, top = 10.dp, bottom = 10.dp),
     ) {
         Box(Modifier.width(TextStart - 16.dp)) { ColorDot(project.color, size = 12.dp) }
         Column(Modifier.weight(1f)) {
@@ -222,6 +230,11 @@ private fun ProjectRow(summary: ProjectSummary, onOpen: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(text = open, style = MultiTheme.typography.secondary, color = colors.muted)
+        }
+        if (onOpenChat != null) {
+            IconButton(onClick = onOpenChat) {
+                Icon(Icons.Outlined.Forum, contentDescription = "Open the chat of ${project.name}", tint = colors.muted)
+            }
         }
     }
 }
@@ -339,8 +352,8 @@ private fun ProjectsScreenPreview() {
     )
     MultiTheme {
         ProjectsScreen(
-            state = ProjectsUiState(sections = projectSections(projects, tasks), isLoading = false),
-            onNewProject = {}, onOpenProject = {}, onDraftChange = {}, onSave = {}, onDiscard = {},
+            state = ProjectsUiState(sections = projectSections(projects, tasks), isLoading = false, withChat = setOf("trip")),
+            onNewProject = {}, onOpenProject = {}, onOpenChat = {}, onDraftChange = {}, onSave = {}, onDiscard = {},
             onCloseEditor = {}, onUndo = {}, onMessageShown = {},
         )
     }

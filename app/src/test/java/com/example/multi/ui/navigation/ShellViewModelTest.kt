@@ -6,8 +6,13 @@ import com.example.multi.ThemeChoice
 import com.example.multi.TrashedEvent
 import com.example.multi.TrashedNote
 import com.example.multi.TrashedTask
+import com.example.multi.data.chats.ChatAvailability
+import com.example.multi.data.chats.ChatsState
+import com.example.multi.data.chats.ProjectChat
+import com.example.multi.data.chats.ProjectChats
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
+import com.example.multi.testutil.FakeProjectChats
 import com.example.multi.testutil.FakeTasksRepository
 import com.example.multi.ui.aibar.AiBarPlace
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -57,9 +63,10 @@ class ShellViewModelTest {
         theme: ThemeChoice = ThemeChoice.SYSTEM,
         aiBar: AiBarPlace = AiBarPlace.BAR,
         showsCalendarTasks: Boolean = true,
+        chats: ProjectChats? = null,
     ) = ShellViewModel(
         { theme }, { saved += it }, notes, events, tasks, { aiBar }, { placed += it }, { showsCalendarTasks },
-        { calendarTasks += it },
+        { calendarTasks += it }, chats,
     )
 
     @Before
@@ -96,6 +103,26 @@ class ShellViewModelTest {
         shell.switchTheme(isDark = true)
         assertEquals(ThemeChoice.LIGHT, shell.theme.value)
         assertEquals(listOf(ThemeChoice.DARK, ThemeChoice.LIGHT), saved)
+    }
+
+    /** The menu has Chats only while there are some, with how many have news (#858). */
+    @Test
+    fun theChatsWithNews_areCounted_whileThereAreChats() = runTest(dispatcher) {
+        val chats = FakeProjectChats()
+        val unread = shell(chats = chats).unreadChats
+        unread.launchIn(backgroundScope)
+        advanceUntilIdle()
+        assertEquals(0, unread.value)
+
+        chats.chats.value = listOf(ProjectChat("site", "Website", null, unread = 3), ProjectChat("trip", "Trip", null))
+        advanceUntilIdle()
+        assertEquals(1, unread.value)
+
+        listOf(ChatAvailability.NOT_CONNECTED, ChatAvailability.MISSING, ChatAvailability.UNKNOWN).forEach {
+            chats.state.value = ChatsState(it)
+            advanceUntilIdle()
+            assertNull("$it", unread.value)
+        }
     }
 
     @Test

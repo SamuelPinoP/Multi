@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicLong
 
 const val EVENT_CHANNEL_ID = "event_channel"
 const val EVENT_CHANNEL_NAME = "Event Reminders"
@@ -59,11 +60,8 @@ class NotificationReceiver : BroadcastReceiver() {
             else -> createGeneralNotification(context, title, description)
         }
 
-        // Generate a unique notification ID based on the current time
-        val notificationId = System.currentTimeMillis().toInt()
-
         try {
-            NotificationManagerCompat.from(context).notify(notificationId, notification.build())
+            NotificationManagerCompat.from(context).notify(newNotificationId(), notification.build())
         } catch (e: SecurityException) {
             // Handle the case where notification permission is not granted
             e.printStackTrace()
@@ -86,9 +84,8 @@ class NotificationReceiver : BroadcastReceiver() {
             "You have daily activities to do.",
             pendingIntent
         )
-        val id = System.currentTimeMillis().toInt()
         try {
-            NotificationManagerCompat.from(context).notify(id, notification.build())
+            NotificationManagerCompat.from(context).notify(newNotificationId(), notification.build())
         } catch (e: SecurityException) {
             e.printStackTrace()
         }
@@ -156,5 +153,12 @@ class NotificationReceiver : BroadcastReceiver() {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
+    }
+
+    private companion object {
+        private val lastId = AtomicLong()
+
+        /** An ID that no other reminder has, also when two come in the same millisecond: one would take the other's place. */
+        fun newNotificationId(): Int = lastId.updateAndGet { maxOf(it + 1, System.currentTimeMillis()) }.toInt()
     }
 }

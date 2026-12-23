@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.components.MultiMark
@@ -141,6 +142,9 @@ private fun SegmentScreen(
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.titleLarge,
+                                // A project's name can be longer than the bar.
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     },

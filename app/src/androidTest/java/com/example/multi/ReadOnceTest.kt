@@ -1,5 +1,7 @@
 package com.example.multi
 
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -22,12 +24,14 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.SearchWords
 import com.example.multi.data.assistant.ExistingTask
 import com.example.multi.data.assistant.Proposal
@@ -40,6 +44,10 @@ import com.example.multi.data.attachments.AttachmentsRepository
 import com.example.multi.data.attachments.FileState
 import com.example.multi.data.attachments.FilesOf
 import com.example.multi.data.attachments.MissingReason
+import com.example.multi.data.chats.ChatAvailability
+import com.example.multi.data.chats.ChatMessage
+import com.example.multi.data.chats.LastMessage
+import com.example.multi.data.chats.ProjectChat
 import com.example.multi.ui.aibar.AiBarSheet
 import com.example.multi.ui.aibar.AiBarUiState
 import com.example.multi.ui.aibar.PhoneCardActions
@@ -50,6 +58,12 @@ import com.example.multi.ui.attachments.AttachmentActions
 import com.example.multi.ui.attachments.AttachmentsSection
 import com.example.multi.ui.attachments.AttachmentsViewModel
 import com.example.multi.ui.attachments.FilesRow
+import com.example.multi.ui.chats.ChatRow
+import com.example.multi.ui.chats.ChatsScreen
+import com.example.multi.ui.chats.ChatsUiState
+import com.example.multi.ui.chats.MessageActions
+import com.example.multi.ui.chats.MessageBubble
+import com.example.multi.ui.chats.shortTime
 import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeScreen
 import com.example.multi.ui.home.HomeUiState
@@ -86,6 +100,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
+import java.time.ZonedDateTime
 
 /**
  * What TalkBack says where it isn't just the text on the screen, each word once (#836): "Upcoming, 14 tasks" for
@@ -103,6 +118,8 @@ class ReadOnceTest {
     private val today = LocalDate.of(2026, 12, 7)
     private val home = Project("home", "Home", LabelColor.TEAL.value)
     private val bills = Label("bills", "Bills", LabelColor.BLUE.value)
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     /** What a double tap opened, in order. */
     private val opened = mutableListOf<String>()
@@ -146,9 +163,11 @@ class ReadOnceTest {
             state = ProjectsUiState(
                 sections = projectSections(listOf(home), tasks = listOf(task("Pay the rent"), task("Water the plants"))),
                 isLoading = false,
+                withChat = setOf(home.uuid),
             ),
             onNewProject = {},
             onOpenProject = { opened += it.name },
+            onOpenChat = { opened += "Chat of ${it.name}" },
             onDraftChange = {},
             onSave = {},
             onDiscard = {},
@@ -192,8 +211,60 @@ class ReadOnceTest {
         showProjects()
 
         assertSaid("Home, 2 open tasks").press()
+        assertSaid("Open the chat of Home").assert(isButton()).press()
 
-        assertOpened("Home")
+        assertOpened("Home", "Chat of Home")
+    }
+
+    @Test
+    fun aChatInTheList_saysItsLastMessageAndHowManyAreNew_andOpens() {
+        val last = LastMessage("Ana Ruiz", isMine = false, "Copy is ready", files = 0, at = System.currentTimeMillis())
+        val time = shortTime(last.at, ZonedDateTime.now(), DateFormat.is24HourFormat(context))
+        val chats = listOf(ProjectChat("site", "Website", null, unread = 2, last), ProjectChat("trip", "Trip", null))
+        show {
+            ChatsScreen(
+                state = ChatsUiState(ChatAvailability.ON, chats, isLoading = false),
+                onOpen = { opened += it.name },
+                onRetry = {},
+                onSignIn = {},
+                onOpenProjects = {},
+            )
+        }
+
+        assertSaid("Website, $time, Ana: Copy is ready, 2 new").press()
+        assertSaid("Trip, No messages yet").press()
+
+        assertOpened("Website", "Trip")
+    }
+
+    /** Its menu opens by holding it, so TalkBack has the menu's choices as actions. */
+    @Test
+    fun aMessageInAChat_saysWhoWroteItWhenAndWhat_andHasItsMenuAsActions() {
+        val others = ChatMessage("a", "ana", "Ana Ruiz", isMine = false, "Copy is ready", createdAt = 0)
+        val mine = ChatMessage("b", "sam", "Sam", isMine = true, "On my way", createdAt = 0, isEdited = true)
+        show {
+            Column {
+                listOf(others, mine).forEach {
+                    MessageBubble(
+                        ChatRow.Message(it, isFirst = true), time = "4:05 PM", canWrite = true,
+                        MessageActions(
+                            onCopy = { opened += "Copied ${it.id}" },
+                            onEdit = { opened += "Edit ${it.id}" },
+                            onDelete = { opened += "Delete ${it.id}" },
+                            onSendAgain = {},
+                        ),
+                    )
+                }
+            }
+        }
+
+        fun SemanticsNodeInteraction.actions() = fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Copy text"), assertSaid("Ana Ruiz, 4:05 PM, Copy is ready").actions().map { it.label })
+        val actions = assertSaid("You, 4:05 PM, edited, On my way").actions()
+        composeRule.runOnUiThread { actions.forEach { it.action() } }
+
+        assertOpened("Copied b", "Edit b", "Delete b")
+        composeRule.onNode(hasText("Ana Ruiz"), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -327,7 +398,16 @@ class ReadOnceTest {
         assertSaid("Trash, no items").assertIsSelected()
     }
 
-    private fun showMenu(current: Section, trashCount: Int) = show {
+    @Test
+    fun chatsInTheMenu_sayHowManyHaveNews_andOpen() {
+        showMenu(current = Section.HOME, trashCount = 0, unreadChats = 2)
+
+        assertSaid("Chats, 2 with new messages").press()
+
+        assertOpened("Chats")
+    }
+
+    private fun showMenu(current: Section, trashCount: Int, unreadChats: Int? = null) = show {
         AppMenu(
             current = current,
             offersAi = true,
@@ -336,6 +416,7 @@ class ReadOnceTest {
             onOpen = { opened += it.label },
             onSwitchTheme = {},
             onClose = {},
+            unreadChats = unreadChats,
         )
     }
 

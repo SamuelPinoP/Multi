@@ -9,8 +9,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** An answer of AI Multi's, whatever its [status]. */
-internal class HttpAnswer(val status: Int, val body: String) {
+/** An answer of AI Multi's, whatever its [status]. [time] is AI Multi's clock when it answered, or null if it didn't say. */
+internal class HttpAnswer(val status: Int, val body: String, val time: Long? = null) {
     val isOk: Boolean get() = status in 200..299
 }
 
@@ -109,5 +109,5 @@ private fun HttpURLConnection.send(body: String, contentType: String?) {
 private fun HttpURLConnection.answer(): HttpAnswer {
     val status = responseCode
     val stream = if (status < 400) inputStream else errorStream
-    return HttpAnswer(status, stream?.use { it.readBytes().decodeToString() }.orEmpty())
+    return HttpAnswer(status, stream?.use { it.readBytes().decodeToString() }.orEmpty(), time = date.takeIf { it > 0 })
 }

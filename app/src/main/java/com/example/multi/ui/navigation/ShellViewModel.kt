@@ -9,6 +9,8 @@ import com.example.multi.ThemePreferences
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
+import com.example.multi.data.chats.ChatsState
+import com.example.multi.data.chats.ProjectChats
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
@@ -19,19 +21,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
  * Owns what the app's shell shows around every screen (#758): the theme,
  * which the menu's switch and Settings change, how many items the menu's
- * Trash holds, where the AI bar waits on the pages (#759), which the bar and
- * Settings change, and whether the calendar shows tasks (#761), which Settings
- * changes.
+ * Trash holds and how many of its Chats have news (#858), where the AI bar
+ * waits on the pages (#759), which the bar and Settings change, and whether
+ * the calendar shows tasks (#761), which Settings changes.
  *
  * @param readTheme reads the person's [ThemeChoice], and [saveTheme] keeps a new one.
  * @param readAiBar reads where the person put the AI bar, and [saveAiBar] keeps a new place.
  * @param readCalendarTasks reads whether the calendar shows tasks, and [saveCalendarTasks] keeps a new choice.
+ * @param chats null in a build without AI Multi's address, which then has no project chats.
  */
 class ShellViewModel(
     readTheme: () -> ThemeChoice,
@@ -43,6 +47,7 @@ class ShellViewModel(
     private val saveAiBar: (AiBarPlace) -> Unit,
     readCalendarTasks: () -> Boolean,
     private val saveCalendarTasks: (Boolean) -> Unit,
+    chats: ProjectChats? = null,
 ) : ViewModel() {
 
     private val _theme = MutableStateFlow(readTheme())
@@ -60,6 +65,20 @@ class ShellViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = 0,
+        )
+
+    /**
+     * How many project chats have messages that the person hasn't seen, or null
+     * while the app has no chats to offer: without a connection to an AI Multi
+     * that has them.
+     */
+    val unreadChats: StateFlow<Int?> =
+        combine(chats?.state ?: flowOf(ChatsState()), chats?.observeUnreadChats()?.catch { emit(0) } ?: flowOf(0)) { state, unread ->
+            unread.takeIf { state.isOn }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = null,
         )
 
     fun choose(theme: ThemeChoice) {
@@ -111,6 +130,7 @@ class ShellViewModel(
                         saveAiBar = { AiBarPreferences.setPlace(appContext, it) },
                         readCalendarTasks = { CalendarPreferences.showsTasks(appContext) },
                         saveCalendarTasks = { CalendarPreferences.setShowsTasks(appContext, it) },
+                        chats = ServiceLocator.provideProjectChats(appContext),
                     ) as T
                 }
             }

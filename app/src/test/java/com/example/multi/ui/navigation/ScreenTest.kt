@@ -45,7 +45,7 @@ class ScreenTest {
         listOf(
             Screen.Home, Screen.Notes, Screen.AudioNote, Screen.Projects, Screen.Calendar(), Screen.Record, Screen.Account,
             Screen.Tasks(), Screen.WeeklyGoals(), Screen.NewNote(), Screen.Trash(), Screen.Settings, Screen.Search,
-            Screen.Assistant,
+            Screen.Assistant, Screen.Chats,
         ).forEach(::assertOpens)
     }
 
@@ -55,7 +55,7 @@ class ScreenTest {
         val screens = listOf(
             Screen.Home, Screen.Notes, Screen.Note(5), Screen.NewNote(), Screen.TrashedNote(6), Screen.AudioNote,
             Screen.Tasks(), Screen.Projects, Screen.Calendar(), Screen.WeeklyGoals(), Screen.Record, Screen.Account,
-            Screen.Trash(), Screen.Settings, Screen.Search, Screen.Assistant,
+            Screen.Trash(), Screen.Settings, Screen.Search, Screen.Assistant, Screen.Chats, Screen.Chat("0b6b2a1e-6f4e"),
         )
         assertEquals(screens, screens.map { screenAt(it.route) })
         assertEquals("A screen is missing here", ScreenTypes.all.size, screens.size)
@@ -79,7 +79,7 @@ class ScreenTest {
 
     @Test
     fun aRouteOfNoScreen_namesNone() {
-        listOf("", "statistics", "note", "note/", "note/five", "note/5/6", "notes/5", "note/{noteId}").forEach {
+        listOf("", "statistics", "note", "note/", "note/five", "note/5/6", "notes/5", "note/{noteId}", "chat", "chat/", "chat/a b").forEach {
             assertNull(it, screenAt(it))
         }
     }
@@ -91,6 +91,7 @@ class ScreenTest {
         assertOpens(Screen.TrashedNote(6))
         assertOpens(Screen.Calendar(eventId = 7))
         assertOpens(Screen.WeeklyGoals(goalId = 8))
+        assertOpens(Screen.Chat("0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d17"))
     }
 
     @Test

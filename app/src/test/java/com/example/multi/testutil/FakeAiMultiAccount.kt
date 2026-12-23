@@ -17,6 +17,9 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
     override val origin = "https://ai-multi.example"
     override val status = MutableStateFlow<AccountStatus?>(null)
 
+    /** The connection that the phone has saved, which [currentStatus] reads. */
+    var saved: AccountStatus? = null
+
     /** What AI Multi says about the connection when it's asked. */
     var onServer: AccountStatus = AccountStatus.SignedOut
 
@@ -86,6 +89,9 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
         idTokens += idToken
         status.value = AccountStatus.Connected(canWrite = true, email = "ana@example.com")
     }
+
+    override suspend fun currentStatus(): AccountStatus =
+        status.value ?: (saved ?: AccountStatus.SignedOut).also { status.value = it }
 
     override suspend fun refresh(force: Boolean) {
         refreshes += force

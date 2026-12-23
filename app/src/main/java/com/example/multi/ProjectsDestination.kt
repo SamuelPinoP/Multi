@@ -8,6 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.navigation.Navigator
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.projects.ProjectsScreen
 import com.example.multi.ui.projects.ProjectsViewModel
@@ -20,7 +21,7 @@ import com.example.multi.ui.projects.ProjectsViewModel
 fun ProjectsDestination(navigator: Navigator) {
     val context = LocalContext.current
     val viewModel: ProjectsViewModel = viewModel(
-        factory = ProjectsViewModel.factory(ServiceLocator.provideTasksRepository(context)),
+        factory = ProjectsViewModel.factory(ServiceLocator.provideTasksRepository(context), ServiceLocator.provideProjectChats(context)),
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -30,6 +31,7 @@ fun ProjectsDestination(navigator: Navigator) {
             state = uiState,
             onNewProject = viewModel::newProject,
             onOpenProject = viewModel::openProject,
+            onOpenChat = { navigator.open(Screen.Chat(it.uuid)) },
             onDraftChange = viewModel::updateDraft,
             onSave = viewModel::saveEditor,
             onDiscard = viewModel::discardEditor,

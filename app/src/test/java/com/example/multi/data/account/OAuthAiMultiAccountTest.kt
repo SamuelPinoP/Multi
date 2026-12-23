@@ -303,6 +303,22 @@ class OAuthAiMultiAccountTest {
         assertEquals(AuthProblem.Ended, problemOf { account.finishSignIn(request.answeredWith(redirect)) })
     }
 
+    /** Android starts the app for a push message, and nothing has asked for a token yet. */
+    @Test
+    fun theSavedConnection_isReadWithoutAskingAiMulti_alsoOnceItsTokenExpired() = runBlocking {
+        assertEquals(AccountStatus.SignedOut, newAccount().currentStatus())
+        signIn(write = false)
+        oneHourLater()
+        val before = server.requests.size
+        val reopened = newAccount()
+
+        assertNull(reopened.status.value)
+        assertEquals(AccountStatus.Connected(canWrite = false), reopened.currentStatus())
+        assertEquals(AccountStatus.Connected(canWrite = false), reopened.status.value)
+
+        assertEquals(before, server.requests.size)
+    }
+
     @Test
     fun openingTheAppWithAGoodToken_sendsNothing() {
         signIn()
