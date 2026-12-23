@@ -171,13 +171,14 @@ internal class RoomProjectChatsFilesTest : ProjectChatsTestBase() {
         within { chats.observeFiles().first { it.going.isNotEmpty() } }
         chats.delete(chats.messages().single().id)
         hold.countDown()
-        assertTrue(within { chats.sendWaiting() })
+        // It stops at its next part, which nothing else waits for: the message is gone already.
+        within { chats.observeFiles().first { it.going.isEmpty() } }
+        assertTrue(chats.sendWaiting())
 
         assertEquals("Not all of it came", emptyMap<String, ByteArray>(), storage.files.toMap())
         assertEquals(emptyList<Any>(), server.sent)
         assertEquals(emptyList<String>(), chats.texts())
         assertEquals(emptyMap<String, File>(), chats.observeFiles().first().here)
-        assertEquals(emptyMap<String, Float>(), chats.observeFiles().first().going)
     }
 
     @Test
