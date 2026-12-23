@@ -59,10 +59,9 @@ interface AttachedFiles {
  *
  * @param freeSpace how many bytes the phone has left.
  */
+@SuppressLint("UsableSpace") // Lint would also count what Android can free by emptying other apps' caches.
 class PrivateAttachedFiles(
     private val directory: File,
-    // Without what Android could make free by emptying other apps' caches.
-    @SuppressLint("UsableSpace")
     private val freeSpace: () -> Long = { directory.usableSpace },
 ) : AttachedFiles {
 
