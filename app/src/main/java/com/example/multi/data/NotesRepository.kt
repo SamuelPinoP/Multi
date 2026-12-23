@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.multi.Note
 import com.example.multi.TrashedNote
 import com.example.multi.data.attachments.AttachedFiles
+import com.example.multi.data.attachments.FilesOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +44,15 @@ interface NotesRepository {
 
     /** Emits the note with this [id] as it is saved, or null while there is none, and re-emits on every change. */
     fun observeNote(id: Long): Flow<Note?>
+
+    /** Emits how many files each note has that has any (#865), by its ID, and re-emits on every change. */
+    fun observeFileCounts(): Flow<Map<Long, Int>>
+
+    /** What the files on note [id], in use or in the trash, are on (#865), or null if there is no such note. */
+    suspend fun filesOf(id: Long): FilesOf?
+
+    /** Whether there are files on note [id], or some are being added. */
+    suspend fun hasFiles(id: Long): Boolean
 
     /** Inserts [note] and returns the generated row id. */
     suspend fun insert(note: Note): Long
@@ -159,6 +169,19 @@ class RoomNotesRepository(
     }
 
     override fun observeNote(id: Long): Flow<Note?> = noteDao.observeNote(id).map { it?.toModel() }
+
+    override fun observeFileCounts(): Flow<Map<Long, Int>> =
+        database.attachmentDao().observeCountsOnNotes().map { notes -> notes.associate { it.noteId to it.files } }
+
+    override suspend fun filesOf(id: Long): FilesOf? = withContext(ioDispatcher) { noteDao.getUuid(id)?.let(FilesOf::note) }
+
+    override suspend fun hasFiles(id: Long): Boolean = withContext(ioDispatcher) {
+        val note = noteDao.getUuid(id)?.let(FilesOf::note) ?: return@withContext false
+        database.attachmentDao().getFilesOf(note.kind, note.uuid).any { file ->
+            // The app may have ended while one was being added: then nothing of it is here.
+            !file.deleted && (file.attached || attachedFiles.isStarted(file.uuid) || file.storedAs(attachedFiles.list()) != null)
+        }
+    }
 
     override suspend fun insert(note: Note): Long = withContext(ioDispatcher) {
         noteDao.insert(note.toEntity(uuid = newUuid(), updatedAt = now()))

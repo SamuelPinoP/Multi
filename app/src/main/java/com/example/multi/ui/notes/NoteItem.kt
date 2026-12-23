@@ -31,6 +31,8 @@ data class NoteItem(
     val event: LinkedEvent?,
     /** Whether the note is a file imported from the phone, which opens in another app. */
     val isFile: Boolean,
+    /** How many files are on the note (#865). */
+    val files: Int = 0,
 ) {
     val id: Long get() = note.id
 
@@ -41,8 +43,8 @@ data class NoteItem(
     val edited: Long get() = note.updatedAt
 }
 
-/** [note] as the list shows it, with its event's title from [eventTitles], by event ID. */
-fun noteItem(note: Note, eventTitles: Map<Long, String> = emptyMap()): NoteItem {
+/** [note] as the list shows it, with its event's title from [eventTitles], by event ID, and how many [files] it has. */
+fun noteItem(note: Note, eventTitles: Map<Long, String> = emptyMap(), files: Int = 0): NoteItem {
     val lines = note.content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
     val eventId = note.attachmentUri?.let(::eventIdOf)
     return NoteItem(
@@ -52,6 +54,7 @@ fun noteItem(note: Note, eventTitles: Map<Long, String> = emptyMap()): NoteItem 
         words = TextMetrics.wordCount(note.content),
         event = eventId?.let { LinkedEvent(it, eventTitles[it]) },
         isFile = note.attachmentUri != null && eventId == null,
+        files = files,
     )
 }
 

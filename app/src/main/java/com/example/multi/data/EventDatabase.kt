@@ -401,6 +401,10 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id AND $NOT_DELETED")
     fun observeNote(id: Long): Flow<NoteEntity?>
 
+    /** The uuid of the note [id], in use or in the trash, or null if there is none any more. */
+    @Query("SELECT uuid FROM notes WHERE id = :id AND purged = 0")
+    suspend fun getUuid(id: Long): String?
+
     /** Leaves `updatedAt`: opening a note isn't a change to it. */
     @Query("UPDATE notes SET lastOpened = :time WHERE id = :id AND $NOT_DELETED")
     suspend fun markOpened(id: Long, time: Long)

@@ -9,7 +9,10 @@ import com.example.multi.data.sync.SyncedPhone
 import com.example.multi.data.sync.SyncedPhones
 import com.example.multi.testutil.FakeMailbox
 import com.example.multi.testutil.FakeMailbox.Companion.ids
+import com.example.multi.testutil.FakePickedFiles
 import com.example.multi.testutil.FakeSyncServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
@@ -26,6 +29,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 import kotlin.random.Random
 
 /**
@@ -351,6 +355,33 @@ class AiMultiFilesTest {
     // Files that other devices need.
 
     @Test
+    fun aPhotoPickedOnAPage_isOnThePageOfTheOtherPhone() = runBlocking {
+        val other = phones.add()
+        server.put("note", "n1", "title" to "Garden")
+        phone.syncAll()
+        other.syncAll()
+        val picked = FakePickedFiles()
+        val previews = object : Previews {
+            override fun of(file: File, type: String) = "picture".toByteArray()
+        }
+        val scope = CoroutineScope(SupervisorJob())
+        val note = FilesOf.note("n1")
+        fun page(of: SyncedPhone) = RoomAttachmentsRepository(of.db, of.attachedFiles, picked, previews, of.files, scope)
+
+        assertEquals(emptyList<String>(), page(phone).add(note, listOf(picked.put("roses.jpg", photo))))
+        phone.settle()
+        other.syncAll()
+
+        val mine = page(phone).observeFilesOn(note).first().single()
+        val theirs = page(other).observeFilesOn(note).first().single()
+        assertEquals(mine.uuid, theirs.uuid)
+        assertEquals(listOf("roses.jpg", "image/jpeg", photo.size.toLong()), listOf(theirs.name, theirs.type, theirs.size))
+        assertEquals("cGljdHVyZQ==", theirs.preview)
+        assertTrue(theirs.isShared && mine.isShared)
+        assertArrayEquals(photo, theirs.file!!.readBytes())
+    }
+
+    @Test
     fun aFileAddedHere_goesWithItsNewNote_andToTheOtherDevices() = runBlocking {
         phone.syncAll()
         val note = phone.uuid("notes", phone.notes.insert(Note(header = "Garden", content = "Roses")))
@@ -616,7 +647,27 @@ class AiMultiFilesTest {
         phone.syncAll()
         assertTrue(mailbox.files.isEmpty())
         assertTrue(phone.stored().isEmpty())
-        assertTrue(phone.dao.getKnown().isEmpty())
+        assertTrue(phone.dao.getFilesOf("note", "n1").isEmpty())
+    }
+
+    @Test
+    fun aFileDeletedWhileSignedOut_isOffThePhoneAtOnce_andForEveryoneOnceItIsConnected() = runBlocking {
+        putNoteWithPhoto()
+        phone.syncAll()
+        phone.account.status.value = AccountStatus.SignedOut
+        phone.sync.onSignOut()
+        phone.settle()
+
+        phone.dao.setDeleted(id)
+        phone.files.onChanged()
+        phone.settle()
+        assertTrue(phone.stored().isEmpty())
+        assertEquals("AI Multi can't hear of it yet", setOf(id), mailbox.files.keys)
+
+        phone.account.status.value = AccountStatus.Connected(canWrite = true)
+        phone.syncAll()
+        assertTrue(mailbox.files.isEmpty())
+        assertTrue(phone.dao.getFilesOf("note", "n1").isEmpty())
     }
 
     @Test
@@ -627,7 +678,7 @@ class AiMultiFilesTest {
         phone.dao.setDeleted(id)
         phone.files.onChanged()
         phone.settle()
-        assertTrue(phone.dao.getKnown().isEmpty())
+        assertTrue(phone.dao.getFilesOf("note", "n1").isEmpty())
 
         server.restore("note", "n1")
         phone.syncAll()
@@ -645,7 +696,7 @@ class AiMultiFilesTest {
         phone.settle()
 
         assertTrue(phone.stored().isEmpty())
-        assertTrue(phone.dao.getKnown().isEmpty())
+        assertTrue(phone.dao.getUnattached().isEmpty())
         assertTrue(mailbox.files.isEmpty())
     }
 

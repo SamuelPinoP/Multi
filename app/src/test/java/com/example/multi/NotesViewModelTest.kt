@@ -1,9 +1,12 @@
 package com.example.multi
 
+import com.example.multi.data.attachments.FilesOf
+import com.example.multi.testutil.FakeAttachmentsRepository
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.ui.notes.LinkedEvent
 import com.example.multi.ui.notes.NotesViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
@@ -16,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -25,8 +29,9 @@ class NotesViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private val events = FakeEventsRepository()
+    private val attachments = FakeAttachmentsRepository()
 
-    private fun viewModel(repo: FakeNotesRepository) = NotesViewModel(repo, events, dispatcher)
+    private fun viewModel(repo: FakeNotesRepository) = NotesViewModel(repo, events, attachments, dispatcher)
 
     private fun note(id: Long, header: String = "n$id") =
         Note(id = id, header = header, content = "body $id", created = id, lastOpened = id)
@@ -84,19 +89,63 @@ class NotesViewModelTest {
     }
 
     @Test
-    fun importNote_addsNoteWithAttachment() = runTest(dispatcher) {
+    fun importNote_makesANoteWithTheFileOnIt() = runTest(dispatcher) {
         val repo = FakeNotesRepository()
         val vm = viewModel(repo)
         vm.uiState.launchIn(backgroundScope)
+        attachments.addingWaitsFor = CompletableDeferred()
+
+        vm.importNote("report.pdf", "content://docs/1")
         advanceUntilIdle()
+        assertEquals("Until it's there, the note opens the file where it is", "content://docs/1", vm.uiState.value.notes.single().attachmentUri)
+        attachments.addingWaitsFor!!.complete(Unit)
+        advanceUntilIdle()
+
+        val note = vm.uiState.value.notes.single()
+        assertEquals("report.pdf", note.header)
+        assertNull(note.attachmentUri)
+        assertEquals(listOf("content://docs/1"), attachments.on(FilesOf.note("note-${note.id}")).map { it.name })
+    }
+
+    @Test
+    fun eachNote_saysHowManyFilesItHas() = runTest(dispatcher) {
+        val repo = FakeNotesRepository(initial = listOf(note(1), note(2)))
+        val vm = viewModel(repo)
+        vm.uiState.launchIn(backgroundScope)
+        repo.fileCounts.value = mapOf(2L to 3)
+        advanceUntilIdle()
+
+        assertEquals(mapOf(1L to 0, 2L to 3), vm.uiState.value.items.associate { it.id to it.files })
+    }
+
+    @Test
+    fun importNote_ofAFileThatCantBeOnANote_opensItWhereItIs() = runTest(dispatcher) {
+        val repo = FakeNotesRepository()
+        val vm = viewModel(repo)
+        vm.uiState.launchIn(backgroundScope)
+        attachments.refusals["content://docs/1"] = "“drawing.dwg” can't be attached."
+
+        vm.importNote("drawing.dwg", "content://docs/1")
+        advanceUntilIdle()
+
+        val note = vm.uiState.value.notes.single()
+        assertEquals("drawing.dwg", note.header)
+        assertEquals("content://docs/1", note.attachmentUri)
+        assertNull(vm.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun importNote_thatFails_saysSo_andKeepsWhatThereIs() = runTest(dispatcher) {
+        val repo = FakeNotesRepository()
+        val vm = viewModel(repo)
+        vm.uiState.launchIn(backgroundScope)
+        attachments.fails = true
 
         vm.importNote("report.pdf", "content://docs/1")
         advanceUntilIdle()
 
-        val notes = vm.uiState.value.notes
-        assertEquals(1, notes.size)
-        assertEquals("report.pdf", notes.first().header)
-        assertEquals("content://docs/1", notes.first().attachmentUri)
+        assertEquals("content://docs/1", vm.uiState.value.notes.single().attachmentUri)
+        assertEquals("boom", vm.uiState.value.errorMessage)
     }
 
     @Test

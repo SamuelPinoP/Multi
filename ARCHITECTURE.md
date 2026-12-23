@@ -135,13 +135,16 @@ To add a screen, add it to `Screen` and `ScreenTypes`, and its destination to
   This removed the old `onResume { reload() }` workaround.
 * All mutations (`moveToTrash`, `importNote`) run in `viewModelScope` and route
   failures into `errorMessage` instead of crashing.
+* An imported file becomes a note with [the file on it](#files-on-tasks-and-notes)
+  (#865). One that can't be on a note stays where it is, and the note opens it
+  there (`Note.attachmentUri`), as notes imported before do.
 * Each note comes as a `NoteItem` (`ui/notes/NoteItem.kt`, #762): its title, or
   else its first line; the start of its text; its words; when its title or text
-  last changed (`Note.updatedAt`); and the event it belongs to, with that event's
-  title as it is now, from `EventsRepository`. They are worked out off the main
-  thread (`flowOn` an injected dispatcher), so a long note doesn't slow the
-  list. Events that can't be read leave the notes as they are, without the
-  event's title.
+  last changed (`Note.updatedAt`); how many files are on it; and the event it
+  belongs to, with that event's title as it is now, from `EventsRepository`.
+  They are worked out off the main thread (`flowOn` an injected dispatcher), so
+  a long note doesn't slow the list. Events that can't be read leave the notes
+  as they are, without the event's title.
 
 ### Data layer — `NotesRepository`
 
@@ -161,7 +164,7 @@ The rest of Notes goes through the same repository:
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `NoteEditorViewModel` | `NoteEditorDestination` | opening a note, saving it as you type and when you leave, deleting a note whose title and text were emptied, moving it to the trash, the cursor and scroll positions it reopens at, when the note was last edited (`edited`) and whether the last save failed (`saveFailed`) |
+| `NoteEditorViewModel` | `NoteEditorDestination` | opening a note, saving it as you type and when you leave, deleting a note whose title and text were emptied, unless it has files, saving a new one for the files that are picked for it, moving it to the trash, the cursor and scroll positions it reopens at, when the note was last edited (`edited`) and whether the last save failed (`saveFailed`) |
 
 The editor's text fields hold what you type and hand each change to
 `NoteEditorViewModel`, which saves the note one save at a time, so a new note
@@ -184,6 +187,14 @@ it. When Android ends the app's process while the editor is in the background,
 the ID is in the destination's saved state, also for a note that was new, so
 the same note is read again when the user comes back. If the note is gone by
 then, the notes list opens instead.
+
+The files on the note have a ViewModel of their own, `AttachmentsViewModel`: see
+[Files on tasks and notes](#files-on-tasks-and-notes). They go by the note's
+uuid, which `NoteEditorViewModel.filesOf` has once the note is saved, so a new
+note is saved as soon as files are picked for it (`saveForFiles()`). A note with
+files and nothing typed in it stays, and when the person leaves it's called
+after the first one, "Photo" or a file's name: AI Multi only takes notes with a
+title or a text.
 
 A note can be open in two editors at once: the widget opens it over the screen
 in front, also when an editor that has the note already is there or below
@@ -719,7 +730,7 @@ whichever side made it.
 | Task: its parent, by ID | `parentUuid` |
 | Task: its assignee, by ID | `assigneeId` |
 | Note: title, text | `header`, `content` |
-| Task and note: their files, in order | `attachments`, which a sync only reads: see [Files on tasks and notes](#files-on-tasks-and-notes) |
+| Task and note: their files, in order | `attachments`, which a sync only reads. A file that is added or deleted on the phone has a request of its own: see [Files on tasks and notes](#files-on-tasks-and-notes) |
 | Event: title, description, location | `title`, `description`, `address` |
 | Event: the day of `startTime` | `date` |
 | Event: its time, with `hasStartTime` | Read and left as it is, not shown yet (#769) |
@@ -941,7 +952,37 @@ sequenceDiagram
 * **Signing out leaves the files here,** as it does their tasks and notes. The
   AI Multi page first asks which of them no other device has.
 
-Its requests, all but the last two with the access token (`AttachmentServer`):
+**On the pages** (#865), `AttachmentsRepository` (`RoomAttachmentsRepository` in
+the app, `FakeAttachmentsRepository` in tests) puts the database, the storage
+and what `AiMultiFiles` is doing together, so each file comes as an `Attachment`
+with its `FileState`: here, being added, coming, missing with why, or removed
+from this phone. `AttachmentsViewModel` has the files of one task or note at a
+time for `AttachmentsSection`, in the task sheet, and for the note editor.
+
+* **Files work without AI Multi too.** They stay on the phone, and go with their
+  task or note once that goes up.
+* **The person picks them with Android's pickers,** `PickMultipleVisualMedia` and
+  `OpenMultipleDocuments`, which need no permission. `ContentPickedFiles` reads
+  what they gave.
+* **`FileRules.kt` has AI Multi's rules and words:** the types it takes by the
+  name's extension, 10 MB for a file and 100 MB for a video, and 20 files on a
+  task or a note. What it wouldn't take is refused before anything is copied.
+* **A file that's being added is in `attachments` from the start,** with an empty
+  `checksum`, so the page has one source and shows it at once. It isn't sent
+  before all of it is here. If the app ends meanwhile, nothing shows what is
+  left, and it's deleted.
+* **`SmallPreviews` makes the preview** of a photo or a video that other devices
+  show until they have the file: a JPEG of at most 8 KB.
+* **The app shows photos and videos itself,** with Android's `ImageDecoder` and
+  `VideoView`, over the whole screen (`AttachmentViewer`, in a window of its own:
+  `FullScreen`). Other files open in the app that the phone has for them, through
+  the `FileProvider`, which lets that one read only that file.
+* **Remove from this phone asks AI Multi first,** as only it knows whether another
+  device has the file. Delete is for every device of everyone, and for this phone
+  alone when AI Multi doesn't have the file.
+
+The requests of `AiMultiFiles`, all but the last two with the access token
+(`AttachmentServer`):
 
 | Request | What it does |
 | --- | --- |
@@ -1265,10 +1306,10 @@ more build cost than value; the service locator still gives a single wiring
 point, and `setNotesRepository()`, `setEventsRepository()`,
 `setEventReminders()`, `setWeeklyGoalsRepository()`,
 `setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
-`setAudioFiles()`, `setAttachedFiles()`, `setAudioRecorder()`,
-`setAudioPlayer()`, `setAiMultiAccount()`, `setAiMultiSync()`,
-`setAiMultiFiles()`, `setAssistant()` and `setDraftStore()` seams for
-instrumentation tests. It
+`setAudioFiles()`, `setAttachedFiles()`, `setAttachmentsRepository()`,
+`setAudioRecorder()`, `setAudioPlayer()`, `setAiMultiAccount()`,
+`setAiMultiSync()`, `setAiMultiFiles()`, `setAssistant()` and
+`setDraftStore()` seams for instrumentation tests. It
 is the only code that opens the database (`EventDatabase.getInstance()`):
 screens, receivers and the widget all go through a repository.
 
@@ -1276,10 +1317,10 @@ screens, receivers and the widget all go through a repository.
 
 | Test | Type | What it proves |
 | --- | --- | --- |
-| `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, error handling, one-shot trash purge, each note's title, preview, words and when it was edited, its event's title as it is now, and events that can't be read |
+| `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, an imported file on its note or left where it is, how many files each note has, error handling, one-shot trash purge, each note's title, preview, words and when it was edited, its event's title as it is now, and events that can't be read |
 | `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled and audio notes, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
-| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording, and what sync changes or deletes while the note is open, and when the note was last edited and whether its last save failed |
-| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, the files on a note staying while it can come back, and an edit put on top of what sync saved meanwhile |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording and one with files with those, a new note saved for its files, gone when none was taken and called after them, and what sync changes or deletes while the note is open, and when the note was last edited and whether its last save failed |
+| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, the files on a note staying while it can come back, how many there are and whether a note has any, and an edit put on top of what sync saved meanwhile |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, a subtask in it by itself with what it's part of, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
 | `EventEditorViewModelTest`, `SaveEventTest` | pure JVM + `kotlinx-coroutines-test` | creating and editing events, what a closed sheet keeps, Discard and the trash with their Undo, an event's note, a reminder that follows the event's date, weekdays, time and words (#771) or can't be set, an edit that keeps what sync changed meanwhile, error messages |
 | `CalendarDaysTest`, `CalendarViewModelTest`, `EventPickersTest` | pure JVM + `kotlinx-coroutines-test` | what is on each day, the agenda and its later days, the dots, the weeks and months, the words the page and TalkBack say, the view and the day kept after Android ends the app, a new day after midnight, tasks shown or hidden, what can't be read, and the sheet's date and reminder rows |
@@ -1338,8 +1379,14 @@ screens, receivers and the widget all go through a repository.
 | `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
 | `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, and parents that AI Multi doesn't have or refuses |
 | `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, the app open or not, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
-| `AiMultiFilesTest` | the same, with a stand-in for the storage that files wait in | files on tasks and notes: one check-in after the first sync and none without news; an AI Multi that doesn't know files yet; a photo that is here once the push message is over; the token never going to the storage; downloads that stop halfway, come damaged or are gone, and when Android starts the app for them; videos on Wi-Fi; a phone that is almost full; files that another device needs, also from an app that was closed; what AI Multi refuses or has no room for; files deleted on either side, removed from this phone only, of a project the person left, and of a note that goes back as a new one; signing out and another account |
+| `AiMultiFilesTest` | the same, with a stand-in for the storage that files wait in | files on tasks and notes: one check-in after the first sync and none without news; an AI Multi that doesn't know files yet; a photo that is here once the push message is over; one picked on this phone that is on the other's page; the token never going to the storage; downloads that stop halfway, come damaged or are gone, and when Android starts the app for them; videos on Wi-Fi; a phone that is almost full; files that another device needs, also from an app that was closed; what AI Multi refuses or has no room for; files deleted on either side, removed from this phone only, of a project the person left, and of a note that goes back as a new one; signing out and another account |
 | `PrivateAttachedFilesTest` | pure JVM | a file that is there only once all of it is, what stops halfway leaving nothing, another name for a file, room for everything else on the phone, and a name that isn't an ID never reaching a file |
+| `FileRulesTest` | pure JVM | which files AI Multi takes, by their extension, size and number, and the words for the ones it doesn't; names cleaned, given the extension of their type and cut; and sizes as a person reads them |
+| `ContentPickedFilesTest` | Robolectric + a stand-in for another app | a picked file's name, size and bytes, what an app doesn't say about it, and one that can't be read any more |
+| `PicturesTest` | Robolectric with Android's own graphics | a photo's preview: small, in its shape, at most 8 KB however many details it has, white where it's see-through, and none for a broken photo or another file |
+| `RoomAttachmentsRepositoryTest` | Robolectric + in-memory Room + a real folder | files added in the order picked, showing at once and never going away meanwhile; what isn't taken refused with nothing left behind, 20 on a note also when two pages add at once, a phone that is almost full; the app ending or the note deleted while one is added; each state a file can have; getting, removing and deleting one; and all of it without AI Multi |
+| `AttachmentsViewModelTest`, `AttachmentWordsTest` | pure JVM + `kotlinx-coroutines-test` | only the files of the page in front, adding them and what the refused ones say, asking before one is deleted and when it's the last copy, what fails; and the words for each state, a note called after its first file |
+| `ZoomTest` | pure JVM | a photo zoomed in around the fingers, up to 5 times, moved no further than its edges, and whole again in the middle |
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, other messages start none, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
 | `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |
@@ -1365,8 +1412,9 @@ screens, receivers and the widget all go through a repository.
 | `SegmentedControlTest` | instrumented, on an Android 15 emulator in CI | the segments as wide as each other, and no word cut with the biggest font on a small phone |
 | `GoalCardsTest` | instrumented, on an Android 15 emulator in CI | what TalkBack finds on a goal's card, a mindset's and a past week's, and what a tap does on each of their parts: the goal opening from its card, its check marking only today, a day asking whether it was done or missed, a long description unfolding, the days of a past week only showing, and 48 dp to tap |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
-| `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
-| `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, and those that share or delete the notes selected, have their name and their click for TalkBack |
-| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash in the menu, its rows and its filter, a label in "Edit labels", the quick add line on Home, the text fields of the label picker and the AI bar, and a change of the assistant's to confirm; and that each still has its click, its heading, and whether it's selected or folded |
+| `AttachmentsTest` | instrumented, on an Android 15 emulator in CI | with Android's pickers and other apps answering as they would: a photo added to a task, opened over the whole screen and deleted after asking; a video that plays in the app; and a file on a new note, opened in its app, with the note called after it |
+| `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words, and how many files a note has; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
+| `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, those that share or delete the notes selected, and those that add files and open a file's menu, have their name and their click for TalkBack |
+| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash in the menu, its rows and its filter, a label in "Edit labels", the quick add line on Home, the text fields of the label picker and the AI bar, a change of the assistant's to confirm, and the files on a task, with their section's title; and that each still has its click, its heading, and whether it's selected or folded |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

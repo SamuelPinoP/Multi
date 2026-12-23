@@ -80,6 +80,7 @@ import com.example.multi.ui.aibar.AiBarWords
 import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.aibar.space
 import com.example.multi.ui.assistant.AssistantViewModel
+import com.example.multi.ui.attachments.AttachmentsViewModel
 import com.example.multi.ui.search.startNewSearch
 import com.example.multi.ui.tasks.TaskSheetHost
 import com.example.multi.ui.tasks.TasksViewModel
@@ -139,6 +140,10 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     )
     // What was said before leaving goes in when the app is back.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { dictation.stop() }
+    // The files on the task in the sheet.
+    val taskFiles: AttachmentsViewModel = viewModel(
+        factory = AttachmentsViewModel.factory(ServiceLocator.provideAttachmentsRepository(context)),
+    )
     // The AI bar: one text for the whole app, and where the person put the bar.
     val aiBar: AiBarViewModel = viewModel(factory = AiBarViewModel.factory(context))
     val aiBarState by aiBar.uiState.collectAsStateWithLifecycle()
@@ -298,7 +303,12 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             }
         }
     }
-    TaskSheetHost(viewModel = tasks, snackbarHostState = snackbarHostState, dictation = dictation.takeIf { it.available })
+    TaskSheetHost(
+        viewModel = tasks,
+        snackbarHostState = snackbarHostState,
+        files = taskFiles,
+        dictation = dictation.takeIf { it.available },
+    )
     AiBarSheetHost(
         viewModel = aiBar,
         chat = assistant,

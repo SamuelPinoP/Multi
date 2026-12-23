@@ -11,7 +11,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.multi.data.attachments.Attachment
+import com.example.multi.data.attachments.FileState
+import com.example.multi.ui.attachments.AddFilesButton
+import com.example.multi.ui.attachments.AttachmentActions
+import com.example.multi.ui.attachments.FilePickers
+import com.example.multi.ui.attachments.FilesRow
 import com.example.multi.ui.projects.ProjectsScreen
 import com.example.multi.ui.projects.ProjectsUiState
 import com.example.multi.ui.projects.projectSections
@@ -117,6 +124,41 @@ class ButtonNamesTest {
         press("New task")
 
         assertPressed("New task")
+    }
+
+    @Test
+    fun aFilesMenu_isAButtonWithTheFilesName_andSoIsWhatItOffers() {
+        val roses = Attachment("1", "roses.jpg", "image/jpeg", size = 512, state = FileState.Here(), isShared = true)
+        val actions = object : AttachmentActions {
+            override fun get(file: Attachment) = Unit
+            override fun removeFromPhone(file: Attachment) {
+                pressed += "Remove ${file.name}"
+            }
+            override fun askToDelete(file: Attachment) {
+                pressed += "Delete ${file.name}"
+            }
+            override fun clearProblem(file: Attachment) = Unit
+        }
+        show { FilesRow(listOf(roses), actions, onOpen = {}, canEdit = true, margin = 16.dp) }
+
+        press("More actions for roses.jpg")
+        composeRule.onNodeWithText("Remove from this phone").performSemanticsAction(SemanticsActions.OnClick)
+        press("More actions for roses.jpg")
+        composeRule.onNodeWithText("Delete").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertPressed("Remove roses.jpg", "Delete roses.jpg")
+    }
+
+    @Test
+    fun thePaperclipOnANote_isAButtonCalledAddFiles() {
+        show { AddFilesButton(FilePickers(pickPhotos = { pressed += "Photos" }, pickFiles = { pressed += "Files" })) }
+
+        press("Add files")
+        composeRule.onNodeWithText("Photos and videos").performSemanticsAction(SemanticsActions.OnClick)
+        press("Add files")
+        composeRule.onNodeWithText("Files").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertPressed("Photos", "Files")
     }
 
     private fun showProjects(vararg projects: Project) = show {

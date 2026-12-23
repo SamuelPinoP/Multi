@@ -33,7 +33,7 @@ data class AttachmentEntity(
     val type: String,
     /** In bytes. */
     val size: Long,
-    /** The file's SHA-256, in lower-case hex. */
+    /** The file's SHA-256, in lower-case hex. Empty while the file is being added, when its [size] may not be known either. */
     val checksum: String,
     /** The type of [preview], also when AI Multi left the picture itself out. Null for a file without one. */
     val previewType: String? = null,
@@ -54,7 +54,10 @@ data class AttachmentEntity(
     @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
     /** Why AI Multi can't have it, or can't delete it, in its own words for the person. */
     val problem: String? = null,
-)
+) {
+    /** What the file is called among the ones that are [here], or null when it isn't. */
+    internal fun storedAs(here: Set<String>): String? = listOfNotNull(uuid, formerUuid).find { it in here }
+}
 
 /** What the last check-in with AI Multi answered (#864), and what's left to do. The table has this one row, and none before the first. */
 @Entity(tableName = "attachment_state")
@@ -76,6 +79,9 @@ data class AttachmentStateEntity(
 private const val ITEM_IS_PURGED = "((kind = 'task' AND itemUuid IN (SELECT uuid FROM tasks WHERE purged = 1)) OR " +
     "(kind = 'note' AND itemUuid IN (SELECT uuid FROM notes WHERE purged = 1)))"
 
+/** How many [files] the note with this ID has. */
+data class FilesOnNote(val noteId: Long, val files: Int)
+
 @Dao
 interface AttachmentDao {
 
@@ -93,11 +99,39 @@ interface AttachmentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun save(files: List<AttachmentEntity>)
 
+    /** Puts a new [file] after the others on its task or note. */
+    @Transaction
+    suspend fun add(file: AttachmentEntity) {
+        val last = getLastPosition(file.kind, file.itemUuid) ?: -1
+        save(listOf(file.copy(position = last + 1)))
+    }
+
+    /** How many files each note has that has any. Those still being added don't count yet. */
+    @Query(
+        "SELECT notes.id AS noteId, COUNT(*) AS files FROM attachments JOIN notes ON notes.uuid = attachments.itemUuid " +
+            "WHERE attachments.kind = 'note' AND attachments.deleted = 0 AND attachments.checksum != '' GROUP BY notes.id"
+    )
+    fun observeCountsOnNotes(): Flow<List<FilesOnNote>>
+
+    @Query("SELECT MAX(position) FROM attachments WHERE kind = :kind AND itemUuid = :itemUuid")
+    suspend fun getLastPosition(kind: String, itemUuid: String): Int?
+
+    /**
+     * The file [uuid] has been added, and this is what there is to know about it.
+     *
+     * @return how many files that was: none when its task or note was deleted for good meanwhile.
+     */
+    @Query("UPDATE attachments SET size = :size, checksum = :checksum, previewType = :previewType, preview = :preview WHERE uuid = :uuid")
+    suspend fun finishAdding(uuid: String, size: Long, checksum: String, previewType: String?, preview: String?): Int
+
     @Query("DELETE FROM attachments WHERE uuid = :uuid")
     suspend fun forget(uuid: String)
 
     /** The names that files can have in [AttachedFiles] while a task or a note has them. */
-    @Query("SELECT uuid FROM attachments UNION SELECT formerUuid FROM attachments WHERE formerUuid IS NOT NULL")
+    @Query(
+        "SELECT uuid FROM attachments WHERE deleted = 0 UNION " +
+            "SELECT formerUuid FROM attachments WHERE deleted = 0 AND formerUuid IS NOT NULL"
+    )
     suspend fun getKnown(): List<String>
 
     // Files that AI Multi doesn't have yet.
@@ -106,11 +140,11 @@ interface AttachmentDao {
     suspend fun getUnattached(): List<AttachmentEntity>
 
     /**
-     * The files that can be attached now: AI Multi has their task or note, which is in use here too, and hasn't refused
-     * them.
+     * The files that can be attached now: all of each is here, AI Multi has its task or note, which is in use here too, and
+     * hasn't refused it.
      */
     @Query(
-        "SELECT * FROM attachments WHERE attached = 0 AND deleted = 0 AND formerUuid IS NULL AND problem IS NULL AND " +
+        "SELECT * FROM attachments WHERE attached = 0 AND deleted = 0 AND checksum != '' AND formerUuid IS NULL AND problem IS NULL AND " +
             "EXISTS (SELECT 1 FROM sync_items AS sync " +
             "WHERE sync.kind = attachments.kind AND sync.uuid = itemUuid AND sync.version IS NOT NULL) AND (" +
             "(kind = 'task' AND itemUuid IN (SELECT uuid FROM tasks WHERE $NOT_DELETED)) OR " +

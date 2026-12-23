@@ -44,10 +44,10 @@ class NoteCardTest {
     private fun card(text: String) = hasClickAction() and hasText(text)
     private fun toggled(state: ToggleableState) = SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, state)
 
-    private fun show(note: Note, eventTitles: Map<Long, String> = emptyMap()) = composeRule.setContent {
+    private fun show(note: Note, eventTitles: Map<Long, String> = emptyMap(), files: Int = 0) = composeRule.setContent {
         MultiTheme {
             NoteCard(
-                item = noteItem(note, eventTitles),
+                item = noteItem(note, eventTitles, files),
                 now = now,
                 selectionMode = false,
                 selected = false,
@@ -82,6 +82,13 @@ class NoteCardTest {
         show(Note(id = 4, header = "", content = "Call the plumber about the sink", audioFile = "a.m4a", updatedAt = now - 30_000))
 
         composeRule.onNode(card("Call the plumber about the sink")).assert(hasText("Audio") and hasText("Edited just now"))
+    }
+
+    @Test
+    fun aNoteWithFiles_saysHowManyThereAre() {
+        show(Note(id = 5, header = "Garden", content = "Roses", updatedAt = now - 30_000), files = 2)
+
+        composeRule.onNode(card("Garden")).assert(hasText("2 files") and hasText("Edited just now · 1 word"))
     }
 
     @Test

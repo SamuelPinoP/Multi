@@ -41,9 +41,13 @@ import com.example.multi.data.assistant.AssistantServer
 import com.example.multi.data.attachments.AiMultiFiles
 import com.example.multi.data.attachments.AttachedFiles
 import com.example.multi.data.attachments.AttachmentServer
+import com.example.multi.data.attachments.AttachmentsRepository
+import com.example.multi.data.attachments.ContentPickedFiles
 import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.data.attachments.RoomAiMultiFiles
+import com.example.multi.data.attachments.RoomAttachmentsRepository
 import com.example.multi.data.attachments.ScheduledFileJobs
+import com.example.multi.data.attachments.SmallPreviews
 import com.example.multi.data.attachments.isOnUnmeteredConnection
 import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.ChangeBundles
@@ -64,9 +68,9 @@ import kotlinx.coroutines.sync.Mutex
  * (see [setNotesRepository], [setEventsRepository], [setEventReminders],
  * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences],
  * [setTasksRepository], [setSpeechToText], [setAudioFiles],
- * [setAttachedFiles], [setAudioRecorder], [setAudioPlayer],
- * [setAiMultiAccount], [setAiMultiSync], [setAiMultiFiles], [setAssistant]
- * and [setDraftStore])
+ * [setAttachedFiles], [setAttachmentsRepository], [setAudioRecorder],
+ * [setAudioPlayer], [setAiMultiAccount], [setAiMultiSync], [setAiMultiFiles],
+ * [setAssistant] and [setDraftStore])
  * let instrumentation tests substitute fakes.
  */
 object ServiceLocator {
@@ -115,6 +119,12 @@ object ServiceLocator {
 
     @Volatile
     private var attachedFilesInstance: AttachedFiles? = null
+
+    @Volatile
+    private var attachmentsRepositoryOverride: AttachmentsRepository? = null
+
+    @Volatile
+    private var attachmentsRepositoryInstance: AttachmentsRepository? = null
 
     @Volatile
     private var audioRecorderOverride: AudioRecorder? = null
@@ -229,6 +239,25 @@ object ServiceLocator {
             attachedFilesInstance ?: PrivateAttachedFiles(context.applicationContext).also { attachedFilesInstance = it }
         }
     }
+
+    /** The files on tasks and notes for their pages (#865), one for the whole app: a file goes on being added when its page closes. */
+    fun provideAttachmentsRepository(context: Context): AttachmentsRepository {
+        attachmentsRepositoryOverride?.let { return it }
+        return attachmentsRepositoryInstance ?: synchronized(this) {
+            attachmentsRepositoryInstance ?: createAttachmentsRepository(context.applicationContext).also {
+                attachmentsRepositoryInstance = it
+            }
+        }
+    }
+
+    private fun createAttachmentsRepository(context: Context) = RoomAttachmentsRepository(
+        database = EventDatabase.getInstance(context),
+        files = provideAttachedFiles(context),
+        picked = ContentPickedFiles(context),
+        previews = SmallPreviews(),
+        sync = provideAiMultiFiles(context),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 
     /**
      * The audio note being recorded, one for the whole app, since recording
@@ -401,6 +430,11 @@ object ServiceLocator {
         attachedFilesOverride = files
     }
 
+    /** Test hook: force a specific repository implementation. */
+    fun setAttachmentsRepository(repository: AttachmentsRepository?) {
+        attachmentsRepositoryOverride = repository
+    }
+
     /** Test hook: record with [recorder] instead of the microphone, in an audio note recorder made again. */
     fun setAudioRecorder(recorder: AudioRecorder?) {
         audioRecorderOverride = recorder
@@ -454,6 +488,8 @@ object ServiceLocator {
         audioFilesInstance = null
         attachedFilesOverride = null
         attachedFilesInstance = null
+        attachmentsRepositoryOverride = null
+        attachmentsRepositoryInstance = null
         audioRecorderOverride = null
         audioNoteRecorderInstance = null
         audioPlayerOverride = null

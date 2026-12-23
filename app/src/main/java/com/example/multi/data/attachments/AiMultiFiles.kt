@@ -423,7 +423,7 @@ internal class RoomAiMultiFiles(
             for (file in dao.getUnattached()) {
                 if (file.formerUuid in onTheirWay) continue
                 file.formerUuid?.let { files.rename(from = it, to = file.uuid) }
-                // It's in the database just before it's here, so if it's neither, the app ended in between.
+                // It's in the database from the moment it's on its way, so if it's neither, the app ended before it was here.
                 val isHere = files.isStarted(file.uuid) || file.uuid in files.list()
                 if (file.deleted || !isHere) {
                     files.delete(file.uuid)
@@ -460,6 +460,7 @@ internal class RoomAiMultiFiles(
     /** Attaches the files that AI Multi doesn't have yet to their tasks and notes, and sends them where it says. */
     private suspend fun attach() {
         for (file in dao.getToAttach()) {
+            // One that was just added is in the database before it's here.
             if (file.uuid in withoutItem || withContext(io) { files.isStarted(file.uuid) }) continue
             hasAsked = true
             val answer = try {

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.multi.Note
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.attachments.AttachmentsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,15 +40,17 @@ data class NotesUiState(
  * up here automatically — the old `onResume` reload hack is gone.
  *
  * Each note comes as a [NoteItem], with the title of the event it is attached
- * to as that event is now (#762).
+ * to as that event is now (#762), and how many files it has (#865).
  *
  * @param events the events, for their titles.
+ * @param attachments puts an imported file on its note (#865).
  * @param itemsDispatcher where the notes become [NoteItem]s, which counts
  *   every note's words: off the main thread.
  */
 class NotesViewModel(
     private val repository: NotesRepository,
     events: EventsRepository,
+    private val attachments: AttachmentsRepository,
     itemsDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
@@ -66,8 +69,12 @@ class NotesViewModel(
         .catch { emit(emptyMap()) }
         .distinctUntilChanged()
 
-    private val items = combine(notesStream, eventTitles) { notes, titles -> notes.map { noteItem(it, titles) } }
-        .flowOn(itemsDispatcher)
+    /** How many files each note has, by its ID. If they can't be read, the notes show without them. */
+    private val fileCounts = repository.observeFileCounts().catch { emit(emptyMap()) }.distinctUntilChanged()
+
+    private val items = combine(notesStream, eventTitles, fileCounts) { notes, titles, files ->
+        notes.map { noteItem(it, titles, files = files[it.id] ?: 0) }
+    }.flowOn(itemsDispatcher)
 
     val uiState: StateFlow<NotesUiState> =
         combine(items, transientError) { items, error ->
@@ -95,20 +102,20 @@ class NotesViewModel(
         }
     }
 
-    /** A file was imported from the system picker and should become a note. */
+    /**
+     * A file was imported from the system picker and should become a note, with the file on it (#865). One that can't be on a
+     * note, such as one of a type that AI Multi doesn't take, stays where it is: its note opens it there.
+     */
     fun importNote(header: String, attachmentUri: String) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             runCatching {
-                repository.insert(
-                    Note(
-                        header = header,
-                        content = "",
-                        created = now,
-                        lastOpened = now,
-                        attachmentUri = attachmentUri,
-                    )
-                )
+                val note = Note(header = header, content = "", created = now, lastOpened = now, attachmentUri = attachmentUri)
+                val saved = note.copy(id = repository.insert(note))
+                val item = repository.filesOf(saved.id)
+                val isOnNote = item != null && attachments.add(item, listOf(attachmentUri)).isEmpty()
+                // Only now, so that the note never is without its file.
+                if (isOnNote) repository.update(saved.copy(attachmentUri = null), from = saved)
             }.onFailure { transientError.value = it.message ?: "Import failed" }
         }
     }
@@ -121,14 +128,18 @@ class NotesViewModel(
         private const val STOP_TIMEOUT_MS = 5_000L
 
         /** Factory so the screen can hand in the repositories from the [ServiceLocator]. */
-        fun factory(repository: NotesRepository, events: EventsRepository): ViewModelProvider.Factory =
+        fun factory(
+            repository: NotesRepository,
+            events: EventsRepository,
+            attachments: AttachmentsRepository,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(NotesViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return NotesViewModel(repository, events) as T
+                    return NotesViewModel(repository, events, attachments) as T
                 }
             }
     }

@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,7 +50,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -68,6 +73,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.data.NotesRepository
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.attachments.AddFilesButton
+import com.example.multi.ui.attachments.AttachmentsStrip
+import com.example.multi.ui.attachments.AttachmentsViewModel
+import com.example.multi.ui.attachments.filesOn
+import com.example.multi.ui.attachments.rememberFilePickers
+import com.example.multi.ui.attachments.titleOf
 import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
@@ -108,12 +119,19 @@ private val TEXT_SIZES = listOf(16 to "Small", 20 to "Medium", 24 to "Large", 28
 /** The text size a note opens with: its title is then 26 sp, as DESIGN.md has it. */
 private const val DEFAULT_TEXT_SIZE = 20
 
+/** The space on both sides of the note. */
+private val PAGE_MARGIN = 20.dp
+
+/** How high the page has to be above the keyboard for the note's files to stay, with room for a few lines of text under them. */
+private val HEIGHT_WITH_FILES = 360.dp
+
 /**
  * The note editor, with the note that [screen] names: a saved one, a new one or one in the trash.
  *
  * A page over the Notes tab (#762), as DESIGN.md draws it: Back, then whether the note is saved, the microphone, the
- * text size, Share and ⋯ (Delete) in the top bar; the title, when it was edited and its words, then its text. For a
- * note in the trash, ⋯ has Restore and Delete forever (#764), and [say] tells the person which one it did.
+ * text size, Share and ⋯ (Delete) in the top bar; the title, when it was edited and its words, with a paperclip that
+ * adds files, then its files (#865) and its text. For a note in the trash, ⋯ has Restore and Delete forever (#764),
+ * and [say] tells the person which one it did.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -137,10 +155,24 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
     val edited by viewModel.edited.collectAsStateWithLifecycle()
     val saveFailed by viewModel.saveFailed.collectAsStateWithLifecycle()
 
+    val attachments: AttachmentsViewModel = viewModel(
+        factory = AttachmentsViewModel.factory(ServiceLocator.provideAttachmentsRepository(context)),
+    )
+    val attachmentsState by attachments.uiState.collectAsStateWithLifecycle()
+    val filesOf by viewModel.filesOf.collectAsStateWithLifecycle()
+    LaunchedEffect(filesOf) { attachments.show(filesOf) }
+    val files = attachmentsState.filesOn(filesOf)
+    // Whether the person is in one of Android's pickers. They come back with the files, so they haven't left the note.
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val pickers = rememberFilePickers(onOpen = { picking = true }) { picked ->
+        picking = false
+        attachments.add(picked, to = { viewModel.saveForFiles() }, then = { viewModel.onFilesAdded() })
+    }
+
     LeaveEffect {
         // What was said before leaving goes in when the editor is back.
         dictation.stop()
-        viewModel.saveOnLeave()
+        viewModel.saveOnLeave(title = if (picking) null else titleOf(files))
     }
     // The widget can open this note again, over this editor, and it can be changed there.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onReturn() }
@@ -151,6 +183,12 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         LaunchedEffect(message) {
             context.showModernToast(message)
             viewModel.consumeError()
+        }
+    }
+    attachmentsState.message?.let { message ->
+        LaunchedEffect(message) {
+            context.showModernToast(message)
+            attachments.consumeMessage()
         }
     }
     LaunchedEffect(viewModel) {
@@ -260,14 +298,27 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
             }
         }
 
+        val density = LocalDensity.current
+        val keyboard = WindowInsets.ime
+        var pageHeight by remember { mutableIntStateOf(0) }
+        // On a low screen, the files step aside for the keyboard: the text needs the room.
+        val hasRoomForFiles by remember(density, keyboard) {
+            derivedStateOf {
+                val covered = keyboard.getBottom(density)
+                covered == 0 || pageHeight - covered >= with(density) { HEIGHT_WITH_FILES.roundToPx() }
+            }
+        }
+
         val colors = MultiTheme.colors
         val typography = MultiTheme.typography
+        // The files scroll under the page's margins, and everything else stays between them.
+        val margins = Modifier.padding(horizontal = PAGE_MARGIN)
         Column(Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                    .onSizeChanged { pageHeight = it.height },
             ) {
                 Column(
                     modifier = Modifier
@@ -290,6 +341,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                             state = playerState,
                             onToggle = { player.toggle() },
                             onSeek = { player.seekTo(it) },
+                            modifier = margins,
                         )
                         Spacer(Modifier.height(16.dp))
                     }
@@ -298,7 +350,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                         fontSize = (textSize + 6).sp,
                         lineHeight = (textSize + 12).sp,
                     )
-                    Box {
+                    Box(margins) {
                         if (headerState.value.text.isEmpty()) {
                             Text(text = "Title", style = titleStyle.copy(color = colors.muted))
                         }
@@ -334,24 +386,38 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(top = 8.dp),
+                        // The paperclip, which is smaller than its button, ends at the margin.
+                        modifier = if (readOnly) margins.padding(top = 8.dp) else Modifier.padding(start = PAGE_MARGIN, end = 6.dp),
                     ) {
                         Text(
                             text = editorMeta(readOnly = readOnly, edited = edited, words = words),
                             style = typography.secondary,
                             color = colors.muted,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(1f, fill = !readOnly),
                         )
-                        if (readOnly) DaysLeftChip(deleted = viewModel.deleted, now = System.currentTimeMillis())
+                        if (readOnly) {
+                            DaysLeftChip(deleted = viewModel.deleted, now = System.currentTimeMillis())
+                        } else {
+                            AddFilesButton(pickers)
+                        }
                     }
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(if (readOnly) 18.dp else 4.dp))
+                    if (hasRoomForFiles) {
+                        AttachmentsStrip(
+                            files = files,
+                            viewModel = attachments,
+                            canEdit = !readOnly,
+                            margin = PAGE_MARGIN,
+                            modifier = Modifier.padding(bottom = 16.dp),
+                        )
+                    }
 
                     val textStyle = typography.body.copy(
                         color = colors.ink,
                         fontSize = textSize.sp,
                         lineHeight = (textSize * 1.55f).sp,
                     )
-                    Box(modifier = Modifier.weight(1f)) {
+                    Box(modifier = margins.weight(1f)) {
                         if (text.isEmpty()) {
                             Text(text = "Start writing…", style = textStyle.copy(color = colors.muted))
                         }
