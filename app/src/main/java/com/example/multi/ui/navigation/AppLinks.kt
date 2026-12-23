@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.example.multi.MainActivity
+import com.example.multi.data.chats.isChatId
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.util.toDayOrNull
 
@@ -55,6 +56,7 @@ internal fun linkedScreen(link: Uri?): Screen? {
         "notes" -> Screen.Notes
         "note" -> path.getOrNull(1)?.toLongOrNull()?.let { Screen.Note(it) }
         "audio-note" -> Screen.AudioNote
+        "chat" -> path.getOrNull(1)?.takeIf(::isChatId)?.let { Screen.Chat(it) }
         CALENDAR -> Screen.Calendar(day = path.getOrNull(1)?.toDayOrNull())
         // The reminders shown before #761 ask for the events list.
         "events" -> Screen.Calendar(view = CalendarView.AGENDA)

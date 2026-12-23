@@ -25,7 +25,9 @@ class AppLinksTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val reminder = Screen.Calendar(day = LocalDate.of(2026, 12, 7))
-    private val linked = listOf(Screen.Notes, Screen.Note(5), Screen.AudioNote, reminder, Screen.WeeklyGoals())
+    private val linked = listOf(
+        Screen.Notes, Screen.Note(5), Screen.AudioNote, reminder, Screen.WeeklyGoals(), Screen.Chat("site"), Screen.Chat("trip"),
+    )
 
     @Test
     fun aLink_opensTheAppsOnlyActivity_onItsScreen() {
@@ -88,6 +90,8 @@ class AppLinksTest {
             "multi://open/new-note?title=Hello",
             "multi://open/note",
             "multi://open/note/five",
+            "multi://open/chat",
+            "multi://open/chat/a%2Fb",
             "multi://elsewhere/notes",
             "https://open/notes",
             "android-app://androidx.navigation/notes",

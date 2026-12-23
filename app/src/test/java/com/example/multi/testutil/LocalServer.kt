@@ -6,6 +6,9 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.net.URLDecoder
+import java.time.Instant
+import java.time.ZoneOffset.UTC
+import java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
@@ -38,6 +41,10 @@ abstract class LocalServer : AutoCloseable {
     /** Whether the next answer gets lost on its way, after the server did what it was asked. */
     @Volatile
     var losesNextAnswer = false
+
+    /** The server's clock, in epoch milliseconds, for its answers' `Date`. Without one, they have none. */
+    @Volatile
+    var clock: (() -> Long)? = null
 
     /** Whether the connection breaks in the middle of the next answer that is a file. */
     @Volatile
@@ -99,8 +106,9 @@ abstract class LocalServer : AutoCloseable {
             return
         }
         val bytes = answer.toByteArray()
+        val date = clock?.let { "Date: ${RFC_1123_DATE_TIME.format(Instant.ofEpochMilli(it()).atOffset(UTC))}\r\n" }.orEmpty()
         connection.getOutputStream().run {
-            write("HTTP/1.1 $status Status\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            write("HTTP/1.1 $status Status\r\n${date}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
             answer.lineSequence().forEachIndexed { index, line ->
                 if (index > 0) {
                     write('\n'.code)

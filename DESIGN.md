@@ -36,10 +36,11 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 | **Search** | The top bar's search button opens it over the page in front ([#765](https://github.com/SamuelPinoP/Multi/issues/765)), in the same tab, with the keyboard up. Its field is in the top bar, after ←. Back from something it opened returns to the same words and results, where they were scrolled, and a new search starts empty. |
 | **Tabs** | Home, Tasks, +, Calendar and Notes, at the bottom of every screen. Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
-| **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)) comes before Weekly Goals, and AI ([#766](https://github.com/SamuelPinoP/Multi/issues/766)) before Projects, in a build that connects to AI Multi. The light and dark switch is in its header, next to ×. On a page from the menu, no tab is lit. |
+| **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)) comes before Weekly Goals, and AI ([#766](https://github.com/SamuelPinoP/Multi/issues/766)) before Projects, in a build that connects to AI Multi. Chats ([#858](https://github.com/SamuelPinoP/Multi/issues/858)) comes after Projects while the app is signed in to AI Multi, with how many chats have new messages on an unread badge. The light and dark switch is in its header, next to ×. On a page from the menu, no tab is lit. |
 | **The AI bar** | One line above the tabs on every screen except the AI page ([#759](https://github.com/SamuelPinoP/Multi/issues/759)). Its states are below. |
 | **Sheets and pages** | Tasks, events and goals open in a sheet over the page they came from. A note opens as its own page, because notes are long. |
 | **The AI page** | The chat with AI Multi's assistant ([#766](https://github.com/SamuelPinoP/Multi/issues/766)), the same one that the AI bar shows. It opens from the menu, and from "Open on the AI page" in the bar's ⋯ menu. The page has its own box above the tabs, so the AI bar hides there. Its header holds the chat history, the chat's title, New chat and ⋯ (Rename, Delete chat), as on AI Multi. The keyboard stays away until the person taps the box. Signed out, the page offers to sign in. |
+| **Chats, and a project's chat** | The chats of the person's projects on AI Multi ([#858](https://github.com/SamuelPinoP/Multi/issues/858)), from the menu. A chat opens from there, from the project's row on Projects and from a notification, with the project's name in its top bar. It has a box of its own above the tabs, so the AI bar hides there, and the keyboard stays away until the person taps the box. |
 
 ### The AI bar's states
 
@@ -95,7 +96,7 @@ These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/
 | `line` | `#dee5e2` | `#2a3634` | Hairlines and card borders, never the only edge of a control |
 | `accent` | `#0a6f68` | `#3fc2b4` | Links, the selected tab and view, primary buttons, the + and toggles |
 | `accent-ink` | `#ffffff` | `#06201d` | Text and icons on `accent` |
-| `accent-soft` | `#dcefeb` | `#143532` | The selected menu item and the linked-event chip |
+| `accent-soft` | `#dcefeb` | `#143532` | The selected menu item, the linked-event chip and your messages in a project's chat |
 | `ai-from` → `ai-to` | `#26a198` → `#027e76` | `#5fd3c6` → `#3fc2b4` | The send button's gradient, once there's text |
 | `ai-spark` | `#3fc2b4` | `#5fd3c6` | The spark's small star (the big one is `accent`) |
 | `danger`, `danger-soft` | `#b3361f`, `#f7e0d9` | `#f08b75`, `#3b1f19` | Overdue, High, a missed day, Empty trash |
@@ -140,14 +141,14 @@ The logo is one ribbon woven into five round loops: tasks, events, notes, goals 
 | Color | Value | Used for |
 |---|---|---|
 | `logo_from` | `#7accb6` | The ribbon at the top left, where the light comes from |
-| `logo` | `#3d9d90` | The ribbon in the middle, and a reminder's accent |
+| `logo` | `#3d9d90` | The ribbon in the middle, and a notification's accent |
 | `logo_to` | `#33839b` | The ribbon at the bottom right |
 | `logo_ground_from` | `#f2fbf8` | The app icon's ground, at the top left |
 | `logo_ground_to` | `#cbe6de` | The app icon's ground, at the bottom right |
 
 - **Colors:** the same in the light theme as in the dark one. Where the ribbon goes under itself it has a soft shadow, and where it lies on top, a soft light. In the app nothing is behind it: `logo` has at least 3:1 on `canvas` and `raised`, 3.07:1 and 3.27:1 in light, 5.91:1 and 4.46:1 in dark. Nothing recolors it, except where Android draws an app's icon in one color: themed icons and a notification's small icon.
 - **One drawing:** the ribbon is 11 wide on a 100 × 100 grid and made of circles and straight lines only. [`values/logo.xml`](app/src/main/res/values/logo.xml) holds its shape, its colors and how it's built, and its gradients are the `logo_…` files in `res/color`. The ribbon is cut 0.8 before each place where it goes under itself. In one color those cuts are 2.2, so they still show at 24 dp. The picture in color (`logo`), the one in one color (`ic_logo`), the app icon and [`docs/design/logo.svg`](docs/design/logo.svg) all draw that same ribbon, and `LogoTest` checks that they still do.
-- **App icon:** the logo in color on pale seafoam. On the icon's 108 dp layer it reaches 25.4 dp from the middle, inside the 33 dp that no icon shape cuts. `ic_logo` makes the themed icon, and a reminder shows it as its small icon, with `logo` as its accent.
+- **App icon:** the logo in color on pale seafoam. On the icon's 108 dp layer it reaches 25.4 dp from the middle, inside the 33 dp that no icon shape cuts. `ic_logo` makes the themed icon, and a notification shows it as its small icon, with `logo` as its accent.
 
 ## Type
 
@@ -228,6 +229,9 @@ Motion uses the tokens in `Motion.kt`.
 | **Date and repeat dialog** | A segmented control, "One day" or "Repeats", over Material's date picker, or over a 40 dp circle for each weekday (`accent` when chosen, and the last one stays), "Every week" or "Every other week", and the next day it's on. Both choices are the same height, so the control stays where it was tapped. |
 | **Day chip** (`DayButtonsRow`) | A 40 dp circle for each day of a goal's week: `success` when done, `danger-soft` when missed, an `accent` ring for today, and `sunken` for days still to come. The ring is on the circle's edge until today is marked, then around it, 2 dp apart. On a narrow phone the circles shrink, with 4 dp between them. On Weekly Goals, a tap opens a small menu with the day, Done and Missed; in past weeks, the days only show. |
 | **Toggle** | Material 3's switch, in these colors. |
+| **Chat list** (`ChatsScreen`) | A `surface` card with a row for each chat, at least 64 dp tall, the ones with new messages first and then the latest: a 12 dp dot in the project's color, its name and, on the right, when the last message was written, with who wrote it and its first line below in `muted`. With new messages, the name and that line are semibold in `ink`, the time is `accent`, and an unread badge has their number. |
+| **Project chat** (`ChatScreen`) | Messages in bubbles with 18 dp corners. The person's are `accent-soft`, on the right, with a 6 dp corner at the bottom right; the others' are `surface` with a `line` border, on the left, with that corner at the bottom left and their author above the first one in a row. The time is in each bubble. Each day has its name in the middle, and "New messages" in `accent`, between two lines, comes above the first one that is new. A message that hasn't gone yet says so under its bubble: "Sending…", "Waiting to be sent", or why AI Multi didn't take it, in `danger`, with Try again. Holding a message opens its menu: Copy text, and Edit and Delete for one's own; Edit puts it in the box, with "Editing your message" and × above. Scrolled up, a round `raised` button leads to the newest message and says how many came meanwhile. |
+| **Unread badge** (`UnreadBadge`) | How many are new, in `accent-ink` on an `accent` pill at least 22 dp wide and tall. With none, there's no badge. |
 | **Empty state** (`EmptyState`) | Centered: a 44 dp icon or the spark in `accent`, a 17.5 sp title, one line in `muted`, and at most one button. The AI sheet before anything is typed is one. |
 | **Snackbar** | Offers Undo after a task is checked off, an item goes to the trash, a draft is discarded or the AI bar is hidden. In Trash it only says what was done: "Note restored.", "Deleted forever." or "Trash emptied." In a task's sheet it also says why a file wasn't attached or doesn't come. |
 | **Microphone button** (`MicrophoneButton`) | Speech to text ([#736](https://github.com/SamuelPinoP/Multi/issues/736)), in the note editor's top bar and the task sheet's header: a 48 dp icon button with a `muted` microphone. While it listens, the microphone is `accent-ink` on a 36 dp `accent` circle, and a tap stops it. It's hidden on phones that can't turn speech into text and for notes in the trash. The first tap says why in a dialog before Android asks for the microphone: "Multi listens only while the microphone button is on, and types what you say", with a note in `muted` that Android's speech service may send the audio to Google when the phone can't recognize its language by itself. Once Android won't ask again, a tap says how to allow it in Settings. |
@@ -295,9 +299,9 @@ Each of today's screens, and the piece of #754 that moves it.
 | `accent` on `raised` | Links in sheets, such as "Open in Maps" | 6.02:1 | 6.66:1 | 4.5:1 |
 | `accent` on `sunken` | The quote mark on a mindset | 5.29:1 | 8.15:1 | 3:1 |
 | `accent` on `accent-soft` | The selected menu item, the linked-event chip | 5.04:1 | 6.05:1 | 4.5:1 |
-| `ink` on `accent-soft` | A selected note's title | 14.86:1 | 10.93:1 | 4.5:1 |
-| `muted` on `accent-soft` | A selected note's text and when it was edited | 4.67:1 | 4.84:1 | 4.5:1 |
-| `accent-ink` on `accent` | Primary buttons, the +, the selected day | 6.02:1 | 7.78:1 | 4.5:1 |
+| `ink` on `accent-soft` | A selected note's title, your message in a project's chat | 14.86:1 | 10.93:1 | 4.5:1 |
+| `muted` on `accent-soft` | A selected note's text and when it was edited, when you sent a message | 4.67:1 | 4.84:1 | 4.5:1 |
+| `accent-ink` on `accent` | Primary buttons, the +, the selected day, the unread badge | 6.02:1 | 7.78:1 | 4.5:1 |
 | `accent-ink` on `ai-from` | The send arrow, at the light end of its gradient | 3.17:1 | 9.43:1 | 3:1 |
 | `accent-ink` on `ai-to` | The send arrow, at the dark end of its gradient | 4.94:1 | 7.78:1 | 3:1 |
 | `danger` on `canvas` | Overdue in Home's summary, Empty trash | 5.68:1 | 7.96:1 | 4.5:1 |
@@ -335,7 +339,10 @@ Each of today's screens, and the piece of #754 that moves it.
 | How many results Search has | "12 results for oat milk", or "No results for oat milk", said a second after the last letter |
 | A kind's title in Search | Its name and how many there are, as a heading: "Tasks, 7 results" |
 | A search result | Its title, its details and the text with the words: "Pack the bags, due Friday, December 18, medium priority, to do, in Winter. Two days before the trip: gloves, boots, and the charger.", and "Open" for a tap. The last row is a button: "Show all 7 tasks". |
-| A section in the menu | "Selected" or "Not selected", then its name. Trash says how much is in it too: "Trash, 3 items", or "Trash, no items". |
+| A section in the menu | "Selected" or "Not selected", then its name. Trash says how much is in it too: "Trash, 3 items", or "Trash, no items". So does Chats: "Chats, 2 with new messages", or "Chats, nothing new". |
+| A chat in the list | One button with the project's name, when the last message was written, that message and how many are new: "Website redesign, 10:40 AM, Ana: Can we launch on Friday?, 2 new", and "Open the chat" for a tap |
+| A message in a project's chat | Who wrote it, when, whether it was edited, its words and how many files it has, in one go: "Ana Ruiz, 10:40 AM, Can we launch on Friday?". What can be done with it is in TalkBack's actions: Copy text, Edit, Delete. |
+| A project's chat | "Go to the newest message", with how many are new; the box is "Message", or "Your message" while one is edited, and its button "Send" or "Save" |
 | A row in Trash | One button with its title, its kind and the days it has left: "Piano lessons, Event, 20 days left", and "Open" for a tap. Its Restore is a button of its own: "Restore Piano lessons". |
 | A task row | Its title, due date, priority and whether it's done, as [#734](https://github.com/SamuelPinoP/Multi/issues/734) asks, then how many of its subtasks are done, its project, who it's assigned to and its labels: "2 of 5 subtasks done, in Home, assigned to Ana, labels Bills and Urgent". A subtask that shows by itself says so after its title: "Book the hotel, subtask of Plan the ski trip". The check ring says "Mark done". |
 | The subtasks in a task's sheet | How many are done, as a heading: "Subtasks, 1 of 2 done". Each is a task row, and the field at the end is "Add a subtask". |
@@ -344,7 +351,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | The photo and video viewer | "Close", then the name of the file in front and its place, such as "garden.jpg, 2 of 5", said when another one comes in front. A photo says what it is and how big, and TalkBack's actions have "Zoom in" or "Zoom out". |
 | The line over a subtask's title | "Subtask of Plan the ski trip", as a button that opens that task |
 | A section title on Tasks and Projects | Its name and how many there are, as a heading: "Upcoming, 14 tasks" or "Active, 2 projects". Done, on Tasks, is a button too, "Folded" or "Shown". |
-| A project | Its name and its open tasks: "Home, 6 open tasks", and "Edit" for a tap |
+| A project | Its name and its open tasks: "Home, 6 open tasks", and "Edit" for a tap. Its chat is a button of its own: "Open the chat of Home". |
 | Home's numbers | Each is a button with its number: "Due today: 3", "Overdue: 1", and Done this week with each day so far: "Done this week: 6. Sunday 2, Monday 4". |
 | Home's quick add line | "Quick add a task", so it isn't taken for the AI bar. Its buttons say what they hold: "Due date for the new task: none" and "Priority for the new task: No priority". |
 | A goal on Home | Its name and the days done: "Run 3× a week, 1 of 3 days done this week", as a button that opens Weekly Goals |

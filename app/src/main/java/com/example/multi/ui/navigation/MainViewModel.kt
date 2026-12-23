@@ -49,7 +49,7 @@ data class FirstScreen(
  * @param isMakingAudioNote whether an audio note records or saves now, which
  *   goes on while the app is closed.
  * @param account the person's AI Multi account, or null in a build without
- *   the AI Multi page and the AI page.
+ *   the AI Multi page, the AI page and the project chats.
  * @param isOfferAnswered whether the person has answered the offer to sign in,
  *   and [answerOffer] keeps that they have.
  */
@@ -144,7 +144,7 @@ class MainViewModel(
                 is Screen.NewNote -> Screen.Notes
                 Screen.AudioNote -> if (isMakingAudioNote()) last else Screen.Notes
                 Screen.Account -> if (account != null) last else Screen.Settings
-                Screen.Assistant -> if (account != null) last else Screen.Home
+                Screen.Assistant, Screen.Chats, is Screen.Chat -> if (account != null) last else Screen.Home
                 else -> last
             }
         } catch (e: CancellationException) {

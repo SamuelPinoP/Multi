@@ -77,6 +77,7 @@ class MultiMarkTest {
             onOpen = {},
             onSwitchTheme = {},
             onClose = {},
+            unreadChats = null,
         )
     }
 

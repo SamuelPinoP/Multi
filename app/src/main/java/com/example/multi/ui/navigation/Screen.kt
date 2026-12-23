@@ -6,6 +6,7 @@ import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import com.example.multi.data.chats.isChatId
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.tasks.TaskDraft
 import com.example.multi.ui.tasks.TaskStat
@@ -80,6 +81,16 @@ sealed interface Screen {
         override val route = "projects"
     }
 
+    /** The chats of the person's projects on AI Multi (#858), in the menu. */
+    data object Chats : Screen {
+        override val route = "chats"
+    }
+
+    /** The chat of the project with this ID, which is its `uuid` on the phone. */
+    data class Chat(val projectId: String) : Screen {
+        override val route = "chat/$projectId"
+    }
+
     /**
      * The calendar (#761): its agenda, its month or its goals, as [view] says,
      * or else the one the person used last. It opens on [day], such as a
@@ -138,6 +149,7 @@ sealed interface Screen {
 }
 
 private const val NOTE_ID = "noteId"
+private const val PROJECT_ID = "projectId"
 private const val EVENT_ID = "eventId"
 private const val GOAL_ID = "goalId"
 private const val CREATE = "create"
@@ -180,7 +192,8 @@ internal class ScreenType(
         val found = Bundle()
         names.zip(values).forEach { (name, value) ->
             when {
-                // What a path has in it is an ID.
+                // What a path has in it is an ID: a project's is text, and the others are numbers.
+                name == "{$PROJECT_ID}" -> found.putString(PROJECT_ID, value.takeIf(::isChatId) ?: return null)
                 name.startsWith('{') -> found.putLong(name.trim('{', '}'), value.toLongOrNull() ?: return null)
                 name != value -> return null
             }
@@ -240,6 +253,10 @@ internal object ScreenTypes {
         )
     }
     val projects = ScreenType("projects") { Screen.Projects }
+    val chats = ScreenType("chats") { Screen.Chats }
+    val chat = ScreenType("chat/{$PROJECT_ID}", listOf(navArgument(PROJECT_ID) { type = NavType.StringType })) {
+        Screen.Chat(it.getString(PROJECT_ID).orEmpty())
+    }
     val calendar = ScreenType(
         "calendar",
         listOf(
@@ -274,8 +291,8 @@ internal object ScreenTypes {
     val settings = ScreenType("settings") { Screen.Settings }
 
     val all = listOf(
-        home, search, notes, note, newNote, trashedNote, audioNote, tasks, projects, calendar, weeklyGoals,
-        record, account, assistant, trash, settings,
+        home, search, notes, note, newNote, trashedNote, audioNote, tasks, projects, chats, chat, calendar,
+        weeklyGoals, record, account, assistant, trash, settings,
     )
 
     /** The kind of [screen]. */

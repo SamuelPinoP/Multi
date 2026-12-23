@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Settings
@@ -42,13 +43,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.multi.ui.components.MultiMark
+import com.example.multi.ui.components.UnreadBadge
 import com.example.multi.ui.theme.MultiTheme
 
-/** The menu's items, in groups: the tabs; AI; then Projects, Weekly Goals and Trash; then Settings. */
+/** The menu's items, in groups: the tabs; AI; then Projects, Chats, Weekly Goals and Trash; then Settings. */
 private val MenuGroups = listOf(
     Section.tabs,
     listOf(Section.AI),
-    listOf(Section.PROJECTS, Section.WEEKLY_GOALS, Section.TRASH),
+    listOf(Section.PROJECTS, Section.CHATS, Section.WEEKLY_GOALS, Section.TRASH),
     listOf(Section.SETTINGS),
 )
 
@@ -59,6 +61,7 @@ private fun Section.menuIcon(): ImageVector = when (this) {
     Section.NOTES -> Icons.Outlined.Description
     Section.AI -> Icons.Outlined.AutoAwesome
     Section.PROJECTS -> Icons.Outlined.Folder
+    Section.CHATS -> Icons.Outlined.Forum
     Section.WEEKLY_GOALS -> Icons.Outlined.Flag
     Section.TRASH -> Icons.Outlined.Delete
     Section.SETTINGS -> Icons.Outlined.Settings
@@ -66,17 +69,19 @@ private fun Section.menuIcon(): ImageVector = when (this) {
 
 /**
  * The menu that ☰ slides in (#758): Multi's mark, the light and dark switch
- * and × in its header, then every section, with the [current] one selected
- * and the number of items in the trash.
+ * and × in its header, then every section, with the [current] one selected,
+ * the number of items in the trash, and the number of chats with news.
  *
  * @param isDark whether the app shows its dark theme, so the switch offers the other one.
  * @param offersAi whether this build has the AI page.
+ * @param unreadChats how many project chats have messages that the person hasn't seen, or null without Chats.
  */
 @Composable
 fun AppMenu(
     current: Section,
     offersAi: Boolean,
     trashCount: Int,
+    unreadChats: Int?,
     isDark: Boolean,
     onOpen: (Section) -> Unit,
     onSwitchTheme: () -> Unit,
@@ -111,14 +116,24 @@ fun AppMenu(
         ) {
             MenuGroups.filter { offersAi || Section.AI !in it }.forEachIndexed { index, group ->
                 if (index > 0) HorizontalDivider(color = colors.line, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-                group.forEach { section ->
+                group.filter { it != Section.CHATS || unreadChats != null }.forEach { section ->
                     MenuItem(
                         icon = section.menuIcon(),
                         label = section.label,
                         selected = section == current,
-                        count = trashCount.takeIf { section == Section.TRASH },
+                        spokenCount = when (section) {
+                            Section.TRASH -> itemsText(trashCount)
+                            Section.CHATS -> chatsText(unreadChats ?: 0)
+                            else -> null
+                        },
                         onClick = { onOpen(section) },
-                    )
+                    ) {
+                        when (section) {
+                            Section.TRASH -> TrashCount(trashCount)
+                            Section.CHATS -> UnreadBadge(unreadChats ?: 0)
+                            else -> Unit
+                        }
+                    }
                 }
             }
         }
@@ -132,12 +147,33 @@ private fun itemsText(count: Int): String = when (count) {
     else -> "$count items"
 }
 
+/** "nothing new", "1 with new messages" or "3 with new messages", as TalkBack reads the number at Chats. */
+private fun chatsText(unread: Int): String = if (unread == 0) "nothing new" else "$unread with new messages"
+
+@Composable
+private fun TrashCount(count: Int) {
+    if (count == 0) return
+    Text(
+        text = count.toString(),
+        style = MultiTheme.typography.numbers,
+        color = MultiTheme.colors.muted,
+        modifier = Modifier.clearAndSetSemantics {},
+    )
+}
+
 /**
  * One of the menu's sections: at least 48 dp, `accent` on `accent-soft` while
- * it's in front. TalkBack reads a count with its noun: "Trash, 3 items".
+ * it's in front. TalkBack reads a [count] as [spokenCount]: "Trash, 3 items".
  */
 @Composable
-private fun MenuItem(icon: ImageVector, label: String, selected: Boolean, count: Int?, onClick: () -> Unit) {
+private fun MenuItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    spokenCount: String?,
+    onClick: () -> Unit,
+    count: @Composable () -> Unit,
+) {
     val colors = MultiTheme.colors
     val tint = if (selected) colors.accent else colors.muted
     Row(
@@ -160,15 +196,8 @@ private fun MenuItem(icon: ImageVector, label: String, selected: Boolean, count:
             modifier = Modifier
                 .weight(1f)
                 // Here and not on the number, which an empty trash doesn't show.
-                .semantics { if (count != null) contentDescription = "$label, ${itemsText(count)}" },
+                .semantics { if (spokenCount != null) contentDescription = "$label, $spokenCount" },
         )
-        if (count != null && count > 0) {
-            Text(
-                text = count.toString(),
-                style = MultiTheme.typography.numbers,
-                color = colors.muted,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
-        }
+        count()
     }
 }

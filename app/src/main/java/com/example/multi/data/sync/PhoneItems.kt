@@ -336,12 +336,13 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
         dao.removeLabel(from)
     }
 
-    /** Removes the item's row, with nothing left of it. Tasks lose a project or a label that goes. */
+    /** Removes the item's row, with nothing left of it. Tasks lose a project or a label that goes, and a project's chat goes with it. */
     suspend fun remove(kind: SyncKind, uuid: String) = when (kind) {
         SyncKind.PROJECT -> {
             dao.emptyProject(uuid)
             dao.clearMembers(uuid)
             dao.removeProject(uuid)
+            database.chatDao().remove(uuid)
         }
         SyncKind.LABEL -> {
             database.taskDao().removeLabelFromTasks(uuid)

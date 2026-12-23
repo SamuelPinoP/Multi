@@ -6,6 +6,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Your projects' chats** (#858), on a phone that is signed in to AI Multi. The
+  menu has Chats, with how many have new messages, and each project on the
+  Projects page opens its own. Read and write there, edit or delete your
+  messages by holding them, and scroll up for older ones. A chat you opened
+  before opens right away, offline too, and a message you write offline goes out
+  once there's a connection, also if the app is closed by then. When someone
+  else writes, one notification for each chat says so, without their name or
+  their words, and a tap opens it; Android's settings have a switch for them of
+  their own. Files show as a number until #859.
 * **Photos, videos and files on tasks and notes** (#865). A task's sheet and the
   note editor have "Add files", which opens Android's own pickers: choose
   several photos, videos or files at once, and each shows right away. Tap a
@@ -254,6 +263,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   runs, for now (#816).
 
 ### Changed
+* **Release builds sign in to the real AI Multi** (#846), at the same address as
+  the build on the owner's phone. Until now they had none, so they didn't offer
+  to sign in. The build stops if that address is empty or isn't https.
 * **What you change reaches AI Multi while the app is open** (#856). A task you
   mark done, or anything else you change, goes to AI Multi three seconds after
   your last change, instead of when you leave the app. What you change close
@@ -289,9 +301,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 * **A new logo** (#844, #871): one ribbon woven into five round loops, for
   tasks, events, notes, goals and projects, in soft mint, seafoam and blue. It's
   the app's icon, on pale seafoam, with a one-color version for themed icons on
-  Android 13 and later, and it shows in the top bar, the menu, reminders and the
-  Last Note widget. It looks the same in light and dark. The old icon, Android's
-  default green one, is gone.
+  Android 13 and later, and it shows in the top bar, the menu, notifications and
+  the Last Note widget. It looks the same in light and dark. The old icon,
+  Android's default green one, is gone.
 * **Tabs at the bottom, a menu and a + instead of the medallion** (#758).
   Multi opens on Home, with four tabs at the bottom: Home, Tasks, Calendar and
   Notes. Each tab keeps its own screens and where its list was scrolled, and
@@ -429,10 +441,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
-* **Reminders that come at the same moment all show** (#871). Each took its
-  number from the clock, so two within one millisecond had the same number, and
-  Android replaced the first with the second. Now each gets the next number.
-  `NotificationReceiverTest` sends fifty at once.
+* **Reminders that come at the same moment all show** (#858). Two in the same
+  thousandth of a second had the same number for Android, and the second one took
+  the first one's place.
 * **A task moved to a project that was just deleted is in no project on both
   sides** (#856). When AI Multi's answer said that the project was gone right
   after the task was moved there on the phone, the phone took the task out of

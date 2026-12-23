@@ -9,6 +9,7 @@ import com.example.multi.data.sync.FirebasePushMessages
 import com.example.multi.data.sync.SyncedPhones
 import com.example.multi.di.ServiceLocator
 import com.example.multi.testutil.FakeAiMultiSync
+import com.example.multi.testutil.FakeProjectChats
 import com.example.multi.testutil.FakeSyncServer
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.RemoteMessage
@@ -70,6 +71,22 @@ class PushMessageServiceTest {
         service.onMessageReceived(message(7_000L, "type" to "changed"))
         service.onDeletedMessages()
         assertEquals(listOf("changed at 7000", "changed at 0"), sync.asked)
+    }
+
+    /** The chats know whether it's on the screen, or needs a notification (#858). */
+    @Test
+    fun aChatMessage_goesToTheChats_andStartsNoSync() {
+        val sync = FakeAiMultiSync()
+        val chats = FakeProjectChats()
+        ServiceLocator.setAiMultiSync(sync)
+        ServiceLocator.setProjectChats(chats)
+
+        service.onMessageReceived(message(5_000L, "type" to "chat", "projectId" to "site"))
+        service.onMessageReceived(message(6_000L, "type" to "chat"))
+        service.onMessageReceived(message(7_000L, "type" to "chat", "projectId" to "../account"))
+
+        assertEquals(listOf("message in site at 5000"), chats.asked)
+        assertEquals(emptyList<String>(), sync.asked)
     }
 
     @Test

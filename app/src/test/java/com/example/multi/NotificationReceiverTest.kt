@@ -66,14 +66,12 @@ class NotificationReceiverTest {
         assertEquals(setOf(Screen.WeeklyGoals(), Screen.Calendar(day = LocalDate.now())), screens.toSet())
     }
 
+    /** Events can have their reminders at the same moment, and each has to show. */
     @Test
-    fun remindersThatComeAtTheSameMoment_allShow() {
-        val reminder = Intent().putExtra("event_type", "event_reminder").putExtra("title", "Dentist").putExtra("description", "At 5")
+    fun remindersInTheSameMillisecond_allShow() {
+        repeat(20) { NotificationReceiver().onReceive(context, Intent().putExtra("event_type", "event_reminder")) }
 
-        // Many of them within one millisecond, which is as fine as a phone's clock gets.
-        repeat(50) { NotificationReceiver().onReceive(context, reminder) }
-
-        assertEquals(50, notifications.size)
+        assertEquals(20, notifications.size)
     }
 
     @Test

@@ -60,6 +60,8 @@ import com.example.multi.AccountDestination
 import com.example.multi.AssistantDestination
 import com.example.multi.AudioNoteDestination
 import com.example.multi.CalendarDestination
+import com.example.multi.ChatDestination
+import com.example.multi.ChatsDestination
 import com.example.multi.HomeDestination
 import com.example.multi.NoteEditorDestination
 import com.example.multi.NotesDestination
@@ -228,10 +230,10 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     // covers them with its own, and Android can leave a keyboard up with no field to type in, as after it made the
     // activity again while the task sheet's was up (#818): that one leaves them be.
     val stepAside = WindowInsets.isImeVisible && pageHasFocus
-    // The AI page has a box of its own.
+    // The AI page and a project's chat have a box of their own.
     val inFront by controller.currentBackStackEntryAsState()
-    val isAiPage = inFront?.destination?.route == ScreenTypes.assistant.pattern
-    val dockPlace = if (stepAside || isAiPage) AiBarPlace.HIDDEN else aiBarPlace
+    val hasOwnBox = inFront?.destination?.route in setOf(ScreenTypes.assistant.pattern, ScreenTypes.chat.pattern)
+    val dockPlace = if (stepAside || hasOwnBox) AiBarPlace.HIDDEN else aiBarPlace
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -248,10 +250,12 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                 // Drawn only while it shows, so that TalkBack never finds it off the screen.
                 if (drawerState.isOpen || drawerState.isAnimationRunning) {
                     val trashCount by shell.trashCount.collectAsStateWithLifecycle()
+                    val unreadChats by shell.unreadChats.collectAsStateWithLifecycle()
                     AppMenu(
                         current = current,
                         offersAi = assistant.isOffered,
                         trashCount = trashCount,
+                        unreadChats = unreadChats,
                         isDark = isDark,
                         onOpen = { section ->
                             scope.launch { drawerState.close() }
@@ -267,9 +271,9 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         Scaffold(
             contentWindowInsets = WindowInsets(0),
             containerColor = colors.canvas,
-            // Above the AI bar, which is above the tabs. The AI page shows them above its own box, and the task sheet in itself.
+            // Above the AI bar, which is above the tabs. A page with its own box shows them above that, and the task sheet in itself.
             snackbarHost = {
-                if (!isAiPage && !taskSheetOpen) SnackbarHost(snackbarHostState, Modifier.padding(bottom = dockPlace.space()))
+                if (!hasOwnBox && !taskSheetOpen) SnackbarHost(snackbarHostState, Modifier.padding(bottom = dockPlace.space()))
             },
             bottomBar = {
                 if (!stepAside) {
@@ -371,6 +375,8 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
 
     screen(ScreenTypes.tasks, shell) { screen, navigator -> TasksDestination(screen as Screen.Tasks, navigator, shell.tasks) }
     screen(ScreenTypes.projects, shell) { _, navigator -> ProjectsDestination(navigator) }
+    screen(ScreenTypes.chats, shell) { _, navigator -> ChatsDestination(navigator) }
+    screen(ScreenTypes.chat, shell) { screen, navigator -> ChatDestination(screen as Screen.Chat, navigator, shell.snackbars, shell.say) }
 
     screen(ScreenTypes.calendar, shell) { screen, navigator ->
         CalendarDestination(screen as Screen.Calendar, navigator, shell.tasks, shell.shell, shell.snackbars)

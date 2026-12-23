@@ -166,6 +166,7 @@ class ButtonNamesTest {
             state = ProjectsUiState(sections = projectSections(projects.toList(), tasks = emptyList()), isLoading = false),
             onNewProject = { pressed += "New project" },
             onOpenProject = {},
+            onOpenChat = {},
             onDraftChange = {},
             onSave = {},
             onDiscard = {},

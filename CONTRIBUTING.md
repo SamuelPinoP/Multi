@@ -114,8 +114,10 @@ Do not add new entries to the baseline to silence your own code.
 
 Debug builds connect to the AI Multi on the PC that runs the emulator,
 `http://10.0.2.2:3000`, all but the one CI publishes for the owner's phone
-([The owner's phone](#the-owners-phone)). Never use AI Multi's production site
-or its previews.
+([The owner's phone](#the-owners-phone)). Release builds connect to the real
+AI Multi, at the address in `app/build.gradle.kts`, and the build stops if that
+is empty or isn't https. Never use AI Multi's production site or its previews:
+sign in with a debug build, and leave release builds to the owner.
 
 1. In a clone of [AI Multi](https://github.com/SamuelPinoP/AI-Multi-Task-Management),
    follow its README to run it with a local database, with
@@ -209,6 +211,9 @@ adb shell run-as com.example.multi am broadcast --user 0 \
   -a com.google.android.c2dm.intent.RECEIVE --es type changed
 ```
 
+For a new message in a [project's chat](ARCHITECTURE.md#project-chats), end it
+with `--es type chat --es projectId <the project's ID>` instead.
+
 ## Continuous integration
 
 [`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and
@@ -276,9 +281,11 @@ It differs in two things:
   in, sync and use AI Multi's assistant on the phone (#854). The job gives
   Gradle that address as `-PmultiAiMultiUrl`, and checks that the APK has it
   before it publishes. It must be exactly the `issuer` in AI Multi's
-  `/.well-known/oauth-authorization-server`. Every other build, CI's other jobs
-  too, uses the [local AI Multi](#signing-in-to-a-local-ai-multi), and release
-  builds have no AI Multi yet (#846). Only the owner signs in to production.
+  `/.well-known/oauth-authorization-server`. Release builds have the same
+  address (#846), and `AiMultiAddressTest` fails if the two differ. Every other
+  debug build, CI's other jobs too, uses the
+  [local AI Multi](#signing-in-to-a-local-ai-multi). Only the owner signs in to
+  production.
 * **It gets AI Multi's [push messages](#push-messages)** (#856), so what
   changes on AI Multi reaches the phone at once. The job puts Firebase's
   settings, from the `GOOGLE_SERVICES_JSON_BASE64` secret, in
@@ -357,7 +364,8 @@ marks rows deleted instead of removing them: see
 A table that is part of another's rows, such as `task_labels`, gets none of
 these: writing it sets its owner's `updatedAt` instead. Sync's own tables,
 `sync_items` and `sync_state`, get none either, nor does what only sync writes,
-such as `project_members`.
+such as `project_members`, or a copy of what AI Multi keeps, such as `chats` and
+`chat_messages`.
 
 A new column of a note, task, event, label or project stays on the phone, and
 sync leaves it as it is. If AI Multi has it too, map it in `SyncKind` and

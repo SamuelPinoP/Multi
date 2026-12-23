@@ -3,6 +3,8 @@ package com.example.multi.di
 import android.content.Context
 import androidx.core.net.toUri
 import com.example.multi.BuildConfig
+import com.example.multi.ChatNotifier
+import com.example.multi.ChatSendService
 import com.example.multi.ServiceRecordingForeground
 import com.example.multi.data.AlarmEventReminders
 import com.example.multi.data.AndroidAudioRecorder
@@ -51,11 +53,15 @@ import com.example.multi.data.attachments.RoomAttachmentsRepository
 import com.example.multi.data.attachments.ScheduledFileJobs
 import com.example.multi.data.attachments.SmallPreviews
 import com.example.multi.data.attachments.isOnUnmeteredConnection
+import com.example.multi.data.chats.ChatServer
+import com.example.multi.data.chats.ProjectChats
+import com.example.multi.data.chats.RoomProjectChats
 import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.ChangeBundles
 import com.example.multi.data.sync.FirebasePushMessages
 import com.example.multi.data.sync.RoomAiMultiSync
 import com.example.multi.data.sync.SyncServer
+import com.example.multi.util.isOnline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,8 +78,8 @@ import kotlinx.coroutines.sync.Mutex
  * [setTasksRepository], [setSpeechToText], [setAudioFiles],
  * [setAttachedFiles], [setAttachmentsRepository], [setAudioRecorder],
  * [setAudioPlayer], [setAiMultiAccount], [setGoogleAccounts],
- * [setAiMultiSync], [setAiMultiFiles], [setAssistant] and [setDraftStore])
- * let instrumentation tests substitute fakes.
+ * [setAiMultiSync], [setAiMultiFiles], [setAssistant], [setProjectChats]
+ * and [setDraftStore]) let instrumentation tests substitute fakes.
  */
 object ServiceLocator {
 
@@ -166,6 +172,12 @@ object ServiceLocator {
 
     @Volatile
     private var assistantInstance: Assistant? = null
+
+    @Volatile
+    private var projectChatsOverride: ProjectChats? = null
+
+    @Volatile
+    private var projectChatsInstance: ProjectChats? = null
 
     @Volatile
     private var draftStoreOverride: DraftStore? = null
@@ -383,6 +395,27 @@ object ServiceLocator {
         }
     }
 
+    /**
+     * The chats of the person's projects on AI Multi (#858), one for the whole app, since a message goes on to AI Multi
+     * when its screen closes. Null in a build without AI Multi's address.
+     */
+    fun provideProjectChats(context: Context): ProjectChats? {
+        projectChatsOverride?.let { return it }
+        val account = provideAiMultiAccount(context) ?: return null
+        val drafts = provideDraftStore(context)
+        return projectChatsInstance ?: synchronized(this) {
+            projectChatsInstance ?: RoomProjectChats(
+                database = EventDatabase.getInstance(context.applicationContext),
+                account = account,
+                server = ChatServer(BuildConfig.AI_MULTI_URL, isOnline = context.applicationContext::isOnline),
+                drafts = drafts,
+                notifications = ChatNotifier(context.applicationContext),
+                outbox = ChatSendService.Outbox(context.applicationContext),
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            ).also { projectChatsInstance = it }
+        }
+    }
+
     /** What is typed in the boxes that don't save as you type (#757): one for the app, so it drops old drafts once. */
     fun provideDraftStore(context: Context): DraftStore {
         draftStoreOverride?.let { return it }
@@ -480,6 +513,11 @@ object ServiceLocator {
         assistantOverride = assistant
     }
 
+    /** Test hook: replace the chats of the person's projects, for example with a fake. */
+    fun setProjectChats(chats: ProjectChats?) {
+        projectChatsOverride = chats
+    }
+
     /** Test hook: keep drafts somewhere else, for example in a test's own file. */
     fun setDraftStore(store: DraftStore?) {
         draftStoreOverride = store
@@ -516,6 +554,8 @@ object ServiceLocator {
         aiMultiFilesInstance = null
         assistantOverride = null
         assistantInstance = null
+        projectChatsOverride = null
+        projectChatsInstance = null
         draftStoreOverride = null
         draftStoreInstance = null
     }
