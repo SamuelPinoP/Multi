@@ -8,6 +8,14 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+/**
+ * Stops the build at an address that the app couldn't sign in to: AuthServer takes only the address that AI Multi gives
+ * itself, the issuer in its /.well-known/oauth-authorization-server, which is https with nothing after the host.
+ */
+fun requireIssuer(name: String, url: String) = require(Regex("https://[a-z0-9.-]+(:[0-9]+)?").matches(url)) {
+    "$name must be an https address with nothing after the host, as AI Multi's issuer is. It is \"$url\"."
+}
+
 android {
     namespace = "com.example.multi"
     compileSdk = 35
@@ -39,20 +47,18 @@ android {
     buildTypes {
         debug {
             // A local AI Multi: 10.0.2.2 is the PC, seen from the Android emulator (#740). CI's publish job gives the
-            // build for the owner's phone the real one (#854, CONTRIBUTING.md, "The owner's phone"): exactly the issuer
-            // in AI Multi's sign-in metadata, which AuthServer checks. It must be https: debug builds use http only with
-            // the local AI Multi (network_security_config.xml).
-            val aiMultiUrl = providers.gradleProperty("multiAiMultiUrl").orNull?.also { url ->
-                require(Regex("https://[a-z0-9.-]+(:[0-9]+)?").matches(url)) {
-                    "multiAiMultiUrl must be an https address with nothing after the host, as AI Multi's issuer is. " +
-                        "It is $url"
-                }
-            } ?: "http://10.0.2.2:3000"
+            // build for the owner's phone the real one (#854, CONTRIBUTING.md, "The owner's phone"). Debug builds use
+            // http only with the local one (network_security_config.xml).
+            val aiMultiUrl = providers.gradleProperty("multiAiMultiUrl").orNull
+                ?.also { requireIssuer("multiAiMultiUrl", it) }
+                ?: "http://10.0.2.2:3000"
             buildConfigField("String", "AI_MULTI_URL", "\"$aiMultiUrl\"")
         }
         release {
-            // No AI Multi yet: the app then doesn't offer to connect. The owner decides the address (#740).
-            buildConfigField("String", "AI_MULTI_URL", "\"\"")
+            // The real AI Multi (#846), as the build for the owner's phone.
+            val aiMultiUrl = "https://ai-multi-task-management-vercel.vercel.app"
+            requireIssuer("The release builds' AI_MULTI_URL", aiMultiUrl)
+            buildConfigField("String", "AI_MULTI_URL", "\"$aiMultiUrl\"")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -106,11 +112,11 @@ androidComponents {
     }
 }
 
-// DesignTokensTest checks the theme's colors against DESIGN.md, so a change to
-// DESIGN.md reruns the unit tests instead of leaving them up to date.
+// DesignTokensTest checks the theme's colors against DESIGN.md, and AiMultiAddressTest the release builds' address
+// against CI's, so a change to one of these files reruns the unit tests instead of leaving them up to date.
 tasks.withType<Test>().configureEach {
-    inputs.file(rootProject.file("DESIGN.md"))
-        .withPropertyName("designDoc")
+    inputs.files(rootProject.files("DESIGN.md", "app/build.gradle.kts", ".github/workflows/ci.yml"))
+        .withPropertyName("filesThatTestsRead")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 

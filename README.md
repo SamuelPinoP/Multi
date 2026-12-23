@@ -12,9 +12,9 @@ it works on its own, and syncs with AI Multi once you sign in.
 On the phone it's named **AI Multi**, with the app ID `io.github.samuelpinop.aimulti`.
 Debug builds keep the old ID, `com.example.multi`, until the app is on Google Play.
 
-The debug build that CI publishes for the owner's phone connects to the real AI Multi.
-Every other debug build connects to an AI Multi running on your PC
-([how](CONTRIBUTING.md#signing-in-to-a-local-ai-multi)), and release builds don't connect yet (#846).
+Release builds connect to the real AI Multi, `https://ai-multi-task-management-vercel.vercel.app`,
+and so does the debug build that CI publishes for the owner's phone. Every other debug build
+connects to an AI Multi running on your PC ([how](CONTRIBUTING.md#signing-in-to-a-local-ai-multi)).
 
 AI Multi for Android combines Notes, Tasks with labels and projects, Events, Weekly Goals, and Calendar views into a unified, animated, and theme-adaptive workspace. Built to demonstrate production-level Android development practices including Compose UI, Room persistence, animations, navigation, and modern architecture.
 

@@ -631,13 +631,13 @@ sequenceDiagram
   (`KeystoreTokenCipher`). The file stays out of backups, and nothing about a
   token is ever logged.
 * **The address is the build's** (`AI_MULTI_URL` in `app/build.gradle.kts`):
-  debug builds use a local AI Multi, and may use http only with it. The one CI
-  publishes for the owner's phone uses the real AI Multi,
-  `https://ai-multi-task-management-vercel.vercel.app`, which the publish job
-  passes as the Gradle property `multiAiMultiUrl` (#854). The build stops if
-  that isn't an https address with nothing after the host, the shape of AI
-  Multi's `issuer`. Release builds have none until the owner decides (#846), so
-  `provideAiMultiAccount()` is null and the app doesn't offer to sign in.
+  release builds use the real AI Multi,
+  `https://ai-multi-task-management-vercel.vercel.app` (#846). Debug builds use
+  a local one, and may use http only with it. The one CI publishes for the
+  owner's phone uses the real one too: the publish job passes its address as the
+  Gradle property `multiAiMultiUrl` (#854). The build stops if either isn't an
+  https address with nothing after the host, the shape of AI Multi's `issuer`,
+  so no build can ship unable to sign in.
 * The redirect's scheme is the app's ID, from the manifest and
   `Context.packageName`: `io.github.samuelpinop.aimulti`, and
   `com.example.multi` in debug builds until the app is on Google Play (#745).
