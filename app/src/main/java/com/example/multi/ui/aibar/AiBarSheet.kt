@@ -41,7 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SnackbarHost
@@ -80,12 +79,12 @@ import com.example.multi.ui.assistant.ChatActions
 import com.example.multi.ui.assistant.ChatBody
 import com.example.multi.ui.assistant.NewChatButton
 import com.example.multi.ui.components.MultiCard
+import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.rememberTyped
 import com.example.multi.ui.tasks.DueDateChip
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.OPEN_DELAY_MS
 import com.example.multi.ui.tasks.PriorityChip
-import com.example.multi.ui.tasks.SheetDragHandle
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.VoiceTarget
 import com.example.multi.util.formatTime
@@ -125,19 +124,9 @@ internal fun AiBarSheet(
     onHide: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val colors = MultiTheme.colors
     val item = state.item
     val hasAssistant = chat.assistant.isOn
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = colors.raised,
-        contentColor = colors.ink,
-        tonalElevation = 0.dp,
-        scrimColor = colors.scrim,
-        dragHandle = { SheetDragHandle() },
-    ) {
+    MultiSheet(onDismissRequest = onClose, sheetState = sheetState) {
         Column(
             Modifier
                 .fillMaxWidth()

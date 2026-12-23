@@ -1,7 +1,6 @@
 package com.example.multi.ui.tasks
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,7 +37,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -80,6 +77,7 @@ import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.PropertyChip
 import com.example.multi.ui.components.labelColor
 import com.example.multi.ui.components.rememberTyped
@@ -345,10 +343,9 @@ internal fun EditorSheet(
 }
 
 /**
- * What DESIGN.md's sheets share: a `raised` sheet with rounded top corners and
- * a drag handle, its [title], any [headerActions] and ×; then the scrolling
- * [content] and what goes [aboveFooter]; then, under a hairline, the
- * [footerNote] and the [buttons].
+ * What DESIGN.md's sheets share, in a [MultiSheet]: the [title], any
+ * [headerActions] and ×; then the scrolling [content] and what goes
+ * [aboveFooter]; then, under a hairline, the [footerNote] and the [buttons].
  *
  * Closing it with ×, Back, a swipe down or a tap outside calls [onClose]. What
  * a part hands to the function it's given runs once the sheet has slid away.
@@ -379,16 +376,7 @@ internal fun SheetFrame(
         scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { leave(onClose) },
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = colors.raised,
-        contentColor = colors.ink,
-        tonalElevation = 0.dp,
-        scrimColor = colors.scrim,
-        dragHandle = { SheetDragHandle() },
-    ) {
+    MultiSheet(onDismissRequest = { leave(onClose) }, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -443,17 +431,6 @@ internal fun SheetFrame(
             }
         }
     }
-}
-
-/** The handle at the top of a sheet, which a swipe down closes it by. */
-@Composable
-internal fun SheetDragHandle() {
-    Box(
-        Modifier
-            .padding(top = 8.dp, bottom = 2.dp)
-            .size(width = 40.dp, height = 4.dp)
-            .background(MultiTheme.colors.line, RoundedCornerShape(2.dp))
-    )
 }
 
 /** A text field without a box, as a sheet shows a task's title and description, or a project's name. */

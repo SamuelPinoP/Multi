@@ -186,6 +186,7 @@ Motion uses the tokens in `Motion.kt`.
 - **120 ms** (`DurationFast`): presses, checking a task off, toggles, and the cross-fade between tabs (no slide).
 - **240 ms** (`DurationMedium`): sheets, the menu, and the AI bar opening into its sheet. These use `EasingEmphasized` on the way in and leave a little faster.
 - **Checking a task off:** the ring fills, then the row folds into Done, with Undo in a snackbar.
+- **Sheets** (`MultiSheet`) move only with a finger, which pulls them closed by the handle or by content that is at its top. Whatever else scrolls what's in them, such as TalkBack, a mouse wheel or the cursor coming into view, leaves them where they are ([#868](https://github.com/SamuelPinoP/Multi/issues/868)).
 - **Remove animations:** with Android's "Remove animations" on, everything changes at once.
 
 ## Components

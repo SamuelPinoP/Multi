@@ -437,6 +437,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   after the task was moved there on the phone, the phone took the task out of
   it and AI Multi kept it in its old project, for good. `SyncConvergenceTest`
   found it once the app was also open in its random stories.
+* **A sheet stays where it is when a long text in it gets short** (#868). With
+  Android's "Remove animations" on, typing over or cutting a title or a
+  description of 2,000 characters slid the sheet behind the keyboard. With 3,000
+  it was gone, the page took no taps until Back, and what was typed was lost.
+  Compose was looking for the cursor, and what was left of that scroll pulled
+  the sheet down as a finger does. So did TalkBack or a mouse wheel at the top
+  of any sheet that scrolls, also with animations on, and a long screenshot had
+  the sheet's top in it more than once. Now only a finger moves a sheet.
+  `SheetStaysInPlaceTest` checks that, and that a finger still closes it, and
+  `SheetQuickSwipeTest` that a very quick swipe does too.
 * **What was sent no longer comes back in the AI bar** (#845). A keyboard says
   which word it underlines a moment after the last letter. When that came after
   the answer had emptied the box and before the box showed it, the box took it
