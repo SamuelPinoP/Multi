@@ -103,7 +103,8 @@ class ContentPickedFilesTest {
     }
 
     @Test
-    fun aFileOfAnAppThatIsGone_isAnIoException() {
-        assertThrows(IOException::class.java) { files.open("content://gone/1") }
+    fun aFileThatIsGoneSinceItWasPicked_isAnIoException() {
+        app.file = File(temporary.root, "gone.jpg")
+        assertThrows(IOException::class.java) { files.open(uri) }
     }
 }

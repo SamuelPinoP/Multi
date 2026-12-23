@@ -1,5 +1,6 @@
 package com.example.multi.data.attachments
 
+import android.annotation.SuppressLint
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +61,8 @@ interface AttachedFiles {
  */
 class PrivateAttachedFiles(
     private val directory: File,
+    // Without what Android could make free by emptying other apps' caches.
+    @SuppressLint("UsableSpace")
     private val freeSpace: () -> Long = { directory.usableSpace },
 ) : AttachedFiles {
 

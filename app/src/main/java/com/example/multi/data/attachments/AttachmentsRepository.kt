@@ -204,10 +204,12 @@ class RoomAttachmentsRepository(
      */
     private suspend fun accept(item: FilesOf, picked: List<String>, refusals: MutableList<String>): Map<String, PickedFile> =
         counting.withLock {
+            // In this order, as in [observeFilesOn].
+            val adding = adding.value
             val here = files.list()
             val saved = dao.getFilesOf(item.kind, item.uuid).filterNot { it.deleted }
             // The app may have ended while some were being added.
-            val (known, lost) = saved.partition { it.attached || it.uuid in adding.value || it.storedAs(here) != null }
+            val (known, lost) = saved.partition { it.attached || it.uuid in adding || it.storedAs(here) != null }
             lost.forEach { dao.forget(it.uuid) }
 
             val accepted = mutableMapOf<String, PickedFile>()
@@ -228,7 +230,7 @@ class RoomAttachmentsRepository(
                     attempt(uuid, file.name) {
                         // In this order: what's in the database and neither here nor on its way is deleted.
                         files.start(uuid)
-                        adding.update { it + (uuid to 0L) }
+                        this.adding.update { it + (uuid to 0L) }
                         dao.add(
                             AttachmentEntity(
                                 uuid = uuid, kind = item.kind, itemUuid = item.uuid, position = 0, name = file.name,

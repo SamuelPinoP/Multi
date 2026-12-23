@@ -127,7 +127,7 @@ class RoomAttachmentsRepositoryTest {
         picked.put("tulips.jpg")
         picked.withoutSize += "tulips.jpg"
 
-        val adding = async { repository.add(note, listOf("roses.jpg", "tulips.jpg")) }
+        val adding = async(Dispatchers.Default) { repository.add(note, listOf("roses.jpg", "tulips.jpg")) }
         isReading.await()
 
         val shown = repository.filesNow()
@@ -253,6 +253,27 @@ class RoomAttachmentsRepositoryTest {
         // One that the person deleted makes room at once.
         repository.delete(repository.filesNow().first().uuid)
         assertEquals(emptyList<String>(), repository.add(note, listOf(picked.put("last.jpg"))))
+    }
+
+    @Test
+    fun aFileThatIsHereAMomentAfterTheNextOneLooked_stays() = runBlocking {
+        var afterLooking = {}
+        val storage = object : AttachedFiles by files {
+            override fun list(): Set<String> = files.list().also { afterLooking() }
+        }
+        val repository = RoomAttachmentsRepository(db, storage, picked, previews, aiMulti, scope)
+        val goOn = CountDownLatch(1)
+        picked.beforeReading = { if (it == "roses.jpg") goOn.await() }
+        val adding = async(Dispatchers.Default) { repository.add(note, listOf(picked.put("roses.jpg"))) }
+        repository.filesOnce { it.size == 1 }
+
+        afterLooking = {
+            goOn.countDown()
+            runBlocking { adding.await() }
+        }
+        assertEquals(emptyList<String>(), repository.add(note, listOf(picked.put("tulips.jpg"))))
+
+        assertEquals(listOf("roses.jpg", "tulips.jpg"), repository.filesNow().map { it.name })
     }
 
     @Test

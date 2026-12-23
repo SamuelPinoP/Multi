@@ -152,8 +152,12 @@ interface AttachmentDao {
     )
     suspend fun getToAttach(): List<AttachmentEntity>
 
-    /** AI Multi has the file [uuid] now, with this [name] and [type]. */
-    @Query("UPDATE attachments SET attached = 1, name = :name, type = :type WHERE uuid = :uuid")
+    /** AI Multi has the file [uuid] now, with this [name] and [type], after the others that it has on the same item. */
+    @Query(
+        "UPDATE attachments SET attached = 1, name = :name, type = :type, position = (SELECT IFNULL(MAX(position) + 1, 0) " +
+            "FROM attachments AS others WHERE others.kind = attachments.kind AND others.itemUuid = attachments.itemUuid AND others.attached = 1) " +
+            "WHERE uuid = :uuid"
+    )
     suspend fun setAttached(uuid: String, name: String, type: String)
 
     /** The file [uuid] has its own name in [AttachedFiles] now. */

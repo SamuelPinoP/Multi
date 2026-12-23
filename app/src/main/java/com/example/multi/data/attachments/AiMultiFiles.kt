@@ -389,6 +389,9 @@ internal class RoomAiMultiFiles(
         damaged.clear()
         giveUp(FilesException(SyncProblem.Unavailable, "The phone isn't connected"))
         _status.update { it.copy(noRoom = emptySet()) }
+        // If it's connected again, AI Multi knows it as another device: it checks in, whatever the version is.
+        dao.clearState()
+        state = AttachmentStateEntity()
         jobs.set(null)
         withContext(io) {
             // AI Multi doesn't say any more when a file can go whose task or note is gone.
@@ -528,7 +531,7 @@ internal class RoomAiMultiFiles(
             if (isGone) dao.stopWanting(uuid)
             _status.update { it.missing(uuid, if (isGone) MissingReason.Gone else MissingReason.Waiting) }
         }
-        for (file in answer.get) if (file.uuid !in here) download(file, isWanted = file.uuid in said.wanted)
+        answer.get.forEach { download(it, isWanted = it.uuid in said.wanted) }
         answer.send.forEach(::upload)
         _status.update { it.copy(noRoom = answer.noRoom.toSet()) }
         // Until they are over, the end of the app leaves something to go on with.
@@ -550,7 +553,7 @@ internal class RoomAiMultiFiles(
     }
 
     /** Deletes the files that the person removes from this phone, but for the [last] ones there are. */
-    private suspend fun remove(uuids: List<String>, last: Set<String>) {
+    private suspend fun remove(uuids: Collection<String>, last: Set<String>) {
         for (uuid in uuids) {
             val isLast = uuid in last
             if (!isLast) {
@@ -565,8 +568,9 @@ internal class RoomAiMultiFiles(
 
     private suspend fun download(file: FileToGet, isWanted: Boolean) {
         val uuid = file.uuid
+        // One that has come, or came damaged, while AI Multi answered: the next check-in says so.
+        if (uuid in transfers || uuid in damaged || uuid in files.here.value.orEmpty()) return
         when {
-            uuid in transfers -> return
             file.type.startsWith("video/") && !isWanted && !isUnmetered() -> {
                 state = state.copy(forWifi = true)
                 _status.update { it.missing(uuid, MissingReason.OnWifi) }
@@ -626,7 +630,8 @@ internal class RoomAiMultiFiles(
 
     private fun upload(file: FileToSend) {
         val uuid = file.uuid
-        if (uuid in transfers) return
+        // One that has gone while AI Multi answered: the next check-in says so.
+        if (uuid in transfers || uuid in sent) return
         if (uuid in tried) {
             hasFailed = true
             return

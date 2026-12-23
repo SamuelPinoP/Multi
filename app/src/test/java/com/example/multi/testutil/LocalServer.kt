@@ -28,6 +28,10 @@ abstract class LocalServer : AutoCloseable {
     @Volatile
     var isOn = true
 
+    /** False breaks every connection before anything is read, as when the phone is offline. */
+    @Volatile
+    var isReachable = true
+
     /** A status and a body to answer a path with, instead of the real answer. */
     val broken = ConcurrentHashMap<String, Pair<Int, String>>()
 
@@ -51,7 +55,7 @@ abstract class LocalServer : AutoCloseable {
                 } catch (e: SocketException) {
                     break
                 }
-                thread(isDaemon = true) { connection.use(::serve) }
+                thread(isDaemon = true) { connection.use { if (isReachable) serve(it) } }
             }
         }
     }
@@ -76,7 +80,7 @@ abstract class LocalServer : AutoCloseable {
         while (read < body.size) read += input.read(body, read, body.size - read).also { check(it > 0) }
         val request = Request(method, path, headers, body)
         requests += request
-        val file = synchronized(this) { if (isOn && path !in broken) file(request) else null }
+        val file = synchronized(this) { if (isOn && !broken.containsKey(path)) file(request) else null }
         if (file != null) {
             val sent = if (cutsNextFile) file.size / 2 else file.size
             cutsNextFile = false

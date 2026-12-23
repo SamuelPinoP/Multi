@@ -30,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import kotlin.random.Random
 
 /**
@@ -79,6 +80,18 @@ class AiMultiFilesTest {
         attachedFiles.finish(uuid)
         files.onChanged()
         return uuid
+    }
+
+    /** Keeps the file [uuid] on its way until the phone checks in once more, and has it arrive before the phone hears the answer. */
+    private fun SyncedPhone.arriveDuringTheNextCheckIn(uuid: String) {
+        val goOn = CountDownLatch(1)
+        storage.whileMoving = { if (it == uuid) goOn.await() }
+        mailbox.beforeTelling = {
+            if (files.status.value.run { uuid in coming || uuid in going }) {
+                goOn.countDown()
+                runBlocking { files.status.first { uuid !in it.coming && uuid !in it.going } }
+            }
+        }
     }
 
     // Checking in.
@@ -220,6 +233,41 @@ class AiMultiFilesTest {
         assertNull(phone.jobs.waitsFor)
     }
 
+    /** The photo on the note comes while AI Multi answers the check-in for another file, which so still says to get the photo. */
+    private suspend fun comeDuringACheckIn() {
+        val other = newUuid()
+        server.attach("note", "n1", other, "old.jpg", photo)
+        mailbox.files.getValue(other).isWaiting = false
+        storage.files.remove(other)
+        phone.arriveDuringTheNextCheckIn(id)
+        phone.sync.sync()
+        phone.files.status.first { id in it.coming }
+
+        phone.files.get(other)
+        phone.settle()
+    }
+
+    @Test
+    fun aFileThatComes_whileAiMultiStillSaysToGetIt_isHere_andNothingIsLeftToTry() = runBlocking {
+        putNoteWithPhoto()
+        comeDuringACheckIn()
+        assertTrue(phone.has(id))
+        assertEquals("It came once", 1, storage.requests.size)
+        assertEquals(listOf(emptyList(), emptyList(), listOf(id)), said.map { it.ids("held") })
+        assertNull(phone.jobs.waitsFor)
+    }
+
+    @Test
+    fun aFileThatComesDamaged_whileAiMultiStillSaysToGetIt_isAnotherDevicesToSend() = runBlocking {
+        putNoteWithPhoto()
+        storage.files[id] = Random(2).nextBytes(photo.size)
+        comeDuringACheckIn()
+        assertEquals("It came once", 1, storage.requests.size)
+        assertEquals(listOf(emptyList(), emptyList(), listOf(id)), said.map { it.ids("damaged") })
+        assertEquals(MissingReason.Waiting, phone.files.status.value.missing[id])
+        assertNull(phone.jobs.waitsFor)
+    }
+
     @Test
     fun aFileThatIsntTheOneThatWasAttached_isSentAgain_butNotForever() = runBlocking {
         putNoteWithPhoto()
@@ -346,7 +394,7 @@ class AiMultiFilesTest {
         assertTrue(phone.has(id))
         assertEquals("It isn't wanted any more", listOf(false, false), phone.filesOf("n1").map { it.wanted })
 
-        server.isOn = false
+        server.isReachable = false
         phone.files.get(gone)
         phone.settle()
         assertEquals(MissingReason.Failed, phone.files.status.value.missing[gone])
@@ -411,16 +459,34 @@ class AiMultiFilesTest {
     fun aFileAddedOffline_goesOutOnceThereIsAConnection_alsoWhileTheAppIsClosed() = runBlocking {
         server.put("task", "t1", "title" to "Garden")
         phone.syncAll()
-        server.isOn = false
+        server.isReachable = false
         val file = phone.add("t1", "roses.jpg", photo, kind = "task")
         phone.settle()
         assertEquals(30_000L, phone.jobs.waitsFor!!.delayMs, tolerance = 100)
         assertFalse(phone.jobs.waitsFor!!.onWifi)
 
-        server.isOn = true
+        server.isReachable = true
         phone.restart()
         phone.files.goOn()
         assertArrayEquals(photo, storage.files.getValue(file))
+        assertNull(phone.jobs.waitsFor)
+    }
+
+    @Test
+    fun aFileThatHasGoneOut_whileAiMultiStillAsksForIt_goesOnce_andNothingIsLeftToTry() = runBlocking {
+        server.put("note", "n1", "title" to "Garden")
+        phone.syncAll()
+        server.isReachable = false
+        val file = phone.add("n1", "roses.jpg", photo)
+        phone.settle()
+        server.isReachable = true
+
+        phone.arriveDuringTheNextCheckIn(file)
+        phone.files.goOn()
+
+        assertArrayEquals(photo, storage.files.getValue(file))
+        assertEquals("It went once", 1, storage.requests.size)
+        assertEquals(listOf(emptyList(), emptyList(), listOf(file)), said.map { it.ids("sent") })
         assertNull(phone.jobs.waitsFor)
     }
 
@@ -564,7 +630,7 @@ class AiMultiFilesTest {
 
         assertTrue(phone.filesOf("t1", kind = "task").isEmpty())
         assertTrue(phone.stored().isEmpty())
-        assertEquals(listOf("Water"), phone.tasks.observeTrash().first().map { it.title })
+        assertEquals(listOf("Water"), phone.tasks.observeTrash().first().map { it.task.title })
     }
 
     @Test
@@ -636,14 +702,14 @@ class AiMultiFilesTest {
     fun aFileDeletedHere_goesForEveryone_onceAiMultiHears() = runBlocking {
         putNoteWithPhoto()
         phone.syncAll()
-        server.isOn = false
+        server.isReachable = false
         phone.dao.setDeleted(id)
         phone.files.onChanged()
         phone.settle()
         assertTrue("Nothing shows it", phone.filesOf("n1").isEmpty())
         assertTrue(phone.has(id))
 
-        server.isOn = true
+        server.isReachable = true
         phone.syncAll()
         assertTrue(mailbox.files.isEmpty())
         assertTrue(phone.stored().isEmpty())
@@ -726,12 +792,12 @@ class AiMultiFilesTest {
         val new = phone.add("n9", "tulips.jpg", photo)
         assertFalse("AI Multi doesn't have that note", phone.files.removeFromPhone(new))
 
-        server.isOn = false
+        server.isReachable = false
         try {
             phone.files.removeFromPhone(id)
             fail("AI Multi couldn't say")
         } catch (e: FilesException) {
-            assertEquals(SyncProblem.Unavailable, e.problem)
+            assertEquals(SyncProblem.Unreachable, e.problem)
         }
         assertTrue(phone.has(id))
     }
@@ -789,7 +855,7 @@ class AiMultiFilesTest {
         phone.settle()
         assertEquals(listOf("roses.jpg", "tulips.jpg"), phone.files.namesOnlyHere())
 
-        server.isOn = false
+        server.isReachable = false
         assertEquals("As far as the phone knows", listOf("tulips.jpg"), phone.files.namesOnlyHere())
     }
 

@@ -27,6 +27,9 @@ class ZoomTest {
         assertTrue(zoom.isZoomed)
     }
 
+    /** -0 is another number than 0 to an [Offset], but not to the photo. */
+    private fun assertInTheMiddle(zoom: Zoom) = assertEquals(0f, zoom.offset.getDistance(), 0f)
+
     @Test
     fun aPhoto_neverLeavesTheEdgesOfThePage() {
         zoom.change(around = middle, by = 2f)
@@ -44,7 +47,7 @@ class ZoomTest {
         zoom.change(around = Offset(100f, 200f), by = 0.01f)
 
         assertEquals(1f, zoom.scale, 0f)
-        assertEquals(Offset.Zero, zoom.offset)
+        assertInTheMiddle(zoom)
         assertFalse(zoom.isZoomed)
     }
 
@@ -57,7 +60,7 @@ class ZoomTest {
     @Test
     fun aWholePhoto_doesntMove() {
         zoom.change(around = middle, move = Offset(300f, -300f))
-        assertEquals(Offset.Zero, zoom.offset)
+        assertInTheMiddle(zoom)
         assertFalse(zoom.isZoomed)
     }
 
@@ -65,7 +68,7 @@ class ZoomTest {
     fun beforeThePhotoIsThere_nothingBreaks() {
         val empty = Zoom()
         empty.change(around = middle, move = Offset(10f, 10f), by = 2f)
-        assertEquals(Offset.Zero, empty.offset)
+        assertInTheMiddle(empty)
         empty.reset()
         assertEquals(1f, empty.scale, 0f)
     }

@@ -52,6 +52,10 @@ class FakeMailbox(private val storage: FakeFileStorage) {
     /** What each check-in said, and what it was told. */
     val checkIns = mutableListOf<Pair<JSONObject, JSONObject>>()
 
+    /** Runs once AI Multi knows what it answers to a check-in, and before the phone hears it. */
+    @Volatile
+    var beforeTelling: () -> Unit = {}
+
     /** Whether there's room in the storage for a file. */
     var hasRoom: (File) -> Boolean = { true }
 
@@ -200,6 +204,7 @@ class FakeMailbox(private val storage: FakeFileStorage) {
             .put("last", JSONArray(last))
             .put("again", again ?: if (noRoom.isEmpty()) JSONObject.NULL else 300)
         checkIns += said to told
+        beforeTelling()
         return 200 to told
     }
 

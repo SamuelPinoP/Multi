@@ -6,14 +6,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
+// The one from androidx would be a new dependency, only for Android 8.
+//noinspection ExifInterface
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.core.graphics.createBitmap
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -45,17 +49,16 @@ private fun notShown(e: Exception): Bitmap? {
     return null
 }
 
-/** Android's own decoder turns the photo as it was taken, too. */
+/** Android's own decoder turns the photo as it was taken, too. It reads the photo from memory, as Robolectric's can't from a file: it has at most 10 MB. */
 @RequiresApi(Build.VERSION_CODES.P)
 private fun photo(file: File, maxSide: Int): Bitmap =
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(file.readBytes()))) { decoder, info, _ ->
         // One that the app can draw on another, as for a preview.
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val scale = maxSide / max(info.size.width, info.size.height).toFloat()
         if (scale < 1) decoder.setTargetSize(info.size.width.scaled(scale), info.size.height.scaled(scale))
     }
 
-@Suppress("ExifInterface") // The one from androidx would be a new dependency, only for Android 8.
 private fun photoOnAndroid8(file: File, maxSide: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
@@ -115,7 +118,7 @@ class SmallPreviews : Previews {
 
     private fun Bitmap.toJpeg(): ByteArray {
         // A JPEG has no see-through parts: they would be black.
-        val onWhite = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val onWhite = createBitmap(width, height)
         Canvas(onWhite).apply {
             drawColor(Color.WHITE)
             drawBitmap(this@toJpeg, 0f, 0f, null)
