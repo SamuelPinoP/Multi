@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -49,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -59,7 +56,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,6 +83,7 @@ import com.example.multi.ui.notes.AudioPlayerCard
 import com.example.multi.ui.notes.NoteEditorArgs
 import com.example.multi.ui.notes.NoteEditorViewModel
 import com.example.multi.ui.notes.NotePlayerViewModel
+import com.example.multi.ui.notes.NoteTextField
 import com.example.multi.ui.notes.editedLabel
 import com.example.multi.ui.notes.wordsLabel
 import com.example.multi.ui.theme.MultiTheme
@@ -100,7 +97,6 @@ import com.example.multi.ui.voice.ListeningPanel
 import com.example.multi.ui.voice.MicrophoneButton
 import com.example.multi.ui.voice.withDictation
 import com.example.multi.util.TextMetrics
-import com.example.multi.util.capitalizeSentences
 import com.example.multi.util.shareAsTxt
 import com.example.multi.util.showModernToast
 import kotlinx.coroutines.Dispatchers
@@ -277,20 +273,18 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         // Typed and spoken words both go through these.
         fun onHeaderTyped(value: TextFieldValue) {
             if (value.text.lines().size <= 3 && !isOld()) {
-                val formatted = value.text.capitalizeSentences()
-                val changed = formatted != headerState.value.text
-                headerState.value = value.copy(text = formatted)
-                if (changed) viewModel.onHeaderChange(formatted)
+                val changed = value.text != headerState.value.text
+                headerState.value = value
+                if (changed) viewModel.onHeaderChange(value.text)
             }
         }
 
         fun onTextTyped(value: TextFieldValue) {
             if (isOld()) return
-            val formatted = value.text.capitalizeSentences()
             // The keyboard also reports which word it underlines, even after the person left: that changes nothing.
-            val changed = formatted != textState.value.text || value.selection.start != textState.value.selection.start
-            textState.value = value.copy(text = formatted)
-            if (changed) viewModel.onContentChange(formatted, value.selection.start)
+            val changed = value.text != textState.value.text || value.selection.start != textState.value.selection.start
+            textState.value = value
+            if (changed) viewModel.onContentChange(value.text, value.selection.start)
         }
 
         if (canDictate) {
@@ -358,11 +352,10 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                         if (headerState.value.text.isEmpty()) {
                             Text(text = "Title", style = titleStyle.copy(color = colors.muted))
                         }
-                        BasicTextField(
+                        NoteTextField(
                             value = headerState.value,
                             onValueChange = { onHeaderTyped(it) },
-                            enabled = !readOnly,
-                            cursorBrush = SolidColor(colors.accent),
+                            readOnly = readOnly,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .bringIntoViewRequester(headerBringIntoView)
@@ -375,9 +368,6 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                                     }
                                 },
                             textStyle = titleStyle,
-                            keyboardOptions = KeyboardOptions.Default.copy(
-                                capitalization = KeyboardCapitalization.Sentences,
-                            ),
                             maxLines = 3,
                         )
                     }
@@ -425,11 +415,10 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                         if (text.isEmpty()) {
                             Text(text = "Start writing…", style = textStyle.copy(color = colors.muted))
                         }
-                        BasicTextField(
+                        NoteTextField(
                             value = textState.value,
                             onValueChange = { onTextTyped(it) },
-                            enabled = !readOnly,
-                            cursorBrush = SolidColor(colors.accent),
+                            readOnly = readOnly,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRequester(textFocusRequester)
@@ -443,9 +432,6 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                                     }
                                 },
                             textStyle = textStyle,
-                            keyboardOptions = KeyboardOptions.Default.copy(
-                                capitalization = KeyboardCapitalization.Sentences,
-                            ),
                         )
                     }
                     Spacer(Modifier.height(32.dp))
