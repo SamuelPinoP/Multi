@@ -7,6 +7,7 @@ import com.example.multi.data.attachments.MissingReason
 import com.example.multi.data.attachments.PrivateAttachedFiles
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -40,6 +41,15 @@ internal class RoomProjectChatsFilesTest : ProjectChatsTestBase() {
 
     /** Every file that the phone keeps for the chats. */
     private fun onDisk() = listOf(unsent, copies).flatMap { folder -> folder.walk().filter { it.isFile } }.map { it.readText() }.sorted()
+
+    /**
+     * Waits until the app has deleted every file of the chats, and these [folders] with them. It says that no file is here while
+     * it still deletes the folders, and [onDisk] fails when one of them goes just as it looks.
+     */
+    private suspend fun ProjectChats.waitUntilDeleted(vararg folders: File) = within {
+        observeFiles().first { it.here?.isEmpty() == true }
+        while (folders.any { it.exists() }) delay(5)
+    }
 
     // Sending
 
@@ -510,10 +520,12 @@ internal class RoomProjectChatsFilesTest : ProjectChatsTestBase() {
         website()
         chats.refreshChats()
         chats.pick("mine.jpg")
+        // The app only notices that a chat is gone if it has seen it before.
+        letTheAppKnow()
 
         database.chatDao().remove(SITE)
 
-        within { chats.observeFiles().first { it.here?.isEmpty() == true } }
+        chats.waitUntilDeleted(File(unsent, SITE))
         assertEquals(emptyList<String>(), onDisk())
         assertEquals(emptyMap<String, Any>(), drafts.drafts)
     }
@@ -533,7 +545,7 @@ internal class RoomProjectChatsFilesTest : ProjectChatsTestBase() {
         assertNotNull(drafts.drafts[chatFilesDraftBox(SITE)])
 
         account.status.value = AccountStatus.SignedOut
-        within { chats.observeFiles().first { it.here?.isEmpty() == true } }
+        chats.waitUntilDeleted(unsent, copies)
 
         assertEquals(emptyList<String>(), onDisk())
         assertEquals(emptyList<Attachment>(), chats.box())

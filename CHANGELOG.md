@@ -463,6 +463,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   Linux and macOS only, so `testDebugUnitTest` failed on every Windows PC while
   CI, on Linux, stayed green. Robolectric 4.13 has them for Windows as well.
   Only the unit tests use Robolectric: nothing changes in the app.
+* **Two tests of the files in the chats no longer fail at random** (#878). They
+  looked in the chats' folders while the app was still deleting them, and one
+  of them also deleted a chat before the app had seen it. They now wait for the
+  app. Nothing changes in the app itself.
 * **Reminders that come at the same moment all show** (#858). Two in the same
   thousandth of a second had the same number for Android, and the second one took
   the first one's place.
