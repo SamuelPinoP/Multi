@@ -11,7 +11,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import kotlin.math.abs
-import kotlin.math.pow
 
 /**
  * DESIGN.md is the spec for Multi's colors. These tests read its tables, so
@@ -246,26 +245,12 @@ class DesignTokensTest {
 
     private fun Color.toHexString() = "#%08X".format(toArgb())
 
-    /** WCAG 2's relative luminance, as AI Multi's test computes it. */
-    private fun luminance(color: Color): Double {
-        fun channel(value: Float): Double {
-            val c = value.toDouble()
-            return if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
-        }
-        return 0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
-    }
-
-    private fun contrast(a: Color, b: Color): Double {
-        val (lighter, darker) = listOf(luminance(a), luminance(b)).sortedDescending()
-        return (lighter + 0.05) / (darker + 0.05)
-    }
-
     private companion object {
         /** Every token DESIGN.md names, as it spells them. */
         val TOKENS = listOf(
             "canvas", "surface", "raised", "sunken", "hover", "ink", "muted", "line", "accent", "accent-ink",
             "accent-soft", "ai-from", "ai-to", "ai-spark", "danger", "danger-soft", "warning", "warning-soft",
-            "success", "success-soft", "success-ink", "scrim", "logo", "logo-ground",
+            "success", "success-soft", "success-ink", "scrim",
         )
 
         fun MultiColors.token(name: String): Color = when (name) {
@@ -291,8 +276,6 @@ class DesignTokensTest {
             "success-soft" -> successSoft
             "success-ink" -> successInk
             "scrim" -> scrim
-            "logo" -> logo
-            "logo-ground" -> logoGround
             else -> throw AssertionError("DESIGN.md names a color MultiColors doesn't have: $name")
         }
 

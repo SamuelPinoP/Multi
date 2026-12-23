@@ -1,5 +1,6 @@
 package com.example.multi.ui.components
 
+import android.content.Context
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -7,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -15,28 +15,29 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.drawToBitmap
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.multi.R
 import com.example.multi.SegmentPage
 import com.example.multi.ui.navigation.AppMenu
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.PageChrome
 import com.example.multi.ui.navigation.Section
-import com.example.multi.ui.theme.LightMultiColors
 import com.example.multi.ui.theme.MultiTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Multi's mark in the top bar and in the menu: the logo, white arrows round a
- * white hub on seafoam, looks the same in light and dark and with any size of
- * text (#844, #848), and TalkBack reads the mark once.
+ * AI Multi's mark in the top bar and in the menu: the logo, a ribbon in its own
+ * soft colors, shows as it's drawn in light and dark and with any size of text
+ * (#844, #871), and TalkBack reads the mark once.
  */
 @RunWith(AndroidJUnit4::class)
 class MultiMarkTest {
@@ -77,85 +78,56 @@ class MultiMarkTest {
     }
 
     /**
-     * What the logo's square shows: how much of it the arrows and the hub cover, how many
-     * pixels are neither of the logo's two colors nor a blend of them at an edge, and the
-     * color in its middle.
+     * The biggest difference in color between the logo on the screen and its drawing, from 0 to 1,
+     * wherever the ribbon hides what is behind it: 28 dp wide, at the start of the mark.
      */
-    private data class Logo(val arrows: Float, val otherColors: Int, val middle: Color)
-
-    /** The circle inside the logo's 26 dp square, which its round corners leave whole, in pixels. */
-    private val radius get() = 13 * composeRule.density.density - 1
-
-    private fun logo(): Logo {
-        // The mark is the logo's 26 dp square, then the word, in a row centered from top to bottom.
+    private fun differenceFromTheDrawing(): Float {
+        val side = (28 * composeRule.density.density).roundToInt()
+        val drawing = ApplicationProvider.getApplicationContext<Context>().getDrawable(R.drawable.logo)!!.toBitmap(side, side)
         val mark = composeRule.onNodeWithContentDescription("AI Multi").fetchSemanticsNode().boundsInRoot
-        val side = 26 * composeRule.density.density
-        val square = Rect(mark.left, mark.center.y - side / 2, mark.left + side, mark.center.y + side / 2)
+        val left = mark.left.roundToInt()
+        val top = (mark.top + (mark.height - side) / 2).roundToInt()
         val picture = composeRule.runOnIdle { screen.drawToBitmap() }
-        var inside = 0
-        var arrows = 0f
-        var other = 0
-        for (y in square.top.roundToInt() until square.bottom.roundToInt()) {
-            for (x in square.left.roundToInt() until square.right.roundToInt()) {
-                if (hypot(x + 0.5f - square.center.x, y + 0.5f - square.center.y) > radius) continue
-                inside++
-                val share = Color(picture.getPixel(x, y)).logoShare()
-                if (share == null) other++ else arrows += share
+        var difference = 0f
+        var ribbon = 0
+        for (y in 0 until side) {
+            for (x in 0 until side) {
+                val drawn = Color(drawing.getPixel(x, y))
+                if (drawn.alpha < 1f) continue
+                ribbon++
+                val seen = Color(picture.getPixel(left + x, top + y))
+                difference = maxOf(difference, abs(drawn.red - seen.red), abs(drawn.green - seen.green), abs(drawn.blue - seen.blue))
             }
         }
-        val middle = Color(picture.getPixel(square.center.x.toInt(), square.center.y.toInt()))
-        return Logo(arrows / inside, other, middle)
+        // The ribbon covers about 42% of its drawing, a little less without the pixels at its edges.
+        assertTrue("The drawing has a ribbon: $ribbon of ${side * side} pixels", ribbon > side * side * 0.3f)
+        return difference
     }
 
-    /**
-     * How far a pixel is from the logo's seafoam ground to its white: 0 on the ground, 1 on an
-     * arrow or the hub, and between at an edge, where the two mix. Null for any other color.
-     */
-    private fun Color.logoShare(): Float? {
-        val from = LightMultiColors.logoGround
-        val to = LightMultiColors.logo
-        val share = (green - from.green) / (to.green - from.green)
-        val mixed = share in -0.01f..1.01f &&
-            abs(from.red + (to.red - from.red) * share - red) < 0.02f &&
-            abs(from.blue + (to.blue - from.blue) * share - blue) < 0.02f
-        return if (mixed) share.coerceIn(0f, 1f) else null
-    }
-
-    private fun assertTheLogoIsTheSameInBothThemes_withAnySizeOfText() {
-        // The five arrows and the hub are 2,521 of the 10,000 square units of their 100 × 100
-        // drawing, and the drawing is 21 dp wide.
-        val unit = 21 * composeRule.density.density / 100
-        val drawn = 2521 * unit * unit / (PI.toFloat() * radius * radius)
-        val seen = mutableListOf<Pair<String, Logo>>()
+    private fun assertTheLogoIsAsDrawnInBothThemes_withAnySizeOfText() {
         for (dark in listOf(false, true)) {
             for (scale in listOf(1f, 1.3f, 2f)) {
                 composeRule.runOnIdle {
                     isDark = dark
                     fontScale = scale
                 }
-                seen += "Dark: $dark, text at $scale" to logo()
+                assertEquals("Dark: $dark, text at $scale. Different from the drawing by", 0f, differenceFromTheDrawing(), 0.05f)
             }
         }
-        for ((where, logo) in seen) {
-            assertEquals("$where. Pixels in colors that aren't the logo's", 0, logo.otherColors)
-            assertEquals("$where. The middle, the hub", LightMultiColors.logo, logo.middle)
-            assertEquals("$where. The logo's share of the circle, as drawn", drawn, logo.arrows, 0.02f)
-            assertEquals("$where. The arrows, as in light at 100%", seen.first().second.arrows, logo.arrows, 0.01f)
-        }
     }
 
     @Test
-    fun inTheTopBar_theLogoLooksTheSameInLightAndDark_withAnySizeOfText() {
+    fun inTheTopBar_theLogoIsAsDrawnInLightAndDark_withAnySizeOfText() {
         showTopBar()
 
-        assertTheLogoIsTheSameInBothThemes_withAnySizeOfText()
+        assertTheLogoIsAsDrawnInBothThemes_withAnySizeOfText()
     }
 
     @Test
-    fun inTheMenu_theLogoLooksTheSameInLightAndDark_withAnySizeOfText() {
+    fun inTheMenu_theLogoIsAsDrawnInLightAndDark_withAnySizeOfText() {
         showMenu()
 
-        assertTheLogoIsTheSameInBothThemes_withAnySizeOfText()
+        assertTheLogoIsAsDrawnInBothThemes_withAnySizeOfText()
     }
 
     @Test

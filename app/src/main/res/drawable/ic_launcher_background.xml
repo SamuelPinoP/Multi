@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's ground (#871), on the 108 dp layer of an adaptive icon: pale seafoam, and a soft shadow under the ribbon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0 0H108V108H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endColor="@color/logo_ground_to"
+                android:endX="90"
+                android:endY="90"
+                android:startColor="@color/logo_ground_from"
+                android:startX="18"
+                android:startY="18"
+                android:type="linear" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M22 56.5A32 32 0 1 0 86 56.5A32 32 0 1 0 22 56.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="56.5"
+                android:gradientRadius="32"
+                android:type="radial">
+                <item android:color="#5784BEB1" android:offset="0" />
+                <item android:color="#3884BEB1" android:offset="0.6" />
+                <item android:color="#0084BEB1" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

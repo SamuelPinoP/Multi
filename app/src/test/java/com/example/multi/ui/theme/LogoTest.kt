@@ -1,7 +1,6 @@
 package com.example.multi.ui.theme
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,9 +9,9 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Multi's logo (#844, #848) is one arrow turned five times round a hub, kept in
- * one place: `values/logo.xml`. These tests keep its other homes the same as that one:
- * the theme's colors, the app icon, the top bar's picture and DESIGN.md's
+ * The logo (#871) is one ribbon woven into five loops, kept in one place: `values/logo.xml`,
+ * with its gradients in `color/`. These tests keep its other homes the same as that one: the
+ * picture in color, the one in one color, the app icon, DESIGN.md's Logo section and its
  * drawing, `docs/design/logo.svg`.
  */
 class LogoTest {
@@ -25,68 +24,111 @@ class LogoTest {
 
     private val values = xml(File(res, "values/logo.xml"))
 
-    private val arrow = values.all("string").single { it.getAttribute("name") == "logo_arrow" }.textContent
+    private val paths = values.all("string").associate { it.getAttribute("name") to it.textContent }
 
-    private val hub = values.all("string").single { it.getAttribute("name") == "logo_hub" }.textContent
-
-    private fun color(name: String) = values.all("color").single { it.getAttribute("name") == name }.textContent
+    private val colors = values.all("color").associate { it.getAttribute("name") to it.textContent }
 
     @Test
-    fun theLogoIsTheSameInBothThemes_andItsResourcesHaveTheThemesColors() {
-        for ((theme, colors) in listOf("light" to LightMultiColors, "dark" to DarkMultiColors)) {
-            assertEquals("logo in $theme", color("logo"), colors.logo.toHexString())
-            assertEquals("logo_ground in $theme", color("logo_ground"), colors.logoGround.toHexString())
-        }
-    }
-
-    @Test
-    fun theAppIconIsTheLogo_andThemedIconsGetItsArrows() {
+    fun theAppIconIsTheLogoOnItsGround_andThemedIconsGetItInOneColor() {
         val manifest = xml(File(repo, "app/src/main/AndroidManifest.xml")).all("application").single()
         assertEquals("@mipmap/ic_launcher", manifest.android("icon"))
 
         val icon = xml(File(res, "mipmap-anydpi/ic_launcher.xml"))
-        assertEquals("@color/logo_ground", icon.all("background").single().android("drawable"))
-        assertEquals("@drawable/ic_launcher_foreground", icon.all("foreground").single().android("drawable"))
-        assertEquals("@drawable/ic_launcher_foreground", icon.all("monochrome").single().android("drawable"))
+        assertEquals("@drawable/ic_launcher_background", icon.all("background").single().android("drawable"))
+        assertEquals("@drawable/logo", icon.all("foreground").single().all("inset").single().android("drawable"))
+        assertEquals("@drawable/ic_logo", icon.all("monochrome").single().all("inset").single().android("drawable"))
+
+        val ground = xml(File(res, "drawable/ic_launcher_background.xml")).all("gradient").first()
+        assertEquals("@color/logo_ground_from", ground.android("startColor"))
+        assertEquals("@color/logo_ground_to", ground.android("endColor"))
     }
 
     @Test
-    fun everyDrawingOfTheLogo_isTheSameArrowTurnedFiveTimes_roundTheSameHub() {
-        for (drawing in listOf("drawable/ic_logo.xml", "drawable/ic_launcher_foreground.xml")) {
-            val turns = xml(File(res, drawing)).all("group").filter { it.android("pivotX").isNotEmpty() }
-            assertEquals(drawing, listOf("0", "72", "144", "216", "288"), turns.map { it.android("rotation") })
-            for (turn in turns) {
-                assertEquals(drawing, "50" to "50", turn.android("pivotX") to turn.android("pivotY"))
-                val path = turn.all("path").single()
-                assertEquals(drawing, "@string/logo_arrow", path.android("pathData"))
-                assertEquals(drawing, "@color/logo", path.android("fillColor"))
+    fun theLogoInColor_isTheRibbon_withAShadowAndALightAtEachOfItsFiveCrossings() {
+        val logo = xml(File(res, "drawable/logo.xml"))
+        val ribbon = "@color/logo_ribbon" to "@string/logo_ribbon"
+        val crossing = listOf("@color/logo_shade" to "@string/logo_shade", "@color/logo_light" to "@string/logo_light")
+
+        // The whole ribbon first: a shadow drawn before a loop would end up under it.
+        assertEquals(listOf(ribbon) + List(5) { crossing }.flatten(), logo.all("path").map { it.drawn() })
+        val turns = logo.all("group")
+        assertEquals(TURNS, turns.map { it.android("rotation").toInt() })
+        for (turn in turns) {
+            assertEquals("50" to "50", turn.android("pivotX") to turn.android("pivotY"))
+            assertEquals(crossing, turn.all("path").map { it.drawn() })
+        }
+    }
+
+    @Test
+    fun theLogoInOneColor_isTheRibbonWithWiderCuts() {
+        val path = xml(File(res, "drawable/ic_logo.xml")).all("path").single()
+
+        // Android tints it, so all that counts is that nothing in it is see-through.
+        assertEquals("#FFFFFFFF" to "@string/logo_ribbon_one_color", path.drawn())
+    }
+
+    @Test
+    fun logoSvgIsTheSameDrawing_inTheSameColors() {
+        val svg = xml(File(repo, "docs/design/logo.svg"))
+        assertEquals(
+            listOf("shade", "light", "ribbon").map { "url(#$it)" to paths.getValue("logo_$it") },
+            svg.all("path").map { it.getAttribute("fill") to it.getAttribute("d") },
+        )
+        assertEquals(TURNS.map { "rotate($it 50 50)" }, svg.all("use").map { it.getAttribute("transform") })
+
+        val gradients = svg.all("linearGradient").associateBy { it.getAttribute("id") }
+        for (name in listOf("ribbon", "shade", "light")) {
+            val ours = xml(File(res, "color/logo_$name.xml"))
+            val theirs = gradients.getValue(name)
+            for ((android, inSvg) in mapOf("startX" to "x1", "startY" to "y1", "endX" to "x2", "endY" to "y2")) {
+                assertEquals("$name's $android", ours.android(android), theirs.getAttribute(inSvg))
             }
-            val paths = xml(File(res, drawing)).all("path")
-            assertEquals("$drawing: five arrows and the hub", 6, paths.size)
-            val middle = paths.single { it.android("pathData") == "@string/logo_hub" }
-            assertEquals(drawing, "@color/logo", middle.android("fillColor"))
-        }
-
-        val (arrows, middle) = xml(File(repo, "docs/design/logo.svg")).all("path").partition { it.hasAttribute("transform") }
-        assertEquals(listOf(0, 72, 144, 216, 288).map { "rotate($it 50 50)" }, arrows.map { it.getAttribute("transform") })
-        for (path in arrows) assertEquals("docs/design/logo.svg", arrow, path.getAttribute("d"))
-        assertEquals("docs/design/logo.svg", hub, middle.single().getAttribute("d"))
-        for (path in arrows + middle) {
-            assertEquals("docs/design/logo.svg", color("logo"), "#FF" + path.getAttribute("fill").removePrefix("#").uppercase())
+            val stops = theirs.all("stop")
+            val items = ours.all("item")
+            assertEquals("$name's colors", items.map { it.android("offset") }, stops.map { it.getAttribute("offset") })
+            for ((item, stop) in items.zip(stops)) {
+                val color = item.android("color").let { colors[it.removePrefix("@color/")] ?: it }
+                val opacity = stop.getAttribute("stop-opacity").ifEmpty { "1" }.toFloat()
+                assertEquals("$name's color", color.drop(3), stop.getAttribute("stop-color").removePrefix("#").uppercase())
+                assertEquals("$name's opacity", color.substring(1, 3).toInt(16) / 255f, opacity, 0.003f)
+            }
         }
     }
 
     @Test
-    fun theAppIconsArrowsStayInTheMiddle_whereNoIconShapeCutsThem() {
-        // The arrows reach 46 from the middle of their 100 × 100 grid. An app icon's layer is
-        // 108 dp, and no shape that a phone gives its icons cuts what is within 33 dp of its middle.
-        val layer = xml(File(res, "drawable/ic_launcher_foreground.xml")).all("group").first()
-        val scale = layer.android("scaleX").toFloat()
-        assertEquals("the same scale both ways", scale, layer.android("scaleY").toFloat())
-        assertEquals("the middle, across", 54f, 50 * scale + layer.android("translateX").toFloat(), 0.01f)
-        assertEquals("the middle, down", 54f, 50 * scale + layer.android("translateY").toFloat(), 0.01f)
-        assertTrue("the arrows reach ${46 * scale} dp from the middle", 46 * scale <= 33f)
+    fun designDocNamesTheLogosColors() {
+        val rows = File(repo, "DESIGN.md").readLines().filter { it.startsWith("| `logo") }
+        val named = rows.associate { row ->
+            val (name, value) = Regex("`([^`]+)`").findAll(row).map { it.groupValues[1] }.take(2).toList()
+            name to "#FF" + value.removePrefix("#").uppercase()
+        }
+        assertEquals(colors, named)
     }
+
+    @Test
+    fun theRibbonIsEasyToSee_whereTheMarkShows_inBothThemes() {
+        val ribbon = color("logo")
+        for ((theme, page) in listOf("light" to LightMultiColors, "dark" to DarkMultiColors)) {
+            for ((where, behind) in listOf("canvas" to page.canvas, "raised" to page.raised)) {
+                val ratio = contrast(ribbon, behind)
+                assertTrue("logo on $where in $theme is $ratio:1", ratio >= 3)
+            }
+        }
+    }
+
+    @Test
+    fun theAppIconsRibbonStaysInTheMiddle_whereNoIconShapeCutsIt() {
+        // The ribbon reaches 47 from the middle of its 100 × 100 grid. An app icon's layer is
+        // 108 dp, and no shape that a phone gives its icons cuts what is within 33 dp of its middle.
+        val icon = xml(File(res, "mipmap-anydpi/ic_launcher.xml"))
+        for (layer in icon.all("inset")) {
+            val inset = layer.android("inset").removeSuffix("%").toFloat() / 100
+            val reach = 47f / 100 * 108 * (1 - 2 * inset)
+            assertTrue("${layer.android("drawable")} reaches $reach dp from the middle", reach <= 33f)
+        }
+    }
+
+    private fun color(name: String) = Color(colors.getValue(name).removePrefix("#").toLong(16))
 
     private fun xml(file: File): Element = DocumentBuilderFactory.newInstance()
         .apply { isNamespaceAware = true }
@@ -99,5 +141,10 @@ class LogoTest {
 
     private fun Element.android(name: String): String = getAttributeNS("http://schemas.android.com/apk/res/android", name)
 
-    private fun Color.toHexString() = "#%08X".format(toArgb())
+    /** The color and the shape of a path in an Android drawing. */
+    private fun Element.drawn() = android("fillColor") to android("pathData")
+
+    private companion object {
+        val TURNS = listOf(0, 72, 144, 216, 288)
+    }
 }
