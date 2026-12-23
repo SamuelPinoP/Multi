@@ -451,6 +451,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **All unit tests pass on Windows too** (#872). The four tests of
+  `PicturesTest` use Android's own graphics, which Robolectric 4.11.1 has for
+  Linux and macOS only, so `testDebugUnitTest` failed on every Windows PC while
+  CI, on Linux, stayed green. Robolectric 4.13 has them for Windows as well.
+  Only the unit tests use Robolectric: nothing changes in the app.
 * **Reminders that come at the same moment all show** (#858). Two in the same
   thousandth of a second had the same number for Android, and the second one took
   the first one's place.

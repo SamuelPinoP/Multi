@@ -4,8 +4,9 @@ kotlin = "2.0.21"
 coreKtx = "1.16.0"
 junit = "4.13.2"
 # Goes with Robolectric's version and with the sdk in robolectric.properties. After changing either, the unit tests
-# fail and name the file that they look for.
-robolectricAndroid = "14-robolectric-10818077-i4"
+# fail and name the file that they look for. From 4.14 on, Robolectric needs two of them: this one, and the one of the
+# newest Android that it knows.
+robolectricAndroid = "14-robolectric-10818077-i6"
 junitVersion = "1.2.1"
 espressoCore = "3.6.1"
 lifecycleRuntimeKtx = "2.9.0"

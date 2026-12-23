@@ -112,7 +112,9 @@ class PipedTranscriberTest {
 
     private val recognizer: SpeechRecognizer get() = ShadowSpeechRecognizer.getLatestSpeechRecognizer()
     private val SpeechRecognizer.shadow: ShadowSpeechRecognizer get() = Shadow.extract(this)
-    private val SpeechRecognizer.listener: RecognitionListener get() = ReflectionHelpers.getField(shadow, "recognitionListener")
+    /** Robolectric has no trigger for segments, and keeps the listener in its recognizer's private state. */
+    private val SpeechRecognizer.listener: RecognitionListener
+        get() = ReflectionHelpers.getField(ReflectionHelpers.getField<Any>(shadow, "state"), "recognitionListener")
     private val SpeechRecognizer.onDevice: Boolean get() = ReflectionHelpers.getField(this, "mOnDevice")
     private val SpeechRecognizer.audioSource: ParcelFileDescriptor?
         get() = shadow.lastRecognizerIntent.getParcelableExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, ParcelFileDescriptor::class.java)
