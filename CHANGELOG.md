@@ -451,6 +451,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **The voice test leaves nothing open in the app** (#827).
+  `VoiceCommandHomeTest` opens the new-event sheet, and the app keeps that for
+  the person, as it should. So the next time that emulator opened the calendar,
+  the sheet was open. The test now keeps drafts in a file of its own.
+  `NavigationTest`, which failed from its second run on for the same reason, has
+  had one since #765. Nothing changes in the app.
 * **Typing fast in a note no longer loses letters** (#863). When the keyboard
   didn't write a sentence's capital itself, the app changed the letter in the
   box. Android then connects the keyboard to the box again, and what is typed

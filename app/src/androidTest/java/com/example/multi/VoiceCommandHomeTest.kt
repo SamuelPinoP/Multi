@@ -18,6 +18,7 @@ import androidx.test.runner.lifecycle.Stage
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomTasksRepository
+import com.example.multi.data.SharedDraftStore
 import com.example.multi.data.SpeechEvent
 import com.example.multi.data.SpeechToText
 import com.example.multi.di.ServiceLocator
@@ -45,7 +46,8 @@ import java.util.Locale
 /**
  * Saying what to create on the home screen (#738), with a recognizer the test
  * speaks into: the editor of what was asked for opens filled in, and nothing
- * is saved. Tasks and events are kept in memory, not in the phone's database.
+ * is saved. Tasks and events are kept in memory, not in the phone's database,
+ * and drafts in the test's own file, not among the phone's.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -75,6 +77,8 @@ class VoiceCommandHomeTest {
         ServiceLocator.setTasksRepository(tasks)
         ServiceLocator.setEventsRepository(events)
         ServiceLocator.setSpeechToText(speech)
+        context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
+        ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))
     }
 
     @After
@@ -87,6 +91,7 @@ class VoiceCommandHomeTest {
         ServiceLocator.setTasksRepository(null)
         ServiceLocator.setEventsRepository(null)
         ServiceLocator.setSpeechToText(null)
+        ServiceLocator.setDraftStore(null)
         database.close()
         Locale.setDefault(phoneLanguage)
     }
@@ -208,5 +213,9 @@ class VoiceCommandHomeTest {
         fun hear(event: SpeechEvent) {
             checkNotNull(session) { "Not listening" }.trySend(event)
         }
+    }
+
+    private companion object {
+        const val DRAFTS_FILE = "voice-command-home-test"
     }
 }
