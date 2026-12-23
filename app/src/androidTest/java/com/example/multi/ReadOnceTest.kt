@@ -45,6 +45,8 @@ import com.example.multi.data.attachments.FileState
 import com.example.multi.data.attachments.FilesOf
 import com.example.multi.data.attachments.MissingReason
 import com.example.multi.data.chats.ChatAvailability
+import com.example.multi.data.chats.ChatFile
+import com.example.multi.data.chats.ChatFileStates
 import com.example.multi.data.chats.ChatMessage
 import com.example.multi.data.chats.LastMessage
 import com.example.multi.data.chats.ProjectChat
@@ -61,6 +63,7 @@ import com.example.multi.ui.attachments.FilesRow
 import com.example.multi.ui.chats.ChatRow
 import com.example.multi.ui.chats.ChatsScreen
 import com.example.multi.ui.chats.ChatsUiState
+import com.example.multi.ui.chats.FileActions
 import com.example.multi.ui.chats.MessageActions
 import com.example.multi.ui.chats.MessageBubble
 import com.example.multi.ui.chats.shortTime
@@ -99,6 +102,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.time.LocalDate
 import java.time.ZonedDateTime
 
@@ -253,6 +257,7 @@ class ReadOnceTest {
                             onDelete = { opened += "Delete ${it.id}" },
                             onSendAgain = {},
                         ),
+                        FileActions(ChatFileStates(), { false }, { _, _ -> }),
                     )
                 }
             }
@@ -265,6 +270,34 @@ class ReadOnceTest {
 
         assertOpened("Copied b", "Edit b", "Delete b")
         composeRule.onNode(hasText("Ana Ruiz"), useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** With its text or without: the message comes first, and then one file after the other. */
+    @Test
+    fun filesInAChat_sayWhatTheyAre_afterTheirMessage_andOpen() {
+        val files = listOf(
+            ChatFile("1", "roses.jpg", "image/jpeg", 2_400_000), ChatFile("2", "garden.mp4", "video/mp4", 48_000_000),
+            ChatFile("3", "Contract.pdf", "application/pdf", 640_000),
+        )
+        val states = ChatFileStates(here = mapOf("1" to File("roses.jpg")), coming = mapOf("3" to 0.4f))
+        val withText = ChatMessage("a", "ana", "Ana Ruiz", isMine = false, "Have a look", createdAt = 0, files = files)
+        val without = withText.copy(id = "b", text = "", files = files.take(1), author = "Leo Park")
+        show {
+            Column {
+                listOf(withText, without).forEach { message ->
+                    MessageBubble(
+                        ChatRow.Message(message, isFirst = false), time = "4:05 PM", canWrite = true, MessageActions({}, {}, {}, {}),
+                        FileActions(states, { false }, { id, index -> opened += "$index of $id" }),
+                    )
+                }
+            }
+        }
+
+        assertSaid("Ana Ruiz, 4:05 PM, Have a look, 3 files")
+        assertSaid("Leo Park, 4:05 PM, 1 file")
+        assertSaid("garden.mp4, MP4 video · 45.8 MB, Not on this phone yet. Tap to get it").assert(isButton()).press()
+        assertSaid("Contract.pdf, PDF document · 625.0 KB, Getting it…")
+        assertOpened("1 of a")
     }
 
     @Test

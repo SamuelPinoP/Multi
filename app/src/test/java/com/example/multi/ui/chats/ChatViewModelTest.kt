@@ -1,7 +1,10 @@
 package com.example.multi.ui.chats
 
+import com.example.multi.data.attachments.Attachment
+import com.example.multi.data.attachments.FileState
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ChatFile
+import com.example.multi.data.chats.ChatFileStates
 import com.example.multi.data.chats.ChatMessage
 import com.example.multi.data.chats.ChatProblem
 import com.example.multi.data.chats.ChatsState
@@ -25,6 +28,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 /** The page of a project's chat, and the Chats page (#858). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -154,6 +158,61 @@ class ChatViewModelTest {
         assertNull(page.box.value.edit)
         assertEquals(listOf("delete m1"), chats.asked)
         assertEquals(emptyMap<String, Any>(), drafts.drafts)
+    }
+
+    @Test
+    fun theFilesInTheBox_goWithTheMessage_onceTheyAreAllThere() = test {
+        val page = page()
+        val roses = Attachment("1", "roses.jpg", "image/jpeg", 9, FileState.Here())
+        chats.boxFiles.value = listOf(roses, roses.copy(uuid = "2", state = FileState.Adding(0.5f)))
+        page.type("Have a look")
+        assertFalse("One is still on its way into the app", page.box.value.canSend)
+        page.send()
+        assertEquals(emptyList<String>(), chats.asked)
+
+        page.removeFile(chats.boxFiles.value.last())
+        page.type("")
+        assertEquals(listOf(roses), page.box.value.files)
+        assertTrue("A message can be only files", page.box.value.canSend)
+        page.send()
+        assertEquals(listOf("remove 2", "send "), chats.asked)
+
+        page.edit(mine)
+        page.type("")
+        assertFalse("They don't go with a message that's there already", page.box.value.canSend)
+    }
+
+    @Test
+    fun aFileThatCantGo_saysWhy() = test {
+        val page = page()
+        page.addFiles(emptyList())
+        page.addFiles(listOf("roses.jpg"))
+        assertEquals("The person can go back without a file", listOf("add roses.jpg"), chats.asked)
+        assertNull(page.uiState.value.message)
+
+        chats.refusals = listOf("“scan.pdf” is too big.", "“setup.exe” can't be attached.")
+        page.addFiles(listOf("scan.pdf", "setup.exe"))
+
+        assertEquals("“scan.pdf” is too big. 1 more couldn't be attached either.", page.uiState.value.message)
+    }
+
+    @Test
+    fun aFileOfAMessage_showsWhatThePhoneHasOfIt() = test {
+        val page = page()
+        val file = photo.files.single()
+        chats.files.value = ChatFileStates(here = emptyMap(), coming = mapOf(file.id to 0.4f))
+        assertEquals(FileState.Coming(0.4f), page.uiState.value.files.of(file).state)
+        assertFalse(page.getFile(file))
+
+        val stored = File(file.name)
+        chats.files.value = ChatFileStates(here = mapOf(file.id to stored), going = mapOf(file.id to 0.7f))
+        val shown = page.uiState.value.files.of(file)
+        assertEquals(FileState.Here(sending = 0.7f) to stored, shown.state to shown.file)
+        assertTrue(page.getFile(file))
+        page.onFileOpened(shown)
+        assertEquals(listOf("get ${file.id}", "get ${file.id}", "opened ${file.id}"), chats.asked)
+
+        assertEquals("Before the phone has looked", FileState.Unknown, ChatFileStates().of(file).state)
     }
 
     @Test

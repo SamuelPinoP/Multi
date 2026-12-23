@@ -1,7 +1,10 @@
 package com.example.multi.testutil
 
+import com.example.multi.data.attachments.Attachment
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ChatException
+import com.example.multi.data.chats.ChatFile
+import com.example.multi.data.chats.ChatFileStates
 import com.example.multi.data.chats.ChatMessage
 import com.example.multi.data.chats.ChatProblem
 import com.example.multi.data.chats.ChatsState
@@ -23,6 +26,13 @@ class FakeProjectChats : ProjectChats {
     val messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val projectsWithChat = MutableStateFlow<Set<String>>(emptySet())
 
+    /** What the phone has of the messages' files, and what's in the boxes. */
+    val files = MutableStateFlow(ChatFileStates(here = emptyMap()))
+    val boxFiles = MutableStateFlow<List<Attachment>>(emptyList())
+
+    /** Why the files that are added next aren't. */
+    var refusals = emptyList<String>()
+
     val asked = mutableListOf<String>()
 
     /** What the next requests fail with. */
@@ -42,6 +52,8 @@ class FakeProjectChats : ProjectChats {
     override fun observeProjectsWithChat() = projectsWithChat
     override fun observeChat(projectId: String) = chats.map { chats -> chats.find { it.projectId == projectId } }
     override fun observeMessages(projectId: String) = messages
+    override fun observeFiles() = files
+    override fun observeBoxFiles(projectId: String) = boxFiles
 
     override fun show(projectId: String) {
         asked += "show $projectId"
@@ -60,6 +72,25 @@ class FakeProjectChats : ProjectChats {
     override suspend fun send(projectId: String, text: String) {
         asked += "send $text"
         messages.update { it + ChatMessage("new-${it.size}", "", "", true, text, it.size.toLong(), state = MessageState.SENDING) }
+    }
+
+    override suspend fun addFiles(projectId: String, uris: List<String>): List<String> {
+        asked += "add ${uris.joinToString()}"
+        return refusals
+    }
+
+    override suspend fun removeFile(projectId: String, id: String) {
+        asked += "remove $id"
+        boxFiles.update { files -> files.filter { it.uuid != id } }
+    }
+
+    override suspend fun getFile(projectId: String, file: ChatFile): Boolean {
+        ask("get ${file.id}")
+        return file.id in files.value.here.orEmpty()
+    }
+
+    override suspend fun onFileOpened(id: String) {
+        asked += "opened $id"
     }
 
     override suspend fun sendAgain(messageId: String) = ask("send $messageId again")
