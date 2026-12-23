@@ -57,7 +57,7 @@ class NoteEditorDictationTest {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "audio"))
-        notes = RoomNotesRepository(database, recordings)
+        notes = RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.

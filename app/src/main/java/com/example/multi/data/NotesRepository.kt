@@ -3,6 +3,7 @@ package com.example.multi.data
 import androidx.room.withTransaction
 import com.example.multi.Note
 import com.example.multi.TrashedNote
+import com.example.multi.data.attachments.AttachedFiles
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -116,10 +117,12 @@ private const val NOTES_PER_READ = 500
  * An audio note's recording is set when the note is made, and the note keeps
  * it, whatever a later write says, through edits and the trash, so a copy of
  * the note that lacks it can't lose it. When the note becomes a tombstone,
- * the repository deletes the file from [audioFiles], once the database has
- * committed, so a write that fails never leaves a note without its recording.
+ * the repository deletes the file from [audioFiles], and the files attached
+ * to the note (#864) from [attachedFiles], once the database has committed,
+ * so a write that fails never leaves a note without them.
  *
  * @param audioFiles where the recordings are, to delete them with their notes.
+ * @param attachedFiles where the attached files are. AI Multi says when the ones that it has can go.
  * @param ioDispatcher injected so tests can pump work on a deterministic
  *   scheduler; defaults to [Dispatchers.IO] in production.
  * @param now injected clock, keeps trash timestamps and `updatedAt` testable.
@@ -127,6 +130,7 @@ private const val NOTES_PER_READ = 500
 class RoomNotesRepository(
     private val database: EventDatabase,
     private val audioFiles: AudioFiles,
+    private val attachedFiles: AttachedFiles,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) : NotesRepository {
@@ -179,10 +183,7 @@ class RoomNotesRepository(
     }
 
     override suspend fun delete(note: Note): Unit = withContext(ioDispatcher) {
-        val recording = database.withTransaction {
-            noteDao.recordingInUse(note.id).also { noteDao.delete(note.id, time = now()) }
-        }
-        recording?.let(audioFiles::delete)
+        deleteForGood(recordings = { listOfNotNull(noteDao.recordingInUse(note.id)) }) { noteDao.delete(note.id, time = now()) }
     }
 
     override suspend fun moveToTrash(notes: List<Note>): Unit = withContext(ioDispatcher) {
@@ -206,10 +207,7 @@ class RoomNotesRepository(
     }
 
     override suspend fun deleteForever(note: TrashedNote): Unit = withContext(ioDispatcher) {
-        val recording = database.withTransaction {
-            noteDao.recordingInTrash(note.id).also { noteDao.purge(note.id, time = now()) }
-        }
-        recording?.let(audioFiles::delete)
+        deleteForGood(recordings = { listOfNotNull(noteDao.recordingInTrash(note.id)) }) { noteDao.purge(note.id, time = now()) }
     }
 
     override suspend fun emptyTrash(): Unit = withContext(ioDispatcher) {
@@ -223,11 +221,18 @@ class RoomNotesRepository(
 
     override suspend fun recordings(): List<String> = withContext(ioDispatcher) { noteDao.recordings() }
 
-    /** Deletes for good the notes in the trash deleted before [deletedBefore], then their recordings. */
-    private suspend fun purgeTrash(deletedBefore: Long, time: Long) {
-        val recordings = database.withTransaction {
-            noteDao.recordingsInTrash(deletedBefore).also { noteDao.purgeTrash(deletedBefore, time) }
+    /** Deletes for good the notes in the trash deleted before [deletedBefore]. */
+    private suspend fun purgeTrash(deletedBefore: Long, time: Long) =
+        deleteForGood(recordings = { noteDao.recordingsInTrash(deletedBefore) }) { noteDao.purgeTrash(deletedBefore, time) }
+
+    /** Runs [purge], which deletes notes for good, and then deletes their [recordings] and the files that were on them. */
+    private suspend fun deleteForGood(recordings: suspend () -> List<String>, purge: suspend () -> Unit) {
+        val (audio, attached) = database.withTransaction {
+            val audio = recordings()
+            purge()
+            audio to database.attachmentDao().takeFilesOfPurged()
         }
-        recordings.forEach(audioFiles::delete)
+        audio.forEach(audioFiles::delete)
+        attached.forEach(attachedFiles::delete)
     }
 }

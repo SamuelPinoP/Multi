@@ -26,7 +26,8 @@ fun AccountDestination(navigator: Navigator) {
     // Nothing opens this screen in a build without AI Multi's address.
     val account = ServiceLocator.provideAiMultiAccount(context) ?: return
     val sync = ServiceLocator.provideAiMultiSync(context) ?: return
-    val viewModel: AccountViewModel = viewModel(factory = AccountViewModel.factory(account, sync))
+    val files = ServiceLocator.provideAiMultiFiles(context) ?: return
+    val viewModel: AccountViewModel = viewModel(factory = AccountViewModel.factory(account, sync, files))
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val signInPage = rememberLauncherForActivityResult(SignInPage()) { viewModel.signInPageClosed(it) }
 
@@ -47,6 +48,8 @@ fun AccountDestination(navigator: Navigator) {
             onConnect = viewModel::connect,
             onSignOut = viewModel::signOut,
             onUpload = viewModel::upload,
+            onSignOutAnyway = viewModel::signOutAnyway,
+            onStayConnected = viewModel::stayConnected,
         )
     }
 }

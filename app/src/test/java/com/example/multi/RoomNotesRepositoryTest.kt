@@ -5,8 +5,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.RoomNotesRepository
+import com.example.multi.data.attachments.AttachedFiles
+import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.testutil.FakeAudioFiles
 import com.example.multi.testutil.UUID_V4
+import com.example.multi.testutil.attach
 import com.example.multi.testutil.row
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -27,6 +30,7 @@ class RoomNotesRepositoryTest {
     private lateinit var db: EventDatabase
     private lateinit var repository: RoomNotesRepository
     private val files = FakeAudioFiles()
+    private lateinit var attachedFiles: AttachedFiles
     private var clock = 1_000_000L
 
     @Before
@@ -35,9 +39,11 @@ class RoomNotesRepositoryTest {
         db = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java)
             .allowMainThreadQueries()
             .build()
+        attachedFiles = PrivateAttachedFiles(context)
         repository = RoomNotesRepository(
             database = db,
             audioFiles = files,
+            attachedFiles = attachedFiles,
             ioDispatcher = Dispatchers.Unconfined,
             now = { clock },
         )
@@ -558,5 +564,48 @@ class RoomNotesRepositoryTest {
         assertEquals(listOf(recording), files.deleted)
         assertEquals(setOf(otherRecording), files.names)
         assertEquals(cleared, content(id))
+    }
+
+    // Attached files (#864): a note keeps them until it is deleted for good, and AI Multi says when the ones it had can go.
+
+    @Test
+    fun attachedFiles_stayWhileTheNoteCanComeBack_andGoWithItForGood() = runBlocking {
+        val id = repository.insert(Note(header = "Garden", content = "Roses", created = 1, lastOpened = 1))
+        val uuid = saved(id).uuid
+        val onlyHere = db.attach(attachedFiles, "note", uuid)
+        val onAiMulti = db.attach(attachedFiles, "note", uuid, attached = true)
+        val ofATask = db.attach(attachedFiles, "task", uuid)
+        val other = db.attach(attachedFiles, "note", saved(repository.insert(Note(header = "Other", content = "2"))).uuid)
+
+        repository.moveToTrash(listOf(repository.getNote(id)!!))
+        assertEquals(setOf(onlyHere, onAiMulti, ofATask, other), attachedFiles.list())
+        repository.deleteForever(trash().single())
+
+        assertEquals(setOf(onAiMulti, ofATask, other), attachedFiles.list())
+        assertEquals("Nothing here knows them any more", setOf(ofATask, other), db.attachmentDao().getKnown().toSet())
+    }
+
+    @Test
+    fun attachedFiles_goWithEveryOtherWayOfDeletingForGood() = runBlocking {
+        val deletions = listOf<suspend (Note) -> Unit>(
+            { repository.delete(it) },
+            {
+                repository.moveToTrash(listOf(it))
+                repository.emptyTrash()
+            },
+            {
+                repository.moveToTrash(listOf(it))
+                clock += 31L * 24 * 60 * 60 * 1000
+                repository.purgeExpiredTrash()
+            },
+        )
+        for ((index, deleteForGood) in deletions.withIndex()) {
+            val id = repository.insert(Note(header = "Garden", content = "Roses", created = 1, lastOpened = 1))
+            db.attach(attachedFiles, "note", saved(id).uuid)
+
+            deleteForGood(repository.getNote(id)!!)
+
+            assertEquals("$index", emptySet<String>(), attachedFiles.list())
+        }
     }
 }

@@ -7,6 +7,7 @@ import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.ItemCounts
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
+import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakeAiMultiSync
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ class AccountViewModelTest {
     private val allowed = SignInResult.Allowed(AuthorizationResponse.Builder(request).setAuthorizationCode("code").build())
     private val account = FakeAiMultiAccount(request)
     private val sync = FakeAiMultiSync()
+    private val files = FakeAiMultiFiles()
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -50,14 +52,14 @@ class AccountViewModelTest {
     @Test
     fun openingThePage_asksAiMultiWhetherThePhoneIsStillConnected() {
         account.onServer = AccountStatus.Disconnected
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = AccountViewModel(account, sync, files)
         assertEquals(listOf(true), account.refreshes)
         assertEquals(AccountStatus.Disconnected, viewModel.uiState.value.status)
     }
 
     @Test
     fun connecting_opensThePageOnce_andEndsConnected() {
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = AccountViewModel(account, sync, files)
         viewModel.connect()
         assertEquals(request, viewModel.uiState.value.signInRequest)
         viewModel.signInPageOpened()
@@ -73,7 +75,7 @@ class AccountViewModelTest {
 
     @Test
     fun connecting_startsTheFirstSync_andThePageSaysHowItGoes_andUploads() {
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = AccountViewModel(account, sync, files)
         viewModel.connect()
         account.problem = AuthProblem.Unreachable
         viewModel.signInPageClosed(allowed)
@@ -94,7 +96,7 @@ class AccountViewModelTest {
     @Test
     fun aSecondTapWhileConnecting_doesNothing() {
         account.gate = CompletableDeferred()
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = AccountViewModel(account, sync, files)
         viewModel.connect()
         viewModel.connect()
         assertEquals(1, account.started)
@@ -103,14 +105,14 @@ class AccountViewModelTest {
     @Test
     fun theAnswerCounts_whenAndroidEndedTheAppMeanwhile() {
         // A new ViewModel, which never asked for the page.
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = AccountViewModel(account, sync, files)
         viewModel.signInPageClosed(allowed)
         assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
     }
 
     @Test
     fun whatWentWrong_isTold_andTheButtonWorksAgain() {
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = AccountViewModel(account, sync, files)
         mapOf(
             AuthProblem.Unreachable to AccountNotice.Unreachable,
             AuthProblem.Off to AccountNotice.Off,
@@ -144,7 +146,7 @@ class AccountViewModelTest {
     @Test
     fun signingOut_saysWhenAiMultiCouldNotBeTold() {
         account.onServer = AccountStatus.Connected(canWrite = true)
-        val viewModel = AccountViewModel(account, sync)
+        val viewModel = AccountViewModel(account, sync, files)
         viewModel.signOut()
         assertEquals(AccountStatus.SignedOut, viewModel.uiState.value.status)
         assertNull(viewModel.uiState.value.notice)
@@ -153,5 +155,38 @@ class AccountViewModelTest {
         account.canTellServer = false
         viewModel.signOut()
         assertEquals(AccountNotice.StillListed, viewModel.uiState.value.notice)
+    }
+
+    @Test
+    fun signingOut_asksFirst_whenNoOtherDeviceHasSomeOfTheFiles() {
+        account.onServer = AccountStatus.Connected(canWrite = true)
+        files.onlyHere = listOf("roses.jpg", "plan.pdf")
+        val viewModel = AccountViewModel(account, sync, files)
+
+        viewModel.signOut()
+        assertEquals(listOf("roses.jpg", "plan.pdf"), viewModel.uiState.value.onlyHere)
+        assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
+        assertFalse(viewModel.uiState.value.isBusy)
+
+        viewModel.stayConnected()
+        assertTrue(viewModel.uiState.value.onlyHere.isEmpty())
+        assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
+        assertTrue(sync.asked.isEmpty())
+
+        viewModel.signOut()
+        viewModel.signOutAnyway()
+        assertTrue(viewModel.uiState.value.onlyHere.isEmpty())
+        assertEquals(AccountStatus.SignedOut, viewModel.uiState.value.status)
+        assertEquals(listOf("sign out"), sync.asked)
+    }
+
+    @Test
+    fun aPhoneThatIsAlmostFull_isSaid_andOnlyWhileItIs() {
+        val viewModel = AccountViewModel(account, sync, files)
+        assertFalse(viewModel.uiState.value.isPhoneFull)
+        files.isPhoneFull.value = true
+        assertTrue(viewModel.uiState.value.isPhoneFull)
+        files.isPhoneFull.value = false
+        assertFalse(viewModel.uiState.value.isPhoneFull)
     }
 }

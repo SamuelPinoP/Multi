@@ -6,6 +6,17 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **The files on your tasks and notes, on your phone too** (#864). On a phone
+  connected to AI Multi, photos, videos and other files that you or your team
+  attach there come to the phone by themselves, within seconds and also while
+  the app is closed, and stay there. Videos wait for Wi-Fi. Your phone also
+  passes on a file that another device of yours or your team's still needs. A
+  file deleted on AI Multi goes from the phone too, and a phone that's almost
+  full says so and gets no more files. The files stay out of Google Drive
+  backups, and before you sign out, the app names the ones that no other device
+  has. It waits for AI Multi's half
+  (SamuelPinoP/AI-Multi-Task-Management#748); until then everything syncs as
+  before.
 * **Subtasks and assignees** (#855). A task's sheet lists its subtasks: add
   them one after another, check them off, and tap one to edit or delete it. The
   list and Home say how many are done, such as "2/5". In a project that others

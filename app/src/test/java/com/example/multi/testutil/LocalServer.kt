@@ -13,7 +13,8 @@ import kotlin.concurrent.thread
 /** A web server on this computer, for tests that go over real HTTP. It answers one request at a time. */
 abstract class LocalServer : AutoCloseable {
 
-    class Request(val method: String, val path: String, val headers: Map<String, String>, val body: String) {
+    class Request(val method: String, val path: String, val headers: Map<String, String>, val bytes: ByteArray) {
+        val body: String by lazy { bytes.decodeToString() }
         val form: Map<String, String> get() = parameters(body)
     }
 
@@ -33,6 +34,10 @@ abstract class LocalServer : AutoCloseable {
     /** Whether the next answer gets lost on its way, after the server did what it was asked. */
     @Volatile
     var losesNextAnswer = false
+
+    /** Whether the connection breaks in the middle of the next answer that is a file. */
+    @Volatile
+    var cutsNextFile = false
 
     /** Runs between two lines of an answer, with the first one on its way. False cuts the answer off there. */
     @Volatile
@@ -58,6 +63,9 @@ abstract class LocalServer : AutoCloseable {
     /** A status and a body. */
     protected abstract fun answer(request: Request): Pair<Int, String>
 
+    /** The file that a request gets, or null for one that [answer] answers. */
+    protected open fun file(request: Request): ByteArray? = null
+
     private fun serve(connection: Socket) {
         val input = connection.getInputStream().buffered()
         val (method, path) = (input.readLine() ?: return).split(" ")
@@ -66,8 +74,19 @@ abstract class LocalServer : AutoCloseable {
         val body = ByteArray(headers["content-length"]?.toInt() ?: 0)
         var read = 0
         while (read < body.size) read += input.read(body, read, body.size - read).also { check(it > 0) }
-        val request = Request(method, path, headers, body.decodeToString())
+        val request = Request(method, path, headers, body)
         requests += request
+        val file = synchronized(this) { if (isOn && path !in broken) file(request) else null }
+        if (file != null) {
+            val sent = if (cutsNextFile) file.size / 2 else file.size
+            cutsNextFile = false
+            connection.getOutputStream().run {
+                write("HTTP/1.1 200 OK\r\nContent-Length: ${file.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                write(file, 0, sent)
+                flush()
+            }
+            return
+        }
         val (status, answer) = synchronized(this) {
             broken[path] ?: if (isOn) answer(request) else 404 to "<html>Not found</html>"
         }

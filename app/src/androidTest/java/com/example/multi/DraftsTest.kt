@@ -78,13 +78,13 @@ class DraftsTest {
         LastCalendarPreferences.setLastView(context, CalendarView.AGENDA) // The Calendar tab opens on the view used last.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "drafts-test"))
-        ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings))
+        ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context)))
         ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         events = RoomEventsRepository(database)
         ServiceLocator.setEventsRepository(events)
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
-        ServiceLocator.setTasksRepository(RoomTasksRepository(database))
+        ServiceLocator.setTasksRepository(RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context)))
         context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
         ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))
         goalPreferences.saveMindsets(emptyList(), emptyList())

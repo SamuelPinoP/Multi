@@ -63,13 +63,13 @@ class LeavingWhileTypingTest {
         LastVisitedPreferences.forget(context)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val recordings = PrivateAudioFiles(File(context.cacheDir, "leaving-while-typing-test"))
-        notes = RoomNotesRepository(database, recordings)
+        notes = RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
-        ServiceLocator.setTasksRepository(RoomTasksRepository(database))
+        ServiceLocator.setTasksRepository(RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context)))
     }
 
     @After

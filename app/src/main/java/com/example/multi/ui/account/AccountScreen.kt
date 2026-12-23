@@ -17,11 +17,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,8 @@ fun AccountScreen(
     onSignOut: () -> Unit,
     onUpload: () -> Unit,
     modifier: Modifier = Modifier,
+    onSignOutAnyway: () -> Unit = {},
+    onStayConnected: () -> Unit = {},
 ) {
     val status = state.status ?: return
     val colors = MultiTheme.colors
@@ -78,6 +82,14 @@ fun AccountScreen(
                             style = MultiTheme.typography.body,
                         )
                         SyncLines(state.sync)
+                        if (state.isPhoneFull) {
+                            Text(
+                                "This phone is almost full, so new files on your tasks and notes don't come to it. Free up some space, " +
+                                    "then open the app again.",
+                                style = MultiTheme.typography.secondary,
+                                color = colors.danger,
+                            )
+                        }
                         OutlinedButton(
                             onClick = onSignOut,
                             enabled = !state.isBusy,
@@ -121,11 +133,41 @@ fun AccountScreen(
         }
         WhatSyncs(status, state.sync)
     }
+    if (state.onlyHere.isNotEmpty()) SignOutDialog(state.onlyHere, onConfirm = onSignOutAnyway, onDismiss = onStayConnected)
 }
+
+/** Asks before the phone signs out with the files [onlyHere] that no other device has (#864). */
+@Composable
+private fun SignOutDialog(onlyHere: List<String>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MultiTheme.colors.raised,
+        title = { Text("Sign out of AI Multi?") },
+        text = {
+            Text(
+                "No other device has ${listed(onlyHere)} yet. ${if (onlyHere.size == 1) "It stays" else "They stay"} on this phone, and " +
+                    "other devices can only get ${if (onlyHere.size == 1) "it" else "them"} once you connect it again."
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Sign out") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The first of the [names], as in "“a.jpg”, “b.pdf”, “c.zip” and 2 more". */
+private fun listed(names: List<String>): String {
+    val shown = names.take(NAMES_SHOWN).mapTo(mutableListOf()) { "“$it”" }
+    if (names.size > NAMES_SHOWN) shown += "${names.size - NAMES_SHOWN} more"
+    return if (shown.size == 1) shown.single() else shown.dropLast(1).joinToString() + " and " + shown.last()
+}
+
+private const val NAMES_SHOWN = 3
 
 /** What syncs and when, what doesn't yet, and what never does. */
 @Composable
 private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
+    val notesAndTasks = if (sync.files) "Notes and tasks with their files" else "Notes, tasks"
+    val whatSyncs = "$notesAndTasks, labels, projects and one-day events"
     Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             status !is AccountStatus.Connected -> Hint(
@@ -135,14 +177,13 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
             sync.problem == SyncProblem.Unavailable -> Unit
             status.canWrite -> Hint(
                 if (sync.push) {
-                    "Notes, tasks, labels, projects and one-day events sync when you open the app, a few seconds after you change something, " +
-                        "and when something changes on AI Multi."
+                    "$whatSyncs sync when you open the app, a few seconds after you change something, and when something changes on AI Multi."
                 } else {
-                    "Notes, tasks, labels, projects and one-day events sync when you open the app, and a few seconds after you change something."
+                    "$whatSyncs sync when you open the app, and a few seconds after you change something."
                 }
             )
             else -> Hint(
-                "Notes, tasks, labels, projects and one-day events come from AI Multi when you open the app" +
+                "$whatSyncs come from AI Multi when you open the app" +
                     (if (sync.push) ", and when something changes there. " else ". ") +
                     "What you change here stays on this phone."
             )
@@ -150,7 +191,8 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
         if (status is AccountStatus.Connected && !status.canWrite && sync.firstUpload != null) {
             Hint("What was on this phone before you connected isn't on AI Multi yet.")
         }
-        Hint("Weekly goals, reminders, attachments, recordings, and events that repeat or have no day stay on this phone.")
+        val staysToo = if (status is AccountStatus.Connected && !sync.files) "files on notes and tasks, " else ""
+        Hint("Weekly goals, reminders, ${staysToo}recordings, and events that repeat or have no day stay on this phone.")
     }
 }
 

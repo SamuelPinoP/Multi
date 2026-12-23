@@ -7,6 +7,7 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.AuthServerException
+import com.example.multi.data.attachments.AiMultiFiles
 import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.SyncStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,20 +39,31 @@ data class AccountUiState(
     val signInRequest: AuthorizationRequest? = null,
     /** How sync is going, which only counts while the phone is connected. */
     val sync: SyncStatus = SyncStatus(),
+    /** Whether the phone is too full for the files on tasks and notes. */
+    val isPhoneFull: Boolean = false,
+    /** The names of the files that no other device has, to ask about before signing out, or none. */
+    val onlyHere: List<String> = emptyList(),
 )
 
 /**
  * Owns the AI Multi page (#740): signing in, in three steps (the request, AI
  * Multi's own page in the browser, and its answer), which starts the first
- * sync (#741), uploading what was on the phone before (#743), and signing out.
+ * sync (#741), uploading what was on the phone before (#743), and signing out,
+ * which asks first if there are files that only this phone has (#864).
  * Opening the page checks that AI Multi hasn't ended the connection.
  */
-class AccountViewModel(private val account: AiMultiAccount, private val sync: AiMultiSync) : ViewModel() {
+class AccountViewModel(
+    private val account: AiMultiAccount,
+    private val sync: AiMultiSync,
+    private val files: AiMultiFiles,
+) : ViewModel() {
 
     private val page = MutableStateFlow(AccountUiState(account.address))
 
     val uiState: StateFlow<AccountUiState> =
-        combine(page, account.status, sync.status) { page, status, sync -> page.copy(status = status, sync = sync) }
+        combine(page, account.status, sync.status, files.isPhoneFull) { page, status, sync, isPhoneFull ->
+            page.copy(status = status, sync = sync, isPhoneFull = isPhoneFull)
+        }
             .stateIn(viewModelScope, SharingStarted.Eagerly, page.value.copy(status = account.status.value))
 
     init {
@@ -85,7 +97,20 @@ class AccountViewModel(private val account: AiMultiAccount, private val sync: Ai
     /** Lets what was on the phone before it was connected go to AI Multi, or tries again (#743). */
     fun upload() = sync.onUpload()
 
+    /** Signs out, or asks first: once this phone is signed out, no other device can get the files that only it has. */
     fun signOut() = work {
+        val onlyHere = files.namesOnlyHere()
+        if (onlyHere.isEmpty()) leave() else page.update { it.copy(onlyHere = onlyHere) }
+    }
+
+    fun signOutAnyway() {
+        stayConnected()
+        work { leave() }
+    }
+
+    fun stayConnected() = page.update { it.copy(onlyHere = emptyList()) }
+
+    private suspend fun leave() {
         val isTold = account.signOut()
         sync.onSignOut()
         if (!isTold) page.update { it.copy(notice = AccountNotice.StillListed) }
@@ -114,15 +139,15 @@ class AccountViewModel(private val account: AiMultiAccount, private val sync: Ai
     }
 
     companion object {
-        /** Factory so the screen can hand in the account and sync from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(account: AiMultiAccount, sync: AiMultiSync): ViewModelProvider.Factory =
+        /** Factory so the screen can hand in the account, sync and the files from the [com.example.multi.di.ServiceLocator]. */
+        fun factory(account: AiMultiAccount, sync: AiMultiSync, files: AiMultiFiles): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(AccountViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return AccountViewModel(account, sync) as T
+                    return AccountViewModel(account, sync, files) as T
                 }
             }
     }

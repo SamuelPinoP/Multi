@@ -12,9 +12,11 @@
     <!-- An audio note goes on recording with the screen off, with a notification (#737). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- AI Multi: signing in (#740), sync (#741) and its push messages (#742), for which Firebase's library adds two more
-         permissions. Nothing else in the app uses the network. -->
+    <!-- AI Multi: signing in (#740), sync (#741) with the files on tasks and notes (#864), and its push messages (#742), for
+         which Firebase's library adds one more permission. Nothing else in the app uses the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Files go on when there's a connection again, and videos wait for Wi-Fi (#864). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Multi works without a microphone: its button is hidden then. -->
     <uses-feature
@@ -122,6 +124,11 @@
         <meta-data
             android:name="firebase_messaging_notification_delegation_enabled"
             android:value="false" />
+        <!-- Goes on with the files on tasks and notes while the app is closed (#864). Only Android can start it. -->
+        <service
+            android:name=".AttachmentJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Keeps an audio note recording with the screen off, and shows its notification (#737). -->
         <service
             android:name=".AudioNoteService"
