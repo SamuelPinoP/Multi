@@ -7,6 +7,10 @@ import org.junit.Test
 import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * The logo (#871) is one ribbon woven into five loops, kept in one place: `values/logo.xml`,
@@ -65,6 +69,24 @@ class LogoTest {
 
         // Android tints it, so all that counts is that nothing in it is see-through.
         assertEquals("#FFFFFFFF" to "@string/logo_ribbon_one_color", path.drawn())
+    }
+
+    @Test
+    fun theFiveLoopsAreRound_andAllTheSame() {
+        for (name in listOf("logo_ribbon", "logo_ribbon_one_color")) {
+            // The outside and the inside of each loop, from the top one on, clockwise.
+            val circles = circles(paths.getValue(name)).filter { it.isMostOfACircle }.groupBy { it.radius }
+            assertEquals(name, mapOf(19.0 to 5, 8.0 to 5), circles.mapValues { it.value.size })
+
+            for ((radius, five) in circles) {
+                for ((circle, turn) in five.zip(TURNS)) {
+                    val angle = Math.toRadians(turn - 90.0)
+                    val off = hypot(circle.x - (50 + 28 * cos(angle)), circle.y - (50 + 28 * sin(angle)))
+                    // Numbers rounded too far move it: a loop is almost half a circle, so its middle hangs on the arc's ends.
+                    assertTrue("$name: the loop at $turn°, radius $radius, is $off from its place", off < 0.05)
+                }
+            }
+        }
     }
 
     @Test
@@ -140,6 +162,34 @@ class LogoTest {
         getElementsByTagName(tag).let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element } }
 
     private fun Element.android(name: String): String = getAttributeNS("http://schemas.android.com/apk/res/android", name)
+
+    private class Circle(val radius: Double, val x: Double, val y: Double, val isMostOfACircle: Boolean)
+
+    /** The circles that the arcs of [path] are parts of. It has only the commands that the ribbon is made of: M, L, A and Z. */
+    private fun circles(path: String): List<Circle> {
+        val circles = mutableListOf<Circle>()
+        var x = 0.0
+        var y = 0.0
+        for ((command, rest) in Regex("([MLAZ])([^MLAZ]*)", RegexOption.IGNORE_CASE).findAll(path).map { it.destructured }) {
+            // A path starts afresh, with an M, after each Z.
+            if (command == "Z") continue
+            val numbers = Regex("-?(\\d+\\.\\d+|\\.\\d+|\\d+)").findAll(rest).map { it.value.toDouble() }.toList()
+            val isRelative = command[0].isLowerCase()
+            val dx = numbers[numbers.size - 2] - if (isRelative) 0.0 else x
+            val dy = numbers.last() - if (isRelative) 0.0 else y
+            if (command.uppercase() == "A") {
+                val radius = numbers[0]
+                val isLarge = numbers[3] == 1.0
+                val ends = hypot(dx, dy)
+                // How far the circle's middle is from the straight line between the arc's ends, and on which side.
+                val away = sqrt(maxOf(0.0, radius * radius - ends * ends / 4)) * if (isLarge == (numbers[4] == 1.0)) -1 else 1
+                circles += Circle(radius, x + dx / 2 - away * dy / ends, y + dy / 2 + away * dx / ends, isLarge)
+            }
+            x += dx
+            y += dy
+        }
+        return circles
+    }
 
     /** The color and the shape of a path in an Android drawing. */
     private fun Element.drawn() = android("fillColor") to android("pathData")

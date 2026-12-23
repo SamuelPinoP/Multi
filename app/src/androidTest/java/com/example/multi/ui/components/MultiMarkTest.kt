@@ -8,14 +8,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.alpha
+import androidx.core.graphics.blue
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.graphics.green
+import androidx.core.graphics.red
 import androidx.core.view.drawToBitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -78,29 +81,44 @@ class MultiMarkTest {
     }
 
     /**
-     * The biggest difference in color between the logo on the screen and its drawing, from 0 to 1,
-     * wherever the ribbon hides what is behind it: 28 dp wide, at the start of the mark.
+     * The biggest difference in color between the logo on the screen and its drawing, from 0 to 1: the ribbon in
+     * its own colors, and between and round its loops what is behind the mark. The logo is 28 dp wide, at the
+     * start of the mark. The pixels at the ribbon's edges don't count: Compose and Android smooth them a little
+     * differently.
      */
     private fun differenceFromTheDrawing(): Float {
         val side = (28 * composeRule.density.density).roundToInt()
-        val drawing = ApplicationProvider.getApplicationContext<Context>().getDrawable(R.drawable.logo)!!.toBitmap(side, side)
+        // A copy of its own: otherwise Android may take the picture it last made of it, in another size, and scale it.
+        val logo = ApplicationProvider.getApplicationContext<Context>().getDrawable(R.drawable.logo)!!.mutate()
+        val drawing = logo.toBitmap(side, side)
         val mark = composeRule.onNodeWithContentDescription("AI Multi").fetchSemanticsNode().boundsInRoot
         val left = mark.left.roundToInt()
         val top = (mark.top + (mark.height - side) / 2).roundToInt()
         val picture = composeRule.runOnIdle { screen.drawToBitmap() }
+        val behind = picture.getPixel(left, top)
+
         var difference = 0f
         var ribbon = 0
-        for (y in 0 until side) {
-            for (x in 0 until side) {
-                val drawn = Color(drawing.getPixel(x, y))
-                if (drawn.alpha < 1f) continue
-                ribbon++
-                val seen = Color(picture.getPixel(left + x, top + y))
-                difference = maxOf(difference, abs(drawn.red - seen.red), abs(drawn.green - seen.green), abs(drawn.blue - seen.blue))
+        var gaps = 0
+        for (y in 1 until side - 1) {
+            for (x in 1 until side - 1) {
+                val alphas = (y - 1..y + 1).flatMap { row -> (x - 1..x + 1).map { drawing.getPixel(it, row).alpha } }
+                val expected = when {
+                    alphas.all { it == 255 } -> drawing.getPixel(x, y).also { ribbon++ }
+                    alphas.all { it == 0 } -> behind.also { gaps++ }
+                    else -> continue
+                }
+                val seen = picture.getPixel(left + x, top + y)
+                difference = maxOf(
+                    difference,
+                    abs(expected.red - seen.red) / 255f,
+                    abs(expected.green - seen.green) / 255f,
+                    abs(expected.blue - seen.blue) / 255f,
+                )
             }
         }
-        // The ribbon covers about 42% of its drawing, a little less without the pixels at its edges.
-        assertTrue("The drawing has a ribbon: $ribbon of ${side * side} pixels", ribbon > side * side * 0.3f)
+        val all = side * side
+        assertTrue("The drawing has a ribbon and gaps: $ribbon and $gaps of $all pixels", ribbon > all / 8 && gaps > all / 4)
         return difference
     }
 

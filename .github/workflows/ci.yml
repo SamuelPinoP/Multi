@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   look:
-    name: The new logo as a themed icon
+    name: Where the logo differs from its drawing
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -25,20 +25,20 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - run: ./gradlew assembleDebug
+      - run: ./gradlew assembleDebug assembleDebugAndroidTest
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_6
           cores: 4
-          ram-size: 4096M
+          ram-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/themed.sh
+          script: bash .github/scripts/marks.sh
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: themed
+          name: marks
           path: look
           retention-days: 3
