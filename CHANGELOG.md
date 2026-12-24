@@ -472,6 +472,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   Linux and macOS only, so `testDebugUnitTest` failed on every Windows PC while
   CI, on Linux, stayed green. Robolectric 4.13 has them for Windows as well.
   Only the unit tests use Robolectric: nothing changes in the app.
+* **A unit test of signing in no longer fails at random** (#884). It closes the
+  tests' stand-in for AI Multi and checks that the app then says it can't be
+  reached, but now and then the stand-in still answered. Once it's closed, it now
+  answers nothing. Nothing changes in the app.
 * **Two tests of the files in the chats no longer fail at random** (#878). They
   looked in the chats' folders while the app was still deleting them, and one
   of them also deleted a chat before the app had seen it. They now wait for the

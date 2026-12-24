@@ -58,20 +58,27 @@ abstract class LocalServer : AutoCloseable {
     @Volatile
     var betweenLines: () -> Boolean = { true }
 
-    init {
-        thread(isDaemon = true) {
-            while (!socket.isClosed) {
-                val connection = try {
-                    socket.accept()
-                } catch (e: SocketException) {
-                    break
-                }
-                thread(isDaemon = true) { connection.use { if (isReachable) serve(it) } }
+    /** The thread that waits for requests. Each one is answered on a thread of its own. */
+    private val waiting = thread(isDaemon = true) {
+        while (!socket.isClosed) {
+            val connection = try {
+                socket.accept()
+            } catch (e: SocketException) {
+                break
             }
+            thread(isDaemon = true) { connection.use { if (isReachable) serve(it) } }
         }
     }
 
-    override fun close() = socket.close()
+    /**
+     * Once this returns, nobody can reach the server any more. Closing the socket doesn't do that by itself: the thread
+     * that waits for requests can still take one more until it stops (#884). A request that is under way may still get
+     * its answer.
+     */
+    override fun close() {
+        socket.close()
+        waiting.join()
+    }
 
     fun requestsTo(path: String) = requests.filter { it.path == path }
 
