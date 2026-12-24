@@ -6,7 +6,7 @@ Multi is becoming the Android app for [AI Multi](https://github.com/SamuelPinoP/
 
 ## Start here
 
-The work order is the project [Byte-by-byte identical: AI Multi on the web and on Android](https://github.com/users/SamuelPinoP/projects/7) and its epic, [#893](https://github.com/SamuelPinoP/Multi/issues/893). First come the open issues of [AI Multi for Android (#725)](https://github.com/SamuelPinoP/Multi/issues/725) that are in the project too, then the project's **Now**, **Next** and **Later**. Take the first open issue of this repository whose blockers are closed, or the issue the owner names. Other sessions may work at the same time, so check open PRs and branches first.
+The work order is the project [Byte-by-byte identical: AI Multi on the web and on Android](https://github.com/users/SamuelPinoP/projects/7) and its epic, [#893](https://github.com/SamuelPinoP/Multi/issues/893): **Now**, then **Next**, then **Later**. Take the first open issue of this repository whose blockers are closed, or the issue the owner names. The open issues of [AI Multi for Android (#725)](https://github.com/SamuelPinoP/Multi/issues/725) that belong to this work are in the project already, each in its place. Other sessions may work at the same time, so check open PRs and branches first.
 
 Each fact has one home: rules here, guides in the docs below, plans and decisions in issues and PRs. Link to it instead of copying it, and keep no handoff, plan or notes files, in the repository or outside it. GitHub wins over any copy.
 
