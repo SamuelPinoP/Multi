@@ -60,6 +60,7 @@ internal fun MultiSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(scrolls) { scrolls.watchFingers(this) }
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) { for (p in PointerEventPass.entries) { val e = awaitPointerEvent(p); android.util.Log.i("P816", "sheet " + p + " " + e.type + " " + e.changes.map { it.position.toString() + " down=" + it.pressed + " used=" + it.isConsumed }) } } } }
                 .nestedScroll(scrolls.inTheSheet),
             content = content,
         )

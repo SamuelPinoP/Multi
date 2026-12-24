@@ -237,6 +237,36 @@ class AttachmentsTest {
     }
 
     @Test
+    fun probe816() {
+        val video = File(otherFolder, "garden.mp4")
+        instrumentation.context.assets.open("garden.mp4").use { from -> video.outputStream().use(from::copyTo) }
+        val item = openNewTask("Plan the garden")
+        var lost = 0
+        val rounds = InstrumentationRegistry.getArguments().getString("rounds", "10").toInt()
+        for (round in 1..rounds) {
+            android.util.Log.i("P816", "ROUND $round")
+            add(video, picker = "Photos and videos")
+            tap(picture("garden.mp4"))
+            val opened = try {
+                composeRule.waitUntil(6_000) { shows(hasContentDescription("Position in the video")) }
+                true
+            } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+                false
+            }
+            android.util.Log.i("P816", "RESULT $round " + if (opened) "opened" else "LOST")
+            if (opened) {
+                composeRule.pressBackIn(hasContentDescription("Position in the video"))
+                waitUntilGone(hasContentDescription("Position in the video"))
+            } else {
+                lost++
+            }
+            runBlocking { saved(item).forEach { ServiceLocator.provideAttachmentsRepository(context).delete(it.uuid) } }
+            waitUntilGone(picture("garden.mp4"))
+        }
+        assertEquals("Lost taps", 0, lost)
+    }
+
+    @Test
     fun aFileOnANewNote_opensInItsApp_andTheNoteIsCalledAfterIt() {
         val contract = File(otherFolder, "Contract.pdf").apply { writeText("%PDF-1.4 Rent") }
         app = ActivityScenario.launch(linkIntent(context, Screen.Notes))

@@ -58,7 +58,9 @@ internal fun SemanticsNodeInteraction.tap(): SemanticsNodeInteraction {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             root.measureAndLayoutForTest()
             if (!node.layoutInfo.isAttached) return@runOnMainSync // The screen changed meanwhile: look for it again.
+            android.util.Log.i("P816", "tap at " + node.boundsInRoot + " of " + root.view.width + "x" + root.view.height)
             root.view.tap(node.boundsInRoot.center)
+            android.util.Log.i("P816", "tapped")
             isTapped = true
         }
     }

@@ -123,11 +123,13 @@ internal fun AttachmentsStrip(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // The uuid of the photo or the video that's open.
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
+    android.util.Log.i("P816", "strip viewing=" + viewing + " files=" + files.map { it.state.toString() + " preview=" + (it.preview != null) })
     if (files.isNotEmpty()) {
         FilesRow(
             files = files,
             actions = viewModel,
             onOpen = { file ->
+                android.util.Log.i("P816", "onOpen " + file.uuid)
                 if (file.isPhoto || file.isVideo) {
                     viewing = file.uuid
                 } else if (!context.open(file)) {
