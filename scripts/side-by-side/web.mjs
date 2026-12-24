@@ -11,8 +11,12 @@ const AT_ONCE = 6;
 /** How long a page or a step may take. */
 const TIMEOUT_MS = 10_000;
 
-/** AI Multi's own Playwright, so this check has no packages of its own. */
-export const openChromium = () => createRequire(path.join(copy, "package.json"))("playwright-core").chromium.launch();
+/**
+ * Opens Chromium with AI Multi's own Playwright, so this check has no packages of its own. On Linux it would round
+ * the width of each letter to whole pixels, and lines would break at other words than on a phone or a PC.
+ */
+export const openChromium = () =>
+  createRequire(path.join(copy, "package.json"))("playwright-core").chromium.launch({ args: ["--font-render-hinting=none"] });
 
 /** What is called `name` exactly or, when nothing is, what has it in its name. */
 async function named(page, name) {

@@ -24,7 +24,7 @@ const HELP = `Puts every page of AI Multi's web app and of the Android app side 
   --state full          only in this state: full, empty or signed-out
   --theme dark          only in this theme: light or dark
   --accept              keep this run's numbers in limits.json as the new ones to stay within
-  --ai-multi <which>    AI Multi's branch, commit, or folder on this computer (default: main on GitHub)
+  --ai-multi <which>    AI Multi's branch, whole commit id, or folder on this computer (default: main on GitHub)
   --device <serial>     an emulator that already runs, whose app data is deleted (default: starts its own)
   --avd <name>          the virtual phone to start (default: Multi_Test, or the first there is)
   --prepare             only install and build what a run needs
