@@ -85,6 +85,10 @@ async function prepare(serial, timeZone) {
     "wm dismiss-keyguard",
     "svc power stayon true",
     ...["window_animation_scale", "transition_animation_scale", "animator_duration_scale", "auto_time", "auto_time_zone", "heads_up_notifications_enabled"].map((name) => `settings put global ${name} 0`),
+    // On CI the home screen is often too slow, and Android says so over the app (ci_emulator_tests.sh). This closes
+    // such a message that's there already, and has Android close the slow app instead of asking.
+    "settings put global hide_error_dialogs 1",
+    "am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS",
     "settings put system font_scale 1.0",
     "settings put system accelerometer_rotation 0",
     "settings put system user_rotation 0",
@@ -98,7 +102,13 @@ async function prepare(serial, timeZone) {
 
 /** Leaves an emulator that was there before with its own size, clock and keyboard. */
 async function putBack(serial) {
-  const commands = ["wm size reset", "wm density reset", "ime reset", "settings put global auto_time 1", "settings put global auto_time_zone 1", "settings put global heads_up_notifications_enabled 1"];
+  const commands = [
+    "wm size reset",
+    "wm density reset",
+    "ime reset",
+    ...["auto_time", "auto_time_zone", "heads_up_notifications_enabled"].map((name) => `settings put global ${name} 1`),
+    "settings delete global hide_error_dialogs",
+  ];
   await adb(["-s", serial, "shell", commands.join("; ")], { mayFail: true });
 }
 

@@ -298,10 +298,10 @@ It needs, besides what the app's build needs:
   Device Manager. What the check does on it is gone when it stops.
 
 The first run downloads AI Multi's code and its packages into
-`build/side-by-side`, and a browser into Playwright's own folder: about 1.5 GB in
-all. It installs nothing else, and nothing in it reaches AI Multi's real site,
-its database or Vercel. A run of every page takes about five minutes; the first
-one takes longer.
+`build/side-by-side`, and a browser into Playwright's own folder: about 1.5 GB on
+the disk. It installs nothing else, and nothing in it reaches AI Multi's real
+site, its database or Vercel. A run of every page takes about five minutes, and
+the first one about ten.
 
 While you work on a page, run only that one, which takes under a minute:
 

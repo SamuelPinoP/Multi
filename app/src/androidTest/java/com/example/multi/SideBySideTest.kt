@@ -85,7 +85,7 @@ class SideBySideTest {
                 val picture = picture(page, plan.getInt("width"), plan.getInt("height"))
                 File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
             } catch (e: Throwable) { // A test's own failure is an Error. The other pages still get their picture.
-                problems.put(name, e.toString().lineSequence().first())
+                problems.put(name, (e.message ?: e.toString()).lineSequence().first())
             }
         }
         File(folder, "problems.json").writeText(problems.toString())
@@ -103,6 +103,7 @@ class SideBySideTest {
         }
         return inTheApp { activity ->
             page.getJSONArray("steps").objects().forEach(::take)
+            waitUntilNothingIsOverTheApp()
             val screen = stillPicture()
             val top = activity.androidsBars().top
             check(screen.width == width && screen.height >= top + height) { "The screen is ${screen.width} by ${screen.height} pixels" }
@@ -199,6 +200,17 @@ class SideBySideTest {
         parts[longest.index].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, pixels) }
     }
 
+    /** Without this, a message of Android's own, such as that another app isn't responding, would count as the app's. */
+    private fun waitUntilNothingIsOverTheApp() {
+        val end = SystemClock.uptimeMillis() + COVERED_MS
+        while (true) {
+            val inFront = instrumentation.uiAutomation.rootInActiveWindow?.packageName
+            if (inFront == context.packageName) return
+            check(SystemClock.uptimeMillis() < end) { "Over the app there's a window of $inFront" }
+            SystemClock.sleep(100)
+        }
+    }
+
     /** The screen once nothing on it has changed for a moment: what comes from the database or from AI Multi is there. */
     private fun stillPicture(): Bitmap {
         composeRule.waitForIdle()
@@ -281,5 +293,8 @@ class SideBySideTest {
 
         /** Longer than any animation, and than the app needs to read its database. */
         const val STILL_MS = 600L
+
+        /** Long enough for a window that comes and goes. One that stays spoils every page, so it's not longer. */
+        const val COVERED_MS = 5_000L
     }
 }
