@@ -243,9 +243,9 @@ class SearchTest {
     fun aNoteFound_opens_andBackReturnsToTheSameResults() {
         saveItems()
         openApp()
-        waitFor(tab("Notes"))
-        composeRule.onNode(tab("Notes")).tap()
-        waitFor(hasText("Groceries"))
+        waitFor(tab("Projects"))
+        composeRule.onNode(tab("Projects")).tap()
+        waitFor(hasText("No projects yet"))
         openSearch()
         type("milk")
 
@@ -256,11 +256,11 @@ class SearchTest {
         waitFor(says("4 results for milk"))
         composeRule.onNode(field).assertTextEquals("milk")
         composeRule.onNode(field).assertIsNotFocused()
-        waitFor(tab("Notes"))
-        composeRule.onNode(tab("Notes")).assertIsSelected()
+        waitFor(tab("Projects"))
+        composeRule.onNode(tab("Projects")).assertIsSelected()
 
         pressBack()
-        waitFor(hasText("Groceries"))
+        waitFor(hasText("No projects yet"))
         waitUntilGone(field)
         composeRule.onNode(searchButton).assertExists()
     }

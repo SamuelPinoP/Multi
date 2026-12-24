@@ -123,7 +123,7 @@ internal fun Navigator.openNote(id: Long, fileUri: String?, context: Context) {
 private val SELECTION_BAR_SPACE = 88.dp
 
 /**
- * The notes list, the Notes tab's page (#762), as DESIGN.md draws it: "Notes"
+ * The notes list, in the menu (#762, #897), as DESIGN.md draws it: "Notes"
  * with "+ Note" and how many there are, then a card for each note, most
  * recently opened first. A long press selects notes, to delete or share them
  * from the bar that comes up at the bottom. [NotesViewModel] owns the notes.
