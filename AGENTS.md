@@ -6,7 +6,7 @@ Multi is becoming the Android app for [AI Multi](https://github.com/SamuelPinoP/
 
 ## Start here
 
-The work order is the epic [AI Multi for Android (#725)](https://github.com/SamuelPinoP/Multi/issues/725): take its first open sub-issue whose blockers are closed, or the issue the owner names. Other sessions may work at the same time, so check open PRs and branches first.
+The work order is the project [Byte-by-byte identical: AI Multi on the web and on Android](https://github.com/users/SamuelPinoP/projects/7) and its epic, [#893](https://github.com/SamuelPinoP/Multi/issues/893). First come the open issues of [AI Multi for Android (#725)](https://github.com/SamuelPinoP/Multi/issues/725) that are in the project too, then the project's **Now**, **Next** and **Later**. Take the first open issue of this repository whose blockers are closed, or the issue the owner names. Other sessions may work at the same time, so check open PRs and branches first.
 
 Each fact has one home: rules here, guides in the docs below, plans and decisions in issues and PRs. Link to it instead of copying it, and keep no handoff, plan or notes files, in the repository or outside it. GitHub wins over any copy.
 
@@ -21,6 +21,11 @@ Each fact has one home: rules here, guides in the docs below, plans and decision
 - Free tools only. Ask the owner before a new dependency, a behavior change, renaming anything, a non-additive migration or spending money.
 - Never ask for a key, token or password, and never put one in a command, file, PR or issue. When work needs one, or anything else only the owner can give (an account, a dashboard setting, a decision), say so in one line and carry on with what isn't blocked.
 - Prove a bug with a failing test before fixing it. Fix causes; never weaken a test. When CI fails, fix the cause; never just rerun it. Don't poll CI.
+- The app and the web stay identical ([what that means](https://github.com/SamuelPinoP/Multi/issues/893)). Whoever changes what people see or can do in the app opens the twin issue in the same session: the same change for the web, in [AI Multi's repository](https://github.com/SamuelPinoP/AI-Multi-Task-Management/issues). Both issues go in [the project](https://github.com/users/SamuelPinoP/projects/7) and link to each other. What #893 leaves different on purpose needs no twin:
+  - What only a phone can do: the widget, reminders that ring while the app is closed, sharing with other apps, working offline, the back gesture.
+  - What only a browser can do: keyboard shortcuts, browser tabs, the wide layout with its sidebar, offering to install itself.
+  - What a phone's browser often can't do: show the words while it records.
+  - What the system draws: the status bar, the keyboard, permission questions, the file picker.
 
 ## AI Multi and its free plan
 
@@ -99,7 +104,7 @@ Every issue is a ticket someone else could pick up without asking questions.
 - Fill in [`.github/pull_request_template.md`](.github/pull_request_template.md):
   - **What & why** in words someone who doesn't read the code can follow, with `Fixes #N` or `Part of #N`.
   - **Testing:** the real numbers from the Gradle runs on the PR's final commit: tests run and failed (`testDebugUnitTest`), lint errors and warnings (`lintDebug`, new ones and those in the baseline), the `assembleDebug` result, and how long they took. Copy them; never round or guess. Name anything you didn't run and why.
-  - **Screenshots** for visible changes, in light and dark.
+  - **Screenshots** for visible changes, in light and dark, and the side-by-side picture that the template asks for, or why there's none.
   - **Manual test notes:** steps a person can follow on a phone, each with the action, the result to expect and what it proves. Cover the main path and at least one edge case or error. Tick the steps you did yourself and say where (emulator and API level, or device), and leave the rest for the reviewer. When nothing in the app changes, give steps that show the change works instead.
   - A Room change names its migration (from which version to which, additive or not) and the test that proves no data is lost.
   - A new dependency or permission is named, with a link to the owner's OK.
