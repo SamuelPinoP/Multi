@@ -9,9 +9,9 @@ import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.data.DraftStore
 import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
-import com.example.multi.data.rebased
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +40,7 @@ data class TaskDraft(
     val labelUuids: Set<String> = emptySet(),
     /**
      * Why to check [dueDate]: it was understood from a spoken request and is a
-     * guess (#738). It isn't saved, and goes once the date is picked.
+     * guess (#738). It isn't saved with the task, and goes once the date is picked.
      */
     val dateNote: String? = null,
     /** The task it's a subtask of (see [Task.parentUuid]), which the sheet doesn't change. */
@@ -113,8 +113,8 @@ sealed interface TasksMessage {
     /** [taskId] went to the trash; Undo brings it back. */
     data class MovedToTrash(val taskId: Long) : TasksMessage
 
-    /** Discard threw away [draft]; Undo opens its sheet again with it. */
-    data class DraftDiscarded(val draft: TaskDraft) : TasksMessage
+    /** Discard threw away what was typed in [sheet]; Undo opens it again. */
+    data class DraftDiscarded(val sheet: TaskSheet) : TasksMessage
 
     data class Error(val text: String) : TasksMessage
 }
@@ -126,8 +126,8 @@ data class TasksUiState(
     /** The day the sections and due dates are counted from. */
     val today: LocalDate,
     val isLoading: Boolean = true,
-    /** The task open in the sheet, or null when the sheet is closed. */
-    val editor: TaskDraft? = null,
+    /** The sheet, or null while it's closed. */
+    val sheet: TaskSheet? = null,
     val message: TasksMessage? = null,
     /** Every task in use, whatever the filters show. */
     val tasks: List<Task> = emptyList(),
@@ -141,6 +141,9 @@ data class TasksUiState(
     val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     val family = TaskFamily(tasks, projects)
+
+    /** The task open in the sheet, as it's written there, or null when the sheet is closed. */
+    val editor: TaskDraft? get() = sheet?.draft
 
     /** The task open in the sheet, as it's saved, or null when it's a new one. */
     val editedTask: Task? get() = editor?.taskId?.let { id -> tasks.find { it.id == id } }
@@ -165,9 +168,11 @@ data class TasksUiState(
  * creating, renaming, recoloring and deleting labels, and creating projects,
  * from the sheet's pickers.
  *
- * A sheet closed without saving keeps what was typed in it, the new task's and
- * each task's apart, so it comes back when that sheet opens again while the
- * screen is open. Only Discard throws it away, and its Undo brings it back.
+ * What is typed is kept in [drafts] at every change, the new task's and each
+ * task's apart, and which sheet is open too, so it comes back after the app
+ * closes or the phone restarts (#816). Closing the sheet keeps it for the next
+ * time that sheet opens. Saving, Discard and deleting the task drop it, and
+ * Discard's Undo brings it back.
  *
  * Sync can change a task while its sheet is open or keeps something typed.
  * Saving the sheet saves only what was edited in it, and opening it again
@@ -180,21 +185,18 @@ data class TasksUiState(
  */
 class TasksViewModel(
     private val repository: TasksRepository,
+    private val drafts: DraftStore,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel(), TaskOrganizer, SubtaskActions {
 
-    private val editor = MutableStateFlow<TaskDraft?>(null)
+    private val sheet = MutableStateFlow<TaskSheet?>(null)
     private val message = MutableStateFlow<TasksMessage?>(null)
     private val filter = MutableStateFlow(TaskListFilter())
 
-    /** What was typed in sheets closed without saving: the new task's under null, each task's under its ID. */
-    private val keptDrafts = mutableMapOf<Long?, TaskDraft>()
+    private var openings = 0
 
-    /** Each task whose sheet was opened, by ID, as it was then. */
-    private val opened = mutableMapOf<Long, Task>()
-
-    /** The task whose sheet the open subtask's goes back to, by ID, or null when it wasn't opened from there. */
-    private var openedFrom: Long? = null
+    /** The boxes whose sheet is being saved: what they still keep is for that one only. */
+    private val saving = mutableSetOf<String>()
 
     private fun <T> Flow<List<T>>.orNone(error: String) = catch {
         message.value = TasksMessage.Error(error)
@@ -211,7 +213,7 @@ class TasksViewModel(
     )
 
     val uiState: StateFlow<TasksUiState> =
-        combine(library, editor, message, filter) { library, editor, message, filter ->
+        combine(library, sheet, message, filter) { library, sheet, message, filter ->
             val today = LocalDate.now(clock)
             val shown = filter.keepOnly(
                 projectUuids = library.projects.mapTo(HashSet()) { it.uuid },
@@ -221,7 +223,7 @@ class TasksViewModel(
                 sections = taskSections(library.tasks.filter(shown::matches).withoutShownSubtasks(), today),
                 today = today,
                 isLoading = false,
-                editor = editor,
+                sheet = sheet,
                 message = message,
                 tasks = library.tasks,
                 labels = library.labels,
@@ -255,70 +257,112 @@ class TasksViewModel(
      * filtered to (see [TaskDraft.newIn]).
      */
     fun newTask() {
-        openedFrom = null
-        editor.value = keptDrafts[null] ?: emptyNewTask()
+        val left = TaskSheet.ofNew(kept(NEW_TASK_BOX))
+        open(if (left.changes.isEmpty()) TaskSheet(task = null, start = emptyNewTask()) else left)
     }
 
     /**
      * Opens the sheet for a new task filled in with [draft], such as one
-     * understood from a spoken request. Nothing is saved until Create task.
+     * understood from a spoken request, instead of what was typed in it
+     * before. Nothing is saved until Create task. A request that says nothing
+     * about the task opens it as the + does.
      */
     fun newTask(draft: TaskDraft) {
-        openedFrom = null
-        editor.value = draft.copy(taskId = null)
+        if (draft == TaskDraft()) return newTask()
+        open(TaskSheet(task = null, start = TaskDraft(), draft = draft.copy(taskId = null)))
     }
 
     private fun emptyNewTask(): TaskDraft = uiState.value.let { TaskDraft.newIn(it.filter, it.labels) }
 
     /** Opens the sheet for [task], with the edits typed before if it was closed without saving. */
-    fun openTask(task: Task) {
-        openedFrom = null
-        val kept = keptDrafts[task.id]
-        val before = opened[task.id]
-        opened[task.id] = task
-        editor.value = when {
-            kept == null || before == null -> TaskDraft.of(task)
-            before == task -> kept
-            else -> TaskDraft.of(kept.toTask().rebased(from = before, onto = task)).copy(newSubtask = kept.newSubtask)
+    fun openTask(task: Task) = open(TaskSheet.of(task, kept(taskBox(task.id))))
+
+    private fun openSubtask(subtask: Task, parentId: Long?) =
+        open(TaskSheet.of(subtask, kept(taskBox(subtask.id))).copy(parentId = parentId))
+
+    private fun kept(box: String): Map<String, String> = if (box in saving) emptyMap() else drafts.draft(box).orEmpty()
+
+    private fun open(sheet: TaskSheet) {
+        drafts.setOpenBox(SHEET, sheet.box)
+        drafts.setOpenBox(PARENT_SHEET, sheet.parentId?.let(::taskBox))
+        show(sheet.copy(opening = ++openings))
+    }
+
+    /** Shows the open sheet as [changed], and keeps what is in it on the phone. */
+    private fun show(changed: TaskSheet) {
+        sheet.value = changed
+        drafts.keep(changed.box, changed.kept)
+    }
+
+    /**
+     * Opens the sheet that was open when the app closed, as it was. If its task was deleted meanwhile, as sync can do,
+     * that is the sheet it would have gone back to, or none.
+     */
+    fun reopen() {
+        if (sheet.value != null) return
+        val box = drafts.openBox(SHEET) ?: return
+        if (box == NEW_TASK_BOX) return open(TaskSheet.ofNew(kept(box)))
+        val parentBox = drafts.openBox(PARENT_SHEET)
+        launchCatching("Couldn't open the task") {
+            val task = taskIdOf(box)?.let { repository.getTask(it) }
+            val parent = parentBox?.let(::taskIdOf)?.let { repository.getTask(it) }
+            when {
+                // Meanwhile the person opened another one, or a link its screen.
+                sheet.value != null || drafts.openBox(SHEET) != box -> Unit
+                task != null -> openSubtask(task, parentId = parent?.id)
+                parent != null -> openTask(parent)
+                else -> leaveClosed()
+            }
         }
+    }
+
+    /**
+     * Leaves the sheet that was open when the app closed as it is, since the app opens on something else, such as a
+     * reminder's screen. What was typed in it waits for the next time it opens.
+     */
+    fun leaveClosed() {
+        if (sheet.value != null) return
+        drafts.setOpenBox(SHEET, null)
+        drafts.setOpenBox(PARENT_SHEET, null)
     }
 
     /** The open sheet closes: a subtask's that was opened from its task's sheet goes back to that one. */
     private fun leaveSheet() {
-        val parent = openedFrom?.let { id -> uiState.value.tasks.find { it.id == id } }
-        openedFrom = null
-        if (parent == null) editor.value = null else openTask(parent)
+        val parent = sheet.value?.parentId?.let { id -> uiState.value.tasks.find { it.id == id } }
+        if (parent != null) return openTask(parent)
+        sheet.value = null
+        leaveClosed()
     }
 
-    /** Shows [draft]'s sheet again, unless another one was opened meanwhile, which keeps it for later. */
-    private fun reopen(draft: TaskDraft) {
-        keptDrafts[draft.taskId] = draft
-        val open = editor.value
-        val parent = open?.taskId?.takeIf { draft.isSubtask && opened[it]?.uuid == draft.parentUuid }
-        if (open != null && parent == null) return
-        if (open != null) keptDrafts[parent] = open
-        openedFrom = parent
-        editor.value = draft
+    /**
+     * Shows [closed] again with everything in it, over the sheet of the task it's a subtask of if that one is open.
+     * Another sheet that was opened meanwhile stays, and what was typed waits in its box.
+     */
+    private fun bringBack(closed: TaskSheet) {
+        val open = sheet.value
+        when {
+            open == null -> open(closed.copy(parentId = null))
+            open.task != null && open.task.uuid == closed.draft.parentUuid -> open(closed.copy(parentId = open.task.id))
+            open.box != closed.box -> drafts.keep(closed.box, closed.kept)
+            // Its own sheet, open again. What the person has typed there since stays.
+            open.changes.isEmpty() -> open(closed.copy(parentId = open.parentId))
+        }
     }
 
     /** Opens the sheet of [subtask], from the sheet of its task. */
     override fun openSubtask(subtask: Task) {
-        val parent = editor.value?.takeIf { it.taskId != subtask.id } ?: return
-        keptDrafts[parent.taskId] = parent
-        openTask(subtask)
-        openedFrom = parent.taskId
+        val parent = sheet.value?.task?.takeIf { it.id != subtask.id } ?: return
+        openSubtask(subtask, parentId = parent.id)
     }
 
     /** Opens the sheet of the task that the open one is a subtask of. */
     override fun openParent() {
-        val subtask = editor.value ?: return
-        val parent = uiState.value.tasks.find { it.uuid == subtask.parentUuid } ?: return
-        keptDrafts[subtask.taskId] = subtask
-        openTask(parent)
+        val subtask = sheet.value?.draft ?: return
+        openTask(uiState.value.tasks.find { it.uuid == subtask.parentUuid } ?: return)
     }
 
     override fun addSubtask(title: String, onFailure: () -> Unit) {
-        val parent = editor.value?.taskId?.let(opened::get) ?: return
+        val parent = sheet.value?.task ?: return
         viewModelScope.launch {
             runCatching { repository.insert(Task(title = title.trim(), parentUuid = parent.uuid)) }.onFailure {
                 message.value = TasksMessage.Error("Couldn't add the subtask")
@@ -335,60 +379,75 @@ class TasksViewModel(
      * letting go of the word being typed as the title field goes, doesn't open it again (#818).
      */
     fun updateDraft(draft: TaskDraft) {
-        val open = editor.value ?: return
-        if (open.taskId == draft.taskId) editor.value = draft
+        val open = sheet.value ?: return
+        if (open.draft.taskId == draft.taskId) show(open.copy(draft = draft))
     }
 
     /** Closes the sheet with ×, Back or a swipe, keeping what was typed for when it opens again. */
     fun closeEditor() {
-        val draft = editor.value ?: return
-        keptDrafts[draft.taskId] = draft
+        val closed = sheet.value ?: return
+        // With nothing typed in it, a new task's sheet starts where the list is filtered to then.
+        if (closed.changes.isEmpty()) drafts.drop(closed.box)
         leaveSheet()
     }
 
     /** Closes the sheet and throws away what was typed in it, with Undo when that was anything. */
     fun discardEditor() {
-        val draft = editor.value ?: return
-        keptDrafts.remove(draft.taskId)
+        val closed = sheet.value ?: return
+        drafts.drop(closed.box)
         leaveSheet()
-        // With nothing typed in it, a sheet is empty for a new task, or the task as it was opened.
-        val untouched = draft.taskId?.let { TaskDraft.of(opened.getValue(it)) } ?: emptyNewTask()
-        if (draft != untouched) message.value = TasksMessage.DraftDiscarded(draft)
+        if (closed.changes.isNotEmpty()) message.value = TasksMessage.DraftDiscarded(closed)
     }
 
-    /** Saves the open sheet, as a new task or as the task's edits, and closes it. */
+    /**
+     * Saves the open sheet, as a new task or as the task's edits, and closes it. What was typed stays on the phone until
+     * it's saved: if it can't be, the sheet opens again with it.
+     */
     fun saveEditor() {
-        val draft = editor.value?.takeIf { it.canSave } ?: return
-        keptDrafts.remove(draft.taskId)
+        val closed = sheet.value?.takeIf { it.draft.canSave } ?: return
+        saving += closed.box
         leaveSheet()
         viewModelScope.launch {
-            runCatching {
-                val task = draft.toTask()
-                if (draft.isNew) {
-                    repository.insert(task)
-                } else {
-                    val before = opened.getValue(task.id)
-                    repository.update(task, from = before)
-                    // One typed without tapping Add is meant to be saved too.
-                    val subtask = draft.newSubtask.trim()
-                    if (subtask.isNotEmpty()) repository.insert(Task(title = subtask, parentUuid = before.uuid))
-                }
-            }.onFailure {
-                // Nothing typed is lost: the sheet opens again with it.
-                reopen(draft)
+            val isSaved = try {
+                save(closed)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            } finally {
+                saving -= closed.box
+            }
+            if (!isSaved) {
+                bringBack(closed)
                 message.value = TasksMessage.Error("Couldn't save the task")
+            } else if (sheet.value?.box != closed.box) {
+                // Unless that sheet is open again already, and keeps its own text there.
+                drafts.drop(closed.box)
             }
         }
     }
 
+    private suspend fun save(sheet: TaskSheet) {
+        val task = sheet.draft.toTask()
+        if (sheet.task == null) {
+            repository.insert(task)
+            return
+        }
+        repository.update(task, from = sheet.task)
+        // One typed without tapping Add is meant to be saved too.
+        val subtask = sheet.draft.newSubtask.trim()
+        if (subtask.isNotEmpty()) repository.insert(Task(title = subtask, parentUuid = sheet.task.uuid))
+    }
+
     /** Moves the task open in the sheet to the trash, and closes the sheet. */
     fun moveToTrash() {
-        val taskId = editor.value?.taskId ?: return
-        keptDrafts.remove(taskId)
+        val task = sheet.value?.task ?: return
+        drafts.drop(taskBox(task.id))
         leaveSheet()
         launchCatching("Couldn't move the task to the trash") {
-            repository.moveToTrash(taskId)
-            message.value = TasksMessage.MovedToTrash(taskId)
+            repository.moveToTrash(task.id)
+            message.value = TasksMessage.MovedToTrash(task.id)
         }
     }
 
@@ -408,10 +467,7 @@ class TasksViewModel(
             is TasksMessage.MovedToTrash -> launchCatching("Couldn't bring the task back") {
                 repository.restore(message.taskId)
             }
-            is TasksMessage.DraftDiscarded -> {
-                // Kept for its sheet, and shown at once unless another sheet is open.
-                reopen(message.draft)
-            }
+            is TasksMessage.DraftDiscarded -> bringBack(message.sheet)
             is TasksMessage.Error -> Unit
         }
     }
@@ -439,8 +495,6 @@ class TasksViewModel(
 
     /** Deletes the label [uuid] for good: every task loses it, as on AI Multi. */
     override fun deleteLabel(uuid: String) {
-        // Sheets closed with it show the labels they have left when they open again.
-        keptDrafts.replaceAll { _, draft -> draft.copy(labelUuids = draft.labelUuids - uuid) }
         launchCatching("Couldn't delete the label") { repository.deleteLabel(uuid) }
     }
 
@@ -468,7 +522,8 @@ class TasksViewModel(
 
     private fun setStatus(taskId: Long, status: TaskStatus, then: () -> Unit = {}) {
         // A sheet closed with edits to this task shows its new status when it opens again.
-        keptDrafts[taskId]?.let { keptDrafts[taskId] = it.copy(status = status) }
+        val box = taskBox(taskId)
+        if (sheet.value?.box != box) drafts.draft(box)?.let { drafts.keep(box, it - TASK_STATUS) }
         launchCatching("Couldn't change the task") {
             repository.setStatus(taskId, status)
             then()
@@ -484,15 +539,20 @@ class TasksViewModel(
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        /** Factory so the screen can hand in the repository from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(repository: TasksRepository): ViewModelProvider.Factory =
+        // The sheet opens over every screen, so in the drafts it has a place of its own among the screens that keep the
+        // box left open on them, and so does the sheet that a subtask's goes back to.
+        private const val SHEET = "task-sheet"
+        private const val PARENT_SHEET = "task-sheet-parent"
+
+        /** Factory so the shell can hand in what the [com.example.multi.di.ServiceLocator] provides. */
+        fun factory(repository: TasksRepository, drafts: DraftStore): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(TasksViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return TasksViewModel(repository) as T
+                    return TasksViewModel(repository, drafts) as T
                 }
             }
     }

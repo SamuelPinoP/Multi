@@ -231,7 +231,6 @@ internal fun EventEditorSheet(
                 )
             }
         },
-        footerNote = "Closing keeps your draft.",
     ) { hideThen ->
         PlainTextField(
             value = title,

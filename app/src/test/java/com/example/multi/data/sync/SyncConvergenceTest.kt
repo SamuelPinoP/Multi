@@ -43,7 +43,7 @@ class SyncConvergenceTest {
                 val onAiMulti = story.aiMulti()
                 story.phones.forEachIndexed { i, phone ->
                     assertNull("Seed $seed, phone $i", phone.problem())
-                    val onPhone = phone.everything(story.server)
+                    val onPhone = phone.everything()
                     val different = (onAiMulti.keys + onPhone.keys).filter { onAiMulti[it] != onPhone[it] }
                     assertEquals("Seed $seed, phone $i", different.associateWith { onAiMulti[it] }, different.associateWith { onPhone[it] })
                 }
@@ -268,7 +268,7 @@ class SyncConvergenceTest {
         }.toMap().toSortedMap()
     }
 
-    private suspend fun SyncedPhone.everything(server: FakeSyncServer): Map<String, Map<String, Any?>> {
+    private suspend fun SyncedPhone.everything(): Map<String, Map<String, Any?>> {
         val items = PhoneItems(db, SyncServer.KNOWS.toSet())
         val tasksById = tasks.observeTasks().first().associateBy { it.uuid }
         val uuids = mapOf(
@@ -281,11 +281,8 @@ class SyncConvergenceTest {
         return uuids.flatMap { (kind, ids) ->
             ids.map { id ->
                 var fields = checkNotNull(items.get(kind, id)).fields
-                tasksById[id]?.let { task ->
-                    // A subtask's project isn't among what syncs, and a parent that AI Multi never had is only known here.
-                    fields = fields + (PROJECT_ID to task.projectUuid) +
-                        (PARENT_ID to task.parentUuid?.takeIf { server.item("task", it) != null })
-                }
+                // A subtask's project isn't among what syncs.
+                tasksById[id]?.let { fields = fields + (PROJECT_ID to it.projectUuid) }
                 "${kind.key} $id" to SHOWN.getValue(kind).associateWith { fields[it].orNothing() }
             }
         }.toMap().toSortedMap()
@@ -298,10 +295,12 @@ class SyncConvergenceTest {
         /** A person says yes to the first upload in one of this many syncs. */
         const val UPLOAD_ODDS = 10
 
-        /** As many as run in a few seconds. Raise it to look for rarer stories: six of the first 800 still fail (#861). */
+        /** As many as run in a few seconds. Raise it to look for rarer stories: the first 800 pass (#861). */
         val SEEDS = 1..30
 
-        val SHOWN = SyncKind.entries.associateWith { kind -> (kind.groups.flatten() - setOf(COMPLETED_AT, END_DATE, REPEATS)) }
+        val SHOWN = SyncKind.entries.associateWith { kind ->
+            kind.groups.flatten() - setOf(COMPLETED_AT, END_DATE, REPEATS) + if (kind == SyncKind.TASK) listOf(PARENT_ID) else emptyList()
+        }
 
         fun Any?.orNothing(): Any? = takeUnless { it == "" || it == emptySet<String>() }
     }

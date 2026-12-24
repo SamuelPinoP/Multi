@@ -20,6 +20,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.multi.WithoutTheKeyboard
 import com.example.multi.ui.theme.MultiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -52,7 +53,9 @@ class NoteTextFieldTest {
 
     private fun show(readOnly: Boolean = false) = composeRule.setContent {
         CompositionLocalProvider(LocalClipboardManager provides clipboard) {
-            MultiTheme { NoteTextField(value, { value = it }, readOnly, MultiTheme.typography.body) }
+            WithoutTheKeyboard {
+                MultiTheme { NoteTextField(value, { value = it }, readOnly, MultiTheme.typography.body) }
+            }
         }
     }
 

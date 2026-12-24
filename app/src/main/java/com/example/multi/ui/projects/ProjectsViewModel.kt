@@ -8,15 +8,18 @@ import com.example.multi.Project
 import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.cleanProjectName
+import com.example.multi.data.DraftStore
 import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.chats.ProjectChats
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -37,9 +40,54 @@ data class ProjectDraft(
 
     fun toProject() = Project(uuid = uuid.orEmpty(), name = name.trim(), color = color, status = status)
 
+    /** Every field, by name, as the sheet's box keeps them. */
+    fun fields(): Map<String, String> = mapOf(NAME to name, COLOR to color.orEmpty(), STATUS to status.name)
+
+    /** This draft with [changes] on top, as its box kept them. What can't be read stays as it is. */
+    fun with(changes: Map<String, String>) = copy(
+        name = changes[NAME] ?: name,
+        color = LabelColor.of(changes[COLOR])?.value ?: color,
+        status = ProjectStatus.entries.find { it.name == changes[STATUS] } ?: status,
+    )
+
     companion object {
+        private const val NAME = "name"
+        private const val COLOR = "color"
+        private const val STATUS = "status"
+
         fun of(project: Project) = ProjectDraft(project.uuid, project.name, project.color, project.status)
     }
+}
+
+/** The box of the sheet for a new project. */
+const val NEW_PROJECT_BOX = "project:new"
+
+/** The box of the sheet of the project [uuid]. */
+fun projectBox(uuid: String) = "project:$uuid"
+
+/** The field of [NEW_PROJECT_BOX] that keeps the color the sheet started with. */
+private const val START_COLOR = "start.color"
+
+/**
+ * The project sheet, open.
+ *
+ * @property start what it shows before the person changes anything.
+ * @property draft what it shows now.
+ * @property opening goes up each time a sheet opens, so one that comes back is drawn anew.
+ */
+data class OpenProject(val start: ProjectDraft, val draft: ProjectDraft = start, val opening: Int = 0) {
+    /** The sheet's name among the boxes that keep what was typed in them. */
+    val box: String get() = start.uuid?.let(::projectBox) ?: NEW_PROJECT_BOX
+
+    /** What the person changed, field by field. */
+    val changes: Map<String, String>
+        get() {
+            val before = start.fields()
+            return draft.fields().filter { (name, value) -> before[name] != value }
+        }
+
+    /** What its box keeps: the changes and, for a new project, the color it started with, since other projects may have it by then. */
+    val kept: Map<String, String> get() = if (start.isNew) changes + (START_COLOR to start.color.orEmpty()) else changes
 }
 
 /** A project in the list, with how many of its tasks are still open. */
@@ -63,8 +111,8 @@ fun projectSections(projects: List<Project>, tasks: List<Task>): List<ProjectSec
 
 /** What the projects page tells the person after an action, in a snackbar. */
 sealed interface ProjectsMessage {
-    /** Discard threw away [draft]; Undo opens its sheet again with it. */
-    data class DraftDiscarded(val draft: ProjectDraft) : ProjectsMessage
+    /** Discard threw away what was typed in [sheet]; Undo opens it again. */
+    data class DraftDiscarded(val sheet: OpenProject) : ProjectsMessage
 
     data class Error(val text: String) : ProjectsMessage
 }
@@ -73,12 +121,15 @@ sealed interface ProjectsMessage {
 data class ProjectsUiState(
     val sections: List<ProjectSection> = emptyList(),
     val isLoading: Boolean = true,
-    /** The project open in the sheet, or null when the sheet is closed. */
-    val editor: ProjectDraft? = null,
+    /** The sheet, or null while it's closed. */
+    val sheet: OpenProject? = null,
     val message: ProjectsMessage? = null,
     /** The projects that have a chat on AI Multi (#858), by uuid. */
     val withChat: Set<String> = emptySet(),
 ) {
+    /** The project open in the sheet, as it's written there, or null when the sheet is closed. */
+    val editor: ProjectDraft? get() = sheet?.draft
+
     /** Every project in use, in its section's order. */
     val projects: List<Project> get() = sections.flatMap { section -> section.projects.map { it.project } }
 
@@ -92,18 +143,26 @@ data class ProjectsUiState(
  * archiving one. Projects have no trash, as on AI Multi, where archiving is
  * how a project is put away.
  *
- * A sheet closed without saving keeps what was typed in it, as the task
- * sheet does, until Discard throws it away, with Undo.
+ * What is typed in the sheet is kept in [drafts] at every change, and which
+ * sheet is open too, so it comes back after the app closes or the phone
+ * restarts (#816). Closing the sheet keeps it for the next time that sheet
+ * opens. Saving and Discard drop it, and Discard's Undo brings it back.
  *
  * @param chats null in a build without AI Multi's address, where projects have no chat.
  */
-class ProjectsViewModel(private val repository: TasksRepository, chats: ProjectChats? = null) : ViewModel() {
+class ProjectsViewModel(
+    private val repository: TasksRepository,
+    private val drafts: DraftStore,
+    chats: ProjectChats? = null,
+) : ViewModel() {
 
-    private val editor = MutableStateFlow<ProjectDraft?>(null)
+    private val sheet = MutableStateFlow<OpenProject?>(null)
     private val message = MutableStateFlow<ProjectsMessage?>(null)
 
-    /** What was typed in sheets closed without saving: the new project's under null, each project's under its uuid. */
-    private val keptDrafts = mutableMapOf<String?, ProjectDraft>()
+    private var openings = 0
+
+    /** The boxes whose sheet is being saved: what they still keep is for that one only. */
+    private val saving = mutableSetOf<String>()
 
     private fun <T> Flow<List<T>>.orNone(error: String) = catch {
         message.value = ProjectsMessage.Error(error)
@@ -114,14 +173,14 @@ class ProjectsViewModel(private val repository: TasksRepository, chats: ProjectC
         combine(
             repository.observeProjects().orNone("Couldn't load the projects"),
             repository.observeTasks().orNone("Couldn't count the tasks"),
-            editor,
+            sheet,
             message,
             chats?.observeProjectsWithChat()?.catch { emit(emptySet()) } ?: flowOf(emptySet()),
-        ) { projects, tasks, editor, message, withChat ->
+        ) { projects, tasks, sheet, message, withChat ->
             ProjectsUiState(
                 sections = projectSections(projects, tasks),
                 isLoading = false,
-                editor = editor,
+                sheet = sheet,
                 message = message,
                 withChat = withChat,
             )
@@ -132,67 +191,135 @@ class ProjectsViewModel(private val repository: TasksRepository, chats: ProjectC
         )
 
     /** Opens the sheet for a new project, with what was typed in it before, or else the next palette color. */
-    fun newProject() {
-        editor.value = keptDrafts[null] ?: emptyNewProject()
-    }
+    fun newProject() = newProject(uiState.value.projects)
 
-    private fun emptyNewProject() = ProjectDraft(color = LabelColor.next(uiState.value.projects.map { it.color }).value)
+    private fun newProject(others: List<Project>) {
+        val kept = kept(NEW_PROJECT_BOX)
+        val color = LabelColor.of(kept[START_COLOR]) ?: LabelColor.next(others.map { it.color })
+        val start = ProjectDraft(color = color.value)
+        open(OpenProject(start, draft = start.with(kept)))
+    }
 
     /** Opens the sheet for [project], with the edits typed before if it was closed without saving. */
     fun openProject(project: Project) {
-        editor.value = keptDrafts[project.uuid] ?: ProjectDraft.of(project)
+        val start = ProjectDraft.of(project)
+        open(OpenProject(start, draft = start.with(kept(projectBox(project.uuid)))))
+    }
+
+    private fun kept(box: String): Map<String, String> = if (box in saving) emptyMap() else drafts.draft(box).orEmpty()
+
+    private fun open(sheet: OpenProject) {
+        drafts.setOpenBox(SCREEN, sheet.box)
+        show(sheet.copy(opening = ++openings))
+    }
+
+    /** Shows the open sheet as [changed], and keeps what is in it on the phone. */
+    private fun show(changed: OpenProject) {
+        sheet.value = changed
+        drafts.keep(changed.box, changed.kept)
+    }
+
+    /** Opens the sheet that was open when the app closed, as it was, unless its project is gone. */
+    fun reopen() {
+        if (sheet.value != null) return
+        val box = drafts.openBox(SCREEN) ?: return
+        viewModelScope.launch {
+            val projects = repository.observeProjects().orNone("Couldn't load the projects").first()
+            if (drafts.openBox(SCREEN) != box || sheet.value != null) return@launch // The person opened another one meanwhile.
+            val project = projects.find { projectBox(it.uuid) == box }
+            when {
+                project != null -> openProject(project)
+                box == NEW_PROJECT_BOX -> newProject(projects)
+                else -> drafts.setOpenBox(SCREEN, null)
+            }
+        }
     }
 
     /** Something was typed or picked in the open sheet. */
     fun updateDraft(draft: ProjectDraft) {
-        if (editor.value?.uuid == draft.uuid) editor.value = draft
+        val open = sheet.value ?: return
+        if (open.draft.uuid == draft.uuid) show(open.copy(draft = draft))
+    }
+
+    /** Takes the open sheet off the screen. */
+    private fun takeSheet(): OpenProject? {
+        val closed = sheet.value ?: return null
+        sheet.value = null
+        drafts.setOpenBox(SCREEN, null)
+        return closed
     }
 
     /** Closes the sheet with ×, Back or a swipe, keeping what was typed for when it opens again. */
     fun closeEditor() {
-        val draft = editor.value ?: return
-        keptDrafts[draft.uuid] = draft
-        editor.value = null
+        val closed = takeSheet() ?: return
+        // With nothing typed in it, a new project's sheet starts with the next color then.
+        if (closed.changes.isEmpty()) drafts.drop(closed.box)
     }
 
     /** Closes the sheet and throws away what was typed in it, with Undo when that was anything. */
     fun discardEditor() {
-        val draft = editor.value ?: return
-        keptDrafts.remove(draft.uuid)
-        editor.value = null
-        if (draft != savedDraft(draft.uuid)) message.value = ProjectsMessage.DraftDiscarded(draft)
+        val closed = takeSheet() ?: return
+        drafts.drop(closed.box)
+        if (closed.changes.isNotEmpty()) message.value = ProjectsMessage.DraftDiscarded(closed)
     }
 
-    /** How [uuid]'s sheet opens with nothing typed in it: a new project's, or the project as saved. */
-    private fun savedDraft(uuid: String?): ProjectDraft? =
-        if (uuid == null) emptyNewProject() else uiState.value.projects.find { it.uuid == uuid }?.let(ProjectDraft::of)
-
-    /** Saves the open sheet, as a new project or as the project's edits, and closes it. */
+    /**
+     * Saves the open sheet, as a new project or as the project's edits, and closes it. What was typed stays on the phone
+     * until it's saved: if it can't be, the sheet opens again with it, and says why.
+     */
     fun saveEditor() {
-        val draft = editor.value?.takeIf { it.canSave } ?: return
-        keptDrafts.remove(draft.uuid)
-        editor.value = null
+        if (sheet.value?.draft?.canSave != true) return
+        val closed = takeSheet() ?: return
+        saving += closed.box
         viewModelScope.launch {
-            runCatching {
-                if (draft.isNew) repository.insertProject(draft.toProject()) else repository.updateProject(draft.toProject())
-            }.onFailure { cause ->
-                // Nothing typed is lost: the sheet opens again with it.
-                keptDrafts[draft.uuid] = draft
-                if (editor.value == null) editor.value = draft
-                val text = (cause as? NameRejectedException)?.message ?: "Couldn't save the project"
-                message.value = ProjectsMessage.Error(text)
+            val error = try {
+                save(closed)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                (e as? NameRejectedException)?.message ?: "Couldn't save the project"
+            } finally {
+                saving -= closed.box
             }
+            if (error != null) {
+                bringBack(closed)
+                message.value = ProjectsMessage.Error(error)
+            } else if (sheet.value?.box != closed.box) {
+                // Unless that sheet is open again already, and keeps its own text there.
+                drafts.drop(closed.box)
+            }
+        }
+    }
+
+    private suspend fun save(sheet: OpenProject) {
+        if (sheet.start.isNew) {
+            repository.insertProject(sheet.draft.toProject())
+        } else if (sheet.changes.isNotEmpty()) {
+            // On top of the project as it's saved now, which sync can have changed while the sheet was open.
+            val saved = repository.observeProjects().first().find { it.uuid == sheet.start.uuid } ?: return
+            repository.updateProject(ProjectDraft.of(saved).with(sheet.changes).toProject())
+        }
+    }
+
+    /**
+     * Shows [closed] again with everything in it. Another sheet that was opened meanwhile stays, and what was typed waits
+     * in its box.
+     */
+    private fun bringBack(closed: OpenProject) {
+        val open = sheet.value
+        when {
+            open == null -> open(closed)
+            open.box != closed.box -> drafts.keep(closed.box, closed.kept)
+            // Its own sheet, open again. What the person has typed there since stays.
+            open.changes.isEmpty() -> open(closed)
         }
     }
 
     /** Undoes what [message] said was done. */
     fun undo(message: ProjectsMessage) {
         when (message) {
-            is ProjectsMessage.DraftDiscarded -> {
-                // Kept for its sheet, and shown at once unless another sheet is open.
-                keptDrafts[message.draft.uuid] = message.draft
-                if (editor.value == null) editor.value = message.draft
-            }
+            is ProjectsMessage.DraftDiscarded -> bringBack(message.sheet)
             is ProjectsMessage.Error -> Unit
         }
     }
@@ -204,15 +331,18 @@ class ProjectsViewModel(private val repository: TasksRepository, chats: ProjectC
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
+        /** The page's name in the drafts, which keep the box that was open on each. */
+        private const val SCREEN = "projects"
+
         /** Factory so the screen can hand in what the [com.example.multi.di.ServiceLocator] provides. */
-        fun factory(repository: TasksRepository, chats: ProjectChats?): ViewModelProvider.Factory =
+        fun factory(repository: TasksRepository, drafts: DraftStore, chats: ProjectChats?): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(ProjectsViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return ProjectsViewModel(repository, chats) as T
+                    return ProjectsViewModel(repository, drafts, chats) as T
                 }
             }
     }

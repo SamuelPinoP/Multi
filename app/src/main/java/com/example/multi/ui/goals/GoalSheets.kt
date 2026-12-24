@@ -266,7 +266,6 @@ private fun GoalsEditorSheet(
                 }
             }
         },
-        footerNote = "Closing keeps your draft.",
     ) { hideThen ->
         content()
         if (deleting) {

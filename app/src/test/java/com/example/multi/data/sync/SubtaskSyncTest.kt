@@ -171,6 +171,121 @@ class SubtaskSyncTest {
         assertEquals(emptyList<RefusedItem>(), phone.status().refused)
     }
 
+    // Whatever changes during a sync, a subtask ends up in the same place on both sides (#861).
+
+    /** [happens] while AI Multi answers the next request. */
+    private fun whileAnswering(happens: suspend () -> Unit) {
+        server.whileAnswering = {
+            server.whileAnswering = {}
+            runBlocking { happens() }
+        }
+    }
+
+    @Test
+    fun aSubtaskThatArrivesWhileItsTaskMoves_goesWithIt_onBothSides() = runBlocking {
+        sharedTrip()
+        server.put("project", "p2", "name" to "Work")
+        phone.sync.sync()
+        phones.later(20_000)
+        server.put("task", "t3", "title" to "Pack", "projectId" to "p1", "parentId" to "t1")
+        whileAnswering { phone.edit(phone.task("Plan the trip")) { copy(projectUuid = "p2") } }
+
+        phone.sync.onOpen()
+        phone.settle()
+
+        assertEquals("AI Multi hears of the move a few seconds later", "p1", server.item("task", "t1")!!["projectId"])
+        assertEquals("p2", phone.task("Pack").projectUuid)
+
+        phone.wait(20_000)
+
+        assertEquals(listOf("p2", "p2", "p2"), listOf("t1", "t2", "t3").map { server.item("task", it)!!["projectId"] })
+        assertEquals(listOf("p2", "p2", "p2"), listOf("Plan the trip", "Book the hotel", "Pack").map { phone.task(it).projectUuid })
+        assertNull(phone.problem())
+    }
+
+    @Test
+    fun aSubtaskThatWentWithoutItsTask_isATaskOfItsOwn_onBothSides_alsoOnceTheTaskIsBack() = runBlocking {
+        sharedTrip()
+        phone.sync.sync()
+        val pack = add(Task(title = "Pack", parentUuid = "t1"))
+        server.purge("task", "t1")
+        phone.sync.sync()
+        phone.tasks.restore(phone.tasks.observeTrash().first().single { it.task.title == "Plan the trip" }.task.id)
+        server.losesNextAnswer = true
+        phone.sync.sync()
+        assertTrue("AI Multi has the task again", server.item("task", "t1")!!.isInUse)
+        assertEquals("The phone hasn't heard of that", SyncProblem.Unreachable, phone.problem())
+
+        phone.sync.sync()
+
+        assertNull("AI Multi never puts a task that it has inside another one", onAiMulti(pack)["parentId"])
+        assertNull(phone.task("Pack").parentUuid)
+
+        phone.edit(phone.task("Pack")) { copy(projectUuid = null) }
+        phone.sync.sync()
+
+        assertNull("It goes where it likes", onAiMulti(pack)["projectId"])
+        assertEquals(null to "p1", phone.task("Pack").projectUuid to phone.task("Plan the trip").projectUuid)
+        assertNull(phone.problem())
+    }
+
+    @Test
+    fun aSubtaskRefusedWithItsTask_goesOnceAiMultiHasTheTask_evenIfThePhoneHearsOfItLater() = runBlocking {
+        phone.sync.sync()
+        server.refusal = { _, fields -> "No parties.".takeIf { "party" in fields["title"].toString() } }
+        val party = add(Task(title = "Plan the party"))
+        val cake = add(Task(title = "Order the cake", parentUuid = party.uuid))
+        phone.sync.sync()
+        assertEquals(listOf("Order the cake", "Plan the party"), phone.status().refused.map { it.title })
+
+        phone.edit(phone.task("Plan the party")) { copy(title = "Plan the meeting") }
+        server.losesNextAnswer = true
+        phone.sync.sync()
+        assertTrue(onAiMulti(party).isInUse)
+        phone.sync.sync()
+
+        assertEquals(party.uuid, onAiMulti(cake)["parentId"])
+        assertEquals(emptyList<RefusedItem>(), phone.status().refused)
+    }
+
+    @Test
+    fun aTaskDeletedForGoodWhileItGoesUp_keepsItsNewSubtask_onBothSides() = runBlocking {
+        sharedTrip()
+        phone.sync.sync()
+        val trip = phone.task("Plan the trip")
+        val pack = add(Task(title = "Pack", parentUuid = trip.uuid))
+        phone.tasks.moveToTrash(trip.id)
+        whileAnswering { phone.tasks.deleteForever(trip.id) }
+
+        phone.sync.sync()
+
+        assertFalse(server.item("task", "t1")!!.isInUse)
+        assertEquals("t1" to "p1", onAiMulti(pack).let { it["parentId"] to it["projectId"] })
+        assertEquals("t1" to "p1", phone.task("Pack").let { it.parentUuid to it.projectUuid })
+
+        server.purge("task", "t1")
+        phone.sync.sync()
+
+        assertEquals("Like the subtask that AI Multi had", setOf("Book the hotel", "Pack"), trashed())
+        assertNull(server.item("task", pack.uuid))
+        assertNull(phone.problem())
+    }
+
+    @Test
+    fun aTaskMovedToAProjectThatIsGone_isInNoProject_withItsSubtasks_onBothSides() = runBlocking {
+        sharedTrip()
+        server.put("project", "p2", "name" to "Work")
+        phone.sync.sync()
+        server.purge("project", "p2")
+        phone.edit(phone.task("Plan the trip")) { copy(projectUuid = "p2") }
+
+        phone.sync.sync()
+
+        assertEquals(listOf(null, null), listOf("t1", "t2").map { server.item("task", it)!!["projectId"] })
+        assertEquals(listOf(null, null), listOf("Plan the trip", "Book the hotel").map { phone.task(it).projectUuid })
+        assertNull(phone.problem())
+    }
+
     @Test
     fun someoneWhoLeftTheProject_isAssignedNothing_andTheRestOfTheChangeArrives() = runBlocking {
         sharedTrip()
@@ -267,7 +382,7 @@ class SubtaskSyncTest {
 
     /** AI Multi can go back to a version from before, and the phone only hears of it in the answer to what it sent. */
     @Test
-    fun aSubtaskSentToAnAiMultiThatForgotThem_isUnderItsTask_onceItKnowsThemAgain() = runBlocking {
+    fun aSubtaskSentToAnAiMultiThatForgotThem_isATaskOfItsOwn_onceItKnowsThemAgain() = runBlocking {
         sharedTrip()
         phone.sync.sync()
         server.knows = emptySet()
@@ -281,8 +396,10 @@ class SubtaskSyncTest {
         server.put("task", pack.uuid, "title" to "Pack the bags")
         phone.sync.sync()
 
-        assertEquals(Triple("t1", "p1", "m1"), onAiMulti(pack).let { Triple(it["parentId"], it["projectId"], it["assigneeId"]) })
-        assertEquals(Triple("t1", "p1", "m1"), phone.task("Pack the bags").let { Triple(it.parentUuid, it.projectUuid, it.assigneeId) })
+        val byItself = Triple(null, null, null)
+        assertEquals("AI Multi took it for one", byItself, onAiMulti(pack).let { Triple(it["parentId"], it["projectId"], it["assigneeId"]) })
+        assertEquals(byItself, phone.task("Pack the bags").let { Triple(it.parentUuid, it.projectUuid, it.assigneeId) })
+        assertNull(phone.problem())
     }
 
     @Test
@@ -320,7 +437,7 @@ class SubtaskSyncTest {
     }
 
     @Test
-    fun aSubtaskWhoseTaskWasDeletedBeforeAiMultiHadIt_goesByItself_andUnderItOnceItIsBack() = runBlocking {
+    fun aSubtaskWhoseTaskWasDeletedBeforeAiMultiHadIt_goesByItself_andStaysATaskOfItsOwn() = runBlocking {
         val home = phone.tasks.insertProject(Project(uuid = "", name = "Home", color = null))
         phone.sync.sync()
         val trip = add(Task(title = "Plan the trip", projectUuid = home.uuid))
@@ -336,8 +453,9 @@ class SubtaskSyncTest {
         server.put("task", hotel.uuid, "title" to "Book the inn", "projectId" to null)
         phone.sync.sync()
 
-        assertEquals(trip.uuid to home.uuid, onAiMulti(hotel).let { it["parentId"] to it["projectId"] })
-        assertEquals(trip.uuid to home.uuid, phone.task("Book the inn").let { it.parentUuid to it.projectUuid })
+        assertEquals(home.uuid, onAiMulti(trip)["projectId"])
+        assertEquals(null to null, onAiMulti(hotel).let { it["parentId"] to it["projectId"] })
+        assertEquals(null to null, phone.task("Book the inn").let { it.parentUuid to it.projectUuid })
         assertNull(phone.problem())
     }
 

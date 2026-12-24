@@ -295,7 +295,7 @@ class AiBarViewModelTest {
     }
 
     @Test
-    fun edit_handsATaskToItsSheet_andKeepsItOnThePhoneUntilTheSheetCloses() {
+    fun edit_handsATaskToItsSheet_whichKeepsItFromThere() {
         send("pay the rent tomorrow")
         viewModel.pickPriority(TaskPriority.HIGH)
 
@@ -305,14 +305,7 @@ class AiBarViewModelTest {
         assertEquals("", state.shownText)
         assertNull(state.item)
         assertFalse(state.isOpen)
-        // The sheet keeps it only while the app runs (#816): if Android ends the app meanwhile, the bar has it again.
-        val afterTheAppEnded = bar().uiState.value
-        assertEquals("pay the rent tomorrow", afterTheAppEnded.text)
-        assertEquals("Pay the rent", afterTheAppEnded.item?.title)
-        assertFalse(afterTheAppEnded.isOpen)
-
-        viewModel.taskSheetClosed()
-
+        // The sheet keeps it on the phone too (#816), so the bar stays empty if Android ends the app.
         assertEquals("" to null, bar().uiState.value.let { it.text to it.item })
     }
 
@@ -329,16 +322,6 @@ class AiBarViewModelTest {
 
         assertEquals(AiBarItem(VoiceTarget.NOTE, "", "The wifi password is on the router"), viewModel.edit())
         assertEquals("", bar().uiState.value.text)
-    }
-
-    @Test
-    fun theTaskSheetClosing_whenNothingWasHandedToIt_changesNothing() {
-        viewModel.open()
-        viewModel.type("Buy flowers")
-
-        viewModel.taskSheetClosed()
-
-        assertEquals("Buy flowers", bar().uiState.value.text)
     }
 
     // With AI Multi's assistant (#766).

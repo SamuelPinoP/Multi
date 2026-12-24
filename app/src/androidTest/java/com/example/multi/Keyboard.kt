@@ -4,8 +4,10 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.awaitCancellation
 
 /**
  * Waits for the keyboard that the text field with the focus asked for, before a test takes the activity away. The
@@ -43,6 +46,17 @@ internal fun ComposeTestRule.waitForTheKeyboard() {
         // No keyboard came, so none can still be coming.
     }
 }
+
+/**
+ * Shows [content] with the phone's keyboard kept out, for a test that moves the cursor (`performTextInputSelection()`).
+ * A moment after a field gets the focus, the keyboard says which word it underlines. When that comes between the move and
+ * the next time the field is drawn, Compose puts the cursor back: on CI's emulator, spoken words then went in at the end
+ * (#816).
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun WithoutTheKeyboard(content: @Composable () -> Unit) =
+    InterceptPlatformTextInput({ _, _ -> awaitCancellation() }, content)
 
 /**
  * Taps the node, as `performClick()` does, but where it is at that moment, also while the keyboard comes up and moves

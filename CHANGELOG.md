@@ -20,6 +20,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   change either. Events from AI Multi come with their time. A time set on the
   phone stays there until AI Multi takes it, with
   SamuelPinoP/AI-Multi-Task-Management#722.
+* **What you type in the task and project sheets is kept until you save it**
+  (#816), as in an event's and a goal's. It's still there after you close the
+  sheet, switch apps, swipe Multi away or restart the phone, and a sheet that was
+  open when Multi closed opens again with its text. Save and Discard clear it,
+  and so do 7 days without a change. What sync changes in the task or the project
+  meanwhile shows under what you typed. The sheets now say it too: "Closing keeps
+  your draft."
 * **Photos, videos and files in your projects' chats** (#859). Photos show in
   their message and open over the whole screen with a tap, to zoom in and swipe
   through the message's others. Videos play in the app, and any other file opens
@@ -282,8 +289,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   restarts. A dialog that was open when Multi closed opens again with its
   text. Save, Cancel and Delete clear it, and a draft untouched for 7 days is
   dropped, as on AI Multi. What sync changes in an event meanwhile shows under
-  what was typed. The task and project sheets keep theirs only while Multi
-  runs, for now (#816).
+  what was typed.
 
 ### Changed
 * **The task list moves its rows with Compose 1.7's own `animateItem`** (#820)
@@ -467,6 +473,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **A subtask is always in the same task and project on the phone and on AI
+  Multi** (#861). When something else changed during a sync, the two could
+  disagree for good. A subtask that arrives while you move its task now moves
+  with it. One whose task is deleted for good while both go up stays with that
+  task on both sides. One that went up without its task, because AI Multi had
+  deleted that, is a task of its own on both sides, also if you restore the
+  task. And a task moved to a project that AI Multi has deleted is in no project
+  on both sides, with its subtasks. `SyncConvergenceTest`'s first 800 random
+  stories now all pass.
 * **The test of typing in a note's title no longer fails at random** (#882). A
   note puts the cursor in its text just after it shows. Now and then
   `TypingFastTest` tapped the title before that, and the text took the cursor

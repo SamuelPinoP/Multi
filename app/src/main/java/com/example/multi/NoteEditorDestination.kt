@@ -97,12 +97,12 @@ import com.example.multi.ui.voice.ListeningPanel
 import com.example.multi.ui.voice.MicrophoneButton
 import com.example.multi.ui.voice.withDictation
 import com.example.multi.util.TextMetrics
+import com.example.multi.util.offMainThread
 import com.example.multi.util.shareAsTxt
 import com.example.multi.util.showModernToast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Saved state: the note's ID, to read the note again if Android ends the app's process. */
 private const val STATE_NOTE_ID = "state_note_id"
@@ -375,7 +375,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                     val text = textState.value.text
                     // Counted off the main thread, as the person types: a long note has many words.
                     val words by produceState(initialValue = remember { TextMetrics.wordCount(text) }, text) {
-                        value = withContext(Dispatchers.Default) { TextMetrics.wordCount(text) }
+                        value = offMainThread(Dispatchers.Default) { TextMetrics.wordCount(text) }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

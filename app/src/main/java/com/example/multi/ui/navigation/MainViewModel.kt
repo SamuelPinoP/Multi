@@ -20,13 +20,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * The screen the app opens on, and the [section] it opens in (#758).
  * [isLink] when the widget or a notification asked for it: then the screen
- * shows, not the AI bar left open over it (#759). While [offersSignIn], the
- * offer to sign in to AI Multi shows first, in its place (#850).
+ * shows, not the AI bar left open over it (#759). [isReopened] when it's where
+ * the person left off: then the task sheet left open over it comes back too
+ * (#816). After a crash nobody knows where that was, and the sheet stays
+ * closed, so one that can't open never keeps the person out of the app. While
+ * [offersSignIn], the offer to sign in to AI Multi shows first, in its place
+ * (#850).
  */
 data class FirstScreen(
     val screen: Screen,
     val section: Section = screen.section(),
     val isLink: Boolean = false,
+    val isReopened: Boolean = false,
     val offersSignIn: Boolean = false,
 )
 
@@ -130,7 +135,8 @@ class MainViewModel(
     /** What opens for a person who was on [last], in [section]: that, or what shows in its place in its own section. */
     private suspend fun reopened(last: Screen?, section: Section?): FirstScreen {
         val screen = reopened(last)
-        return if (screen == last && section != null) FirstScreen(screen, section) else FirstScreen(screen)
+        val first = if (screen == last && section != null) FirstScreen(screen, section) else FirstScreen(screen)
+        return first.copy(isReopened = last != null)
     }
 
     /** What opens for a person who was on [last]. */
