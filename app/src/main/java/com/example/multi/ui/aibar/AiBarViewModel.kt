@@ -80,11 +80,8 @@ data class AiBarUiState(
  * [store] as each changes, as the box [BOX], so switching screens, closing
  * Multi or restarting the phone loses nothing: the bar opens again as it was.
  * The text goes only once what was sent is saved, from its card, or once Edit
- * has handed it to its editor, which keeps it from there: the event sheet in
- * [store] too (#757), and a note as soon as it opens. The task sheet keeps
- * its text only while the app runs (#816), so for a task the bar keeps its
- * own until that sheet closes: if Android ends the app first, the bar has it
- * again.
+ * has handed it to its editor, which keeps it from there: the task and event
+ * sheets in [store] too (#757, #816), and a note as soon as it opens.
  *
  * Home's spoken requests go to the assistant here too ([SpokenRequests],
  * #744), each as a question of its own: the sheet opens with its answer, and
@@ -114,9 +111,6 @@ class AiBarViewModel(
     /** The spoken request that waits for the person to agree to AI Multi's notice, which "Agree and send" sends. */
     private var spokenWaiting: String? = null
 
-    /** Whether the task sheet has what Edit handed it, while [store] still keeps it in case the app ends. */
-    private var handedToTaskSheet = false
-
     private fun kept(): AiBarUiState {
         val fields = store.draft(BOX).orEmpty()
         return AiBarUiState(
@@ -134,7 +128,6 @@ class AiBarViewModel(
     }
 
     private fun keep() {
-        if (handedToTaskSheet) return // What the store has is what the task sheet has, until it closes.
         val state = _uiState.value
         store.keep(
             BOX,
@@ -314,17 +307,8 @@ class AiBarViewModel(
      */
     fun edit(): AiBarItem? {
         val item = _uiState.value.item ?: return null
-        change { it.copy(isOpen = false) } // In case the app ends while the task sheet has it.
-        handedToTaskSheet = item.target == VoiceTarget.TASK
         change { AiBarUiState(today = it.today) }
         return item
-    }
-
-    /** The task sheet closed: saved, discarded or kept there. Anything Edit handed it is its own now. */
-    fun taskSheetClosed() {
-        if (!handedToTaskSheet) return
-        handedToTaskSheet = false
-        keep()
     }
 
     fun consumeMessage() = _uiState.update { it.copy(message = null) }

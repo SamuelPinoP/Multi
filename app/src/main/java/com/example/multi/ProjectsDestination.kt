@@ -2,6 +2,7 @@ package com.example.multi
 
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,8 +22,14 @@ import com.example.multi.ui.projects.ProjectsViewModel
 fun ProjectsDestination(navigator: Navigator) {
     val context = LocalContext.current
     val viewModel: ProjectsViewModel = viewModel(
-        factory = ProjectsViewModel.factory(ServiceLocator.provideTasksRepository(context), ServiceLocator.provideProjectChats(context)),
+        factory = ProjectsViewModel.factory(
+            repository = ServiceLocator.provideTasksRepository(context),
+            drafts = ServiceLocator.provideDraftStore(context),
+            chats = ServiceLocator.provideProjectChats(context),
+        ),
     )
+    // The sheet that was open when the app closed.
+    LaunchedEffect(Unit) { viewModel.reopen() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     ScrollsToTopOnReselect(listState)

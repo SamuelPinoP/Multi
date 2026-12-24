@@ -139,7 +139,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val colors = MultiTheme.colors
     // The app's one task list and sheet, which the + opens on every screen, and the sheet's microphone.
     val tasks: TasksViewModel = viewModel(
-        factory = TasksViewModel.factory(ServiceLocator.provideTasksRepository(context)),
+        factory = TasksViewModel.factory(ServiceLocator.provideTasksRepository(context), ServiceLocator.provideDraftStore(context)),
     )
     val dictation: DictationViewModel = viewModel(
         key = "taskSheet",
@@ -157,9 +157,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val aiBarPlace by shell.aiBar.collectAsStateWithLifecycle()
     val assistant: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(context))
     val chat by assistant.uiState.collectAsStateWithLifecycle()
-    // What Edit handed the task sheet is the sheet's own once it closes.
-    val taskSheetOpen = tasks.uiState.collectAsStateWithLifecycle().value.editor != null
-    LaunchedEffect(taskSheetOpen) { if (!taskSheetOpen) aiBar.taskSheetClosed() }
+    val taskSheetOpen = tasks.uiState.collectAsStateWithLifecycle().value.sheet != null
 
     val controller = rememberNavController()
     // Saved with the controller's screens, as false: only an app that has none yet opens the first one.
@@ -202,16 +200,21 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                 sections.start(first.screen, first.section)
                 // A link shows its screen, not the bar left open over another one.
                 if (first.isLink) aiBar.close()
+                // Nor the task sheet, which stays closed after a crash too, since it may be what crashed.
+                if (!first.isReopened) tasks.leaveClosed()
             }
         }
     }
     LaunchedEffect(controller) {
         links.collect {
+            tasks.leaveClosed() // In an app that Android brings back for the link, before the sheet comes back below.
             drawerState.snapTo(DrawerValue.Closed)
             aiBar.close()
             shellActions.show(it)
         }
     }
+    // The task sheet that was open when the app closed, over whatever screen the app is on now.
+    LaunchedEffect(Unit) { tasks.reopen() }
     LaunchedEffect(controller) {
         controller.currentBackStackEntryFlow.collect { shellActions.keep(it.screen()) }
     }

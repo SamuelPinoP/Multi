@@ -6,6 +6,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **What you type in the task and project sheets is kept until you save it**
+  (#816), as in an event's and a goal's. It's still there after you close the
+  sheet, switch apps, swipe Multi away or restart the phone, and a sheet that was
+  open when Multi closed opens again with its text. Save and Discard clear it,
+  and so do 7 days without a change. What sync changes in the task or the project
+  meanwhile shows under what you typed. The sheets now say it too: "Closing keeps
+  your draft."
 * **Photos, videos and files in your projects' chats** (#859). Photos show in
   their message and open over the whole screen with a tap, to zoom in and swipe
   through the message's others. Videos play in the app, and any other file opens
@@ -269,8 +276,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   restarts. A dialog that was open when Multi closed opens again with its
   text. Save, Cancel and Delete clear it, and a draft untouched for 7 days is
   dropped, as on AI Multi. What sync changes in an event meanwhile shows under
-  what was typed. The task and project sheets keep theirs only while Multi
-  runs, for now (#816).
+  what was typed.
 
 ### Changed
 * **The task list moves its rows with Compose 1.7's own `animateItem`** (#820)

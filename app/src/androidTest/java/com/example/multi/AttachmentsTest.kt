@@ -32,6 +32,7 @@ import com.example.multi.data.EventDatabase
 import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
+import com.example.multi.data.SharedDraftStore
 import com.example.multi.data.attachments.AttachmentEntity
 import com.example.multi.data.attachments.ContentPickedFiles
 import com.example.multi.data.attachments.FilesOf
@@ -116,6 +117,8 @@ class AttachmentsTest {
         tasks = RoomTasksRepository(database, files)
         notes = RoomNotesRepository(database, PrivateAudioFiles(File(otherFolder, "audio")), files)
         ServiceLocator.setTasksRepository(tasks)
+        context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
+        ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setAttachmentsRepository(
             RoomAttachmentsRepository(database, files, ContentPickedFiles(context), SmallPreviews(), sync = null, background)
@@ -128,6 +131,7 @@ class AttachmentsTest {
         instrumentation.removeMonitor(otherApps)
         app?.close()
         ServiceLocator.setTasksRepository(null)
+        ServiceLocator.setDraftStore(null)
         ServiceLocator.setNotesRepository(null)
         ServiceLocator.setAttachmentsRepository(null)
         background.cancel()
@@ -282,6 +286,7 @@ class AttachmentsTest {
     }
 
     private companion object {
+        const val DRAFTS_FILE = "attachments-test"
         /** The photo picker, on phones that have it, and the one for files, which stands in for it on the others. */
         val PICKERS = setOf("android.provider.action.PICK_IMAGES", Intent.ACTION_OPEN_DOCUMENT)
     }

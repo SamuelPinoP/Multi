@@ -5,6 +5,7 @@ import com.example.multi.Project
 import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.TaskStatus
+import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakeTasksRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,6 +14,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -43,12 +45,23 @@ class ProjectsViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private val drafts = FakeDraftStore()
+
     private fun TestScope.subscribedViewModel(repository: FakeTasksRepository): ProjectsViewModel {
-        val viewModel = ProjectsViewModel(repository)
+        val viewModel = ProjectsViewModel(repository, drafts)
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
         return viewModel
     }
+
+    /** The page after the app closed and opened again on it: nothing is left of the last one but what's on the phone. */
+    private fun TestScope.viewModelAfterRestart(repository: FakeTasksRepository): ProjectsViewModel =
+        subscribedViewModel(repository).also {
+            it.reopen()
+            advanceUntilIdle()
+        }
+
+    private fun ProjectsViewModel.type(change: ProjectDraft.() -> ProjectDraft) = updateDraft(state.editor!!.change())
 
     private val ProjectsViewModel.state get() = uiState.value
 
@@ -79,7 +92,7 @@ class ProjectsViewModelTest {
 
     @Test
     fun uiState_withNoProjects_isEmpty_onceLoaded() = runTest(dispatcher) {
-        val viewModel = ProjectsViewModel(FakeTasksRepository())
+        val viewModel = ProjectsViewModel(FakeTasksRepository(), drafts)
         assertFalse("not empty before the projects are read", viewModel.state.isEmpty)
 
         viewModel.uiState.launchIn(backgroundScope)
@@ -168,15 +181,18 @@ class ProjectsViewModelTest {
 
         viewModel.discardEditor()
         advanceUntilIdle()
-        assertEquals(ProjectsMessage.DraftDiscarded(edited), viewModel.state.message)
+        val discarded = viewModel.state.message as ProjectsMessage.DraftDiscarded
+        assertEquals(edited, discarded.sheet.draft)
+        assertEquals("Nothing is left of it on the phone", emptyMap<String, Any>(), drafts.drafts)
         viewModel.openProject(home)
         advanceUntilIdle()
         assertEquals(ProjectDraft.of(home), viewModel.state.editor)
         viewModel.closeEditor()
 
-        viewModel.undo(ProjectsMessage.DraftDiscarded(edited))
+        viewModel.undo(discarded)
         advanceUntilIdle()
         assertEquals(edited, viewModel.state.editor)
+        assertEquals(edited, viewModelAfterRestart(FakeTasksRepository(projects = listOf(home))).state.editor)
     }
 
     @Test
@@ -205,6 +221,156 @@ class ProjectsViewModelTest {
 
         assertEquals(draft, viewModel.state.editor)
         assertEquals(ProjectsMessage.Error("Couldn't save the project"), viewModel.state.message)
+        assertEquals("It's on the phone too", draft, viewModelAfterRestart(repository).state.editor)
+    }
+
+    // What is typed outlives the app (#816).
+
+    @Test
+    fun theSheetThatWasOpen_comesBackWithItsText_afterTheAppCloses() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(projects = listOf(home))
+        var viewModel = subscribedViewModel(repository)
+        viewModel.newProject()
+        advanceUntilIdle()
+        viewModel.type { copy(name = "Garden") }
+
+        viewModel = viewModelAfterRestart(repository)
+        assertEquals(ProjectDraft(name = "Garden", color = LabelColor.TEAL.value), viewModel.state.editor)
+        viewModel.closeEditor()
+
+        viewModel.openProject(home)
+        advanceUntilIdle()
+        viewModel.type { copy(name = "House") }
+        assertEquals("Only what changed", mapOf("name" to "House"), drafts.drafts[projectBox("home")])
+        repository.syncProject("home") { copy(status = ProjectStatus.COMPLETED) }
+
+        viewModel = viewModelAfterRestart(repository)
+        assertEquals(ProjectDraft("home", "House", LabelColor.BLUE.value, ProjectStatus.COMPLETED), viewModel.state.editor)
+    }
+
+    @Test
+    fun aClosedSheet_staysClosed_afterTheAppCloses_andItsTextWaitsForIt() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(projects = listOf(home))
+        var viewModel = subscribedViewModel(repository)
+        viewModel.newProject()
+        advanceUntilIdle()
+        viewModel.type { copy(name = "Garden") }
+        viewModel.closeEditor()
+        // Another project takes the color that the new one started with.
+        repository.insertProject(Project("", "Kitchen", LabelColor.TEAL.value))
+
+        viewModel = viewModelAfterRestart(repository)
+        assertNull(viewModel.state.editor)
+
+        viewModel.newProject()
+        advanceUntilIdle()
+        assertEquals(ProjectDraft(name = "Garden", color = LabelColor.TEAL.value), viewModel.state.editor)
+    }
+
+    @Test
+    fun aNewProjectWithNothingTyped_leavesNothing_andTheNextOneHasItsOwnColor() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(projects = listOf(home))
+        val viewModel = subscribedViewModel(repository)
+        viewModel.newProject()
+        viewModel.closeEditor()
+        assertEquals(emptyMap<String, Any>(), drafts.drafts)
+
+        repository.insertProject(Project("", "Kitchen", LabelColor.TEAL.value))
+        advanceUntilIdle()
+        viewModel.newProject()
+        advanceUntilIdle()
+
+        assertEquals(ProjectDraft(color = LabelColor.next(listOf(home.color, LabelColor.TEAL.value)).value), viewModel.state.editor)
+    }
+
+    @Test
+    fun aProjectThatIsGone_opensNoSheet_afterTheAppCloses() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(projects = listOf(home, trip))
+        subscribedViewModel(repository).openProject(home)
+        repository.syncProject("home") { null }
+
+        assertNull(viewModelAfterRestart(repository).state.editor)
+        assertEquals(emptyMap<String, String>(), drafts.openBoxes)
+    }
+
+    @Test
+    fun aSheetOpenedMeanwhile_staysInFront_whenTheAppOpens() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(projects = listOf(home, trip))
+        subscribedViewModel(repository).openProject(home)
+
+        val viewModel = subscribedViewModel(repository)
+        viewModel.reopen()
+        viewModel.openProject(trip)
+        advanceUntilIdle()
+
+        assertEquals("trip", viewModel.state.editor?.uuid)
+    }
+
+    @Test
+    fun saving_changesOnlyWhatWasEdited_soWhatSyncBroughtMeanwhileStays() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(projects = listOf(home))
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openProject(home)
+        advanceUntilIdle()
+
+        repository.syncProject("home") { copy(name = "From AI Multi", color = LabelColor.PINK.value) }
+        viewModel.type { copy(status = ProjectStatus.COMPLETED) }
+        viewModel.saveEditor()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(Project("home", "From AI Multi", LabelColor.PINK.value, ProjectStatus.COMPLETED)),
+            repository.currentProjects,
+        )
+    }
+
+    @Test
+    fun saving_withNothingChanged_writesNothing() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(projects = listOf(home)).apply { failWrites = true }
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.openProject(home)
+        viewModel.saveEditor()
+        advanceUntilIdle()
+
+        assertNull(viewModel.state.editor)
+        assertNull(viewModel.state.message)
+    }
+
+    @Test
+    fun theDraftGoes_onlyOnceTheProjectIsSaved_andTheNextNewOneIsEmptyMeanwhile() = runTest(dispatcher) {
+        val repository = FakeTasksRepository()
+        val viewModel = subscribedViewModel(repository)
+        viewModel.newProject()
+        advanceUntilIdle()
+        viewModel.type { copy(name = "Garden") }
+
+        viewModel.saveEditor()
+        assertEquals("Should the app end before it's saved", "Garden", drafts.drafts[NEW_PROJECT_BOX]?.get("name"))
+        advanceUntilIdle()
+        assertEquals(emptyMap<String, Any>(), drafts.drafts)
+
+        viewModel.newProject()
+        advanceUntilIdle()
+        viewModel.type { copy(name = "Kitchen") }
+        viewModel.saveEditor()
+        viewModel.newProject()
+        runCurrent()
+        assertEquals("Before the last one is saved", "", viewModel.state.editor?.name)
+        viewModel.type { copy(name = "Attic") }
+        advanceUntilIdle()
+
+        assertEquals(listOf("Garden", "Kitchen"), repository.currentProjects.map { it.name })
+        assertEquals("Attic", viewModel.state.editor?.name)
+        assertEquals("Attic", viewModelAfterRestart(repository).state.editor?.name)
+    }
+
+    @Test
+    fun aDraft_withWhatCannotBeRead_keepsWhatTheProjectHas() {
+        val draft = ProjectDraft.of(garden)
+
+        assertEquals(draft, draft.with(mapOf("color" to "#123456", "status" to "LATER", "notes" to "?")))
+        assertEquals(draft.copy(name = "Rose garden"), draft.with(mapOf("name" to "Rose garden", "status" to "")))
     }
 
     @Test

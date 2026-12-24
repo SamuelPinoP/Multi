@@ -114,6 +114,11 @@ class FakeTasksRepository(
         tasks.value = tasks.value.map { if (it.id == id) it.change() else it }
     }
 
+    /** What sync does (#741): changes the project with this [uuid], or takes it away when [change] gives null. */
+    fun syncProject(uuid: String, change: Project.() -> Project?) {
+        projects.value = projects.value.mapNotNull { if (it.uuid == uuid) it.change() else it }
+    }
+
     override suspend fun setStatus(id: Long, status: TaskStatus) {
         write()
         tasks.value = tasks.value.map { saved ->

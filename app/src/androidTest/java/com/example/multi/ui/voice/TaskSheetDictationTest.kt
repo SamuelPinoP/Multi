@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.Label
 import com.example.multi.LabelColor
 import com.example.multi.Project
+import com.example.multi.WithoutTheKeyboard
 import com.example.multi.tap
 import com.example.multi.ui.tasks.TaskDraft
 import com.example.multi.ui.tasks.TaskEditorSheet
@@ -54,21 +55,23 @@ class TaskSheetDictationTest {
     }
 
     private fun showSheet(draft: TaskDraft, dictation: Dictation? = this.dictation) = composeRule.setContent {
-        MultiTheme {
-            if (sheetShown) {
-                TaskEditorSheet(
-                    draft = draft,
-                    today = LocalDate.of(2026, 12, 7),
-                    labels = emptyList(),
-                    projects = emptyList(),
-                    organizer = NoOrganizer,
-                    onChange = { drafts += it },
-                    onSave = {},
-                    onDiscard = {},
-                    onClose = {},
-                    onMoveToTrash = {},
-                    dictation = dictation,
-                )
+        WithoutTheKeyboard {
+            MultiTheme {
+                if (sheetShown) {
+                    TaskEditorSheet(
+                        draft = draft,
+                        today = LocalDate.of(2026, 12, 7),
+                        labels = emptyList(),
+                        projects = emptyList(),
+                        organizer = NoOrganizer,
+                        onChange = { drafts += it },
+                        onSave = {},
+                        onDiscard = {},
+                        onClose = {},
+                        onMoveToTrash = {},
+                        dictation = dictation,
+                    )
+                }
             }
         }
     }
