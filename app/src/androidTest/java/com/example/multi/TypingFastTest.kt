@@ -114,7 +114,11 @@ class TypingFastTest {
         waitFor("No box is ready to type in") { keyboard.isAcceptingText }
     }
 
-    /** Opens the app on [note], with a [TestKeyboard] in the place of the phone's own. */
+    /**
+     * Opens the app on [note], with a [TestKeyboard] in the place of the phone's own, and waits until that is in the
+     * note's text. The note puts the cursor there just after it shows, and would take it back from a title that is
+     * tapped before (#882).
+     */
     @OptIn(ExperimentalComposeUiApi::class)
     private fun openOn(note: Note): TestKeyboard {
         val keyboard = TestKeyboard()
@@ -124,6 +128,7 @@ class TypingFastTest {
                 InterceptPlatformTextInput(keyboard) { MultiApp(FirstScreen(screen), links = emptyFlow(), onNotNow = {}) }
             }
         }
+        waitFor("The keyboard isn't in the text") { keyboard.isIn(note.content) }
         return keyboard
     }
 
@@ -201,7 +206,7 @@ class TypingFastTest {
     @Test
     fun aNotesTitle_keepsEachSmallLetter_andStartsItsSentencesWithACapital() {
         val keyboard = openOn(Note(content = "Buy milk."))
-        waitFor("The note isn't open") { tap { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "" } }
+        waitFor("The title isn't on the screen") { tap { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "" } }
         waitFor("The keyboard isn't in the title") { keyboard.isIn("") }
 
         keyboard.type("hello there. next one")
@@ -213,7 +218,6 @@ class TypingFastTest {
     @Test
     fun aNotesText_keepsEachSmallLetter_andTheCursorInItsMiddle() {
         val keyboard = openOn(Note(header = "Plans", content = "Buy milk. Call Ana.", cursor = "Buy milk. ".length))
-        waitFor("The keyboard isn't in the text") { keyboard.isIn("Buy milk. Call Ana.") }
 
         keyboard.type("hello there. next one. ")
 

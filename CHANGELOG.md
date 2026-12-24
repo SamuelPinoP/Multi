@@ -451,6 +451,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **The test of typing in a note's title no longer fails at random** (#882). A
+  note puts the cursor in its text just after it shows. Now and then
+  `TypingFastTest` tapped the title before that, and the text took the cursor
+  back. It now waits for the note first. Nothing changes in the app.
 * **The voice test leaves nothing open in the app** (#827).
   `VoiceCommandHomeTest` opens the new-event sheet, and the app keeps that for
   the person, as it should. So the next time that emulator opened the calendar,
