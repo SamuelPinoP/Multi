@@ -1,4 +1,4 @@
-// Draws the designs for "AI Multi is the same on the web and on Android": index.html?sheet=header | account | ai | home | note | signin
+// Draws the designs for "AI Multi is the same on the web and on Android": index.html?sheet=header | account | ai | home | note | voice | signin
 // The people, tasks and projects are made up. Today is Wednesday, December 23, 2026.
 (() => {
   const LUCIDE = window.ICONS;
@@ -16,7 +16,7 @@
     return `<div class="statusbar"><span>9:41</span><span class="cam"></span><span class="sys"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M12 20.5 1.2 7.9C4.1 5.4 7.9 4 12 4s7.9 1.4 10.8 3.9z"/></svg><svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M3 21h18V3z"/></svg><svg width="23" height="13" viewBox="0 0 23 13"><rect x=".75" y=".75" width="19" height="11.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/><rect x="2.5" y="2.5" width="14" height="8" rx="1.5" fill="currentColor"/><rect x="21" y="4" width="1.6" height="5" rx=".8" fill="currentColor" opacity=".45"/></svg></span></div>`;
   }
   const phone = (screen, theme = "light") => `<div class="phone ${theme}"><div class="viewport">${screen}</div>${statusBar()}<div class="gesture"></div></div>`;
-  const cropTop = (screen, theme = "light", height = 250) => `<div class="crop ${theme}" style="height:${height}px"><div class="viewport">${screen}</div>${statusBar()}</div>`;
+  const cropTop = (screen, theme = "light", height = 250, width = 412) => `<div class="crop ${theme}" style="height:${height}px;width:${width}px"><div class="viewport">${screen}</div>${statusBar()}</div>`;
   const cropBottom = (screen, theme = "light", height = 232) => `<div class="crop bottom ${theme}" style="height:${height}px">${screen}<div class="gesture"></div></div>`;
 
   const avatar = (size = "", letter = "A") => `<span class="avatar ${size}">${letter}</span>`;
@@ -141,21 +141,34 @@
     + `<div class="acts"><span class="btn quiet">Cancel</span><span class="btn quiet">${icon("audio-lines", 17)}Voice note</span><span class="spacer2"></span><span class="send stop" title="Stop">${icon("square", 17, 2.5).replace('fill="none"', 'fill="currentColor"')}</span></div></div>`;
   const listeningBar = `<div class="listen" style="bottom:88px"><div class="top">${icon("mic", 18)}Listening${wave()}</div><div class="words" style="padding:6px 0 10px">What’s on my calendar <span>this week</span></div><div class="acts"><span class="btn quiet">Cancel</span><span class="btn quiet">${icon("audio-lines", 17)}Voice note</span><span class="spacer2"></span><span class="send stop">${icon("square", 17, 2.5).replace('fill="none"', 'fill="currentColor"')}</span></div></div>`;
   const recording = `<header class="notebar"><span class="iconbtn ink">${icon("arrow-left", 22)}</span><span style="font-weight:600;font-size:16px">Voice note</span></header><div class="recpage"><div class="st"><i></i>Recording</div><div class="time">0:24</div>`
-    + `<div style="margin-top:14px">${wave(34)}</div><div class="tx">Ideas for the trip. Ask Leo about the apartment near the river, and book the tram tour before Friday. <span>The museum is closed on…</span></div></div>`
+    + `<div style="margin-top:14px">${wave(34)}</div><div class="tx">Ask Leo about the apartment near the river, and book the tram tour before Friday. <span>The museum is closed on…</span></div></div>`
     + `<div class="recbtns"><div><span class="round" style="margin:auto">${icon("trash-2", 22)}</span><div class="rl">Discard</div></div><div><span class="round main" style="margin:auto">${icon("square", 26, 2.5).replace('fill="none"', 'fill="currentColor"')}</span><div class="rl">Stop and save</div></div><div><span class="round" style="margin:auto">${icon("pause", 22)}</span><div class="rl">Pause</div></div></div>`;
 
   // ---------- Notes ----------
+  /** A recording's player: play, the place in it, the speed and what else can be done with it. */
+  const player = ({ at = "0:12", part = 34, of = "0:36", playing = false, speed = "1×", name = "" } = {}) => `<div class="card player"><span class="pbtn">${icon(playing ? "pause" : "play", 19, 2.25).replace('fill="none"', 'fill="currentColor"')}</span>`
+    + `<div class="mid">${name ? `<div class="nm">${name}</div>` : ""}<div class="track"><i style="width:${part}%"></i><b style="left:${part}%"></b></div><div class="tms"><span>${at}</span><span>${of}</span></div></div><span class="spd">${speed}</span><span class="iconbtn">${icon("ellipsis", 20)}</span></div>`;
   const noteBar = (state = "Saved") => `<header class="notebar"><span class="iconbtn ink">${icon("arrow-left", 22)}</span><span class="spacer"></span>${state ? `<span class="saved">${icon("check", 15, 2.5)}${state}</span>` : ""}<span class="iconbtn ink">${icon("share-2", 20)}</span><span class="iconbtn ink">${icon("ellipsis", 21)}</span></header>`;
   const noteTools = (bottom) => `<div class="tools" style="bottom:${bottom}px"><span class="iconbtn">${icon("square-check-big", 20)}</span><span class="iconbtn">${icon("paperclip", 20)}</span><span class="iconbtn">${icon("link", 20)}</span><span class="iconbtn">${icon("mic", 21)}</span><span class="rec">${icon("audio-lines", 18)}Voice note</span></div>`;
   const TRIPCHIP = `<span class="nchip on"><i style="background:#d97706"></i>Trip to Lisbon${icon("chevron-down", 14)}</span>`;
   const noteNew = noteBar("") + `<div class="editor" style="padding-top:8px"><div class="nh empty">Title</div><div class="nmeta"><span class="nchip">${icon("folder", 15)}Project</span></div><div class="ntext empty">Start writing<span class="caret"></span></div></div>` + noteTools(296) + keyboard(["The", "I", "We"]);
   const noteBody = `<p>Ask Leo about the apartment near the river, and book the tram tour before Friday.</p><p>The museum is closed on Mondays, so we go on Tuesday morning.</p>`;
   const notePage = noteBar() + `<div class="editor" style="padding-top:8px"><div class="nh">Ideas for the trip</div><div class="nmeta">${TRIPCHIP}<span class="nchip">${icon("calendar-days", 15)}Tram tour, Fri</span></div>`
-    + `<div class="card player"><span class="pbtn">${icon("play", 18, 2.25).replace('fill="none"', 'fill="currentColor"')}</span><span class="track"><i></i></span><span class="tm">0:12 / 0:36</span></div>`
+    + player()
     + `<div class="ntext">${noteBody}</div><div class="card linked"><div class="card-head"><h3>Tasks from this note</h3></div>${taskRow("Book the tram tour", "Fri", "soon", TRIP, "")}</div></div>` + noteTools(26);
   const notesList = topBar() + `<div class="ph"><h1>Notes</h1><span class="btn quiet sm">${icon("plus", 16, 2.25)}Note</span></div><div class="notes" style="padding-top:10px"><div class="card quickadd"><span class="plus">${icon("plus", 20, 2.25)}</span><span>Name a new note</span></div>`
-    + [["Ideas for the trip", "Ask Leo about the apartment near the river, and book the tram tour before Friday.", "Edited just now", "Voice", "audio-lines"], ["Launch checklist", "Copy, pictures, the price page and the redirect from the old address.", "Edited today", "2 files", "paperclip"], ["Books to read", "Three for the holidays.", "Edited Monday", "", ""]].map(([t, x, m, chip, ic]) => `<div class="card note"><div class="t">${t}</div><div class="x">${x}</div><div class="m">${m}${chip ? `<span class="chip">${icon(ic, 13)}${chip}</span>` : ""}</div></div>`).join("") + `</div>` + aiBar() + tabBar("none");
-  const quickSheet = notesList + `<div class="scrim"></div><div class="fsheet" style="bottom:296px;border-radius:24px 24px 0 0"><div class="grab"></div><div class="fhead"><span class="title">New note</span><span class="btn sm" style="color:var(--accent);padding:0 8px">Open as page</span>${close}</div><div class="ftitle">Ideas for the trip</div><div class="fdesc" style="color:var(--ink)">Ask Leo about the apartment near the river<span class="caret"></span></div><div class="props" style="padding-bottom:14px"><span class="prop set">${icon("folder", 17)}Trip to Lisbon</span><span class="prop">${icon("paperclip", 17)}Attach</span><span class="prop">${icon("audio-lines", 17)}Voice note</span></div><div class="ffoot" style="padding-bottom:12px"><span class="note">Closing keeps your draft.</span><span class="btn primary">Save note</span></div></div>` + keyboard(["river", "riverside", "rivers"]);
+    + [["Ideas for the trip", "Ask Leo about the apartment near the river, and book the tram tour before Friday.", "Edited just now", "0:36", "audio-lines"], ["Launch checklist", "Copy, pictures, the price page and the redirect from the old address.", "Edited today", "2 files", "paperclip"], ["Books to read", "Three for the holidays.", "Edited Monday", "", ""]].map(([t, x, m, chip, ic]) => `<div class="card note"><div class="t">${t}</div><div class="x">${x}</div><div class="m">${m}${chip ? `<span class="chip">${icon(ic, 13)}${chip}</span>` : ""}</div></div>`).join("") + `</div>` + aiBar() + tabBar("none");
+  /** Right after Stop: the sound is safe, and its words are still being written. */
+  const noteSaving = noteBar() + `<div class="editor" style="padding-top:8px"><div class="nh empty">Title</div><div class="nmeta"><span class="nchip">${icon("folder", 15)}Project</span></div>${player({ at: "0:00", part: 0 })}`
+    + `<div class="writing"><span class="ring"></span>Writing the words…</div>${[96, 88, 93, 41].map((w) => `<div class="sk" style="width:${w}%"></div>`).join("")}</div>` + noteTools(26);
+  /** A browser that can't listen and record at once: the words come after Stop. */
+  const recordingLater = recording.replace(/<div class="tx">.*?<\/div>/, `<div class="tx" style="text-align:center;font-size:16px;line-height:24px;color:var(--muted)">The words are written when you stop.</div>`);
+  const piece = (body, theme = "light", height = 322) => `<div class="crop piece ${theme}" style="height:${height}px">${body}</div>`;
+  const playing = player({ at: "0:21", part: 58, playing: true, speed: "1.5×" }) + `<div class="ntext">${noteBody}</div>`;
+  const playerMenu = player() + `<div class="pop"><div>${icon("share-2", 19)}Share the sound</div><div>${icon("download", 19)}Save the sound</div><div class="danger">${icon("trash-2", 19)}<span>Delete the sound<small>The words stay in the note</small></span></div></div>`;
+  const noWords = player({ at: "0:00", part: 0 }) + `<div class="nowords">${icon("cloud-off", 19)}<span>The sound is saved. Its words are written once you’re online.</span></div><span class="btn quiet" style="margin-top:12px">Write the words</span>`;
+  const twoRecordings = player({ name: "Recording 1 · 9:41 AM" }) + player({ name: "Recording 2 · 3:15 PM", at: "0:00", part: 0, of: "0:12" }).replace('class="card player"', 'class="card player" style="margin-top:8px"') + `<div class="ntext" style="margin-top:12px;line-height:25px"><p>…so we go on Tuesday morning.</p><p>Recording 2, 3:15 PM<br>Leo says the apartment is free from Friday.</p></div>`;
+  const inList = `<div class="card note"><div class="t">Ideas for the trip</div><div class="x">Ask Leo about the apartment near the river, and book the tram tour before Friday.</div><div class="m">Edited just now<span class="chip">${icon("audio-lines", 13)}0:36</span></div></div><div class="card note" style="margin-top:10px"><div class="t">Voice note</div><div class="x">Writing the words…</div><div class="m">Edited just now<span class="chip">${icon("audio-lines", 13)}1:04</span></div></div>`;
 
   // ---------- Signing in ----------
   const welcome = `<div class="welcome">${brand}<h1>One workspace, on your phone and on the web</h1><div class="lead">Sign in once. What you change in one place shows in the other.</div>`
@@ -182,10 +195,14 @@
   ]);
 
   const SHEETS = {
-    header: () => sheet(KICK, "The top bar: logo, name and who is signed in", "Three ways to do it. Each shows the logo and the name at the top left, on every page, and says at a glance whether you’re signed in.", [
-      `<div>${option("A", "Your picture on the right", "Where Gmail, Drive and Keep put it. Not signed in, a Sign in button takes its place.", true)}${four("a")}</div>`,
-      `<div>${option("B", "Your name under the app’s name", "Says it in words, so there’s nothing to learn, but the bar is busier and the name is small.")}${four("b")}</div>`,
-      `<div>${option("C", "Your picture opens the menu", "One button fewer, as in X. The menu is harder to find, because it no longer looks like a menu.")}${four("c")}</div>`,
+    header: () => sheet(KICK, "The top bar: logo, name and who is signed in", "Your picture on the right, where Gmail, Drive and Keep have it. Not signed in, a Sign in button takes its place. The bar is the same on every page.", [
+      four("a"),
+      row([
+        cell("Narrow phone", "360 px, signed in", cropTop(topBar("in") + under, "light", 156, 360)),
+        cell("Narrow phone", "360 px, not signed in", cropTop(topBar("out") + under, "light", 156, 360)),
+        cell("Narrow phone", "360 px, a guest on the web", cropTop(topBar("guest") + under, "light", 156, 360)),
+        cell("Not signed in", "dark", cropTop(topBar("out") + under, "dark", 156)),
+      ]),
     ]),
     account: () => sheet(KICK, "Your account, one tap away", "A tap on your picture, or on Sign in, opens the sheet. The menu is the web’s, with the account at the bottom.", [row([
       cell("Account", "signed in", phone(home("in") + accountIn)),
@@ -202,8 +219,8 @@
       ]),
       row([
         cell("Listening", "your words show as you say them", phone(home("in") + listening)),
-        cell("Voice note", "recording, with its words", phone(recording)),
-        cell("The saved voice note", "play it or read it", phone(notePage)),
+        cell("Voice note", "keeps the sound and its words", phone(recording)),
+        cell("The saved voice note", "the sound, and its words under it", phone(notePage)),
         cell("Listening", "dark", phone(home("in") + listening, "dark")),
       ]),
     ]),
@@ -213,12 +230,28 @@
       cell("New", "not signed in", phone(homeOut())),
       cell("New", "dark", phone(home("in"), "dark")),
     ])]),
-    note: () => sheet(KICK, "A new note is a page, not a pop-up", "The whole screen is for writing. The tools sit above the keyboard: make a task, attach, link, dictate and voice note.", [row([
-      cell("New note", "recommended", phone(noteNew)),
+    note: () => sheet(KICK, "A note is a page, not a pop-up", "The whole screen is for writing. The tools sit above the keyboard: make a task, attach, link, dictate and voice note.", [row([
+      cell("Notes", "a tap opens the page", phone(notesList)),
+      cell("New note", "", phone(noteNew)),
       cell("A note", "with its recording and tasks", phone(notePage)),
       cell("A note", "dark", phone(notePage, "dark")),
-      cell("The other idea", "a sheet, like New task", phone(quickSheet)),
     ])]),
+    voice: () => sheet(KICK, "A voice note: the sound on top, its words under it", "The sound is always kept, and saved first. Its words are the note’s text: correct them, search them, make tasks from them.", [
+      row([
+        cell("1. Recording", "the words show as you speak", phone(recording)),
+        cell("1. Recording", "in a phone’s browser", phone(recordingLater)),
+        cell("2. Just saved", "the sound first, then the words", phone(noteSaving)),
+        cell("3. The voice note", "play it, read it, correct it", phone(notePage)),
+        cell("3. The voice note", "dark", phone(notePage, "dark")),
+      ]),
+      row([
+        cell("Playing", "at 1×, 1.5× or 2×", piece(playing)),
+        cell("More", "on the player", piece(playerMenu)),
+        cell("No connection", "the words come later", piece(noWords)),
+        cell("Two recordings", "in one note", piece(twoRecordings)),
+        cell("In the list of notes", "with its length", piece(inList)),
+      ]),
+    ]),
     signin: () => sheet(KICK, "Signing in brings you to the same workspace", "The app works without an account and always says so. After signing in, it shows the web’s workspace at once and asks one question about what was only on the phone.", [row([
       cell("1. First start", "", phone(welcome)),
       cell("2. Without an account", "every page says so", phone(homeOut())),
@@ -229,6 +262,8 @@
   };
   const wanted = new URLSearchParams(location.search).get("sheet");
   document.body.innerHTML = wanted ? SHEETS[wanted]() : Object.values(SHEETS).map((draw) => draw()).join("");
+  const drawn = document.querySelector(".sheet").getBoundingClientRect();
+  document.title = `${Math.ceil(drawn.width)}x${Math.ceil(drawn.height)}`;
   const starts = [...document.querySelectorAll("[data-ruler]")].map((line) => {
     const screen = line.closest(".phone"), top = screen.getBoundingClientRect().top;
     const card = screen.querySelector(".band").getBoundingClientRect().top - top, bar = screen.querySelector(".topbar").getBoundingClientRect().top - top;
