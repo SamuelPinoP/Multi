@@ -164,9 +164,11 @@
   /** A browser that can't listen and record at once: the words come after Stop. */
   const recordingLater = recording.replace(/<div class="tx">.*?<\/div>/, `<div class="tx" style="text-align:center;font-size:16px;line-height:24px;color:var(--muted)">The words are written when you stop.</div>`);
   const piece = (body, theme = "light", height = 322) => `<div class="crop piece ${theme}" style="height:${height}px">${body}</div>`;
-  const playing = player({ at: "0:21", part: 58, playing: true, speed: "1.5×" }) + `<div class="ntext">${noteBody}</div>`;
-  const playerMenu = player() + `<div class="pop"><div>${icon("share-2", 19)}Share the sound</div><div>${icon("download", 19)}Save the sound</div><div class="danger">${icon("trash-2", 19)}<span>Delete the sound<small>The words stay in the note</small></span></div></div>`;
-  const noWords = player({ at: "0:00", part: 0 }) + `<div class="nowords">${icon("cloud-off", 19)}<span>The sound is saved. Its words are written once you’re online.</span></div><span class="btn quiet" style="margin-top:12px">Write the words</span>`;
+  const playerMenu = player({ at: "0:21", part: 58, playing: true, speed: "1.5×" }) + `<div class="pop"><div>${icon("share-2", 19)}Share the sound</div><div>${icon("download", 19)}Save the sound</div><div class="danger">${icon("trash-2", 19)}<span>Delete the sound<small>The words stay in the note</small></span></div></div>`;
+  /** The first voice note in a phone's browser: the free speech model comes once, and only if the person wants it. */
+  const askWords = player({ at: "0:00", part: 0 }) + `<div class="card ask"><b>Write the words on this phone?</b><p>One free download of about 85 MB. After that it works without a connection, and your voice stays on the phone.</p><div class="askbtns"><span class="btn primary">Download now</span><span class="btn quiet">Wait for Wi-Fi</span></div><span class="notnow">Not now</span></div>`;
+  /** A device that can't do both: the person chooses which one before recording. */
+  const either = `<div class="either"><div class="seg2"><span class="on">${icon("audio-lines", 18)}Sound</span><span>${icon("align-left", 18)}Words</span></div><p>Play it again any time.<br>The words aren’t written.</p><span class="round main">${icon("mic", 30)}</span><div class="rl">Record</div></div>`;
   const twoRecordings = player({ name: "Recording 1 · 9:41 AM" }) + player({ name: "Recording 2 · 3:15 PM", at: "0:00", part: 0, of: "0:12" }).replace('class="card player"', 'class="card player" style="margin-top:8px"') + `<div class="ntext" style="margin-top:12px;line-height:25px"><p>…so we go on Tuesday morning.</p><p>Recording 2, 3:15 PM<br>Leo says the apartment is free from Friday.</p></div>`;
   const inList = `<div class="card note"><div class="t">Ideas for the trip</div><div class="x">Ask Leo about the apartment near the river, and book the tram tour before Friday.</div><div class="m">Edited just now<span class="chip">${icon("audio-lines", 13)}0:36</span></div></div><div class="card note" style="margin-top:10px"><div class="t">Voice note</div><div class="x">Writing the words…</div><div class="m">Edited just now<span class="chip">${icon("audio-lines", 13)}1:04</span></div></div>`;
 
@@ -236,7 +238,7 @@
       cell("A note", "with its recording and tasks", phone(notePage)),
       cell("A note", "dark", phone(notePage, "dark")),
     ])]),
-    voice: () => sheet(KICK, "A voice note: the sound on top, its words under it", "The sound is always kept, and saved first. Its words are the note’s text: correct them, search them, make tasks from them.", [
+    voice: () => sheet(KICK, "A voice note: the sound on top, its words under it", "The sound is saved first. Its words are the note’s text: correct them, search them, make tasks from them. Both are free, with no daily limit.", [
       row([
         cell("1. Recording", "the words show as you speak", phone(recording)),
         cell("1. Recording", "in a phone’s browser", phone(recordingLater)),
@@ -245,9 +247,9 @@
         cell("3. The voice note", "dark", phone(notePage, "dark")),
       ]),
       row([
-        cell("Playing", "at 1×, 1.5× or 2×", piece(playing)),
-        cell("More", "on the player", piece(playerMenu)),
-        cell("No connection", "the words come later", piece(noWords)),
+        cell("The player", "its speed, and what else it can do", piece(playerMenu)),
+        cell("The first time", "in a phone’s browser", piece(askWords)),
+        cell("A switch", "where a device can’t do both", piece(either)),
         cell("Two recordings", "in one note", piece(twoRecordings)),
         cell("In the list of notes", "with its length", piece(inList)),
       ]),

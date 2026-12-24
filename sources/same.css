@@ -137,8 +137,17 @@
 .writing { display: flex; align-items: center; gap: 9px; margin: 18px 0 14px; font-size: 14.5px; font-weight: 550; color: var(--accent); }
 .ring { width: 15px; height: 15px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); }
 .sk { height: 13px; border-radius: 7px; background: var(--sunken); margin-top: 13px; }
-.nowords { display: flex; gap: 10px; margin-top: 16px; font-size: 15px; line-height: 22px; color: var(--muted); }
-.nowords svg { flex-shrink: 0; margin-top: 1px; }
+.ask { margin-top: 12px; padding: 14px 16px 6px; }
+.ask b { font-size: 16px; font-weight: 650; }
+.ask p { margin: 6px 0 12px; font-size: 14.5px; line-height: 21px; color: var(--muted); }
+.askbtns { display: flex; gap: 8px; }
+.askbtns .btn { flex: 1; height: 44px; }
+.notnow { height: 44px; display: grid; place-items: center; font-size: 14.5px; font-weight: 600; color: var(--accent); }
+.either { padding-top: 16px; display: grid; justify-items: center; text-align: center; }
+.either p { margin: 16px 0 18px; font-size: 15px; line-height: 22px; color: var(--muted); }
+.seg2 { width: 100%; display: grid; grid-template-columns: 1fr 1fr; background: var(--sunken); border-radius: 14px; padding: 4px; }
+.seg2 span { height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 550; color: var(--muted); border-radius: 11px; }
+.seg2 span.on { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: 0 0 0 1px var(--line); }
 .crop.piece { border-radius: 24px; padding: 4px 20px 0; }
 .crop.piece .note { margin-top: 14px; }
 .pop { position: absolute; right: 24px; top: 74px; z-index: 5; width: 286px; border-radius: 18px; border: 1px solid var(--line); background: var(--raised); box-shadow: var(--shadow-raised); padding: 6px; }
