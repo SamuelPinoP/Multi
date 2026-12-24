@@ -16,7 +16,9 @@
 
 ## Screenshots / recordings
 
-<!-- For UI changes. -->
+<!-- For UI changes. The side-by-side picture comes from the check in #896: the web on the left, the app on the right, the differences marked. -->
+
+Side by side with the web (#896), or why there's no picture:
 
 ## Checklist
 
