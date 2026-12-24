@@ -481,9 +481,8 @@ internal class RoomAiMultiSync(
                     val parent = fields.textOrNull(PARENT_ID)
                     if (parent != null && !isOnAiMulti(parent) && found.none { it.change.kind == kind && it.change.uuid == parent }) {
                         // It goes with its parent or after it. Without one that will ever be there, it goes by itself.
-                        if (copy == null && items.get(kind, parent)?.deleted == false) continue
-                        fields = fields - PARENT_ID
-                        if (copy == null) fields = fields + (PROJECT_ID to dao.getTask(uuid)?.projectUuid)
+                        if (items.get(kind, parent)?.deleted == false) continue
+                        fields = fields + (PARENT_ID to null) + (PROJECT_ID to dao.getTask(uuid)?.projectUuid)
                     }
                     if (copy != null && fields.isEmpty() && item.deleted == copy.deleted) {
                         dao.saveItem(known.copy(rowUpdatedAt = item.updatedAt, problem = null))
@@ -524,6 +523,7 @@ internal class RoomAiMultiSync(
             if (full && !answer.more) {
                 dao.getUnseen().forEach { gone(items, checkNotNull(SyncKind.of(it.kind)), it.uuid, deletedAt = null, isDeleted = false) }
             }
+            gatherSubtasks(items)
             // What AI Multi knows since the phone last read everything counts once the phone has read it all again.
             val knows = if (state?.cursor == null) answer.knows else answer.knows intersect state.known
             dao.saveState(
@@ -556,8 +556,11 @@ internal class RoomAiMultiSync(
                     val fields = copy?.fields.orEmpty() + items.taken(change.fields) + result.fields
                     val saved = ItemCopy(fields, deleted = change.deletedAt != null)
                     dao.saveItem(answered.copy(version = result.version, copy = saved.toJson()))
-                    // The ones that went by themselves while AI Multi didn't have it are its subtasks there too now.
-                    if (kind == SyncKind.TASK && copy == null) dao.lookAgainAtSubtasks(change.uuid)
+                    if (phone != null && PARENT_ID in phone.fields && phone.fields[PARENT_ID] != fields[PARENT_ID]) {
+                        // It went without its parent, or its parent was deleted for good here while it went.
+                        val place = mapOf(PARENT_ID to fields[PARENT_ID], PROJECT_ID to fields[PROJECT_ID])
+                        items.save(kind, change.uuid, phone.fields + place, phone.deletedAt, phone.updatedAt)
+                    }
                 }
             }
             Outcome.Conflict -> result.item?.let { item ->
@@ -583,6 +586,8 @@ internal class RoomAiMultiSync(
                 }
             }
         }
+        // AI Multi refused its subtasks for as long as it didn't have it.
+        if (kind == SyncKind.TASK && copy == null && isOnAiMulti(change.uuid)) dao.lookAgainAtSubtasks(change.uuid)
     }
 
     /** Saves what AI Multi says about an item, and which files are on it. */
@@ -622,19 +627,21 @@ internal class RoomAiMultiSync(
         val merged = kind.merge(
             copy = before,
             sent = known?.sent?.let(ItemCopy::of),
-            phone = Side(phone.fields, phone.deleted, changedAt = phone.updatedAt + clockBehind),
+            // AI Multi says whose subtask it is, and with that which project it's in.
+            phone = Side(
+                fields = if (fields.textOrNull(PARENT_ID) == null) phone.fields else phone.fields - PROJECT_ID,
+                deleted = phone.deleted,
+                changedAt = phone.updatedAt + clockBehind,
+            ),
             server = Side(fields, copy.deleted, changedAt = item.updatedAt),
         )
         if (merged.deleted && !merged.unsent && (phone.purged || !kind.hasTrash)) return remove(items, kind, item.uuid)
         val changed = merged.deleted != phone.deleted ||
-            kind.groups.flatten().any { it in phone.fields && merged.fields[it] != phone.fields[it] }
+            (kind.groups.flatten() + PARENT_ID).any { it in phone.fields && merged.fields[it] != phone.fields[it] }
         val updatedAt = if (merged.unsent || !changed) phone.updatedAt else item.updatedAt
         if (changed) {
             val deletedAt = if (merged.deleted) phone.deletedAt ?: item.deletedAt else null
-            // Its project on AI Multi is that of the task it's a subtask of there, which may not be the one here.
-            val parent = if (PARENT_ID in merged.fields) merged.fields.textOrNull(PARENT_ID) else phone.parentUuid
-            val isElsewhere = parent != null && parent != fields.textOrNull(PARENT_ID)
-            items.save(kind, item.uuid, if (isElsewhere) merged.fields - PROJECT_ID else merged.fields, deletedAt, updatedAt)
+            items.save(kind, item.uuid, merged.fields, deletedAt, updatedAt)
         }
         dao.saveItem(entity.copy(rowUpdatedAt = updatedAt.takeUnless { merged.unsent }))
         merged.lostText?.let { items.keepLostText(item.uuid, it, now()) }
@@ -669,16 +676,34 @@ internal class RoomAiMultiSync(
         if (kind == SyncKind.TASK) database.taskDao().freeSubtasksOfDeletedTasks()
     }
 
+    /**
+     * Puts each subtask that isn't in its task's project there, such as one that arrives while the person moves the task:
+     * AI Multi does the same once it hears of the move. A subtask that AI Multi has somewhere else than the task is only
+     * ahead of it, and stays: what happened to the task there is still to come.
+     */
+    private suspend fun gatherSubtasks(items: PhoneItems) {
+        for (subtask in dao.getSubtasksElsewhere()) {
+            val parent = dao.getTask(checkNotNull(subtask.parentUuid)) ?: continue
+            if (projectOnAiMulti(subtask.uuid) != projectOnAiMulti(parent.uuid)) continue
+            val fields = checkNotNull(items.get(SyncKind.TASK, subtask.uuid)).fields
+            items.save(SyncKind.TASK, subtask.uuid, fields + (PROJECT_ID to parent.projectUuid), subtask.deletedAt, subtask.updatedAt)
+        }
+    }
+
+    private suspend fun projectOnAiMulti(taskUuid: String): String? =
+        dao.getItem(SyncKind.TASK.key, taskUuid)?.copy?.let { ItemCopy.of(it).fields.textOrNull(PROJECT_ID) }
+
     /** Removes an item that neither side has any more, and a project's labels with it, as AI Multi does. */
     private suspend fun remove(items: PhoneItems, kind: SyncKind, uuid: String) {
         when (kind) {
             SyncKind.PROJECT -> {
                 database.labelDao().getLabelsInScope(uuid).forEach { remove(items, SyncKind.LABEL, it.uuid) }
-                // The person may have just moved a task here from a project that AI Multi still has it in.
+                // The person may have just moved a task here from a project that AI Multi still has it in: it goes out of that one too.
                 dao.getTasksInProject(uuid).forEach {
                     editCopy(it) { fields ->
                         if (fields.textOrNull(PROJECT_ID) == uuid) fields + (PROJECT_ID to null) + (ASSIGNEE_ID to null) else fields
                     }
+                    dao.lookAgainAtTask(it)
                 }
             }
             SyncKind.LABEL ->

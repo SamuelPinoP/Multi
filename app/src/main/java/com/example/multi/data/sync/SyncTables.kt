@@ -296,6 +296,13 @@ interface SyncDao {
     @Query("SELECT uuid FROM tasks WHERE projectUuid = :projectUuid")
     suspend fun getTasksInProject(projectUuid: String): List<String>
 
+    /** The subtasks that aren't in their task's project, in use or in the trash. */
+    @Query(
+        "SELECT subtask.* FROM tasks AS subtask JOIN tasks AS parent ON parent.uuid = subtask.parentUuid " +
+            "WHERE subtask.projectUuid IS NOT parent.projectUuid AND subtask.purged = 0 AND parent.purged = 0"
+    )
+    suspend fun getSubtasksElsewhere(): List<TaskEntity>
+
     @Query("SELECT taskUuid FROM task_labels WHERE labelUuid = :labelUuid")
     suspend fun getTasksWithLabel(labelUuid: String): List<String>
 

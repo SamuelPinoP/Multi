@@ -29,7 +29,6 @@ import java.time.LocalDate
  * @property fields none for a tombstone: its text is gone, which isn't a change to it.
  * @property deletedAt when it went to the trash, or null while it is in use.
  * @property purged whether it is a tombstone, deleted for good.
- * @property parentUuid the task that it's a subtask of, also when AI Multi doesn't know subtasks.
  * @property known whether AI Multi knows this sort of item. One from before subtasks (#855) doesn't know those.
  */
 internal class PhoneItem(
@@ -39,7 +38,6 @@ internal class PhoneItem(
     val deletedAt: Long?,
     val purged: Boolean,
     val updatedAt: Long,
-    val parentUuid: String? = null,
     private val known: Boolean = true,
 ) {
     val deleted: Boolean get() = deletedAt != null
@@ -121,7 +119,6 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
         }
         return PhoneItem(
             SyncKind.TASK, uuid, if (purged) emptyMap() else fields, deletedAt, purged, updatedAt,
-            parentUuid = parentUuid,
             known = parentUuid == null || SUBTASKS in knows,
         )
     }
@@ -216,7 +213,12 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
             updatedAt = updatedAt,
             deletedAt = deletedAt,
             purged = false,
-            projectUuid = if (PROJECT_ID in fields) fields.textOrNull(PROJECT_ID) else row.projectUuid,
+            // An AI Multi that doesn't know subtasks doesn't know that this one stays with its parent.
+            projectUuid = if (PROJECT_ID in fields && (PARENT_ID in fields || row.parentUuid == null)) {
+                fields.textOrNull(PROJECT_ID)
+            } else {
+                row.projectUuid
+            },
             parentUuid = if (PARENT_ID in fields) fields.textOrNull(PARENT_ID) else row.parentUuid,
             assigneeId = if (ASSIGNEE_ID in fields) fields.textOrNull(ASSIGNEE_ID) else row.assigneeId,
         ).let { if (isElsewhere(it)) it.copy(assigneeId = null) else it }

@@ -35,7 +35,7 @@ internal enum class SyncKind(val key: String, val hasTrash: Boolean, val groups:
         "task", hasTrash = true,
         listOf(
             listOf(TITLE), listOf(DESCRIPTION), listOf(STATUS, COMPLETED_AT), listOf(PRIORITY), listOf(DUE_DATE),
-            listOf(PROJECT_ID), listOf(LABEL_IDS), listOf(PARENT_ID), listOf(ASSIGNEE_ID),
+            listOf(PROJECT_ID), listOf(LABEL_IDS), listOf(ASSIGNEE_ID),
         ),
     ),
     NOTE("note", hasTrash = true, listOf(listOf(TITLE), listOf(CONTENT))),
@@ -83,7 +83,10 @@ internal const val DUE_DATE = "dueDate"
 internal const val PROJECT_ID = "projectId"
 internal const val LABEL_IDS = "labelIds"
 
-/** The task that a subtask is part of (#855). */
+/**
+ * The task that a subtask is part of (#855). A task has the one it was made with for good, so it goes to AI Multi with a new
+ * task only, and from then on what AI Multi says counts.
+ */
 internal const val PARENT_ID = "parentId"
 
 /** The one of its project's [MEMBERS] that a task is assigned to (#855). */

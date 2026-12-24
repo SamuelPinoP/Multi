@@ -829,8 +829,9 @@ field by field, so two changes only meet when they are about the same thing:
 | One side deleted a label or a project | The delete: they have no trash to come back from |
 | Both made a label with the same name | AI Multi's label, on the phone's tasks too |
 | A task moved to another project, a subtask of it was added on the other side | The subtask, in the project its parent is in now |
+| A task moved to a project that AI Multi has deleted | The task and its subtasks, in no project |
 | A task was assigned to someone who left the project meanwhile | The task, assigned to nobody |
-| AI Multi deleted a task for good, a subtask of it was added on the phone | That subtask, as a task of its own |
+| AI Multi deleted a task for good, a subtask of it was added on the phone | That subtask, as a task of its own, also once the task is restored |
 
 Later means by AI Multi's clock: each answer says what time it is there, so a
 phone whose clock is wrong doesn't win or lose because of it.
@@ -848,8 +849,9 @@ still (#864). So each side says what it knows, by the names `subtasks`,
   there, and isn't offered in the [first upload](#the-first-upload); `parentId`
   and `assigneeId` aren't sent, and count as unchanged. If AI Multi goes back
   to an older version, the phone hears of it in the answer to what it sent, and
-  sends that part again once AI Multi knows it. Without `attachments`, the phone
-  makes no request about files, and a file added on the phone stays on it.
+  sends that part again once AI Multi knows it. A subtask that went by then is a
+  task of its own. Without `attachments`, the phone makes no request about
+  files, and a file added on the phone stays on it.
 * **When AI Multi learns something new, the phone reads everything again,**
   once: subtasks and files that haven't changed since are behind its cursor.
   Then it sends its own.
@@ -857,7 +859,12 @@ still (#864). So each side says what it knows, by the names `subtasks`,
 A subtask goes to AI Multi with its parent or after it, never before. If the
 parent waits for the first upload, it goes along, as a project does. If AI Multi
 won't ever have it, because it was deleted on the phone first, the subtask goes
-as a task of its own.
+as a task of its own, and stays one if the parent is restored: AI Multi never
+puts a task that it has inside another one. So once AI Multi has a task, what it
+says about the task's parent counts, and the phone never sends one again. After
+each answer the phone also puts every subtask in its parent's project
+(`gatherSubtasks()`), as the person can move a task while its new subtask
+arrives (#861).
 
 #### The API
 
@@ -931,6 +938,11 @@ answer:
   leaves out its `projectId`, or gives the one it knows for a new one, and takes
   AI Multi's. The parent can be in the trash. When a task moves, its
   subtasks changed too, and so did every task whose assignee left the project.
+  A change to one of those subtasks in the same request, made to its version
+  from before the move, is saved too.
+* **`parentId` is for new tasks only,** and never changes afterwards.
+* **A task for a project that AI Multi doesn't have** stays where it was, and a
+  new one is in no project. A label for one is refused.
 * **Deleting a task for good deletes its subtasks,** each with an item of its own
   whose `fields` are null.
 * **A change is saved only if its `version` is the item's current one.** Its
@@ -1626,7 +1638,7 @@ screens, receivers and the widget all go through a repository.
 | `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
 | `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, and nothing once the person left |
 | `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
-| `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, and parents that AI Multi doesn't have or refuses |
+| `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, parents that AI Multi doesn't have or refuses, and a task that moves, is deleted for good or comes back around a sync, with its subtasks in the same place on both sides |
 | `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, the app open or not, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
 | `AiMultiFilesTest` | the same, with a stand-in for the storage that files wait in | files on tasks and notes: one check-in after the first sync and none without news; an AI Multi that doesn't know files yet; a photo that is here once the push message is over; one picked on this phone that is on the other's page; the token never going to the storage; downloads that stop halfway, come damaged or are gone, and when Android starts the app for them; videos on Wi-Fi; a phone that is almost full; files that another device needs, also from an app that was closed; what AI Multi refuses or has no room for; files deleted on either side, removed from this phone only, of a project the person left, and of a note that goes back as a new one; signing out and another account |
 | `PrivateAttachedFilesTest` | pure JVM | a file that is there only once all of it is, what stops halfway leaving nothing, another name for a file, room for everything else on the phone, and a name that isn't an ID never reaching a file |
