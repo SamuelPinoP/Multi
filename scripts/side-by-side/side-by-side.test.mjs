@@ -1,10 +1,16 @@
-/** Checks the side-by-side check itself (#896), without AI Multi or an emulator: node --test scripts/side-by-side/side-by-side.test.mjs */
+/** Checks the side-by-side check itself (#896), without an emulator or AI Multi's pages: node --test scripts/side-by-side/side-by-side.test.mjs */
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
+import { copy } from "./ai-multi.mjs";
 import { compare, readPng, writePng } from "./compare.mjs";
 import { accept, isBad, judge, limitOf, limitsText, picturesOf, readLimits, readPages, STATES } from "./limits.mjs";
 import { news, table } from "./report.mjs";
+import { takeWebPictures } from "./web.mjs";
 
 const WHITE = [255, 255, 255];
 const BLACK = [0, 0, 0];
@@ -186,4 +192,56 @@ test("limits.json: a number for each page that both apps have, and for no other"
   const wanted = picturesOf(pages).filter(({ web, app }) => !web.missing && !app.missing);
   assert.deepEqual(wanted.filter((picture) => limitOf(limits, picture) === undefined).map(({ file }) => file), [], "Pages without a number: run the check with --accept");
   assert.deepEqual(accept(limits, pages, [], "none"), limits, "limits.json has a number too many, or isn't in the order of pages.json");
+});
+
+/** Ways for a page to open another one when its button is tapped, as AI Multi's do. The page is white, and what it opens is green. */
+const OPENS = {
+  "with an answer that comes late": `button.onclick = async () => { await answer(); done(); }`,
+  "that asks for more once it's there": `button.onclick = async () => { await answer(); await answer(); done(); }`,
+  "a moment after the tap": `button.onclick = () => setTimeout(async () => { await answer(); done(); }, 200)`,
+  // Bit by bit, as React does, so the page before stays there to be photographed.
+  "that takes long to draw": `button.onclick = async () => {
+    await answer();
+    const until = performance.now() + 1500;
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      for (const pause = performance.now() + 5; performance.now() < pause; );
+      if (performance.now() < until) port2.postMessage(0);
+      else done();
+    };
+    port2.postMessage(0);
+  }`,
+  "that loads whole": `button.onclick = () => { location.href = "/whole"; }`,
+};
+
+/** The browser is AI Multi's, which comes with the first run of the check. On CI, side-by-side.yml has it. */
+const noBrowser = !existsSync(path.join(copy, "node_modules", "playwright-core")) && "It needs a browser: node scripts/side-by-side/run.mjs --prepare";
+
+test("a picture shows the page that a step opens, never the one before it", { skip: noBrowser }, async () => {
+  const page = (script) => `<!doctype html><meta charset="utf-8"><button>Open</button><script>
+    const button = document.querySelector("button");
+    const answer = () => fetch("/late");
+    const done = () => { document.documentElement.style.background = "rgb(0, 128, 0)"; };
+    ${script}
+  </script>`;
+  const server = http.createServer(({ url }, response) => {
+    response.setHeader("Content-Type", "text/html");
+    if (url === "/late") setTimeout(() => response.end(), 700);
+    else if (url === "/whole") response.end(page("answer().then(done);"));
+    else response.end(page(Object.values(OPENS)[Number(url.slice(1))]));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const folder = mkdtempSync(path.join(os.tmpdir(), "side-by-side-"));
+  try {
+    const sessions = { now: "2026-11-18T14:41:00Z", timeZone: "UTC", cookies: { session: "session", timeZone: "zone" }, sessions: { full: "nobody" } };
+    const pictures = Object.keys(OPENS).map((_, index) => ({ file: String(index), state: "full", theme: "light", web: { path: `/${index}`, steps: [{ tap: "Open" }] } }));
+    const problems = await takeWebPictures({ address: `http://127.0.0.1:${server.address().port}`, sessions }, pictures, folder);
+    assert.deepEqual(problems, {});
+    const color = (index) => readPng(readFileSync(path.join(folder, `${index}.png`))).pixels.subarray(-3).join();
+    assert.deepEqual(Object.keys(OPENS).filter((_, index) => color(index) !== "0,128,0"), [], "Taken before the page was there");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import androidx.arch.core.executor.ArchTaskExecutor
+import androidx.arch.core.executor.DefaultTaskExecutor
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -13,13 +16,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.core.graphics.Insets
@@ -48,6 +50,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.DayOfWeek
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Takes the pictures of the app's pages for the side-by-side check (#896), which compares them with AI Multi's web
@@ -72,6 +75,7 @@ class SideBySideTest {
             deleteRecursively()
             mkdirs()
         }
+        ArchTaskExecutor.getInstance().setDelegate(Database)
         setClock(plan)
         fitTheScreen(plan.getInt("width"), plan.getInt("height"), plan.getInt("dpi"))
         plan.optString("session").takeIf { it.isNotEmpty() }?.let { signIn(plan, it) }
@@ -139,12 +143,12 @@ class SideBySideTest {
     /** Makes the screen as large as the page that is compared, [width] by [height] pixels, plus the bars that Android draws around it. */
     private fun fitTheScreen(width: Int, height: Int, dpi: Int) {
         shell("wm density $dpi")
-        val end = SystemClock.uptimeMillis() + TIMEOUT_MS
+        var tries = 0
         while (true) {
             val (size, bars) = inTheApp { activity -> screen().let { it.width to it.height } to activity.androidsBars() }
             val wanted = width to height + bars.top + bars.bottom
             if (size == wanted) return
-            check(SystemClock.uptimeMillis() < end) { "The screen stays $size pixels, not $wanted" }
+            check(tries++ < SIZE_TRIES) { "The screen stays $size pixels, not $wanted" }
             shell("wm size ${wanted.first}x${wanted.second}")
             SystemClock.sleep(500)
         }
@@ -162,7 +166,11 @@ class SideBySideTest {
             "tap" -> tap(words)
             "type" -> composeRule.onAllNodes(hasSetTextAction()).onFirst().performTextInput(words)
             "wait" -> find(words, hasText(words, substring = true) or hasContentDescription(words, substring = true))
-            "scroll" -> scroll(step.getInt(what))
+            "scroll" -> {
+                // What comes after that would make the page longer.
+                stillPicture()
+                scroll(step.getInt(what))
+            }
             else -> error("There's no step \"$what\"")
         }
         composeRule.waitForIdle()
@@ -178,15 +186,18 @@ class SideBySideTest {
         target.onFirst().performSemanticsAction(SemanticsActions.OnClick)
     }
 
-    /** Waits for the [node] with these [words], and looks for it further down when a list has more than fits. */
+    /**
+     * Waits for the [node] with these [words], and looks for it further down when the page has more than fits. Only
+     * once the page is there, and bit by bit: the calendar gets more days at its end, so `performScrollToNode()` would
+     * go on for ever after an event that came late.
+     */
     private fun find(words: String, node: SemanticsMatcher) {
         fun isThere() = composeRule.onAllNodes(node).fetchSemanticsNodes().isNotEmpty()
         val end = SystemClock.uptimeMillis() + TIMEOUT_MS
         while (!isThere()) {
-            val lists = composeRule.onAllNodes(hasScrollToNodeAction())
-            repeat(lists.fetchSemanticsNodes().size) { runCatching { lists[it].performScrollToNode(node) } }
-            check(isThere() || SystemClock.uptimeMillis() < end) { "The page has no \"$words\"" }
-            composeRule.waitForIdle()
+            check(SystemClock.uptimeMillis() < end) { "The page has no \"$words\"" }
+            stillPicture()
+            if (!isThere()) runCatching { scroll(FURTHER_DP) }
         }
     }
 
@@ -217,16 +228,45 @@ class SideBySideTest {
         var picture = screen()
         val end = SystemClock.uptimeMillis() + TIMEOUT_MS
         var since = SystemClock.uptimeMillis()
-        while (SystemClock.uptimeMillis() - since < STILL_MS && SystemClock.uptimeMillis() < end) {
+        while (SystemClock.uptimeMillis() - since < STILL_MS) {
+            check(SystemClock.uptimeMillis() < end) { "The page still loads or changes after ${TIMEOUT_MS / 1000} seconds" }
             SystemClock.sleep(100)
             composeRule.waitForIdle()
             val next = screen()
-            if (!next.sameAs(picture)) {
+            if (isLoading() || !next.sameAs(picture)) {
                 picture = next
                 since = SystemClock.uptimeMillis()
             }
         }
         return picture
+    }
+
+    /**
+     * Whether the page was still getting something since the last look: from the database, or from AI Multi, as a chat
+     * does. A circle turns until that's there, but pictures don't show it: without animations it stands still.
+     */
+    private fun isLoading(): Boolean =
+        Database.wasBusy() or composeRule.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).fetchSemanticsNodes().isNotEmpty()
+
+    /** Follows what the app reads and writes in its database. */
+    private object Database : DefaultTaskExecutor() {
+        private val underway = AtomicInteger()
+        private val done = AtomicInteger()
+
+        /** Whether it does anything, or has done since this was last asked. */
+        fun wasBusy(): Boolean = (done.getAndSet(0) > 0) or (underway.get() > 0)
+
+        override fun executeOnDiskIO(runnable: Runnable) {
+            underway.incrementAndGet()
+            super.executeOnDiskIO {
+                try {
+                    runnable.run()
+                } finally {
+                    done.incrementAndGet()
+                    underway.decrementAndGet()
+                }
+            }
+        }
     }
 
     private fun screen(): Bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot()).copy(Bitmap.Config.ARGB_8888, false)
@@ -290,6 +330,12 @@ class SideBySideTest {
     private companion object {
         /** Not a screen of the app's own, but what a new phone shows before them. */
         const val OFFER = "sign-in-offer"
+
+        /** How often to ask for the right size. Not for how long: on a busy PC the app alone can take half a minute to open. */
+        const val SIZE_TRIES = 10
+
+        /** How far to scroll at once to look for something: less than a screen, so nothing is left out. */
+        const val FURTHER_DP = 400
 
         /** Longer than any animation, and than the app needs to read its database. */
         const val STILL_MS = 600L

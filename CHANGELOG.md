@@ -479,6 +479,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **The side-by-side check takes each picture once its page is there** (#962).
+  When AI Multi answered late, as on a busy PC, the web's picture of a task could
+  show the Tasks list, and Search, Notifications, a note and the app's chat could
+  be without what they load. The check now waits for it, and goes on when the app
+  takes long to open. It also finds the web's account sheet again, which AI
+  Multi's new top bar opens in another way. Nothing changes in the app.
 * **Every page has one color from top to bottom** (#957), as on the web. The
   app's pages got lighter toward the bottom, almost white above the tabs in the
   light theme and gray in the dark one. In the Trash, the lighter color behind
