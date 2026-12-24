@@ -454,6 +454,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **A subtask is always in the same task and project on the phone and on AI
+  Multi** (#861). When something else changed during a sync, the two could
+  disagree for good. A subtask that arrives while you move its task now moves
+  with it. One whose task is deleted for good while both go up stays with that
+  task on both sides. One that went up without its task, because AI Multi had
+  deleted that, is a task of its own on both sides, also if you restore the
+  task. And a task moved to a project that AI Multi has deleted is in no project
+  on both sides, with its subtasks. `SyncConvergenceTest`'s first 800 random
+  stories now all pass.
 * **The test of typing in a note's title no longer fails at random** (#882). A
   note puts the cursor in its text just after it shows. Now and then
   `TypingFastTest` tapped the title before that, and the text took the cursor

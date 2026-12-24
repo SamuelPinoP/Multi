@@ -341,6 +341,26 @@ class AiMultiSyncTest {
     }
 
     @Test
+    fun aLabelMadeInAProjectThatAiMultiHasForgotten_goesWithIt() = runBlocking {
+        server.put("project", "p1", "name" to "Home")
+        phone.sync.sync()
+        val garden = phone.tasks.createLabel("Garden", "p1")
+        phone.tasks.insert(Task(title = "Plant the tree", projectUuid = "p1", labelUuids = setOf(garden.uuid)))
+        server.purge("project", "p1")
+        server.forgetOldChanges()
+
+        phone.sync.sync()
+
+        assertTrue("AI Multi doesn't take it", server.inUse("label").isEmpty())
+        assertTrue(phone.tasks.observeLabels().first().isEmpty())
+        assertEquals(null to emptySet<String>(), phone.task("Plant the tree").let { it.projectUuid to it.labelUuids })
+        assertTrue(phone.status().refused.isEmpty())
+        phone.sync.sync()
+        assertEquals(null to emptySet<String>(), server.inUse("task").single().let { it["projectId"] to it["labelIds"] })
+        assertNull(phone.problem())
+    }
+
+    @Test
     fun whatIsDeletedBeforeAiMultiHasIt_isNeverSent() = runBlocking {
         phone.sync.sync()
         val id = phone.notes.insert(Note(header = "Typo", content = "x"))

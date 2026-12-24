@@ -59,7 +59,7 @@ class FakeSyncServer : LocalServer() {
         set(value) {
             field = value
             // A version is about all that AI Multi sends, so each is another one now, but nothing changed.
-            items.values.forEach { it.version++ }
+            items.values.forEach { it.version = ++versions }
         }
 
     /** Runs while a request is under way, once AI Multi has done what it asks. */
@@ -67,6 +67,12 @@ class FakeSyncServer : LocalServer() {
 
     private val items = linkedMapOf<Pair<String, String>, Item>()
     private var changes = 0
+
+    /** No two versions are the same, also when an item that was deleted for good comes back: AI Multi's are hashes of the item. */
+    private var versions = 0
+
+    /** The subtasks that the request under way has moved with their task, with the version and the fields they had before. */
+    private val moved = mutableMapOf<String, Pair<String, Map<String, Any?>>>()
 
     /** Cursors that were given out before this many changes don't work any more. */
     private var oldestCursor = 0
@@ -131,7 +137,7 @@ class FakeSyncServer : LocalServer() {
     private fun subtasks(id: String): List<Item> = items.values.filter { it.fields != null && it.kind == "task" && it["parentId"] == id }
 
     private fun Item.touch() {
-        version++
+        version = ++versions
         updatedAt = now()
         changed = ++changes
     }
@@ -237,6 +243,7 @@ class FakeSyncServer : LocalServer() {
         val known = asked.optJSONArray("knows")?.let { array -> knows.filter { it in (0 until array.length()).map(array::getString) } }.orEmpty().toSet()
         if (asked.has("push")) pushAddress = asked.getString("push")
         val before = changes
+        moved.clear()
         val results = asked.getJSONArray("changes").objects().map { apply(it, known) }
         // What the phone has just sent isn't news to it, but what that changed in other items is.
         val saved = results.filter { it.getString("status") == "saved" }.map { it.getString("kind") to it.getString("id") }.toSet()
@@ -287,39 +294,48 @@ class FakeSyncServer : LocalServer() {
         val id = change.getString("id")
         val version = if (change.isNull("version")) null else change.getString("version")
         val deletedAt = if (change.isNull("deletedAt")) null else change.getString("deletedAt")
-        val fields = change.getJSONObject("fields").toMap()
-            .filterKeys { (it != "parentId" || SUBTASKS in knows) && (it != "assigneeId" || ASSIGNEES in knows) }
+        val fields = change.getJSONObject("fields").toMap().filterKeys(::isKnown)
         val item = items[kind to id]?.takeIf { it.fields != null }
+        val hadBeforeMove = moved[id]?.takeIf { (versionBefore) -> version == versionBefore }?.second
         val result = JSONObject().put("kind", kind).put("id", id)
 
         if (item == null) {
             // What is new can be in the trash already, if its kind has one.
             if (version != null || (deletedAt != null && kind in WITHOUT_TRASH)) return result.put("status", "gone")
-        } else if (version != item.version.toString()) {
+        } else if (version != item.version.toString() && hadBeforeMove == null) {
             return result.put("status", "conflict").put("item", item.toJson(known))
         }
 
-        var merged = EMPTY.getValue(kind) + item?.fields.orEmpty() + fields
+        val had = item?.fields.orEmpty()
+        var merged = EMPTY.getValue(kind) + had + fields
+        var moves = false
         if (kind == "task") {
             // The checks that the web makes. A subtask goes where its parent goes, whatever the phone says.
-            merged["parentId"]?.let { parentId ->
-                val parent = items["task" to parentId]?.takeIf { it.fields != null }
-                    ?: return result.put("status", "refused").put("reason", "Its task isn't on AI Multi.")
-                if (parent["parentId"] != null || subtasks(id).isNotEmpty()) {
-                    return result.put("status", "refused").put("reason", "Subtasks can't have their own subtasks.")
+            if (item == null) {
+                merged["parentId"]?.let { parentId ->
+                    val parent = items["task" to parentId]?.takeIf { it.fields != null }
+                        ?: return result.put("status", "refused").put("reason", "Its task isn't on AI Multi.")
+                    if (parent["parentId"] != null) {
+                        return result.put("status", "refused").put("reason", "Subtasks can't have their own subtasks.")
+                    }
+                    merged = merged + ("projectId" to parent["projectId"])
                 }
-                merged = merged + ("projectId" to parent["projectId"])
+            } else {
+                // Only a new task gets a parent.
+                merged = merged + ("parentId" to item["parentId"])
+                if (item["parentId"] != null) merged = merged + ("projectId" to item["projectId"])
             }
-            val moves = item != null && item["projectId"] != merged["projectId"]
+            // One that can't go to a project stays where it was, assigned as it was.
+            if (!isInUse(merged["projectId"])) merged = merged + ("projectId" to had["projectId"]) + ("assigneeId" to had["assigneeId"])
+            moves = item != null && had["projectId"] != merged["projectId"]
             if (moves && "assigneeId" !in fields) merged = merged + ("assigneeId" to null)
             val assignee = merged["assigneeId"]
             if (assignee != null && members(merged["projectId"] as String?).none { it.first == assignee }) {
                 return result.put("status", "refused").put("reason", "The person it's assigned to isn't in its project.")
             }
-            if (moves) moveSubtasks(id, merged["projectId"] as String?)
         }
         if (kind == "label" && deletedAt == null) {
-            if (merged["projectId"]?.let { items["project" to it]?.isInUse } == false) {
+            if (!isInUse(merged["projectId"])) {
                 return result.put("status", "refused").put("reason", "Its project isn't on AI Multi.")
             }
             val taken = items.values.find {
@@ -334,20 +350,31 @@ class FakeSyncServer : LocalServer() {
             purge(kind, id)
             return result.put("status", "saved").put("version", "gone")
         }
-        // What the change leads to counts too, such as a subtask's project.
-        val led = if (kind == "task") merged.filterKeys { it == "projectId" || it == "assigneeId" } else emptyMap()
+        // What the change leads to counts too, such as a subtask's project and the labels that stay behind in the old one.
+        val led = if (kind == "task") merged.filterKeys { it in PLACE && isKnown(it) } else emptyMap()
         val clean = (fields + led).mapValues { (field, value) -> clean(field, value, merged) }
         val now = save(kind, id, EMPTY.getValue(kind), clean)
         now.deletedAt = deletedAt
+        if (moves) {
+            // The phone can have changed them too in this request, as they were before the move.
+            subtasks(id).forEach { moved[it.id] = it.version.toString() to it.fields.orEmpty() }
+            moveSubtasks(id, now["projectId"] as String?)
+        }
         return result.saved(now).apply {
-            val different = clean.filter { (field, value) -> value != fields[field] && (field in fields || field == "projectId") }
+            // What the phone would have wrong with what it sent on top of what it had.
+            val copy = (hadBeforeMove ?: had) + fields
+            val different = clean.filter { (field, value) -> value != copy[field] }
             if (different.isNotEmpty()) put("fields", different.toJson())
         }
     }
 
-    /** AI Multi trims texts, and leaves out a project or a label it doesn't have. */
+    private fun isKnown(field: String): Boolean = (field != "parentId" || SUBTASKS in knows) && (field != "assigneeId" || ASSIGNEES in knows)
+
+    /** Whether a task or a label can be in the [project], or in none if it's null. */
+    private fun isInUse(project: Any?): Boolean = project == null || items["project" to project]?.isInUse == true
+
+    /** AI Multi trims texts, and leaves out a label it doesn't have. */
     private fun clean(field: String, value: Any?, fields: Map<String, Any?>): Any? = when (field) {
-        "projectId" -> value?.takeIf { items["project" to it]?.isInUse == true }
         "labelIds" -> (value as Set<*>).filterTo(LinkedHashSet()) { label ->
             items["label" to label]?.let { it.isInUse && it["projectId"] == fields["projectId"] } == true
         }
@@ -388,6 +415,9 @@ class FakeSyncServer : LocalServer() {
 
         private val KINDS = listOf("project", "label", "task", "note", "event")
         private val WITHOUT_TRASH = setOf("project", "label")
+
+        /** The fields that say where a task is, and what only it can have there. */
+        private val PLACE = setOf("projectId", "parentId", "labelIds", "assigneeId")
 
         /** Every field of each kind, as AI Multi starts it. */
         private val EMPTY: Map<String, Map<String, Any?>> = mapOf(
