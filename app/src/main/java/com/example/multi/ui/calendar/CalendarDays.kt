@@ -146,17 +146,22 @@ private fun counted(count: Int, noun: String): String = if (count == 1) "1 $noun
 fun repeatText(event: Event): String? = event.date?.takeIf { EventDate.of(it) is EventDate.Weekly }
 
 /**
- * What TalkBack says for an event: "Team standup, all day, reminder at 10:15
- * AM, every Monday, at 2 Elm St, with a note".
+ * What TalkBack says for an event: "Team standup, 10:30 AM, reminder at 10:15
+ * AM, every Monday, at 2 Elm St, with a note", or "all day" for one without a
+ * start time.
  */
-fun eventDescription(event: Event, hasNote: Boolean, is24Hour: Boolean, locale: Locale = Locale.getDefault()): String = listOfNotNull(
-    event.title,
-    if (EventDate.of(event.date) == null) "no date" else "all day",
-    event.reminderTime?.let { "reminder at " + formatTime(it, is24Hour, locale) },
-    repeatText(event)?.replaceFirstChar { it.lowercase(locale) },
-    event.address?.takeIf { it.isNotBlank() }?.let { "at $it" },
-    "with a note".takeIf { hasNote },
-).joinToString(", ")
+fun eventDescription(event: Event, hasNote: Boolean, is24Hour: Boolean, locale: Locale = Locale.getDefault()): String {
+    val hasDay = EventDate.of(event.date) != null
+    return listOfNotNull(
+        event.title,
+        "no date".takeUnless { hasDay },
+        event.startTime?.let { formatTime(it, is24Hour, locale) } ?: "all day".takeIf { hasDay },
+        event.reminderTime?.let { "reminder at " + formatTime(it, is24Hour, locale) },
+        repeatText(event)?.replaceFirstChar { it.lowercase(locale) },
+        event.address?.takeIf { it.isNotBlank() }?.let { "at $it" },
+        "with a note".takeIf { hasNote },
+    ).joinToString(", ")
+}
 
 /** What TalkBack says for a task on its due day. Its check says whether it's done. */
 fun taskOnDayDescription(task: Task): String = "${task.title}, task, due this day"

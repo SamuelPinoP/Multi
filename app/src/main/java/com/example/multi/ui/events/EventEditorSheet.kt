@@ -21,12 +21,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -156,12 +159,13 @@ fun EventEditorHost(
 }
 
 /** What the event sheet picks in a dialog. */
-private enum class EventPicker { DATE, REMINDER }
+private enum class EventPicker { DATE, START_TIME, REMINDER }
 
 /**
  * DESIGN.md's event sheet (#761), which creates and edits events: the title
- * and description, then a row for the day or the repeat, the reminder, the
- * address with its way to Maps, and the note of a saved event.
+ * and description, then a row for the day or the repeat, the start time
+ * (#769), the reminder, the address with its way to Maps, and the note of a
+ * saved event.
  *
  * The sheet holds what is typed and hands every change to [onChange], so the
  * ViewModel always has the draft to save or keep. Closing it keeps the draft;
@@ -268,6 +272,12 @@ internal fun EventEditorSheet(
                 modifier = Modifier.padding(start = 50.dp, end = 16.dp, bottom = 12.dp),
             )
         }
+        StartTimeRow(
+            time = form.startTime,
+            is24Hour = is24Hour,
+            onPickTime = { picking = EventPicker.START_TIME },
+            onClear = { change(form.copy(startTime = null)) },
+        )
         ReminderRow(
             time = form.reminder?.let { (hour, minute) -> LocalTime.of(hour, minute) },
             is24Hour = is24Hour,
@@ -295,6 +305,12 @@ internal fun EventEditorSheet(
 
     when (picking) {
         EventPicker.DATE -> EventDateDialog(form, today, onPick = { change(it) }, onDismiss = { picking = null })
+        EventPicker.START_TIME -> StartTimeDialog(
+            time = form.startTime ?: suggestedReminder(form, LocalDateTime.now()),
+            is24Hour = is24Hour,
+            onPick = { change(form.copy(startTime = it)) },
+            onDismiss = { picking = null },
+        )
         EventPicker.REMINDER -> ReminderTimeDialog(
             time = form.reminder?.let { (hour, minute) -> LocalTime.of(hour, minute) } ?: suggestedReminder(form, LocalDateTime.now()),
             is24Hour = is24Hour,
@@ -344,29 +360,63 @@ private fun RowText(text: String, detail: String?, modifier: Modifier = Modifier
     }
 }
 
+/** When the event starts: a tap picks the time, and × clears it. Without one, the event lasts all day. */
+@Composable
+private fun StartTimeRow(time: LocalTime?, is24Hour: Boolean, onPickTime: () -> Unit, onClear: () -> Unit) {
+    if (time == null) {
+        SheetRow(Icons.Outlined.Schedule, "Add a start time", detail = null, onClick = onPickTime, onClickLabel = "Add a start time")
+        return
+    }
+    val colors = MultiTheme.colors
+    HorizontalDivider(color = colors.line)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TimeRow(
+            icon = Icons.Outlined.Schedule,
+            text = formatTime(time, is24Hour),
+            detail = "Starts (optional)",
+            onClick = onPickTime,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onClear) {
+            Icon(Icons.Default.Close, contentDescription = "Clear the start time", tint = colors.muted, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
 /** The reminder: a tap on its time changes it, and the switch turns it on, which asks for the time, or off. */
 @Composable
 private fun ReminderRow(time: LocalTime?, is24Hour: Boolean, onPickTime: () -> Unit, onTurnOff: () -> Unit) {
     val colors = MultiTheme.colors
     HorizontalDivider(color = colors.line)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 12.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClickLabel = "Change the time", onClick = onPickTime)
-                .heightIn(min = 56.dp)
-                .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-        ) {
-            Icon(Icons.Outlined.Notifications, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
-            RowText("Reminder", if (time == null) "Off" else formatTime(time, is24Hour))
-        }
+        TimeRow(
+            icon = Icons.Outlined.Notifications,
+            text = "Reminder",
+            detail = if (time == null) "Off" else formatTime(time, is24Hour),
+            onClick = onPickTime,
+            modifier = Modifier.weight(1f),
+        )
         Switch(
             checked = time != null,
             onCheckedChange = { on -> if (on) onPickTime() else onTurnOff() },
             modifier = Modifier.semantics { contentDescription = "Reminder" },
         )
+    }
+}
+
+/** The part of a row that a tap picks a time from: an [icon] in `muted`, the [text] and the [detail] under it. */
+@Composable
+private fun TimeRow(icon: ImageVector, text: String, detail: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier
+            .clickable(onClickLabel = "Change the time", onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = MultiTheme.colors.muted, modifier = Modifier.size(20.dp))
+        RowText(text, detail)
     }
 }
 

@@ -390,8 +390,14 @@ internal class RoomAiMultiSync(
     /** Reads everything again, now with all that AI Multi knows. */
     private suspend fun learn(answer: SyncAnswer) = database.withTransaction {
         val state = checkNotNull(dao.getState())
-        dao.saveState(state.copy(cursor = null, full = true, knows = answer.knows.joinToString(" ")))
+        saveState(state, state.copy(cursor = null, full = true, knows = answer.knows.joinToString(" ")))
         dao.forgetWhatWasSeen()
+    }
+
+    /** Saves the [new] state after the [old] one. Once AI Multi takes start times (#769), the ones that were set here before go out. */
+    private suspend fun saveState(old: SyncStateEntity?, new: SyncStateEntity) {
+        if (old != null && START_TIMES in new.known - old.known) dao.lookAgainAtEvents()
+        dao.saveState(new)
     }
 
     /**
@@ -463,7 +469,7 @@ internal class RoomAiMultiSync(
                     continue
                 }
                 if (unanswered == null && item.updatedAt in leaveOut) continue
-                var fields = unanswered?.fields ?: kind.changes(copy, item.fields)
+                var fields = unanswered?.fields ?: kind.changes(copy, items.taken(item.fields))
                 val deleted = unanswered?.deleted ?: item.deleted
                 if (unanswered == null) {
                     val isInFirstUpload = known?.waiting == GOING_UP
@@ -526,14 +532,15 @@ internal class RoomAiMultiSync(
             }
             // What AI Multi knows since the phone last read everything counts once the phone has read it all again.
             val knows = if (state?.cursor == null) answer.knows else answer.knows intersect state.known
-            dao.saveState(
-                SyncStateEntity(
+            saveState(
+                old = state,
+                new = SyncStateEntity(
                     account = answer.account,
                     cursor = answer.cursor,
                     syncedAt = state?.syncedAt,
                     full = full && answer.more,
                     knows = knows.joinToString(" "),
-                )
+                ),
             )
         }
         items.changedEvents.forEach { (old, new) -> moveReminder(old, new) }
@@ -622,7 +629,10 @@ internal class RoomAiMultiSync(
         val merged = kind.merge(
             copy = before,
             sent = known?.sent?.let(ItemCopy::of),
-            phone = Side(phone.fields, phone.deleted, changedAt = phone.updatedAt + clockBehind),
+            phone = Side(
+                phone.fields, phone.deleted, changedAt = phone.updatedAt + clockBehind,
+                notTaken = phone.fields.keys - items.taken(phone.fields).keys,
+            ),
             server = Side(fields, copy.deleted, changedAt = item.updatedAt),
         )
         if (merged.deleted && !merged.unsent && (phone.purged || !kind.hasTrash)) return remove(items, kind, item.uuid)
@@ -657,7 +667,7 @@ internal class RoomAiMultiSync(
         if (phone == null || phone.purged || !kind.hasTrash) return remove(items, kind, uuid)
         val known = dao.getItem(kind.key, uuid)
         val copy = known?.copy?.let(ItemCopy::of)
-        val unchanged = copy != null && !copy.deleted && kind.changes(copy, phone.fields).isEmpty()
+        val unchanged = copy != null && !copy.deleted && kind.changes(copy, items.taken(phone.fields)).isEmpty()
         val goesBack = !phone.deleted && !unchanged
         if (goesBack || isDeleted) attachments.attachAgain(kind.key, uuid) else attachments.forgetAttachedTo(kind.key, uuid)
         if (goesBack) {

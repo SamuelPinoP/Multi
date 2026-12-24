@@ -68,8 +68,8 @@ data class SyncStateEntity(
     /** Whether the phone is reading everything again, to find out what AI Multi no longer has. */
     @ColumnInfo(defaultValue = "0") val full: Boolean = false,
     /**
-     * Which of [SUBTASKS], [ASSIGNEES] and [ATTACHMENTS] AI Multi syncs, with a space between them: the phone has read
-     * those up to [cursor], and sends them.
+     * Which of [SUBTASKS], [ASSIGNEES], [ATTACHMENTS] and [START_TIMES] AI Multi syncs, with a space between them: the
+     * phone has read those up to [cursor], and sends them.
      */
     @ColumnInfo(defaultValue = "") val knows: String = "",
 ) {
@@ -328,6 +328,10 @@ interface SyncDao {
 
     @Query("UPDATE sync_items SET rowUpdatedAt = NULL WHERE kind = 'task' AND uuid = :uuid")
     suspend fun lookAgainAtTask(uuid: String)
+
+    /** Every event that AI Multi has. */
+    @Query("UPDATE sync_items SET rowUpdatedAt = NULL WHERE kind = 'event' AND version IS NOT NULL")
+    suspend fun lookAgainAtEvents()
 
     @Query(
         "UPDATE sync_items SET rowUpdatedAt = NULL WHERE kind = 'task' AND " +

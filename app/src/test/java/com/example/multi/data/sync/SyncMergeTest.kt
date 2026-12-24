@@ -174,11 +174,26 @@ class SyncMergeTest {
 
     @Test
     fun anEventDeletedOnThePhone_andMovedToAnotherTimeOnAiMulti_comesBack() {
-        val merged = SyncKind.EVENT.merge(
-            copy(event), null, later(event - START_TIME - REPEATS, deleted = true), earlier(event + (START_TIME to "10:00")),
+        for (change in listOf(START_TIME to "10:00", END_DATE to "2026-12-22")) {
+            val merged = SyncKind.EVENT.merge(copy(event), null, later(event - REPEATS, deleted = true), earlier(event + change))
+
+            assertFalse("Also when the phone doesn't show it: $change", merged.deleted)
+        }
+    }
+
+    /** As an AI Multi that doesn't take the phone's start times (#769), but says its own. */
+    @Test
+    fun whatAiMultiDoesntTake_staysOnThePhone_untilItChangesThere() {
+        val onPhone = event + (START_TIME to "10:00")
+        fun merged(server: Fields, deleted: Boolean = false) = SyncKind.EVENT.merge(
+            copy(event), null, Side(onPhone, deleted = false, changedAt = 1_000, notTaken = setOf(START_TIME)), later(server, deleted),
         )
 
-        assertFalse("The phone doesn't show the time yet, but it changed", merged.deleted)
+        val moved = merged(event + (DATE to "2026-12-21"))
+        assertEquals(onPhone + (DATE to "2026-12-21"), moved.fields)
+        assertFalse("There's nothing to send", moved.unsent)
+        assertEquals("11:00", merged(event + (START_TIME to "11:00")).fields[START_TIME])
+        assertTrue("It's no change that brings back what was deleted there", merged(event, deleted = true).deleted)
     }
 
     @Test
@@ -257,8 +272,8 @@ class SyncMergeTest {
 
     @Test
     fun whatThePhoneDoesntKnow_staysAsAiMultiHasIt() {
-        val server = event + mapOf(DATE to "2026-12-21", START_TIME to "10:00")
-        val phone = event - START_TIME - REPEATS
+        val server = event + mapOf(DATE to "2026-12-21", END_DATE to "2026-12-22")
+        val phone = event - REPEATS
 
         val merged = SyncKind.EVENT.merge(copy(event), null, later(phone + (TITLE to "Dentist, Dr. Lee")), earlier(server))
         assertEquals(server + (TITLE to "Dentist, Dr. Lee"), merged.fields)

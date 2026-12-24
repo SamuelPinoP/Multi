@@ -6,6 +6,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Events can have a start time** (#769). The event sheet has a row for it: a
+  tap sets or changes the time, and × clears it. An event without one lasts all
+  day, as before. The calendar lists a day's events that last all day first,
+  then the others by when they start, with the time beside each, and Search puts
+  the events of a day in the same order. The reminder keeps a time of its own; a
+  request such as "Dentist tomorrow at 5 pm" sets both, and you can change
+  either. Events from AI Multi come with their time. A time set on the phone
+  stays there until AI Multi takes it, with SamuelPinoP/AI-Multi-Task-Management#722.
 * **Photos, videos and files in your projects' chats** (#859). Photos show in
   their message and open over the whole screen with a tap, to zoom in and swipe
   through the message's others. Videos play in the app, and any other file opens

@@ -24,6 +24,7 @@ internal fun Event.rebased(from: Event, onto: Event): Event = copy(
     notificationHour = notificationHour.rebased(from.notificationHour, onto.notificationHour),
     notificationMinute = notificationMinute.rebased(from.notificationMinute, onto.notificationMinute),
     notificationEnabled = notificationEnabled.rebased(from.notificationEnabled, onto.notificationEnabled),
+    startTime = startTime.rebased(from.startTime, onto.startTime),
 )
 
 /**

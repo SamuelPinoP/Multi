@@ -26,13 +26,15 @@ class FakeEventsRepository(
 
     /** An event in the trash: all of it, as Room keeps it, and when it was deleted. */
     private data class Trashed(val event: Event, val deleted: Long) {
-        fun toTrashedEvent() = TrashedEvent(event.id, event.title, event.description, event.date, event.address, deleted)
+        fun toTrashedEvent() =
+            TrashedEvent(event.id, event.title, event.description, event.date, event.address, deleted, event.startTime)
     }
 
     private val events = MutableStateFlow(initialEvents)
     private val trash = MutableStateFlow(
         initialTrash.map {
-            Trashed(Event(id = it.id, title = it.title, description = it.description, date = it.date, address = it.address), it.deleted)
+            val event = Event(it.id, it.title, it.description, it.date, it.address, startTime = it.startTime)
+            Trashed(event, it.deleted)
         }
     )
     private var nextEventId = ((initialEvents.map { it.id } + initialTrash.map { it.id }).maxOrNull() ?: 0L) + 1

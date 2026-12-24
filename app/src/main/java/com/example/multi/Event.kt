@@ -3,7 +3,9 @@ package com.example.multi
 import java.time.LocalTime
 
 /**
- * Model representing a single event entry with an optional date and notification time.
+ * Model representing a single event entry with an optional date, start time and notification time.
+ *
+ * @property startTime when it starts on each of its days (#769), or null for all day. Its reminder has a time of its own.
  */
 data class Event(
     var id: Long = 0L,
@@ -13,7 +15,8 @@ data class Event(
     var address: String? = null,
     var notificationHour: Int? = null,  // Hour for notification (0-23)
     var notificationMinute: Int? = null, // Minute for notification (0-59)
-    var notificationEnabled: Boolean = false // Whether notification is enabled for this event
+    var notificationEnabled: Boolean = false, // Whether notification is enabled for this event
+    val startTime: LocalTime? = null,
 ) {
     /** When the event reminds the person of it, or null when it doesn't. */
     val reminderTime: LocalTime?

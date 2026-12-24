@@ -70,7 +70,7 @@ On its own, the phone adds tasks, and the bar's placeholder says so: "Add a task
    - Sheets and the menu cover the bar, and it comes back when they close.
 4. **Events have a day, and can have a start time.**
    - An event has a date or a weekly repeat ("Every Monday", "Every other Thursday"), an address, a linked note and a reminder (`Event.kt`).
-   - The owner decided on 2026-12-07 that events also get an optional start time, with no end time. [#769](https://github.com/SamuelPinoP/Multi/issues/769) adds it.
+   - It can also have a start time, but no end time, as the owner decided on 2026-12-07 ([#769](https://github.com/SamuelPinoP/Multi/issues/769)).
    - The agenda lists a day's events with no start time first, marked "All day". The rest follow in order of start time, which shows on the left in the phone's 12- or 24-hour format.
    - The reminder keeps its own time and shows with a bell.
    - Home shows the next event today, with the time until it starts, and the one after it. Without an end time, nothing is shown as happening now.
@@ -362,7 +362,8 @@ Each of today's screens, and the piece of #754 that moves it.
 | "New project", at the bottom of Projects | "New project" |
 | A color swatch | The color's name, such as "Teal", as a radio button |
 | A calendar day | For example, "Monday, December 7, today, 2 events, 1 task", then "Selected" when it is. On Goals: "Tuesday, December 8, 1 goal done". |
-| An event in the agenda | For example, "Team standup, all day, reminder at 10:15 AM, every Monday, at 2 Elm St, with a note". Once events have a start time ([#769](https://github.com/SamuelPinoP/Multi/issues/769)), it takes the place of "all day". |
+| An event in the agenda | For example, "Team standup, 10:30 AM, reminder at 10:15 AM, every Monday, at 2 Elm St, with a note". One without a start time says "all day" in its place. |
+| An event's start time, in its sheet | "Add a start time" while it has none. Then the time and "Starts (optional)", with "Change the time" for a tap, and a × that says "Clear the start time". |
 | A task on the calendar | "Pay the rent, task, due this day". Its ring says "Mark done". |
 | A day chip | For example, "Sunday, done", "Monday, today, not done yet", "Tuesday, missed" or "Friday, to come", and "Mark it done or missed" for a tap |
 | "+ Goal" | "New goal" |

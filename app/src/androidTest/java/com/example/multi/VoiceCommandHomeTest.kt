@@ -110,8 +110,11 @@ class VoiceCommandHomeTest {
 
     private fun waitFor(text: String) = composeRule.waitUntilAtLeastOneExists(hasText(text), TIMEOUT_MS)
 
-    /** 5 pm, as the event's reminder shows it on this phone. */
-    private fun fivePm() = formatTime(LocalTime.of(17, 0), DateFormat.is24HourFormat(context))
+    /** The event sheet has 5 pm as when the event starts, and as its reminder. */
+    private fun assertItStartsAndRemindsAtFive() {
+        val fivePm = formatTime(LocalTime.of(17, 0), DateFormat.is24HourFormat(context))
+        listOf("Starts (optional)", "Reminder").forEach { composeRule.onNode(hasText(it) and hasText(fivePm)).assertIsDisplayed() }
+    }
 
     @Test
     fun aSpokenTask_opensTheNewTaskSheetFilledIn_andSavesNothing() {
@@ -126,12 +129,12 @@ class VoiceCommandHomeTest {
     }
 
     @Test
-    fun aSpokenEvent_opensTheNewEventSheetFilledIn_withTheTimeAsItsReminder() {
+    fun aSpokenEvent_opensTheNewEventSheetFilledIn_withTheTimeAsItsStartAndItsReminder() {
         say("create an event camping trip tomorrow at 5 pm")
 
         waitFor("Camping trip")
         composeRule.onNodeWithText(formatDate(LocalDate.now().plusDays(1), LocalDate.now(), "EEEE, MMMM d")).assertIsDisplayed()
-        composeRule.onNodeWithText(fivePm()).assertIsDisplayed()
+        assertItStartsAndRemindsAtFive()
         composeRule.onNodeWithText("Save event").assertIsDisplayed()
         assertTrue(runBlocking { events.observeEvents().first() }.isEmpty())
     }
@@ -179,7 +182,7 @@ class VoiceCommandHomeTest {
         composeRule.onNodeWithText("Event").tap()
 
         waitFor("Dentist")
-        composeRule.onNodeWithText(fivePm()).assertIsDisplayed()
+        assertItStartsAndRemindsAtFive()
     }
 
     @Test

@@ -91,11 +91,13 @@ internal const val ASSIGNEE_ID = "assigneeId"
 internal const val LOCATION = "location"
 internal const val DATE = "date"
 
-/**
- * The time an event starts at on AI Multi, its last day when that is another
- * one, and how it repeats. The phone only reads them: its events don't have them.
- */
+/** When an event starts, as HH:mm, or null when it lasts all day (#769). See [START_TIMES]. */
 internal const val START_TIME = "startTime"
+
+/**
+ * An event's last day on AI Multi, when that is another one than its first, and
+ * how it repeats. The phone only reads them: its events don't have them.
+ */
 internal const val END_DATE = "endDate"
 internal const val REPEATS = "repeats"
 
@@ -120,6 +122,12 @@ internal const val ASSIGNEES = "assignees"
  * among its [Fields]: see [ServerItem.attachments].
  */
 internal const val ATTACHMENTS = "attachments"
+
+/**
+ * AI Multi takes the [START_TIME] of the phone's events (#769). One from before says its own, which the phone takes, but
+ * passes over the phone's: a time that was set here stays here until then.
+ */
+internal const val START_TIMES = "startTimes"
 
 /** An item as one side had it once, which `sync_items` keeps as JSON. */
 internal data class ItemCopy(val fields: Fields, val deleted: Boolean) {

@@ -238,6 +238,9 @@ which the [Trash](#trash) shows. Two ViewModels have the rest:
 | `CalendarViewModel` | `CalendarDestination`, the Calendar tab | the view and the day in front, and what is on each day ([Calendar](#calendar)) |
 | `EventEditorViewModel` | `EventEditorHost`, the event sheet on the Calendar tab | creating and editing an event, its reminder and its note, moving it to the trash, Undo, and the text kept until it's saved ([Drafts](#drafts)) |
 
+An event can have a start time (`Event.startTime`, #769), and lasts all day
+without one. It has no end time, and its reminder has a time of its own.
+
 Saving is plain code in `ui/events/SaveEvent.kt`. `createEvent()` keeps a new
 event only if its reminder can be set. `updateEvent()` sets the reminder again
 when its time, the event's date or its words changed (#771), and keeps the
@@ -293,7 +296,8 @@ The Calendar tab (#761) is one page, `CalendarDestination`, with three views
 
 Which days things fall on is plain code. `EventDate` in `util/EventUtils.kt`
 reads an event's saved date, one day or a weekly repeat, and `EventDays` finds
-a day's events. `CalendarDays` in `ui/calendar` adds the tasks and makes the
+a day's events: the ones that last all day first, then the others by when they
+start (`BY_START_TIME`). `CalendarDays` in `ui/calendar` adds the tasks and makes the
 agenda: the day selected, then the next ones with something on them. Events
 without a date are listed last, under "No date".
 
@@ -462,7 +466,7 @@ Spanish so far, so another language is another `VoiceWords`.
 in, and any other language is understood as English.
 `ui/voice/VoiceCommandScreens.kt` turns the result into the `Screen` that opens
 its editor: the Calendar tab opens the event sheet with an `EventPrefill`,
-where the time said is the reminder's until events get a start time (#769);
+where the time said is both when it starts (#769) and when its reminder goes off;
 the task list opens the new-task sheet with a `TaskDraft` through `TasksViewModel.newTask(draft)`; and a note opens in the note editor.
 A guessed day shows in the form or the sheet as a line saying what to check
 (`TaskDraft.dateNote`, never saved), until a date is picked. `VoiceCommands`
@@ -488,8 +492,8 @@ the way to add something without it: "Add it on this phone instead".
   A link closes the bar, so its screen shows.
 * **Send, Save and Edit.** Send turns the text into an `AiBarItem` and shows
   it on a card, where a task's date and priority, or an event's date, can be
-  set. Save saves it as a task, a note, or an event with its reminder
-  (`createEvent()`, which the event sheet uses too), and only then
+  set. Save saves it as a task, a note, or an event that starts and has its
+  reminder at the time said (`createEvent()`, which the event sheet uses too), and only then
   drops the text; if it can't be saved, the bar opens again with everything
   and says why. Edit opens the item's editor filled in, as a spoken request
   does (`AiBarItem.editor()`), and the bar is empty again. The task sheet
@@ -794,7 +798,7 @@ whichever side made it.
 | Task and note: their files, in order | `attachments`, which a sync only reads. A file that is added or deleted on the phone has a request of its own: see [Files on tasks and notes](#files-on-tasks-and-notes) |
 | Event: title, description, location | `title`, `description`, `address` |
 | Event: the day of `startTime` | `date` |
-| Event: its time, with `hasStartTime` | Read and left as it is, not shown yet (#769) |
+| Event: its time, with `hasStartTime` | `startTime`, which AI Multi [takes from the phone](#what-each-side-knows) only with `startTimes` |
 
 Some things have no match, so they stay where they were made, and sync never
 clears them:
@@ -839,8 +843,9 @@ phone whose clock is wrong doesn't win or lose because of it.
 
 The first version of sync had no subtasks and no assignees (#855), and an AI
 Multi from then would take a subtask for a task of its own. Files came later
-still (#864). So each side says what it knows, by the names `subtasks`,
-`assignees` and `attachments`:
+still (#864), and so did the start times of the phone's events (#769). So each
+side says what it knows, by the names `subtasks`, `assignees`, `attachments` and
+`startTimes`:
 
 * **The phone says it in every request,** and AI Multi answers with the ones it
   knows too. An app that says nothing gets the answers of the first version.
@@ -850,9 +855,14 @@ still (#864). So each side says what it knows, by the names `subtasks`,
   to an older version, the phone hears of it in the answer to what it sent, and
   sends that part again once AI Multi knows it. Without `attachments`, the phone
   makes no request about files, and a file added on the phone stays on it.
+* **Without `startTimes`, start times go one way.** AI Multi says when its
+  events start, and the phone takes that. A time set on the phone stays on it
+  until the time changes on AI Multi: it isn't sent, and doesn't count as a
+  change to the event (`Side.notTaken`), so an event deleted on AI Multi goes
+  here too.
 * **When AI Multi learns something new, the phone reads everything again,**
   once: subtasks and files that haven't changed since are behind its cursor.
-  Then it sends its own.
+  Then it sends its own, also the start times that were set before.
 
 A subtask goes to AI Multi with its parent or after it, never before. If the
 parent waits for the first upload, it goes along, as a project does. If AI Multi
@@ -866,7 +876,9 @@ token as a bearer token. AI Multi's side is
 SamuelPinoP/AI-Multi-Task-Management#688, with subtasks and assignees in
 SamuelPinoP/AI-Multi-Task-Management#742 and files in
 SamuelPinoP/AI-Multi-Task-Management#748, and `FakeSyncServer` stands in for it
-in tests. The request:
+in tests. It doesn't take the phone's start times yet: that waits on
+SamuelPinoP/AI-Multi-Task-Management#722, which has to answer `startTimes` in
+`knows` from then on. The request:
 
 ```json
 {
@@ -875,7 +887,7 @@ in tests. The request:
   "changes": [
     {"kind": "task", "id": "…", "version": "7", "deletedAt": null, "fields": {"title": "Call Ana"}}
   ],
-  "knows": ["subtasks", "assignees", "attachments"],
+  "knows": ["subtasks", "assignees", "attachments", "startTimes"],
   "push": "the phone's address for push messages, left out if it has none"
 }
 ```
@@ -896,7 +908,7 @@ answer:
   ],
   "cursor": "…",
   "more": false,
-  "knows": ["subtasks", "assignees", "attachments"],
+  "knows": ["subtasks", "assignees", "attachments", "startTimes"],
   "files": "the version of all the files, for the phone to compare",
   "push": true
 }
@@ -912,9 +924,10 @@ answer:
   * `task`: `title`, `description`, `status`, `completedAt`, `priority`,
     `dueDate`, `projectId`, `labelIds`, `parentId`, `assigneeId`, `createdAt`
   * `note`: `title`, `content`, `createdAt`
-  * `event`: `title`, `description`, `location`, `date`, and three that the
-    phone only reads: `startTime` (`HH:mm`), `endDate` (its last day, when that
-    is another one) and `repeats` (`NONE` when it doesn't)
+  * `event`: `title`, `description`, `location`, `date`, `startTime` (`HH:mm`, or
+    null when it lasts all day), and two that the phone only reads: `endDate`
+    (its last day, when that is another one) and `repeats` (`NONE` when it
+    doesn't)
   * `task` and `note` also have `attachments`, which the phone only reads: their
     files in order, or `[]`, each with `id`, `name`, `type`, `size`, `checksum`,
     `previewType` and `preview` (at most 8 KB, in base64). An answer that gets
@@ -923,7 +936,8 @@ answer:
   answer has the ones AI Multi knows too: see
   [What each side knows](#what-each-side-knows). `parentId` needs `subtasks`,
   `members` and `assigneeId` need `assignees`, and the items' `attachments` and
-  the answer's `files` need `attachments`. To an app that doesn't say
+  the answer's `files` need `attachments`. AI Multi says `startTime` to every
+  app, but takes it only with `startTimes`. To an app that doesn't say
   `subtasks`, a subtask is a task that is gone (`fields` null). An item's
   `version` covers all that this app gets of it, so a task and a project have
   another one once this app gets more.
@@ -1517,7 +1531,7 @@ was deleted:
   is. The trash is the notes, events and tasks with a `deletedAt`, kept for 30
   days, so an item keeps its `id` and `uuid` in the trash and when it comes
   back. A
-  trashed event keeps its reminder time too, and `restoreEvent()` sets the
+  trashed event keeps its start and reminder times too, and `restoreEvent()` sets the
   reminder again when the event is restored.
 * `purged` becomes true when a row is deleted for good: "Delete forever",
   "Empty trash", the 30-day purge, and deleting without the trash (a note whose
@@ -1562,7 +1576,7 @@ screens, receivers and the widget all go through a repository.
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, the files on a note staying while it can come back, how many there are and whether a note has any, and an edit put on top of what sync saved meanwhile |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, a subtask in it by itself with what it's part of, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
 | `EventEditorViewModelTest`, `SaveEventTest` | pure JVM + `kotlinx-coroutines-test` | creating and editing events, what a closed sheet keeps, Discard and the trash with their Undo, an event's note, a reminder that follows the event's date, weekdays, time and words (#771) or can't be set, an edit that keeps what sync changed meanwhile, error messages |
-| `CalendarDaysTest`, `CalendarViewModelTest`, `EventPickersTest` | pure JVM + `kotlinx-coroutines-test` | what is on each day, the agenda and its later days, the dots, the weeks and months, the words the page and TalkBack say, the view and the day kept after Android ends the app, a new day after midnight, tasks shown or hidden, what can't be read, and the sheet's date and reminder rows |
+| `CalendarDaysTest`, `CalendarViewModelTest`, `EventPickersTest` | pure JVM + `kotlinx-coroutines-test` | what is on each day, the agenda and its later days, the dots, the weeks and months, the words the page and TalkBack say, with a start time in the phone's format, the view and the day kept after Android ends the app, a new day after midnight, tasks shown or hidden, what can't be read, and the sheet's date and reminder rows |
 | `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event and goal sheets back from what their box keeps, what can't be read left empty, the date that weekdays make, the sheet as its event is saved, a spoken request filling it in, and which item each box edits |
 | `RoomEventsRepositoryTest` | Robolectric + in-memory Room | every event field, the trash as `deletedAt` + timestamp, restore with the event's ID and reminder, 30-day retention purge, tombstones that nothing shows, a deleted event left as it is by later writes, a new uuid for each event that it keeps through the trash and back, `updatedAt` on every write, and an edit put on top of what sync saved meanwhile |
 | `EventRemindersTest` | pure JVM | a reboot reschedules every event that has a reminder |
@@ -1588,7 +1602,7 @@ screens, receivers and the widget all go through a repository.
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `SharedDraftStoreTest` | Robolectric, on a fixed clock | a draft kept for its box until it's dropped, also for the app started again; new fields in place of the old ones, a deleted text kept as empty, and nothing kept as no draft; a draft and an open box kept for 7 days from their last change, reading not counting as one, then dropped; the box open on each screen; and the first use dropping every old or unreadable entry and leaving the rest |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done; and reminders at the same moment all show |
-| `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day across month and year boundaries |
+| `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day, across month and year boundaries, in the order they start |
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
 | `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
 | `VoiceCommandScreensTest` | Robolectric | which editor a spoken request opens, and what it starts with there |
@@ -1611,12 +1625,13 @@ screens, receivers and the widget all go through a repository.
 | `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; letting every recognizer go |
 | `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; letting the player go when the editor closes |
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, version 24 adds empty tables for files, version 25 adds empty chat tables, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, version 24 adds empty tables for files, version 25 adds empty chat tables, version 26 gives no event a start time but the ones that have it on AI Multi, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
 | `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
 | `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, and nothing once the person left |
 | `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
 | `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, and parents that AI Multi doesn't have or refuses |
+| `StartTimeSyncTest` | the same | when events start, both ways: AI Multi's times and the phone's, both sides changing, an AI Multi that doesn't take the phone's yet, which stay on the phone and bring nothing back that was deleted there, and one that learns to, which gets the ones set before |
 | `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, the app open or not, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
 | `AiMultiFilesTest` | the same, with a stand-in for the storage that files wait in | files on tasks and notes: one check-in after the first sync and none without news; an AI Multi that doesn't know files yet; a photo that is here once the push message is over; one picked on this phone that is on the other's page; the token never going to the storage; downloads that stop halfway, come damaged or are gone, and when Android starts the app for them; videos on Wi-Fi; a phone that is almost full; files that another device needs, also from an app that was closed; what AI Multi refuses or has no room for; files deleted on either side, removed from this phone only, of a project the person left, and of a note that goes back as a new one; signing out and another account |
 | `PrivateAttachedFilesTest` | pure JVM | a file that is there only once all of it is, what stops halfway leaving nothing, another name for a file, room for everything else on the phone, and a name that isn't an ID never reaching a file |
@@ -1657,7 +1672,7 @@ screens, receivers and the widget all go through a repository.
 | `SegmentPageTest` | instrumented, on an Android 15 emulator in CI | the end of a page above the AI bar, or above the keyboard while that still covers the bar |
 | `KeyboardTest` | instrumented, on an Android 15 emulator in CI | `tap()`, which the tests press with, finding a button that moves just then, as when the keyboard comes up |
 | `DraftsTest` | instrumented, on an Android 15 emulator in CI | a new event's text there again after Back and after the app is closed, with its sheet open; Discard, with Undo, and Save leaving the next sheet empty; an event's changes there after the app is closed, on top of what sync changed meanwhile; a new mindset opening again with its text, and not once it's saved |
-| `CalendarTest` | instrumented, on an Android 15 emulator in CI | the Calendar tab's three views turning with swipes and arrows, two quick taps turning two months, what TalkBack reads for a day, an event and a task, tasks on their day until Settings hides them, the event sheet from a new repeating event with a reminder to the trash and Undo, an event's note, and a reminder's link to its day. The calendar library draws on Compose 1.7 (#819) |
+| `CalendarTest` | instrumented, on an Android 15 emulator in CI | the Calendar tab's three views turning with swipes and arrows, two quick taps turning two months, what TalkBack reads for a day, an event and a task, tasks on their day until Settings hides them, the event sheet from a new repeating event with a reminder to the trash and Undo, a start time set and cleared there, an event's note, and a reminder's link to its day. The calendar library draws on Compose 1.7 (#819) |
 | `WeeklyGoalsTest` | instrumented, on an Android 15 emulator in CI | a new goal from its sheet to the page, where today is checked off or marked missed; its name changed, and deleting it asking first; the last goal done celebrating the week once and leading to Past weeks; a week that ended in Past weeks, where it can be deleted, while its goal starts over; a mindset added, hidden, changed and deleted; and the goals calendar opening from ⋯ |
 | `TrashTest` | instrumented, on an Android 15 emulator in CI | the Trash from the menu: notes, events and tasks in one list, the last one deleted first, with their days left; each restored, until it's empty; the filter, whose button deletes only what shows; a deleted task and event opened to read, also after Android makes the activity again, and deleted forever only after asking; a deleted note restored or deleted forever from its page; and, from the Notes tab, only the notes at first |
 | `SegmentedControlTest` | instrumented, on an Android 15 emulator in CI | the segments as wide as each other, and no word cut with the biggest font on a small phone |

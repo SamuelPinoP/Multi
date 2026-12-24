@@ -15,8 +15,12 @@ import com.example.multi.data.lostText
  *   Labels and projects have no trash to come back from, so they stay deleted.
  */
 
-/** An item as one side has it now, and when that side last changed it. */
-internal class Side(val fields: Fields, val deleted: Boolean, val changedAt: Long)
+/**
+ * An item as one side has it now, and when that side last changed it.
+ *
+ * @property notTaken the fields that the other side doesn't take from this one, though it says its own.
+ */
+internal class Side(val fields: Fields, val deleted: Boolean, val changedAt: Long, val notTaken: Set<String> = emptySet())
 
 /**
  * What a merge came to.
@@ -64,7 +68,9 @@ internal fun SyncKind.merge(copy: ItemCopy?, sent: ItemCopy?, phone: Side, serve
             continue
         }
         val phoneChanged = base == null || !same(group, base.fields, phone.fields)
-        changedByPhone = changedByPhone || phoneChanged
+        // What AI Multi doesn't take stays on the phone, and is no change to the item.
+        val isTaken = field !in phone.notTaken
+        changedByPhone = changedByPhone || (phoneChanged && isTaken)
         changedByServer = changedByServer || serverChanged
         when {
             !phoneChanged -> Unit
@@ -82,7 +88,7 @@ internal fun SyncKind.merge(copy: ItemCopy?, sent: ItemCopy?, phone: Side, serve
                 }
             }
         }
-        if (!same(group, fields, server.fields)) unsent = true
+        if (isTaken && !same(group, fields, server.fields)) unsent = true
     }
 
     val deleted = when {

@@ -134,7 +134,7 @@ internal enum class Outcome(val key: String) {
  * @property cursor where to go on from next time.
  * @property more whether there is more to read right away.
  * @property push whether AI Multi tells this phone when something changes there.
- * @property knows which of [SUBTASKS], [ASSIGNEES] and [ATTACHMENTS] AI Multi syncs with this app.
+ * @property knows which of [SUBTASKS], [ASSIGNEES], [ATTACHMENTS] and [START_TIMES] AI Multi syncs with this app.
  * @property files the version of the files on tasks and notes for this phone, only to compare, or null when AI Multi doesn't
  *   say. Another one than the last check-in answered means that there may be something to do about them (#864).
  */
@@ -260,7 +260,7 @@ internal class SyncServer(private val origin: String) {
         const val PATH = "/api/mobile/sync"
 
         /** What this app knows besides what every version of sync does. */
-        val KNOWS = listOf(SUBTASKS, ASSIGNEES, ATTACHMENTS)
+        val KNOWS = listOf(SUBTASKS, ASSIGNEES, ATTACHMENTS, START_TIMES)
 
         /** Longer than signing in gets: an answer can be a whole page of notes. */
         private const val READ_TIMEOUT_MS = 30_000

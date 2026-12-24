@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.Locale
 
 /** What the Calendar tab shows on each day (#761), and how it says it. December 7, 2026 is a Monday. */
@@ -169,7 +170,21 @@ class CalendarDaysTest {
         assertEquals("Standup, all day, reminder at 16:05, every Monday, at 2 Elm St", eventDescription(withEverything, false, true, Locale.US))
         assertEquals("Dentist, all day", eventDescription(dentist, hasNote = false, is24Hour = false, Locale.US))
         assertEquals("Someday, no date", eventDescription(someday.copy(address = " "), hasNote = false, is24Hour = false, Locale.US))
+        assertEquals("Someday, no date, 9:00 AM", eventDescription(someday.copy(startTime = LocalTime.of(9, 0)), false, false, Locale.US))
         assertEquals("Task 1, task, due this day", taskOnDayDescription(task(1, monday)))
+    }
+
+    @Test
+    fun talkBack_hearsWhenAnEventStarts_inThePhonesFormat() {
+        val timed = standup.copy(
+            address = "2 Elm St", notificationHour = 16, notificationMinute = 5, notificationEnabled = true, startTime = LocalTime.of(16, 30),
+        )
+
+        assertEquals(
+            "Standup, 4:30 PM, reminder at 4:05 PM, every Monday, at 2 Elm St",
+            eventDescription(timed, hasNote = false, is24Hour = false, Locale.US),
+        )
+        assertEquals("Dentist, 9:05", eventDescription(dentist.copy(startTime = LocalTime.of(9, 5)), hasNote = false, is24Hour = true, Locale.US))
     }
 
     @Test

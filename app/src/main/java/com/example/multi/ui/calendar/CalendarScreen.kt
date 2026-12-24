@@ -61,6 +61,7 @@ import com.example.multi.ui.goals.completionsByDate
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.formatDate
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** What the person can do on the calendar. Each does nothing by default, for previews. */
 @Immutable
@@ -375,9 +376,9 @@ private val PREVIEW_DAY = LocalDate.of(2026, 12, 7)
 
 private fun previewState(view: CalendarView): CalendarUiState {
     val events = listOf(
-        Event(1, "Team standup", "", "Every Monday").apply { setNotificationTime(10, 15) },
-        Event(2, "Dentist", "", "2026-12-07", "2 Elm St").apply { setNotificationTime(16, 0) },
-        Event(3, "Yoga class", "", "2026-12-08", "Riverside Studio"),
+        Event(1, "Team standup", "", "Every Monday", startTime = LocalTime.of(10, 30)).apply { setNotificationTime(10, 15) },
+        Event(2, "Dentist", "", "2026-12-07", "2 Elm St", startTime = LocalTime.of(16, 30)).apply { setNotificationTime(16, 0) },
+        Event(3, "Yoga class", "", "2026-12-08", "Riverside Studio", startTime = LocalTime.of(18, 30)),
         Event(4, "Book club", "", "Every other Thursday"),
     )
     val tasks = listOf(

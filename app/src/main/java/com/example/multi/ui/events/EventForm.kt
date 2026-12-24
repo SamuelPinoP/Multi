@@ -2,12 +2,14 @@ package com.example.multi.ui.events
 
 import com.example.multi.Event
 import com.example.multi.ui.voice.EventPrefill
+import com.example.multi.util.toTimeOrNull
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * What the event sheet shows: the text, the day or the weekdays the event
- * repeats on, the address and the reminder's time. It's also what the sheet's
- * box keeps as a draft ([fields]) until it's saved (#757).
+ * repeats on, when it starts, the address and the reminder's time. It's also
+ * what the sheet's box keeps as a draft ([fields]) until it's saved (#757).
  */
 data class EventForm(
     val title: String = "",
@@ -23,6 +25,8 @@ data class EventForm(
     val days: List<Boolean> = NO_DAYS,
     /** The reminder's hour and minute. */
     val reminder: Pair<Int, Int>? = null,
+    /** When the event starts, or null when it lasts all day (#769). */
+    val startTime: LocalTime? = null,
 ) {
 
     /** An event needs a title. */
@@ -62,6 +66,7 @@ data class EventForm(
             description = if (description == opened.description) event.description else description.trim(),
             date = shownDate,
             address = if (address == opened.address) event.address else address.trim().ifEmpty { null },
+            startTime = startTime,
         )
         if (reminder == opened.reminder) return edited
         return edited.copy(
@@ -81,6 +86,7 @@ data class EventForm(
         REPEAT to repeat.orEmpty(),
         DAYS to days.joinToString("") { if (it) "1" else "0" },
         REMINDER to reminder?.let { (hour, minute) -> "$hour:$minute" }.orEmpty(),
+        START_TIME to startTime?.toString().orEmpty(),
     )
 
     companion object {
@@ -98,6 +104,7 @@ data class EventForm(
         private const val REPEAT = "repeat"
         private const val DAYS = "days"
         private const val REMINDER = "reminder"
+        private const val START_TIME = "startTime"
 
         /** The form [fields] describe. What can't be read, as from an older version, is left empty. */
         fun of(fields: Map<String, String>) = EventForm(
@@ -111,6 +118,7 @@ data class EventForm(
                 ?.map { it == '1' } ?: NO_DAYS,
             reminder = fields[REMINDER]?.split(':')?.mapNotNull { it.toIntOrNull() }
                 ?.takeIf { it.size == 2 && it[0] in 0..23 && it[1] in 0..59 }?.let { it[0] to it[1] },
+            startTime = fields[START_TIME]?.toTimeOrNull(),
         )
 
         /** The sheet's form for [event], as it's saved. A date such as "Every Monday" has its weekday checked. */
@@ -121,6 +129,7 @@ data class EventForm(
                 address = event.address.orEmpty(),
                 date = event.date,
                 reminder = event.reminderTime?.let { it.hour to it.minute },
+                startTime = event.startTime,
             )
             val repeating = form.weekdaysOf(event.date.orEmpty())
             // Words of another shape stay as they are, so that saving the event leaves them alone.
@@ -141,6 +150,7 @@ data class EventForm(
             date = prefill.date?.toString(),
             dateNote = prefill.dateNote,
             reminder = prefill.reminder?.let { it.hour to it.minute },
+            startTime = prefill.startTime,
         )
     }
 }

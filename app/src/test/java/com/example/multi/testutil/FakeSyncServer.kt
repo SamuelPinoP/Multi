@@ -53,7 +53,8 @@ class FakeSyncServer : LocalServer() {
 
     /**
      * What this AI Multi syncs with an app that knows it too. One from before subtasks and assignees (#855) knows neither,
-     * and one from before files (#864) doesn't know [ATTACHMENTS].
+     * and one from before files (#864) doesn't know [ATTACHMENTS]. One that doesn't know [START_TIMES] says when its events
+     * start (#769), but passes over what an app says about that.
      */
     var knows: Set<String> = setOf(SUBTASKS, ASSIGNEES)
         set(value) {
@@ -287,8 +288,15 @@ class FakeSyncServer : LocalServer() {
         val id = change.getString("id")
         val version = if (change.isNull("version")) null else change.getString("version")
         val deletedAt = if (change.isNull("deletedAt")) null else change.getString("deletedAt")
-        val fields = change.getJSONObject("fields").toMap()
-            .filterKeys { (it != "parentId" || SUBTASKS in knows) && (it != "assigneeId" || ASSIGNEES in knows) }
+        val asked = change.getJSONObject("fields").toMap()
+        val fields = asked.filterKeys {
+            when (it) {
+                "parentId" -> SUBTASKS in knows
+                "assigneeId" -> ASSIGNEES in knows
+                "startTime" -> START_TIMES in knows
+                else -> true
+            }
+        }
         val item = items[kind to id]?.takeIf { it.fields != null }
         val result = JSONObject().put("kind", kind).put("id", id)
 
@@ -328,6 +336,7 @@ class FakeSyncServer : LocalServer() {
             }
             if (taken != null) return result.put("status", "refused").put("reason", "“${taken["name"]}” already exists.").put("item", taken.toJson(known))
         }
+        if ((fields["startTime"] as String?)?.matches(TIME) == false) return result.put("status", "refused").put("reason", "That isn't a time.")
         refusal(kind, merged)?.let { return result.put("status", "refused").put("reason", it) }
 
         if (deletedAt != null && kind in WITHOUT_TRASH) {
@@ -340,7 +349,8 @@ class FakeSyncServer : LocalServer() {
         val now = save(kind, id, EMPTY.getValue(kind), clean)
         now.deletedAt = deletedAt
         return result.saved(now).apply {
-            val different = clean.filter { (field, value) -> value != fields[field] && (field in fields || field == "projectId") }
+            val different = clean.filter { (field, value) -> value != fields[field] && (field in fields || field == "projectId") } +
+                asked.filter { (field, value) -> field == "startTime" && value != now[field] }.mapValues { (field, _) -> now[field] }
             if (different.isNotEmpty()) put("fields", different.toJson())
         }
     }
@@ -382,12 +392,16 @@ class FakeSyncServer : LocalServer() {
         const val SUBTASKS = "subtasks"
         const val ASSIGNEES = "assignees"
         const val ATTACHMENTS = "attachments"
+        const val START_TIMES = "startTimes"
 
         private const val FILES = "/api/mobile/attachments"
         private val WITH_FILES = setOf("task", "note")
 
         private val KINDS = listOf("project", "label", "task", "note", "event")
         private val WITHOUT_TRASH = setOf("project", "label")
+
+        /** HH:mm. */
+        private val TIME = Regex("([01][0-9]|2[0-3]):[0-5][0-9]")
 
         /** Every field of each kind, as AI Multi starts it. */
         private val EMPTY: Map<String, Map<String, Any?>> = mapOf(

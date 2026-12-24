@@ -22,6 +22,7 @@ class EventFormTest {
         repeat = "Every other",
         days = listOf(false, true, false, false, true, false, false),
         reminder = 9 to 5,
+        startTime = LocalTime.of(9, 30),
     )
 
     /** These weekdays checked, where Sunday is 0. */
@@ -32,6 +33,7 @@ class EventFormTest {
         assertEquals(filled, EventForm.of(filled.fields()))
         assertEquals(EventForm(), EventForm.of(EventForm().fields()))
         assertEquals(EventForm(reminder = 0 to 0), EventForm.of(EventForm(reminder = 0 to 0).fields()))
+        assertEquals(EventForm(startTime = LocalTime.MIDNIGHT), EventForm.of(EventForm(startTime = LocalTime.MIDNIGHT).fields()))
     }
 
     @Test
@@ -42,6 +44,7 @@ class EventFormTest {
                 "repeat" to "Sometimes",
                 "days" to "0101",
                 "reminder" to "25:00",
+                "startTime" to "24:00",
                 "colour" to "red",
             ),
         )
@@ -66,7 +69,7 @@ class EventFormTest {
     @Test
     fun aDayOrWeekdaysPicked_takeThePlaceOfTheOther_andOfTheNoteToCheckTheDate() {
         val once = filled.on(LocalDate.of(2026, 12, 21))
-        assertEquals(EventForm("Dentist", "Check-up", "Main St 4", date = "2026-12-21", reminder = 9 to 5), once)
+        assertEquals(EventForm("Dentist", "Check-up", "Main St 4", date = "2026-12-21", reminder = 9 to 5, startTime = LocalTime.of(9, 30)), once)
         assertFalse(once.repeats)
 
         val weekly = once.copy(dateNote = "Check").repeating(weekdays(1, 4), everyOther = true)
@@ -79,9 +82,12 @@ class EventFormTest {
     fun anEvent_opensItsSheetAsItIsSaved() {
         val event = Event(
             id = 7, title = "Dentist", description = "Check-up", date = "2026-12-20", address = "Main St 4",
-            notificationHour = 9, notificationMinute = 5, notificationEnabled = true,
+            notificationHour = 9, notificationMinute = 5, notificationEnabled = true, startTime = LocalTime.of(9, 30),
         )
-        assertEquals(EventForm("Dentist", "Check-up", "Main St 4", date = "2026-12-20", reminder = 9 to 5), EventForm.of(event))
+        assertEquals(
+            EventForm("Dentist", "Check-up", "Main St 4", date = "2026-12-20", reminder = 9 to 5, startTime = LocalTime.of(9, 30)),
+            EventForm.of(event),
+        )
         assertEquals(EventForm(title = "Party"), EventForm.of(Event(title = "Party", description = "")))
 
         // Turned off, with its time left over from before.
@@ -137,6 +143,15 @@ class EventFormTest {
     }
 
     @Test
+    fun theSheetsStartTime_isSetOnTheEvent_orCleared_withoutMovingItsReminder() {
+        val event = Event(id = 7, title = "Dentist", description = "", notificationHour = 9, notificationMinute = 5, notificationEnabled = true)
+
+        val timed = EventForm.of(event).copy(startTime = LocalTime.of(9, 30)).applyTo(event)
+        assertEquals(event.copy(startTime = LocalTime.of(9, 30)), timed)
+        assertEquals(event, EventForm.of(timed).copy(startTime = null).applyTo(timed))
+    }
+
+    @Test
     fun anEvent_needsATitle() {
         assertFalse(EventForm(description = "With Ana").canSave)
         assertFalse(EventForm(title = "  ").canSave)
@@ -151,6 +166,7 @@ class EventFormTest {
             date = LocalDate.of(2026, 12, 12),
             reminder = LocalTime.of(17, 30),
             dateNote = "Saturday is the 12th",
+            startTime = LocalTime.of(18, 0),
         )
 
         assertEquals(
@@ -160,6 +176,7 @@ class EventFormTest {
                 date = "2026-12-12",
                 dateNote = "Saturday is the 12th",
                 reminder = 17 to 30,
+                startTime = LocalTime.of(18, 0),
             ),
             EventForm.of(prefill),
         )

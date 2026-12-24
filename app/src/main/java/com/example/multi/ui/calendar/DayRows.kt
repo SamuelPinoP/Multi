@@ -55,6 +55,7 @@ import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.EventDate
 import com.example.multi.util.formatTime
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** The title over a day's rows, such as "Today · Monday, Dec 7", which is in `accent`. */
 @Composable
@@ -72,9 +73,10 @@ internal fun DayHeader(text: String, isToday: Boolean, modifier: Modifier = Modi
 }
 
 /**
- * DESIGN.md's event row: "All day" on the left, then a card with an `accent`
- * bar, the title, and what the event has of a reminder, a repeat, an address
- * and a note. A tap opens the event. TalkBack reads it all as one.
+ * DESIGN.md's event row: when the event starts on the left, or "All day", then
+ * a card with an `accent` bar, the title, and what the event has of a reminder,
+ * a repeat, an address and a note. A tap opens the event. TalkBack reads it all
+ * as one.
  */
 @Composable
 internal fun EventRow(
@@ -87,8 +89,7 @@ internal fun EventRow(
     val colors = MultiTheme.colors
     val date = EventDate.of(event.date)
     AgendaRow(
-        // Events get a start time in #769.
-        label = if (date == null) "" else "All day",
+        label = event.startTime?.let { formatTime(it, is24Hour) } ?: if (date == null) "" else "All day",
         barColor = colors.accent,
         modifier = modifier,
         cardModifier = Modifier
@@ -247,11 +248,13 @@ private const val NO_BREAK_SPACE = '\u00A0'
 @Composable
 private fun DayRowsPreview() {
     val today = LocalDate.of(2026, 12, 7)
-    val standup = Event(1, "Team standup", "", "Every Monday").apply { setNotificationTime(10, 15) }
-    val dentist = Event(2, "Dentist", "", "2026-12-07", "2 Elm St").apply { setNotificationTime(16, 0) }
+    val bookClub = Event(3, "Book club", "", "Every other Monday")
+    val standup = Event(1, "Team standup", "", "Every Monday", startTime = LocalTime.of(10, 30)).apply { setNotificationTime(10, 15) }
+    val dentist = Event(2, "Dentist", "", "2026-12-07", "2 Elm St", startTime = LocalTime.of(16, 30)).apply { setNotificationTime(16, 0) }
     MultiTheme {
         Column {
             DayHeader(dayTitle(today, today), isToday = true)
+            EventRow(bookClub, hasNote = false, is24Hour = false, onOpen = {})
             EventRow(standup, hasNote = false, is24Hour = false, onOpen = {})
             EventRow(dentist, hasNote = true, is24Hour = false, onOpen = {})
             TaskOnDayRow(Task(1, "Call the bank", dueDate = today), today, showsDue = true, onOpen = {}, onToggleDone = {})
