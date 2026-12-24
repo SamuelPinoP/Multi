@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -38,9 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -116,9 +112,7 @@ fun TrashScreen(
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(bottom = 16.dp),
-        modifier = modifier
-            .fillMaxSize()
-            .surfaceBehindRows(listState, MultiTheme.colors.surface),
+        modifier = modifier.fillMaxSize(),
     ) {
         item(key = "header") {
             Header(
@@ -150,8 +144,8 @@ fun TrashScreen(
                 }
             }
         }
-        itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, _ -> ROW }) { index, item ->
-            Column {
+        itemsIndexed(items, key = { _, item -> item.key }) { index, item ->
+            Column(Modifier.background(MultiTheme.colors.surface)) {
                 HorizontalDivider(
                     color = MultiTheme.colors.line,
                     modifier = Modifier.padding(start = if (index == 0) 0.dp else TextStart),
@@ -162,6 +156,7 @@ fun TrashScreen(
                     onOpen = { if (item is DeletedNote) actions.onOpenNote(item.id) else openKey = item.key },
                     onRestore = { actions.onRestore(item) },
                 )
+                if (index == items.lastIndex) HorizontalDivider(color = MultiTheme.colors.line)
             }
         }
     }
@@ -325,15 +320,6 @@ internal val TrashKind.icon: ImageVector
         TrashKind.EVENT -> Icons.Outlined.CalendarMonth
         TrashKind.TASK -> Icons.Outlined.CheckBox
     }
-
-/** Draws [color] behind the list's rows, from the first one down to the end of the page, however few they are. */
-private fun Modifier.surfaceBehindRows(listState: LazyListState, color: Color): Modifier = drawBehind {
-    val firstRow = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.contentType == ROW } ?: return@drawBehind
-    drawRect(color, topLeft = Offset(0f, firstRow.offset.coerceAtLeast(0).toFloat()))
-}
-
-/** Tells the list's rows from its header, its filter and what it says when it's empty. */
-private const val ROW = "row"
 
 /** Where a row's text starts, after its icon, and where the line between rows starts. */
 private val TextStart = 64.dp
