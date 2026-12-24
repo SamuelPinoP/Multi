@@ -284,18 +284,16 @@ fun TaskEditorSheet(
 }
 
 /**
- * DESIGN.md's editor sheet, a task's or a project's: a `raised` sheet with
- * rounded top corners and a drag handle, its [title], any [headerActions],
- * Move to the trash when there is [onMoveToTrash], and ×; then the scrolling
- * [content] and what goes [aboveFooter]; then Discard and the primary button,
- * [saveText], enabled when it [canSave].
+ * DESIGN.md's editor sheet, such as a task's or a project's: a `raised` sheet
+ * with rounded top corners and a drag handle, its [title], any
+ * [headerActions], Move to the trash when there is [onMoveToTrash], and ×;
+ * then the scrolling [content] and what goes [aboveFooter]; then Discard and
+ * the primary button, [saveText], enabled when it [canSave].
  *
- * Closing it with ×, Back, a swipe down or a tap outside calls [onClose];
- * [onSave], [onDiscard] and [onMoveToTrash] run once the sheet has slid away,
- * as does what [content] hands to the function it's given, such as opening
- * another page.
- *
- * @param footerNote what the footer says beside the buttons, such as that closing keeps the draft.
+ * Closing it with ×, Back, a swipe down or a tap outside calls [onClose],
+ * which keeps what was typed: the footer says so. [onSave], [onDiscard] and
+ * [onMoveToTrash] run once the sheet has slid away, as does what [content]
+ * hands to the function it's given, such as opening another page.
  */
 @Composable
 internal fun EditorSheet(
@@ -308,7 +306,6 @@ internal fun EditorSheet(
     onMoveToTrash: (() -> Unit)? = null,
     headerActions: @Composable RowScope.() -> Unit = {},
     aboveFooter: @Composable ColumnScope.() -> Unit = {},
-    footerNote: String? = null,
     content: @Composable ColumnScope.(hideThen: (action: () -> Unit) -> Unit) -> Unit,
 ) {
     val colors = MultiTheme.colors
@@ -324,7 +321,7 @@ internal fun EditorSheet(
             }
         },
         aboveFooter = aboveFooter,
-        footerNote = footerNote,
+        footerNote = "Closing keeps your draft.",
         buttons = { hideThen ->
             OutlinedButton(
                 onClick = { hideThen(onDiscard) },

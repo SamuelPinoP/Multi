@@ -66,11 +66,11 @@ fun TaskSheetHost(
         }
     }
 
-    state.editor?.let { draft ->
-        // A subtask's sheet is another one, which comes up once its task's has slid away.
-        key(draft.taskId) {
+    state.sheet?.let { sheet ->
+        // Each time one opens, it's another sheet: a subtask's comes up once its task's has slid away.
+        key(sheet.opening) {
             TaskEditorSheet(
-                draft = draft,
+                draft = sheet.draft,
                 today = state.today,
                 labels = state.labels,
                 projects = state.projects,

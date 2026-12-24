@@ -25,6 +25,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.ProjectMemberEntity
 import com.example.multi.data.RoomTasksRepository
+import com.example.multi.data.SharedDraftStore
 import com.example.multi.di.ServiceLocator
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.first
@@ -62,12 +63,15 @@ class SubtasksTest {
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         tasks = RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setTasksRepository(tasks)
+        context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
+        ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))
     }
 
     @After
     fun tearDown() {
         app?.close()
         ServiceLocator.setTasksRepository(null)
+        ServiceLocator.setDraftStore(null)
         database.close()
     }
 
@@ -213,6 +217,7 @@ class SubtasksTest {
     }
 
     private companion object {
+        const val DRAFTS_FILE = "subtasks-test"
         const val TIMEOUT_MS = 15_000L
     }
 }

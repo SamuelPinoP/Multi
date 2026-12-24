@@ -7,6 +7,7 @@ import com.example.multi.ProjectMember
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakeTasksRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -15,6 +16,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -51,12 +53,21 @@ class TasksViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private val drafts = FakeDraftStore()
+
     private fun TestScope.subscribedViewModel(repository: FakeTasksRepository): TasksViewModel {
-        val viewModel = TasksViewModel(repository, clock)
+        val viewModel = TasksViewModel(repository, drafts, clock)
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
         return viewModel
     }
+
+    /** The app after it closed and opened again: nothing is left of the last one but what's on the phone. */
+    private fun TestScope.viewModelAfterRestart(repository: FakeTasksRepository): TasksViewModel =
+        subscribedViewModel(repository).also {
+            it.reopen()
+            advanceUntilIdle()
+        }
 
     private val TasksViewModel.state get() = uiState.value
 
@@ -85,7 +96,7 @@ class TasksViewModelTest {
 
     @Test
     fun uiState_withNoTasks_isEmpty_onceLoaded() = runTest(dispatcher) {
-        val viewModel = TasksViewModel(FakeTasksRepository(), clock)
+        val viewModel = TasksViewModel(FakeTasksRepository(), drafts, clock)
         assertFalse("not empty before the tasks are read", viewModel.state.isEmpty)
 
         viewModel.uiState.launchIn(backgroundScope)
@@ -277,13 +288,15 @@ class TasksViewModelTest {
         advanceUntilIdle()
 
         assertNull(viewModel.state.editor)
-        assertEquals(TasksMessage.DraftDiscarded(edited), viewModel.state.message)
+        assertEquals(edited, (viewModel.state.message as TasksMessage.DraftDiscarded).sheet.draft)
+        assertEquals("Nothing is left of it on the phone", emptyMap<String, Any>(), drafts.drafts)
 
         viewModel.undo(viewModel.state.message!!)
         advanceUntilIdle()
 
         assertEquals(edited, viewModel.state.editor)
         assertEquals("Task 1", repository.currentTasks.single().title)
+        assertEquals("It's on the phone again", edited, viewModelAfterRestart(repository).state.editor)
     }
 
     @Test
@@ -329,6 +342,7 @@ class TasksViewModelTest {
 
         assertEquals(draft, viewModel.state.editor)
         assertEquals(TasksMessage.Error("Couldn't save the task"), viewModel.state.message)
+        assertEquals("It's on the phone too", draft, viewModelAfterRestart(repository).state.editor)
     }
 
     @Test
@@ -692,6 +706,173 @@ class TasksViewModelTest {
         assertNull(viewModel.state.message)
     }
 
+    // What is typed outlives the app (#816).
+
+    @Test
+    fun theSheetThatWasOpen_comesBackWithItsText_afterTheAppCloses() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1, due = today)))
+        val typed = TaskDraft(title = "Buy milk", description = "Two", priority = TaskPriority.HIGH, dueDate = today)
+        var viewModel = subscribedViewModel(repository)
+        viewModel.newTask()
+        viewModel.updateDraft(typed)
+
+        viewModel = viewModelAfterRestart(repository)
+        assertEquals(typed, viewModel.state.editor)
+
+        viewModel.openTask(repository.currentTasks.single())
+        advanceUntilIdle()
+        viewModel.type { copy(title = "Task 1, renamed", dueDate = null) }
+        assertEquals("Only what changed", mapOf("title" to "Task 1, renamed", "dueDate" to ""), drafts.drafts[taskBox(1)])
+        repository.sync(1) { copy(description = "From AI Multi") }
+
+        viewModel = viewModelAfterRestart(repository)
+        assertEquals(TaskDraft(1, "Task 1, renamed", "From AI Multi"), viewModel.state.editor)
+        assertEquals("The new task's text waits for its own sheet", "Buy milk", drafts.drafts[NEW_TASK_BOX]?.get("title"))
+    }
+
+    @Test
+    fun aClosedSheet_staysClosed_afterTheAppCloses_andItsTextWaitsForIt() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1)))
+        var viewModel = subscribedViewModel(repository)
+        viewModel.newTask()
+        viewModel.updateDraft(TaskDraft(title = "Buy milk"))
+        viewModel.closeEditor()
+
+        viewModel = viewModelAfterRestart(repository)
+        assertNull(viewModel.state.editor)
+
+        viewModel.newTask(TaskDraft()) // A spoken request that says nothing about the task, or the +.
+        advanceUntilIdle()
+        assertEquals(TaskDraft(title = "Buy milk"), viewModel.state.editor)
+    }
+
+    @Test
+    fun anAppThatOpensOnSomethingElse_leavesTheSheetClosed_andKeepsItsText() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1)))
+        var viewModel = subscribedViewModel(repository)
+        viewModel.openTask(repository.currentTasks.single())
+        viewModel.updateDraft(TaskDraft(1, "Task 1, renamed", "About 1"))
+
+        viewModel = subscribedViewModel(repository)
+        viewModel.reopen()
+        viewModel.leaveClosed() // A link arrives while the task is still being read.
+        advanceUntilIdle()
+        assertNull(viewModel.state.editor)
+        assertNull("Nor the next time", viewModelAfterRestart(repository).state.editor)
+
+        viewModel.openTask(repository.currentTasks.single())
+        advanceUntilIdle()
+        assertEquals("Task 1, renamed", viewModel.state.editor?.title)
+        viewModel.leaveClosed()
+        assertEquals("One that's open stays", "Task 1, renamed", viewModelAfterRestart(repository).state.editor?.title)
+    }
+
+    @Test
+    fun aTaskThatIsGone_opensNoSheet_afterTheAppCloses() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1), task(2)))
+        subscribedViewModel(repository).openTask(repository.currentTasks.first())
+        repository.moveToTrash(1)
+
+        assertNull(viewModelAfterRestart(repository).state.editor)
+        assertEquals(emptyMap<String, String>(), drafts.openBoxes)
+    }
+
+    @Test
+    fun aSheetOpenedMeanwhile_staysInFront_whenTheAppOpens() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1), task(2)))
+        subscribedViewModel(repository).openTask(repository.currentTasks.first())
+
+        val viewModel = subscribedViewModel(repository)
+        viewModel.reopen()
+        viewModel.openTask(repository.currentTasks.last())
+        advanceUntilIdle()
+
+        assertEquals(2L, viewModel.state.editor?.taskId)
+    }
+
+    @Test
+    fun theDraftGoes_onlyOnceTheTaskIsSaved_andTheNextNewOneIsEmptyMeanwhile() = runTest(dispatcher) {
+        val repository = FakeTasksRepository()
+        val viewModel = subscribedViewModel(repository)
+        viewModel.newTask()
+        viewModel.updateDraft(TaskDraft(title = "Buy milk"))
+
+        viewModel.saveEditor()
+        assertEquals("Should the app end before it's saved", mapOf("title" to "Buy milk"), drafts.drafts[NEW_TASK_BOX])
+        advanceUntilIdle()
+        assertEquals(emptyMap<String, Any>(), drafts.drafts)
+
+        viewModel.newTask()
+        viewModel.updateDraft(TaskDraft(title = "Buy bread"))
+        viewModel.saveEditor()
+        viewModel.newTask()
+        runCurrent()
+        assertEquals("Before the last one is saved", TaskDraft(), viewModel.state.editor)
+        viewModel.updateDraft(TaskDraft(title = "Buy eggs"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Buy milk", "Buy bread"), repository.currentTasks.map { it.title })
+        assertEquals(TaskDraft(title = "Buy eggs"), viewModel.state.editor)
+        assertEquals(TaskDraft(title = "Buy eggs"), viewModelAfterRestart(repository).state.editor)
+    }
+
+    @Test
+    fun aSaveThatFails_afterAnotherSheetOpened_leavesTheTextInItsOwn() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1))).apply { failWrites = true }
+        val viewModel = subscribedViewModel(repository)
+        viewModel.newTask()
+        viewModel.updateDraft(TaskDraft(title = "Buy milk"))
+
+        viewModel.saveEditor()
+        viewModel.openTask(repository.currentTasks.single())
+        advanceUntilIdle()
+
+        assertEquals("The one in front stays", 1L, viewModel.state.editor?.taskId)
+        assertEquals(TasksMessage.Error("Couldn't save the task"), viewModel.state.message)
+        viewModel.closeEditor()
+        viewModel.newTask()
+        advanceUntilIdle()
+        assertEquals(TaskDraft(title = "Buy milk"), viewModel.state.editor)
+    }
+
+    @Test
+    fun aNewTaskFromAFilteredList_comesBackWhereItStarted_andLeavesNothingWhenNothingWasTyped() = runTest(dispatcher) {
+        val repository = organizedRepository()
+        var viewModel = subscribedViewModel(repository)
+        viewModel.setProjectFilter(setOf("home"))
+        viewModel.setLabelFilter(setOf("tools"))
+        advanceUntilIdle()
+        val inHome = TaskDraft(projectUuid = "home", labelUuids = setOf("tools"))
+        viewModel.newTask()
+        viewModel.closeEditor()
+        assertEquals(emptyMap<String, Any>(), drafts.drafts)
+
+        viewModel.newTask()
+        viewModel = viewModelAfterRestart(repository) // Its list isn't filtered.
+        assertEquals("Still open, with nothing typed", inHome, viewModel.state.editor)
+        viewModel.type { copy(title = "Fix the tap") }
+        viewModel.closeEditor()
+
+        viewModel = viewModelAfterRestart(repository)
+        viewModel.newTask()
+        advanceUntilIdle()
+        assertEquals(inHome.copy(title = "Fix the tap"), viewModel.state.editor)
+    }
+
+    @Test
+    fun movingATaskToTheTrash_dropsWhatWasTypedInItsSheet() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1)))
+        val viewModel = subscribedViewModel(repository)
+        viewModel.openTask(repository.currentTasks.single())
+        viewModel.updateDraft(TaskDraft(1, "Task 1, renamed", "About 1"))
+
+        viewModel.moveToTrash()
+        advanceUntilIdle()
+
+        assertEquals(emptyMap<String, Any>(), drafts.drafts)
+        assertNull(viewModelAfterRestart(repository).state.editor)
+    }
+
     // Subtasks and assignees (#855).
 
     private val summer = Project("summer", "Summer", null, members = listOf(ProjectMember("m1", "Ana"), ProjectMember("m2", "Leo")))
@@ -799,6 +980,33 @@ class TasksViewModelTest {
         viewModel.closeEditor()
         advanceUntilIdle()
         assertNull("Its task's sheet closes for good", viewModel.state.editor)
+    }
+
+    @Test
+    fun aSubtasksSheet_goesBackToItsTasks_afterTheAppClosesToo() = runTest(dispatcher) {
+        val repository = tripRepository()
+        var viewModel = subscribedViewModel(repository)
+        viewModel.openTask(planning)
+        advanceUntilIdle()
+        viewModel.type { copy(title = "Plan the summer trip") }
+        viewModel.openSubtask(hotel)
+        advanceUntilIdle()
+        viewModel.type { copy(title = "Book the hostel") }
+
+        viewModel = viewModelAfterRestart(repository)
+        assertEquals(2L to "Book the hostel", viewModel.state.editor!!.let { it.taskId to it.title })
+        viewModel.closeEditor()
+        advanceUntilIdle()
+        assertEquals(1L to "Plan the summer trip", viewModel.state.editor!!.let { it.taskId to it.title })
+
+        viewModel.openSubtask(hotel)
+        repository.moveToTrash(2)
+        viewModel = viewModelAfterRestart(repository)
+        assertEquals("The subtask is gone", 1L to "Plan the summer trip", viewModel.state.editor!!.let { it.taskId to it.title })
+        viewModel.closeEditor()
+        advanceUntilIdle()
+        assertNull(viewModel.state.editor)
+        assertNull(viewModelAfterRestart(repository).state.editor)
     }
 
     @Test

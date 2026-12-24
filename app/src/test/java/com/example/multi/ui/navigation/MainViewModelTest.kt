@@ -127,13 +127,13 @@ class MainViewModelTest {
         isOfferAnswered = false
         account.status.value = AccountStatus.SignedOut
         val viewModel = open(lastRoute = "notes")
-        assertEquals(FirstScreen(Screen.Notes, offersSignIn = true), viewModel.firstScreen.value)
+        assertEquals(FirstScreen(Screen.Notes, isReopened = true, offersSignIn = true), viewModel.firstScreen.value)
         assertFalse("Closing the app isn't an answer", isOfferAnswered)
 
         viewModel.declineOffer()
-        assertEquals(FirstScreen(Screen.Notes), viewModel.firstScreen.value)
+        assertEquals(FirstScreen(Screen.Notes, isReopened = true), viewModel.firstScreen.value)
         assertTrue(isOfferAnswered)
-        assertEquals("Never again", FirstScreen(Screen.Notes), open(lastRoute = "notes").firstScreen.value)
+        assertEquals("Never again", FirstScreen(Screen.Notes, isReopened = true), open(lastRoute = "notes").firstScreen.value)
     }
 
     @Test
@@ -197,7 +197,7 @@ class MainViewModelTest {
             isOfferAnswered = false
             account.status.value = AccountStatus.SignedOut
             val viewModel = start()
-            assertEquals(what, FirstScreen(Screen.Tasks(), offersSignIn = true), viewModel.firstScreen.value)
+            assertEquals(what, FirstScreen(Screen.Tasks(), isReopened = true, offersSignIn = true), viewModel.firstScreen.value)
 
             account.status.value = AccountStatus.Connected(canWrite = true)
             assertEquals(what, FirstScreen(Screen.Account), viewModel.firstScreen.value)
@@ -276,8 +276,8 @@ class MainViewModelTest {
         val viewModel = open(lastRoute = "note/5", lastSection = Section.CALENDAR)
         advanceUntilIdle()
 
-        assertEquals(FirstScreen(Screen.Note(5), Section.CALENDAR), viewModel.firstScreen.value)
-        assertEquals(FirstScreen(Screen.Tasks(), Section.TASKS), open(lastRoute = "tasks", lastSection = Section.TASKS).firstScreen.value)
+        assertEquals(FirstScreen(Screen.Note(5), Section.CALENDAR, isReopened = true), viewModel.firstScreen.value)
+        assertEquals(FirstScreen(Screen.Tasks(), Section.TASKS, isReopened = true), open(lastRoute = "tasks", lastSection = Section.TASKS).firstScreen.value)
     }
 
     @Test
@@ -285,8 +285,8 @@ class MainViewModelTest {
         val viewModel = open(lastRoute = "note/5")
         advanceUntilIdle()
 
-        assertEquals(FirstScreen(Screen.Note(5), Section.NOTES), viewModel.firstScreen.value)
-        assertEquals(FirstScreen(Screen.Account, Section.SETTINGS), open(lastRoute = "account").firstScreen.value)
+        assertEquals(FirstScreen(Screen.Note(5), Section.NOTES, isReopened = true), viewModel.firstScreen.value)
+        assertEquals(FirstScreen(Screen.Account, Section.SETTINGS, isReopened = true), open(lastRoute = "account").firstScreen.value)
     }
 
     @Test
@@ -294,7 +294,7 @@ class MainViewModelTest {
         val viewModel = open(lastRoute = "note/4", lastSection = Section.CALENDAR)
         advanceUntilIdle()
 
-        assertEquals(FirstScreen(Screen.Notes, Section.NOTES), viewModel.firstScreen.value)
+        assertEquals(FirstScreen(Screen.Notes, Section.NOTES, isReopened = true), viewModel.firstScreen.value)
     }
 
     @Test
@@ -310,7 +310,17 @@ class MainViewModelTest {
         val viewModel = open(lastRoute = "calendar", lastSection = Section.CALENDAR)
         advanceUntilIdle()
 
-        assertEquals(FirstScreen(Screen.Calendar(), Section.CALENDAR, isLink = false), viewModel.firstScreen.value)
+        assertEquals(FirstScreen(Screen.Calendar(), Section.CALENDAR, isLink = false, isReopened = true), viewModel.firstScreen.value)
+    }
+
+    /** The task sheet left open comes back over the first of these, and not over the others (#816). */
+    @Test
+    fun whereThePersonLeftOff_isReopened_butNoLink_andNotHomeAfterACrash() {
+        fun isReopened(lastRoute: String?, link: Screen? = null) = open(lastRoute, link).firstScreen.value?.isReopened
+        assertEquals(true, isReopened(lastRoute = "home"))
+        assertEquals(true, isReopened(lastRoute = "settings"))
+        assertEquals(false, isReopened(lastRoute = "notes", link = Screen.Note(5)))
+        assertEquals("A crash forgets where the person was", false, isReopened(lastRoute = null))
     }
 
     @Test

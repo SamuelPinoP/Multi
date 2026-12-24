@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextInput
@@ -29,8 +30,11 @@ import com.example.multi.data.SharedDraftStore
 import com.example.multi.data.SharedWeeklyGoalsPreferences
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.calendar.CalendarView
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -56,6 +60,7 @@ class DraftsTest {
     private val context = instrumentation.targetContext
     private lateinit var database: EventDatabase
     private lateinit var events: RoomEventsRepository
+    private lateinit var tasks: RoomTasksRepository
 
     // Mindsets are kept in the phone's own preferences: the test starts without any, and puts back what was there.
     private val goalPreferences = SharedWeeklyGoalsPreferences(context)
@@ -65,9 +70,10 @@ class DraftsTest {
     private val home = hasText("Good ", substring = true)
     private val noEvents = hasText("No events yet")
 
-    /** The event sheet's title, in which "Event title" shows while it's empty. */
+    /** The title in an event's or a task's sheet. While it's empty, "Event title" or "Task title" shows in it. */
     private val titleBox = hasContentDescription("Title") and hasSetTextAction()
     private val emptyTitle = hasText("Event title")
+    private val emptyTaskTitle = hasText("Task title")
 
     @Before
     fun setUp() {
@@ -84,7 +90,8 @@ class DraftsTest {
         events = RoomEventsRepository(database)
         ServiceLocator.setEventsRepository(events)
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
-        ServiceLocator.setTasksRepository(RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context)))
+        tasks = RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context))
+        ServiceLocator.setTasksRepository(tasks)
         context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
         ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))
         goalPreferences.saveMindsets(emptyList(), emptyList())
@@ -159,6 +166,13 @@ class DraftsTest {
     /** Opens the sheet of a new event, which comes with [what] in its title. */
     private fun addEvent(what: SemanticsMatcher = emptyTitle) {
         composeRule.onNode(hasText("Event") and hasClickAction()).tap()
+        waitFor(titleBox)
+        waitFor(what)
+    }
+
+    /** Opens the sheet of a new task with the + between the tabs. It comes with [what] in its title. */
+    private fun addTask(what: SemanticsMatcher = emptyTaskTitle) {
+        composeRule.onNode(hasContentDescription("New task") and hasClickAction()).tap()
         waitFor(titleBox)
         waitFor(what)
     }
@@ -256,6 +270,104 @@ class DraftsTest {
         openApp()
         waitFor(hasText("Be kind"))
         composeRule.onNode(mindsetBox).assertDoesNotExist()
+    }
+
+    @Test
+    fun theNewTaskSheet_opensAgainWithItsText_afterTheAppIsClosed_untilTheTaskIsCreated() {
+        openApp()
+        waitFor(home)
+        addTask()
+        composeRule.onNode(titleBox).performTextInput("Buy milk")
+
+        closeApp()
+        openApp()
+
+        waitFor(typedIn("Buy milk"))
+        composeRule.onNode(hasText("Closing keeps your draft.")).assertExists()
+        composeRule.pressBackIn(titleBox)
+        waitUntilGone(titleBox)
+        closeApp()
+        openApp()
+        waitFor(home)
+        addTask(typedIn("Buy milk"))
+        tap("Create task")
+        waitUntilGone(titleBox)
+        composeRule.waitUntil(TIMEOUT_MS) { runBlocking { tasks.observeTasks().first() }.map { it.title } == listOf("Buy milk") }
+        addTask()
+    }
+
+    @Test
+    fun aTasksChanges_areThereAgain_afterTheAppIsClosed_onTopOfWhatChangedMeanwhile() {
+        val milk = runBlocking { tasks.insert(Task(title = "Buy milk", description = "Two bottles")) }
+        openApp()
+        waitFor(home)
+        composeRule.onNode(tab("Tasks")).tap()
+        val row = hasContentDescription("Buy milk, ", substring = true) and hasClickAction()
+        waitFor(row)
+        composeRule.onNode(row).tap()
+        waitFor(typedIn("Buy milk"))
+        composeRule.onNode(titleBox).performTextReplacement("Buy oat milk")
+        waitFor(typedIn("Buy oat milk"))
+
+        closeApp()
+        // Sync changed the description while the app was closed.
+        runBlocking {
+            val task = checkNotNull(tasks.getTask(milk))
+            tasks.update(task.copy(description = "One bottle"), from = task)
+        }
+        openApp()
+
+        waitFor(typedIn("Buy oat milk"))
+        waitFor(typedIn("One bottle"))
+    }
+
+    @Test
+    fun aProjectsSheet_opensAgainWithItsText_afterTheAppIsClosed_forANewOne_andForOneThatIsSaved() {
+        openApp()
+        waitFor(home)
+        openFromMenu("Projects")
+        waitFor(hasText("No projects yet"))
+        tap("New project")
+        val nameBox = hasContentDescription("Name") and hasSetTextAction()
+        waitFor(nameBox)
+        composeRule.onNode(nameBox).performTextInput("Garden")
+
+        closeApp()
+        openApp()
+
+        waitFor(typedIn("Garden"))
+        composeRule.onNode(hasText("Closing keeps your draft.")).assertExists()
+        tap("Create project")
+        waitUntilGone(nameBox)
+        val project = hasText("Garden") and hasClickAction()
+        waitFor(project)
+        composeRule.onNode(project).tap()
+        waitFor(typedIn("Garden"))
+        composeRule.onNode(nameBox).performTextReplacement("Rose garden")
+        waitFor(typedIn("Rose garden"))
+
+        closeApp()
+        openApp()
+
+        waitFor(typedIn("Rose garden"))
+        waitFor(hasText("Edit project"))
+    }
+
+    /** What a reminder or the widget asks for is in front, as over the AI bar (#759). The text waits in its sheet. */
+    @Test
+    fun aLink_opensItsScreen_andNotTheTaskSheetThatWasOpen() {
+        openApp()
+        waitFor(home)
+        addTask()
+        composeRule.onNode(titleBox).performTextInput("Buy milk")
+        closeApp()
+
+        ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Notes))
+
+        waitFor(tab("Notes") and isSelected())
+        composeRule.waitForIdle()
+        composeRule.onNode(titleBox).assertDoesNotExist()
+        addTask(typedIn("Buy milk"))
     }
 
     private companion object {
