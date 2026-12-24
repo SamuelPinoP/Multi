@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlin.random.Random
 
 /**
@@ -67,7 +68,13 @@ class SyncConvergenceTest {
     /** What happens in one run. */
     private class Story(seed: Int) : AutoCloseable {
         private val random = Random(seed)
-        val server = FakeSyncServer().also { it.pageSize = 7 }
+
+        /** Of its own, so that what happened in a run before events had a start time (#769) still does. */
+        private val times = Random(seed)
+        val server = FakeSyncServer().also {
+            it.pageSize = 7
+            it.knows += FakeSyncServer.START_TIMES
+        }
         private val synced = SyncedPhones(server)
         val phones = listOf(synced.add(), synced.add(clockError = 500_000L))
         private var made = 0
@@ -80,6 +87,7 @@ class SyncConvergenceTest {
         private fun word() = "W${++made}."
         private fun name() = "Name ${random.nextInt(6)}"
         private fun day() = LocalDate.of(2027, 1, 1 + random.nextInt(28))
+        private fun time() = if (times.nextInt(3) == 0) null else LocalTime.of(times.nextInt(24), 15 * times.nextInt(4))
         private fun <T> List<T>.any(): T? = randomOrNull(random)
 
         /** Syncs, sometimes without hearing back, and [meanwhile] happens while AI Multi answers. */
@@ -191,7 +199,7 @@ class SyncConvergenceTest {
                             else -> server.moveTask(id, projectId, labels.filter { random.nextBoolean() }.toSet(), "title" to word())
                         }
                         "note" -> server.put(kind, id, "title" to name(), "content" to word())
-                        else -> server.put(kind, id, "title" to word(), "date" to day().toString())
+                        else -> server.put(kind, id, "title" to word(), "date" to day().toString(), "startTime" to time()?.toString())
                     }
                 }
             }
@@ -232,10 +240,10 @@ class SyncConvergenceTest {
                 else -> {
                     val event = phone.events.getEvents().any()
                     when (if (event == null) 0 else random.nextInt(4)) {
-                        0 -> phone.events.insert(Event(title = word(), description = "", date = day().toString()))
+                        0 -> phone.events.insert(Event(title = word(), description = "", date = day().toString(), startTime = time()))
                         1 -> phone.events.moveToTrash(event!!)
                         2 -> phone.edit(event!!) { copy(title = word()) }
-                        else -> phone.edit(event!!) { copy(date = day().toString()) }
+                        else -> phone.edit(event!!) { copy(date = day().toString(), startTime = time()) }
                     }
                 }
             }
@@ -291,7 +299,7 @@ class SyncConvergenceTest {
         val SEEDS = 1..30
 
         val SHOWN = SyncKind.entries.associateWith { kind ->
-            kind.groups.flatten() - setOf(COMPLETED_AT, START_TIME, END_DATE, REPEATS) + if (kind == SyncKind.TASK) listOf(PARENT_ID) else emptyList()
+            kind.groups.flatten() - setOf(COMPLETED_AT, END_DATE, REPEATS) + if (kind == SyncKind.TASK) listOf(PARENT_ID) else emptyList()
         }
 
         fun Any?.orNothing(): Any? = takeUnless { it == "" || it == emptySet<String>() }

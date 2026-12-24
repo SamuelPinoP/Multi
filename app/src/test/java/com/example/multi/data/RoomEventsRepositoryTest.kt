@@ -45,7 +45,7 @@ class RoomEventsRepositoryTest {
     @After
     fun tearDown() = db.close()
 
-    private fun event(title: String, reminderHour: Int? = null) = Event(
+    private fun event(title: String, reminderHour: Int? = null, startTime: LocalTime? = null) = Event(
         title = title,
         description = "About $title",
         date = "2026-12-20",
@@ -53,6 +53,7 @@ class RoomEventsRepositoryTest {
         notificationHour = reminderHour,
         notificationMinute = reminderHour?.let { 30 },
         notificationEnabled = reminderHour != null,
+        startTime = startTime,
     )
 
     private suspend fun trash() = repository.observeTrash().first()
@@ -66,21 +67,21 @@ class RoomEventsRepositoryTest {
     /** What a tombstone clears. */
     private fun content(id: Long) = db.row(
         "events", id, "title", "description", "date", "address",
-        "notificationHour", "notificationMinute", "notificationEnabled",
+        "notificationHour", "notificationMinute", "notificationEnabled", "startTime",
     )
 
     private val cleared = mapOf(
         "title" to "", "description" to "", "date" to null, "address" to null,
-        "notificationHour" to null, "notificationMinute" to null, "notificationEnabled" to 0L,
+        "notificationHour" to null, "notificationMinute" to null, "notificationEnabled" to 0L, "startTime" to null,
     )
 
     @Test
     fun insert_keepsEveryField_andListsEventsInTheOrderAdded() = runBlocking {
-        val dentistId = repository.insert(event("Dentist", reminderHour = 9))
+        val dentistId = repository.insert(event("Dentist", reminderHour = 9, startTime = LocalTime.of(10, 5)))
         val gymId = repository.insert(event("Gym"))
 
         val expected = listOf(
-            event("Dentist", reminderHour = 9).copy(id = dentistId),
+            event("Dentist", reminderHour = 9, startTime = LocalTime.of(10, 5)).copy(id = dentistId),
             event("Gym").copy(id = gymId),
         )
         assertEquals(expected, repository.getEvents())
@@ -91,24 +92,29 @@ class RoomEventsRepositoryTest {
     fun update_savesTheChanges() = runBlocking {
         val id = repository.insert(event("Dentist"))
 
-        repository.update(event("Doctor", reminderHour = 9).copy(id = id), from = event("Dentist"))
+        repository.update(event("Doctor", reminderHour = 9, startTime = LocalTime.MIDNIGHT).copy(id = id), from = event("Dentist"))
 
         val saved = repository.getEvents().single()
         assertEquals("Doctor", saved.title)
-        assertEquals(LocalTime.of(9, 30), saved.reminderTime)
+        assertEquals(LocalTime.of(9, 30) to LocalTime.MIDNIGHT, saved.reminderTime to saved.startTime)
+
+        repository.update(saved.copy(startTime = null), from = saved)
+        assertEquals(saved.copy(startTime = null), repository.getEvents().single())
     }
 
     @Test
     fun update_keepsWhatSyncSavedMeanwhile_whereThePersonChangedNothing() = runBlocking {
         repository.insert(event("Dentist", reminderHour = 9))
         val opened = repository.getEvents().single()
-        repository.update(opened.copy(date = "2026-12-24", address = "1 Main Street"), from = opened) // As sync writes it.
+        val synced = opened.copy(date = "2026-12-24", address = "1 Main Street", startTime = LocalTime.of(10, 0))
+        repository.update(synced, from = opened) // As sync writes it.
 
         repository.update(opened.copy(title = "Doctor"), from = opened)
 
         val saved = repository.getEvents().single()
         assertEquals("Doctor" to "2026-12-24", saved.title to saved.date)
         assertEquals("1 Main Street" to LocalTime.of(9, 30), saved.address to saved.reminderTime)
+        assertEquals(LocalTime.of(10, 0), saved.startTime)
     }
 
     @Test
@@ -127,7 +133,7 @@ class RoomEventsRepositoryTest {
 
     @Test
     fun delete_deletesTheEventForGood_withoutPuttingItInTheTrash() = runBlocking {
-        val id = repository.insert(event("Dentist", reminderHour = 9))
+        val id = repository.insert(event("Dentist", reminderHour = 9, startTime = LocalTime.of(10, 0)))
         val uuid = saved(id).uuid
         clock += day
 
@@ -141,7 +147,7 @@ class RoomEventsRepositoryTest {
 
     @Test
     fun moveToTrash_marksTheEventDeleted_soOnlyTheTrashShowsIt() = runBlocking {
-        val id = repository.insert(event("Dentist", reminderHour = 9))
+        val id = repository.insert(event("Dentist", reminderHour = 9, startTime = LocalTime.of(10, 0)))
         val uuid = saved(id).uuid
         clock += day
 
@@ -154,7 +160,7 @@ class RoomEventsRepositoryTest {
             listOf(
                 TrashedEvent(
                     id = id, title = "Dentist", description = "About Dentist", date = "2026-12-20",
-                    address = "Main St", deleted = clock,
+                    address = "Main St", deleted = clock, startTime = LocalTime.of(10, 0),
                 )
             ),
             trash(),
@@ -176,13 +182,13 @@ class RoomEventsRepositoryTest {
     }
 
     @Test
-    fun restore_putsTheEventBackWithItsIdAndReminder_andReturnsIt() = runBlocking {
-        val id = repository.insert(event("Dentist", reminderHour = 9))
+    fun restore_putsTheEventBackWithItsIdTimeAndReminder_andReturnsIt() = runBlocking {
+        val id = repository.insert(event("Dentist", reminderHour = 9, startTime = LocalTime.of(10, 0)))
         repository.moveToTrash(repository.getEvents().single())
 
         val restored = repository.restore(trash().single())
 
-        val expected = event("Dentist", reminderHour = 9).copy(id = id)
+        val expected = event("Dentist", reminderHour = 9, startTime = LocalTime.of(10, 0)).copy(id = id)
         assertEquals(expected, restored)
         assertEquals(listOf(expected), repository.getEvents())
         assertTrue(trash().isEmpty())
@@ -203,7 +209,7 @@ class RoomEventsRepositoryTest {
     @Test
     fun deleteForever_deletesOnlyThatEvent_leavingATombstoneThatNothingShows() = runBlocking {
         repository.insert(event("Keep"))
-        val drop = repository.insert(event("Drop", reminderHour = 9))
+        val drop = repository.insert(event("Drop", reminderHour = 9, startTime = LocalTime.of(10, 0)))
         val uuid = saved(drop).uuid
         repository.getEvents().forEach { repository.moveToTrash(it) }
         val deletedAt = clock
@@ -277,6 +283,9 @@ class RoomEventsRepositoryTest {
         val doctor = repository.getEvents().single()
         repository.update(doctor.copy(notificationHour = 10), from = doctor)
         assertEquals(edited to 10, saved(id).let { it.updatedAt to it.notificationHour })
+
+        repository.update(doctor.copy(startTime = LocalTime.of(10, 0)), from = doctor)
+        assertEquals("A start time syncs", clock to "10:00", saved(id).let { it.updatedAt to it.startTime })
     }
 
     @Test

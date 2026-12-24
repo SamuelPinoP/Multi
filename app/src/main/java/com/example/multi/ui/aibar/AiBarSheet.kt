@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +60,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -90,7 +92,6 @@ import com.example.multi.ui.voice.VoiceTarget
 import com.example.multi.util.formatTime
 import kotlinx.coroutines.delay
 import java.time.LocalDate
-import java.time.LocalTime
 import java.util.Locale
 
 /**
@@ -316,8 +317,8 @@ internal fun PhoneCard(state: AiBarUiState, item: AiBarItem, actions: PhoneCardA
 
 /**
  * The card of what Send makes: "New task", "New event" or "New note", its
- * title and text, a task's date and priority and an event's date and
- * reminder, and what to check about a guessed day; then Edit and Save.
+ * title and text, a task's date and priority and an event's date, start time
+ * and reminder, and what to check about a guessed day; then Edit and Save.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -377,7 +378,11 @@ private fun ItemCard(
                     }
                 }
             }
-            item.time?.let { time -> Reminder(time) }
+            item.time?.let { time ->
+                val said = formatTime(time, is24Hour = DateFormat.is24HourFormat(LocalContext.current))
+                Detail(Icons.Outlined.Schedule, "Starts at $said")
+                Detail(Icons.Outlined.Notifications, "Reminder at $said")
+            }
             item.dateNote?.let { note ->
                 Text(
                     text = note,
@@ -409,22 +414,17 @@ private fun ItemCard(
     }
 }
 
-/** An event's reminder, with a bell, in the phone's 12- or 24-hour format. */
+/** A line of the card: something the event will have, after its [icon]. */
 @Composable
-private fun Reminder(time: LocalTime) {
+private fun Detail(icon: ImageVector, text: String) {
     val colors = MultiTheme.colors
-    val context = LocalContext.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         modifier = Modifier.padding(top = 10.dp),
     ) {
-        Icon(Icons.Outlined.Notifications, contentDescription = null, tint = colors.muted, modifier = Modifier.size(17.dp))
-        Text(
-            text = "Reminder at " + formatTime(time, is24Hour = DateFormat.is24HourFormat(context)),
-            style = MultiTheme.typography.secondary,
-            color = colors.muted,
-        )
+        Icon(icon, contentDescription = null, tint = colors.muted, modifier = Modifier.size(17.dp))
+        Text(text, style = MultiTheme.typography.secondary, color = colors.muted)
     }
 }
 

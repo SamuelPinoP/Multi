@@ -244,6 +244,20 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate25To26_givesNoEventAStartTime_butTheOnesThatHaveItOnAiMulti_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 25).use { db -> insertRows(db, version25Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 26, true, EventDatabase.MIGRATION_25_26).use { db ->
+            assertRowsUnchanged(db, version25Rows)
+            assertEquals(
+                version25Rows.filter { it.table == "events" }.sortedBy { it["id"] as Long }
+                    .map { listOf(it["title"], if (it["title"] in setOf("Team standup", "Old meeting")) "10:30" else null) },
+                db.query("SELECT title, startTime FROM events ORDER BY id").toRows(),
+            )
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -556,6 +570,36 @@ class EventDatabaseMigrationTest {
             "project_members", "projectUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d18", "memberId" to "person-2", "name" to "Ana Ruiz",
         ),
     )
+
+    /**
+     * Version 25's rows: version 23's, and events that sync, each with the
+     * copy of it that sync kept: two have a start time on AI Multi, one of them
+     * in the trash, and the rest have none to take over.
+     */
+    private val version25Rows = version23Rows +
+        syncedEvent(20, "Team standup", """{"title":"Team standup","startTime":"10:30","deleted":false}""") +
+        syncedEvent(21, "Old meeting", """{"title":"Old meeting","startTime":"10:30","deleted":true}""", deletedAt = 1_700_001_300_000L) +
+        syncedEvent(22, "Holiday", """{"title":"Holiday","startTime":null,"deleted":false}""") +
+        syncedEvent(23, "Lunch", """{"title":"Lunch","startTime":"noon","deleted":false}""") +
+        syncedEvent(24, "Half a copy", """{"title":"Half a co""") +
+        syncedEvent(25, "Not there yet", copy = null) +
+        syncedEvent(26, "", """{"title":"Deleted","startTime":"10:30","deleted":false}""", deletedAt = 1_700_001_300_000L, purged = true)
+
+    /** An event with this [title], and what sync knows of it: the event as AI Multi last had it, or null while it isn't there. */
+    private fun syncedEvent(id: Long, title: String, copy: String?, deletedAt: Long? = null, purged: Boolean = false): List<Row> {
+        val uuid = "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d$id"
+        return listOf(
+            Row(
+                "events", "id" to id, "title" to title, "description" to "", "date" to "2026-12-14", "address" to null,
+                "notificationHour" to 10L, "notificationMinute" to 15L, "notificationEnabled" to 1L,
+                "uuid" to uuid, "updatedAt" to 1_700_001_300_000L, "deletedAt" to deletedAt, "purged" to if (purged) 1L else 0L,
+            ),
+            Row(
+                "sync_items", "kind" to "event", "uuid" to uuid, "version" to copy?.let { "v$id" }, "copy" to copy, "sent" to null,
+                "rowUpdatedAt" to copy?.let { 1_700_001_300_000L }, "waiting" to if (copy == null) 1L else 0L, "seen" to 1L, "problem" to null,
+            ),
+        )
+    }
 
     private fun insertRows(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.forEach { row ->

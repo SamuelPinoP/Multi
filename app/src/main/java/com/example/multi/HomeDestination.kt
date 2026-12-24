@@ -39,8 +39,9 @@ import kotlinx.coroutines.launch
 
 /**
  * The Home tab: today at a glance (#760). It only renders: [HomeViewModel]
- * reads the tasks and goals, and the app's one [TasksViewModel] opens a task
- * in its sheet and checks one off, with its Undo on the shell's [snackbars].
+ * reads the events, tasks and goals, and the app's one [TasksViewModel] opens a
+ * task in its sheet and checks one off, with its Undo on the shell's
+ * [snackbars]. An event opens on the Calendar tab (#826).
  * Its microphone takes a spoken request, such as "Create an event on Saturday
  * the 12th", to AI Multi's assistant when the phone is connected ([spoken],
  * #744), or turns it into the editor of what it asks for, filled in (#738),
@@ -58,6 +59,7 @@ fun HomeDestination(
     val viewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.factory(
             tasks = ServiceLocator.provideTasksRepository(context),
+            events = ServiceLocator.provideEventsRepository(context),
             goals = ServiceLocator.provideWeeklyGoalsRepository(context),
             goalsPreferences = ServiceLocator.provideWeeklyGoalsPreferences(context),
             drafts = ServiceLocator.provideDraftStore(context),
@@ -105,6 +107,7 @@ fun HomeDestination(
             onOpenTask = { tasks.openTask(it) },
             onToggleDone = { tasks.toggleDone(it) },
             onOpenGoals = { navigator.open(Section.WEEKLY_GOALS) },
+            onOpenEvent = { navigator.go(Screen.Calendar(eventId = it.id)) },
         )
     }
 

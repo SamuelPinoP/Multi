@@ -22,7 +22,7 @@ import java.time.format.DateTimeParseException
  * @property title the task's or event's title, or the note's header.
  * @property description the task's or event's description, or the note's text.
  * @property date a task's due day or an event's day.
- * @property time an event's reminder, until events get a start time (#769).
+ * @property time when an event starts (#769), and when its reminder goes off.
  * @property priority a task's, which the card can set.
  * @property dateNote what to check when [date] is a guess. It goes once a day is picked.
  */
@@ -44,14 +44,14 @@ data class AiBarItem(
         VoiceTarget.TASK -> Screen.Tasks(
             newTask = TaskDraft(title = title, description = description, priority = priority, dueDate = date, dateNote = dateNote),
         )
-        VoiceTarget.EVENT -> Screen.Calendar(newEvent = EventPrefill(title, description, date, time, dateNote))
+        VoiceTarget.EVENT -> Screen.Calendar(newEvent = EventPrefill(title, description, date, time, dateNote, time))
         VoiceTarget.NOTE -> Screen.NewNote(title = title, text = description)
     }
 
     fun task(): Task = Task(title = title.trim(), description = description.trim(), priority = priority, dueDate = date)
 
-    /** The event, with its reminder at [time] when there is one. */
-    fun event(): Event = Event(title = title.trim(), description = description.trim(), date = date?.toString()).apply {
+    /** The event, which starts and has its reminder at [time] when there is one. */
+    fun event(): Event = Event(title = title.trim(), description = description.trim(), date = date?.toString(), startTime = time).apply {
         time?.let { setNotificationTime(it.hour, it.minute) }
     }
 

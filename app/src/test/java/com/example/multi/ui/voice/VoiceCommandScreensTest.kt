@@ -17,11 +17,16 @@ class VoiceCommandScreensTest {
     private val saturday = LocalDate.of(2026, 12, 12)
 
     @Test
-    fun anEvent_opensTheEventSheet_withItsTitleDateAndTimeAsTheReminder() {
+    fun anEvent_opensTheEventSheet_whichStartsAndRemindsAtTheTimeSaid() {
         val command = VoiceCommand(VoiceTarget.EVENT, "Camping trip", "Bring the tent", saturday, LocalTime.of(17, 30), "Check the date.")
 
         assertEquals(
-            Screen.Calendar(newEvent = EventPrefill("Camping trip", "Bring the tent", saturday, LocalTime.of(17, 30), "Check the date.")),
+            Screen.Calendar(
+                newEvent = EventPrefill(
+                    title = "Camping trip", description = "Bring the tent", date = saturday, reminder = LocalTime.of(17, 30),
+                    dateNote = "Check the date.", startTime = LocalTime.of(17, 30),
+                ),
+            ),
             command.screen(),
         )
     }

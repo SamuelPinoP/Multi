@@ -2,6 +2,7 @@ package com.example.multi
 
 import android.Manifest
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -29,6 +30,7 @@ import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.di.ServiceLocator
 import com.example.multi.util.LastVisitedPreferences
+import com.example.multi.util.formatTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -40,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * The Trash (#764): the deleted notes, events and tasks in one list, opening
@@ -115,7 +118,9 @@ class TrashTest {
 
     private fun trashTask(task: Task, daysAgo: Int) = daysAgo(daysAgo) { tasks.moveToTrash(tasks.insert(task)) }
 
-    private val piano = Event(title = "Piano lessons", description = "Bring the blue book.", date = "Every Monday", address = "2 Elm St")
+    private val piano = Event(
+        title = "Piano lessons", description = "Bring the blue book.", date = "Every Monday", address = "2 Elm St", startTime = LocalTime.of(17, 0),
+    )
 
     /** A note, an event and a task, deleted one after the other. */
     private fun trashOneOfEach() {
@@ -284,12 +289,13 @@ class TrashTest {
         waitFor("Deleted event")
         app.recreate()
         waitFor("Deleted event")
-        listOf("Bring the blue book.", "20 days left", "Every Monday", "2 Elm St", "Open in Maps").forEach { waitFor(it) }
+        val five = formatTime(LocalTime.of(17, 0), DateFormat.is24HourFormat(context))
+        listOf("Bring the blue book.", "20 days left", "Every Monday", five, "2 Elm St", "Open in Maps").forEach { waitFor(it) }
         tap("Restore")
         waitFor("Event restored.")
 
         waitFor("No deleted events") // Still only the events.
-        runBlocking { assertEquals(listOf("2 Elm St"), events.getEvents().map { it.address }) }
+        runBlocking { assertEquals(listOf(piano.address to piano.startTime), events.getEvents().map { it.address to it.startTime }) }
     }
 
     @Test

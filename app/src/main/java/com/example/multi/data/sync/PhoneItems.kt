@@ -19,6 +19,7 @@ import com.example.multi.data.newUuid
 import com.example.multi.data.toEntity
 import com.example.multi.data.toModel
 import com.example.multi.labelNameKey
+import com.example.multi.util.toTimeOrNull
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
@@ -58,9 +59,9 @@ internal class PhoneItem(
  * mapping between the two (see ARCHITECTURE.md). Every function runs inside a
  * transaction of the caller's.
  *
- * @param knows which of [SUBTASKS] and [ASSIGNEES] AI Multi knows, among
- *   others. The fields of what it doesn't are missing here, so they stay on
- *   the phone.
+ * @param knows which of [SUBTASKS], [ASSIGNEES] and [START_TIMES] AI Multi
+ *   knows, among others. The fields of what it doesn't are missing here or
+ *   aren't [taken], so they stay on the phone.
  */
 internal class PhoneItems(private val database: EventDatabase, private val knows: Set<String>) {
 
@@ -123,9 +124,15 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
         )
     }
 
-    /** What AI Multi took of the [fields] it was sent: it passes over what it doesn't know. */
-    fun taken(fields: Fields): Fields =
-        fields.filterKeys { (it != PARENT_ID || SUBTASKS in knows) && (it != ASSIGNEE_ID || ASSIGNEES in knows) }
+    /** What AI Multi takes of these [fields] of the phone's: it passes over what it doesn't know. */
+    fun taken(fields: Fields): Fields = fields.filterKeys {
+        when (it) {
+            PARENT_ID -> SUBTASKS in knows
+            ASSIGNEE_ID -> ASSIGNEES in knows
+            START_TIME -> START_TIMES in knows
+            else -> true
+        }
+    }
 
     private fun NoteEntity.toItem() = item(
         SyncKind.NOTE, uuid, deletedAt, purged, updatedAt,
@@ -134,7 +141,7 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
 
     private fun EventEntity.toItem() = item(
         SyncKind.EVENT, uuid, deletedAt, purged, updatedAt,
-        mapOf(TITLE to title, DESCRIPTION to description, LOCATION to address) +
+        mapOf(TITLE to title, DESCRIPTION to description, LOCATION to address, START_TIME to startTime) +
             (if (date.isDay()) mapOf(DATE to date) else emptyMap()),
     )
 
@@ -310,6 +317,7 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
             description = fields.text(DESCRIPTION),
             address = fields.textOrNull(LOCATION),
             date = if (keepsItsDate) row.date else fields.text(DATE).takeIf { it.isDay() },
+            startTime = if (START_TIME in fields) fields.text(START_TIME).toTimeOrNull()?.toString() else row.startTime,
             updatedAt = updatedAt,
             deletedAt = deletedAt,
             purged = false,

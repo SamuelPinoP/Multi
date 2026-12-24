@@ -7,8 +7,8 @@ import java.time.LocalTime
 
 /**
  * What the sheet for a new event starts with when it opens from a spoken request
- * (#738). Until events get a start time (#769), the time said is the
- * reminder's.
+ * (#738). The time said is when the event starts (#769), and its reminder is at
+ * that time too, as it was before events had one.
  */
 data class EventPrefill(
     val title: String = "",
@@ -17,6 +17,7 @@ data class EventPrefill(
     val reminder: LocalTime? = null,
     /** Why to check [date]: see [VoiceCommand.dateNote]. */
     val dateNote: String? = null,
+    val startTime: LocalTime? = null,
 )
 
 /**
@@ -27,7 +28,9 @@ data class EventPrefill(
  */
 fun VoiceCommand.screen(): Screen? = when (target) {
     VoiceTarget.EVENT -> Screen.Calendar(
-        newEvent = EventPrefill(title = title, description = description, date = date, reminder = time, dateNote = dateNote),
+        newEvent = EventPrefill(
+            title = title, description = description, date = date, reminder = time, dateNote = dateNote, startTime = time,
+        ),
     )
     VoiceTarget.TASK -> Screen.Tasks(
         newTask = TaskDraft(title = title, description = description, dueDate = date, dateNote = dateNote),

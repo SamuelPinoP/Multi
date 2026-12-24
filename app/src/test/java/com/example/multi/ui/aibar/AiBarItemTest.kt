@@ -108,7 +108,9 @@ class AiBarItemTest {
         val event = AiBarItem(VoiceTarget.EVENT, "Dentist", "Check-up", friday, LocalTime.of(17, 30)).event()
         assertEquals(listOf("Dentist", "Check-up", "2026-12-11", 17, 30), listOf(event.title, event.description, event.date, event.notificationHour, event.notificationMinute))
         assertTrue(event.notificationEnabled)
-        assertFalse(AiBarItem(VoiceTarget.EVENT, "Dentist").event().notificationEnabled)
+        assertEquals(LocalTime.of(17, 30), event.startTime)
+        val allDay = AiBarItem(VoiceTarget.EVENT, "Dentist").event()
+        assertEquals(false to null, allDay.notificationEnabled to allDay.startTime)
 
         val note = AiBarItem(VoiceTarget.NOTE, "Groceries", "Milk").note()
         assertEquals("Groceries" to "Milk", note.header to note.content)

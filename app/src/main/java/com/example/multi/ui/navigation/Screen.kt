@@ -113,6 +113,7 @@ sealed interface Screen {
             DESCRIPTION to newEvent?.description,
             DATE to newEvent?.date,
             TIME to newEvent?.reminder?.toSecondOfDay(),
+            START_TIME to newEvent?.startTime?.toSecondOfDay(),
             DATE_NOTE to newEvent?.dateNote,
         )
     }
@@ -157,6 +158,7 @@ private const val TITLE = "title"
 private const val DESCRIPTION = "description"
 private const val DATE = "date"
 private const val TIME = "time"
+private const val START_TIME = "startTime"
 private const val DATE_NOTE = "dateNote"
 private const val STAT = "stat"
 private const val VIEW = "view"
@@ -261,7 +263,7 @@ internal object ScreenTypes {
         "calendar",
         listOf(
             text(VIEW), text(DAY), optionalId(EVENT_ID), flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE),
-            optionalId(TIME), text(DATE_NOTE),
+            optionalId(TIME), optionalId(START_TIME), text(DATE_NOTE),
         ),
     ) {
         Screen.Calendar(
@@ -277,6 +279,7 @@ internal object ScreenTypes {
                     date = it.date(),
                     reminder = it.idOrNull(TIME)?.let(LocalTime::ofSecondOfDay),
                     dateNote = it.getString(DATE_NOTE),
+                    startTime = it.idOrNull(START_TIME)?.let(LocalTime::ofSecondOfDay),
                 )
             },
         )

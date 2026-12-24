@@ -53,7 +53,8 @@ class FakeSyncServer : LocalServer() {
 
     /**
      * What this AI Multi syncs with an app that knows it too. One from before subtasks and assignees (#855) knows neither,
-     * and one from before files (#864) doesn't know [ATTACHMENTS].
+     * and one from before files (#864) doesn't know [ATTACHMENTS]. One that doesn't know [START_TIMES] says when its events
+     * start (#769), but passes over what an app says about that.
      */
     var knows: Set<String> = setOf(SUBTASKS, ASSIGNEES)
         set(value) {
@@ -294,7 +295,8 @@ class FakeSyncServer : LocalServer() {
         val id = change.getString("id")
         val version = if (change.isNull("version")) null else change.getString("version")
         val deletedAt = if (change.isNull("deletedAt")) null else change.getString("deletedAt")
-        val fields = change.getJSONObject("fields").toMap().filterKeys(::isKnown)
+        val asked = change.getJSONObject("fields").toMap()
+        val fields = asked.filterKeys(::isKnown)
         val item = items[kind to id]?.takeIf { it.fields != null }
         val hadBeforeMove = moved[id]?.takeIf { (versionBefore) -> version == versionBefore }?.second
         val result = JSONObject().put("kind", kind).put("id", id)
@@ -344,6 +346,7 @@ class FakeSyncServer : LocalServer() {
             }
             if (taken != null) return result.put("status", "refused").put("reason", "“${taken["name"]}” already exists.").put("item", taken.toJson(known))
         }
+        if ((fields["startTime"] as String?)?.matches(TIME) == false) return result.put("status", "refused").put("reason", "That isn't a time.")
         refusal(kind, merged)?.let { return result.put("status", "refused").put("reason", it) }
 
         if (deletedAt != null && kind in WITHOUT_TRASH) {
@@ -363,12 +366,18 @@ class FakeSyncServer : LocalServer() {
         return result.saved(now).apply {
             // What the phone would have wrong with what it sent on top of what it had.
             val copy = (hadBeforeMove ?: had) + fields
-            val different = clean.filter { (field, value) -> value != copy[field] }
+            val different = clean.filter { (field, value) -> value != copy[field] } +
+                asked.filter { (field, value) -> field == "startTime" && value != now[field] }.mapValues { (field, _) -> now[field] }
             if (different.isNotEmpty()) put("fields", different.toJson())
         }
     }
 
-    private fun isKnown(field: String): Boolean = (field != "parentId" || SUBTASKS in knows) && (field != "assigneeId" || ASSIGNEES in knows)
+    private fun isKnown(field: String): Boolean = when (field) {
+        "parentId" -> SUBTASKS in knows
+        "assigneeId" -> ASSIGNEES in knows
+        "startTime" -> START_TIMES in knows
+        else -> true
+    }
 
     /** Whether a task or a label can be in the [project], or in none if it's null. */
     private fun isInUse(project: Any?): Boolean = project == null || items["project" to project]?.isInUse == true
@@ -409,12 +418,16 @@ class FakeSyncServer : LocalServer() {
         const val SUBTASKS = "subtasks"
         const val ASSIGNEES = "assignees"
         const val ATTACHMENTS = "attachments"
+        const val START_TIMES = "startTimes"
 
         private const val FILES = "/api/mobile/attachments"
         private val WITH_FILES = setOf("task", "note")
 
         private val KINDS = listOf("project", "label", "task", "note", "event")
         private val WITHOUT_TRASH = setOf("project", "label")
+
+        /** HH:mm. */
+        private val TIME = Regex("([01][0-9]|2[0-3]):[0-5][0-9]")
 
         /** The fields that say where a task is, and what only it can have there. */
         private val PLACE = setOf("projectId", "parentId", "labelIds", "assigneeId")

@@ -4,14 +4,17 @@ import com.example.multi.util.EventDate
 import com.example.multi.util.EventDays
 import com.example.multi.util.nextDay
 import com.example.multi.util.recurringDays
+import com.example.multi.util.toTimeOrNull
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 
 class EventUtilsTest {
 
-    private fun event(title: String, date: String?) = Event(title = title, description = "", date = date)
+    private fun event(title: String, date: String?, startTime: LocalTime? = null) =
+        Event(title = title, description = "", date = date, startTime = startTime)
 
     private fun eventsOn(events: List<Event>, day: LocalDate): List<Event> = EventDays(events).on(day)
 
@@ -31,6 +34,31 @@ class EventUtilsTest {
         assertEquals(listOf(dentist, standup, party), eventsOn(events, LocalDate.of(2026, 12, 9)))
         assertEquals(listOf(lunch), eventsOn(events, LocalDate.of(2026, 12, 10)))
         assertEquals(emptyList<Event>(), eventsOn(events, LocalDate.of(2026, 12, 11)))
+    }
+
+    @Test
+    fun eventsOn_startsWithTheOnesThatLastAllDay_andOrdersTheRestByWhenTheyStart() {
+        val dinner = event("Dinner", "2026-12-09", LocalTime.of(19, 0))
+        val holiday = event("Holiday", "2026-12-09")
+        val standup = event("Standup", "Every Wednesday", LocalTime.of(10, 30))
+        val dentist = event("Dentist", "2026-12-09", LocalTime.of(9, 5))
+        val review = event("Review", "2026-12-09", LocalTime.of(10, 30))
+        val bookClub = event("Book club", "Every Wednesday")
+        val midnight = event("Midnight", "2026-12-09", LocalTime.MIDNIGHT)
+        val events = listOf(dinner, holiday, standup, dentist, review, bookClub, midnight)
+
+        assertEquals(
+            "Those at the same time keep the order given",
+            listOf(holiday, bookClub, midnight, dentist, standup, review, dinner),
+            eventsOn(events, LocalDate.of(2026, 12, 9)),
+        )
+    }
+
+    @Test
+    fun aSavedTime_isReadBack_andWhatIsNone_isNull() {
+        assertEquals(LocalTime.of(9, 5), "09:05".toTimeOrNull())
+        assertEquals(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT.toString().toTimeOrNull())
+        listOf("", "null", "9:05", "noon", "24:00", "2026-12-09").forEach { assertNull(it, it.toTimeOrNull()) }
     }
 
     @Test

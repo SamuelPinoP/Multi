@@ -79,7 +79,8 @@ data class EventEditorUiState(
 
 /**
  * Owns the event sheet (#761), which creates and edits events: their text,
- * day or repeat, address and reminder, moving them to the trash, and Undo.
+ * day or repeat, start time, address and reminder, moving them to the trash,
+ * and Undo.
  *
  * What is typed is kept in [drafts] at every change, and which sheet is open
  * too, so it comes back after the app closes or the phone restarts (#757).

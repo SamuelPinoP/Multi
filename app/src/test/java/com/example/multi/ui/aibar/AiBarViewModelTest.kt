@@ -253,7 +253,7 @@ class AiBarViewModelTest {
     }
 
     @Test
-    fun anEvent_isSavedOnItsDay_withItsReminderAtTheTimeSaid() = runTest(dispatcher) {
+    fun anEvent_isSavedOnItsDay_startingAtTheTimeSaid_withItsReminderThen() = runTest(dispatcher) {
         send("Schedule dentist on December 12 at 5 pm")
 
         viewModel.save()
@@ -261,6 +261,7 @@ class AiBarViewModelTest {
 
         val event = events.currentEvents.single()
         assertEquals(listOf("Dentist", "2026-12-12", 17, 0), listOf(event.title, event.date, event.notificationHour, event.notificationMinute))
+        assertEquals(LocalTime.of(17, 0), event.startTime)
         assertEquals(event, reminders.scheduled[event.id])
         assertEquals(AiBarMessage.Saved(VoiceTarget.EVENT), state.message)
         assertEquals("", state.text)

@@ -14,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 
@@ -63,6 +64,18 @@ class SearchResultsTest {
             listOf("Gym today", "Gym", "Gym next month", "Gym yesterday", "Gym last week", "Gym, someday", "Dinner"),
             titles(group),
         )
+    }
+
+    @Test
+    fun eventsOnOneDay_goByTheirStartTime_afterTheOnesThatLastAllOfIt() {
+        fun gym(id: Long, startTime: LocalTime?, date: String? = "2026-12-11") =
+            Event(id = id, title = "Gym $id", description = "", date = date, startTime = startTime)
+        val events = listOf(
+            gym(1, LocalTime.of(18, 0)), gym(2, null), gym(3, LocalTime.of(7, 30), date = "Every Friday"), gym(4, null),
+            gym(5, LocalTime.of(6, 0), date = "2026-12-12"),
+        )
+
+        assertEquals(listOf("Gym 2", "Gym 4", "Gym 3", "Gym 1", "Gym 5"), titles(eventGroup(events, words("gym"), today, limit = 10)))
     }
 
     @Test

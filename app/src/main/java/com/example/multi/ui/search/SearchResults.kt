@@ -19,6 +19,7 @@ import com.example.multi.ui.tasks.dueChipLabel
 import com.example.multi.ui.tasks.spokenList
 import com.example.multi.ui.tasks.taskDescription
 import com.example.multi.ui.tasks.taskSections
+import com.example.multi.util.BY_START_TIME
 import com.example.multi.util.formatDate
 import com.example.multi.weekNumber
 import java.time.LocalDate
@@ -115,16 +116,16 @@ internal fun taskGroup(tasks: List<Task>, projects: List<Project>, words: Search
 /**
  * The [events] found, up to [limit]: those with the [words] in their title
  * first. In each part, the ones to come are first and then the past ones, the
- * nearest to [today] first in both, and then the ones without a day.
+ * nearest to [today] first in both, and then the ones without a day. Those on
+ * one day go by their start time, after the ones that last all of it.
  */
 internal fun eventGroup(events: List<Event>, words: SearchWords, today: LocalDate, limit: Int): SearchGroup {
     val ordered = events.map { event -> event to dayToShow(event, from = today)?.let { ChronoUnit.DAYS.between(today, it) } }
         .sortedWith(
-            compareBy(
+            compareBy<Pair<Event, Long?>>(
                 { (_, days) -> if (days == null) 2 else if (days < 0) 1 else 0 },
                 { (_, days) -> abs(days ?: 0) },
-                { (event, _) -> event.id },
-            ),
+            ).thenBy(BY_START_TIME) { (event, _) -> event }.thenBy { (event, _) -> event.id },
         )
         .map { (event, _) -> event }
         .titlesFirst(words) { it.title }

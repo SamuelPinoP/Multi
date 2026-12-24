@@ -1,6 +1,7 @@
 package com.example.multi.ui.trash
 
 import android.content.res.Configuration
+import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.RadioButtonChecked
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,8 +60,10 @@ import com.example.multi.ui.tasks.SheetFrame
 import com.example.multi.ui.tasks.label
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.formatDate
+import com.example.multi.util.formatTime
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -154,10 +159,12 @@ private fun TrashItemDetails(item: TrashItem, now: Long, onOpenMaps: (address: S
     }
 }
 
-/** The event's day or the days it repeats on, and its address with its way to Maps. */
+/** The event's day or the days it repeats on, when it starts, and its address with its way to Maps. */
 @Composable
 private fun EventDetails(event: TrashedEvent, today: LocalDate, onOpenMaps: (address: String) -> Unit) {
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
     eventDateText(event.date, today)?.let { DetailRow(Icons.Outlined.CalendarToday, it) }
+    event.startTime?.let { DetailRow(Icons.Outlined.Schedule, formatTime(it, is24Hour)) }
     event.address?.takeIf { it.isNotBlank() }?.let { address ->
         DetailRow(Icons.Outlined.Place, address) { OpenInMapsButton { onOpenMaps(address) } }
     }
@@ -226,6 +233,7 @@ private fun TrashItemDetailsPreview() {
         date = "Every Monday",
         address = "2 Elm St",
         deleted = 0,
+        startTime = LocalTime.of(17, 0),
     )
     val task = Task(
         id = 1,

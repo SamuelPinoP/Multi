@@ -198,14 +198,23 @@ private fun RepeatPicker(
     }
 }
 
+/** Where an event's start time is picked (#769), open at [time]. It closes itself with [onDismiss]. */
+@Composable
+internal fun StartTimeDialog(time: LocalTime, is24Hour: Boolean, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) =
+    TimeDialog("Starts at", time, is24Hour, onPick, onDismiss)
+
 /** Where a reminder's time is picked, open at [time]. It closes itself with [onDismiss]. */
+@Composable
+internal fun ReminderTimeDialog(time: LocalTime, is24Hour: Boolean, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) =
+    TimeDialog("Remind me at", time, is24Hour, onPick, onDismiss)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReminderTimeDialog(time: LocalTime, is24Hour: Boolean, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
+private fun TimeDialog(title: String, time: LocalTime, is24Hour: Boolean, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
     val state = rememberTimePickerState(initialHour = time.hour, initialMinute = time.minute, is24Hour = is24Hour)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Remind me at") },
+        title = { Text(title) },
         text = {
             Box(
                 contentAlignment = Alignment.Center,
@@ -224,7 +233,10 @@ internal fun ReminderTimeDialog(time: LocalTime, is24Hour: Boolean, onPick: (Loc
     )
 }
 
-/** When a new reminder of [form]'s event starts out: in the morning, or at the next full hour when the event is today. */
+/**
+ * When a new reminder of [form]'s event starts out, and so does a new start
+ * time: in the morning, or at the next full hour when the event is today.
+ */
 internal fun suggestedReminder(form: EventForm, now: LocalDateTime): LocalTime {
     val isToday = EventDate.of(form.shownDate) == EventDate.OneDay(now.toLocalDate())
     return when {

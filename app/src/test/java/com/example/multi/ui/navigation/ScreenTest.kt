@@ -100,7 +100,7 @@ class ScreenTest {
         listOf("Camping trip", "50% off + más & ¿qué? #1 / {title} = 2", "Two\nlines", "100%25", "\"Quotes\" 🎉").forEach { words ->
             assertOpens(Screen.NewNote(title = words, text = words))
             assertOpens(Screen.Tasks(TaskDraft(title = words, description = words, dueDate = date, dateNote = words)))
-            assertOpens(Screen.Calendar(newEvent = EventPrefill(words, words, date, LocalTime.of(17, 30), words)))
+            assertOpens(Screen.Calendar(newEvent = EventPrefill(words, words, date, LocalTime.of(17, 30), words, LocalTime.of(18, 0))))
         }
     }
 
@@ -126,5 +126,6 @@ class ScreenTest {
         assertOpens(Screen.Calendar(newEvent = EventPrefill()))
         assertOpens(Screen.Tasks(newTask = TaskDraft()))
         assertOpens(Screen.Calendar(newEvent = EventPrefill("Midnight", reminder = LocalTime.MIDNIGHT)))
+        assertOpens(Screen.Calendar(newEvent = EventPrefill("Midnight", startTime = LocalTime.MIDNIGHT)))
     }
 }

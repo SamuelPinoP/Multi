@@ -70,7 +70,7 @@ On its own, the phone adds tasks, and the bar's placeholder says so: "Add a task
    - Sheets and the menu cover the bar, and it comes back when they close.
 4. **Events have a day, and can have a start time.**
    - An event has a date or a weekly repeat ("Every Monday", "Every other Thursday"), an address, a linked note and a reminder (`Event.kt`).
-   - The owner decided on 2026-12-07 that events also get an optional start time, with no end time. [#769](https://github.com/SamuelPinoP/Multi/issues/769) adds it.
+   - It can also have a start time, but no end time, as the owner decided on 2026-12-07 ([#769](https://github.com/SamuelPinoP/Multi/issues/769)).
    - The agenda lists a day's events with no start time first, marked "All day". The rest follow in order of start time, which shows on the left in the phone's 12- or 24-hour format.
    - The reminder keeps its own time and shows with a bell.
    - Home shows the next event today, with the time until it starts, and the one after it. Without an end time, nothing is shown as happening now.
@@ -218,6 +218,7 @@ Motion uses the tokens in `Motion.kt`.
 | **Attachments** (`AttachmentsSection`, `FilesRow`) | The photos, videos and other files on a task or a note ([#865](https://github.com/SamuelPinoP/Multi/issues/865)), on one line that scrolls sideways under the page's margins. In a task's sheet they're over the subtasks, under a `line` hairline: "Attachments" and how many there are as a section label, and "Add files" after a paperclip on the right. A photo or a video is a 112 dp square filled with its picture, a video with a play mark on it. Any other file is a card as tall and 200 dp wide: its kind's 24 dp icon in `muted`, its name on up to two lines, then what it is and how big, "PDF document · 1.2 MB". Both have a `line` border and 12 dp corners, and a ⋯ on a 28 dp `raised` circle in the corner: Remove from this phone, and Delete in `danger`, which asks first. A photo that isn't on the phone shows its small preview, and a 40 dp `raised` circle over it says why: a cloud that a tap gets it from, an hourglass while no device that has it is on, a crossed-out cloud when none has it any more, or a ring with how far it has come. A card says it in words. A file on its way to other devices has an `accent` line along its bottom with how much has gone, and one that AI Multi refused an icon in `danger`, with why in its menu. |
 | **Photo and video viewer** (`AttachmentViewer`) | A photo or a video over the whole screen, dark in both themes. On top, × and the file's name with "2 of 5" in `muted` under it when there are more; then the photo, as big as fits. A swipe shows the one beside it. Two fingers zoom in, up to 5 times, a double tap to 2.5 times, and then one finger moves the photo. A video starts by itself, with the player over its bottom. Back closes it. |
 | **Event row** | A 62 dp column on the left shows the start time, "All day", or "Due" for tasks. Beside it is a card with a 4 dp `accent` bar on its left edge, showing the title, then the reminder (with a bell), the repeat, the place and the note when it has one, each after its icon. Tasks shown on the calendar get a `line` bar and a check ring instead. |
+| **Next events** (`NextEventsCard`) | On Home, a card with the next event today on the left and the one after it on the right, a `line` hairline between them; with only one left, it has the whole card. Each has a line in the label style ("Next · in 15 min" after a 7 dp `accent` dot, or "Later today"), its title at 16 / 22 on up to two lines, then in 13.5 / 19 `muted` its start time with how it repeats, or where it is. A tap opens the event on the Calendar tab. |
 | **Chip** (`Pill`) | 24 dp tall with 8 dp corners and 12 sp text. Neutral chips have a `line` border; a linked event is `accent-soft`; warnings are `warning-soft`. A tappable chip has a 48 dp target. |
 | **Property chip** (`PropertyChip`) | 38 dp with 12 dp corners: an icon and a value, such as the due date, priority, status, project, assignee or labels. The assignee's shows only in a project that has members. A set value shows its icon in `accent`, or in the project's color for the project, and a tap opens its picker. |
 | **Label chip** (`LabelChip`) | 24 dp tall with full corners: a `line` border on `surface`, an 8 dp dot in the label's color and the name in 12 sp `ink`. A task row shows two, then "+1" for the rest, as AI Multi's rows do. A project shows as its color dot (`ColorDot`) and name. |
@@ -263,7 +264,7 @@ Each of today's screens, and the piece of #754 that moves it.
 
 | Today | In the new design | Piece |
 |---|---|---|
-| `HomeDestination`, the Home tab since #758 | Home as the screen sheets draw it, with the AI bar | Done in #760, but for the next event and the one after it, which wait on events' start times ([#769](https://github.com/SamuelPinoP/Multi/issues/769)); the AI bar done in #759 |
+| `HomeDestination`, the Home tab since #758 | Home as the screen sheets draw it, with the AI bar | Done in #760; the AI bar done in #759, and the next event and the one after it in [#826](https://github.com/SamuelPinoP/Multi/issues/826) |
 | `TasksDestination`, the Tasks tab since #758, where the + opens New task | The AI bar opens New task too. | Done in #759 |
 | `ProjectsDestination` | Projects, in the menu | Done in #758 |
 | `AccountDestination` | Settings › AI Multi, in the menu | Done in #758 |
@@ -353,6 +354,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | The line over a subtask's title | "Subtask of Plan the ski trip", as a button that opens that task |
 | A section title on Tasks and Projects | Its name and how many there are, as a heading: "Upcoming, 14 tasks" or "Active, 2 projects". Done, on Tasks, is a button too, "Folded" or "Shown". |
 | A project | Its name and its open tasks: "Home, 6 open tasks", and "Edit" for a tap. Its chat is a button of its own: "Open the chat of Home". |
+| Home's next events | Each is a button with its time: "Next, in 15 minutes, Team standup, 10:30 AM, every Monday" and "Later today, Dentist, 4:30 PM, at 2 Elm St", and "Open" for a tap |
 | Home's numbers | Each is a button with its number: "Due today: 3", "Overdue: 1", and Done this week with each day so far: "Done this week: 6. Sunday 2, Monday 4". |
 | Home's quick add line | "Quick add a task", so it isn't taken for the AI bar. Its buttons say what they hold: "Due date for the new task: none" and "Priority for the new task: No priority". |
 | A goal on Home | Its name and the days done: "Run 3× a week, 1 of 3 days done this week", as a button that opens Weekly Goals |
@@ -362,7 +364,8 @@ Each of today's screens, and the piece of #754 that moves it.
 | "New project", at the bottom of Projects | "New project" |
 | A color swatch | The color's name, such as "Teal", as a radio button |
 | A calendar day | For example, "Monday, December 7, today, 2 events, 1 task", then "Selected" when it is. On Goals: "Tuesday, December 8, 1 goal done". |
-| An event in the agenda | For example, "Team standup, all day, reminder at 10:15 AM, every Monday, at 2 Elm St, with a note". Once events have a start time ([#769](https://github.com/SamuelPinoP/Multi/issues/769)), it takes the place of "all day". |
+| An event in the agenda | For example, "Team standup, 10:30 AM, reminder at 10:15 AM, every Monday, at 2 Elm St, with a note". One without a start time says "all day" in its place. |
+| An event's start time, in its sheet | "Add a start time" while it has none. Then the time and "Starts (optional)", with "Change the time" for a tap, and a × that says "Clear the start time". |
 | A task on the calendar | "Pay the rent, task, due this day". Its ring says "Mark done". |
 | A day chip | For example, "Sunday, done", "Monday, today, not done yet", "Tuesday, missed" or "Friday, to come", and "Mark it done or missed" for a tap |
 | "+ Goal" | "New goal" |

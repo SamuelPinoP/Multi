@@ -45,7 +45,10 @@ import com.example.multi.data.chats.ChatMessageEntity
 import com.example.multi.data.sync.SyncDao
 import com.example.multi.data.sync.SyncItemEntity
 import com.example.multi.data.sync.SyncStateEntity
+import com.example.multi.util.toTimeOrNull
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONException
+import org.json.JSONObject
 import java.time.LocalDate
 import java.util.UUID
 
@@ -118,8 +121,8 @@ private const val IN_TRASH = "deletedAt IS NOT NULL AND purged = 0"
 private const val NOTE_TOMBSTONE =
     "header = '', content = '', attachmentUri = NULL, audioFile = NULL, scroll = 0, cursor = 0, purged = 1"
 
-/** Makes an event a tombstone: clears its text, its date, its place and its reminder. */
-private const val EVENT_TOMBSTONE = "title = '', description = '', date = NULL, address = NULL, " +
+/** Makes an event a tombstone: clears its text, its date and time, its place and its reminder. */
+private const val EVENT_TOMBSTONE = "title = '', description = '', date = NULL, startTime = NULL, address = NULL, " +
     "notificationHour = NULL, notificationMinute = NULL, notificationEnabled = 0, purged = 1"
 
 /** Makes a goal or a past week a tombstone: clears its name. */
@@ -146,6 +149,8 @@ data class EventEntity(
     val updatedAt: Long,
     val deletedAt: Long? = null,
     @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
+    /** When it starts, as HH:mm, or null for all day. */
+    val startTime: String? = null,
 )
 
 @Entity(tableName = "weekly_goals", indices = [Index(value = ["uuid"], unique = true)])
@@ -659,7 +664,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 25
+        const val LATEST_VERSION = 26
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -816,10 +821,12 @@ abstract class EventDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_25_26: Migration = Migration25To26()
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
-            MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
+            MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
         )
 
         fun getInstance(context: Context): EventDatabase {
@@ -932,6 +939,37 @@ internal class Migration17To18 : Migration(17, 18) {
     }
 }
 
+/**
+ * Version 26 gives events a start time (#769), null for every event so far. It
+ * changes nothing else.
+ *
+ * Only an event that sync has read a start time for gets one: AI Multi's,
+ * which the phone kept in its copy of the item while it had no place to show
+ * it. Without it, sync would take the event's empty start time for one that
+ * the person cleared, and clear it on AI Multi too.
+ */
+internal class Migration25To26 : Migration(25, 26) {
+
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `events` ADD COLUMN `startTime` TEXT")
+        // Every copy is read first, so no row changes while the query is still reading.
+        val startTimes = db.query("SELECT `uuid`, `copy` FROM `sync_items` WHERE `kind` = 'event' AND `copy` IS NOT NULL").use { cursor ->
+            buildMap { while (cursor.moveToNext()) startTimeIn(cursor.getString(1))?.let { put(cursor.getString(0), it) } }
+        }
+        startTimes.forEach { (uuid, startTime) ->
+            db.execSQL("UPDATE `events` SET `startTime` = ? WHERE `uuid` = ? AND `purged` = 0", arrayOf<Any?>(startTime, uuid))
+        }
+    }
+
+    /** The start time in [copy], an event as AI Multi last had it, or null when it lasts all day there. */
+    private fun startTimeIn(copy: String): String? = try {
+        JSONObject(copy).optString("startTime").toTimeOrNull()?.toString()
+    } catch (e: JSONException) {
+        // The app has to open, whatever is in there.
+        null
+    }
+}
+
 // Updated extension functions to handle notification fields
 fun EventEntity.toModel() = Event(
     id = id,
@@ -941,7 +979,8 @@ fun EventEntity.toModel() = Event(
     address = address,
     notificationHour = notificationHour,
     notificationMinute = notificationMinute,
-    notificationEnabled = notificationEnabled
+    notificationEnabled = notificationEnabled,
+    startTime = startTime?.toTimeOrNull(),
 )
 
 /**
@@ -960,11 +999,16 @@ fun Event.toEntity(uuid: String, updatedAt: Long, deletedAt: Long? = null) = Eve
     uuid = uuid,
     updatedAt = updatedAt,
     deletedAt = deletedAt,
+    startTime = startTime?.toString(),
 )
 
 /** This event in the trash. Only for rows in the trash, which always have a `deletedAt`. */
 fun EventEntity.toTrashedEvent() =
-    TrashedEvent(id, title, description, date, address, deleted = checkNotNull(deletedAt) { "Event $id isn't deleted" })
+    TrashedEvent(
+        id, title, description, date, address,
+        deleted = checkNotNull(deletedAt) { "Event $id isn't deleted" },
+        startTime = startTime?.toTimeOrNull(),
+    )
 
 fun WeeklyGoalEntity.toModel() =
     WeeklyGoal(id, header, frequency, remaining, lastCheckedDate, weekNumber, dayStates)

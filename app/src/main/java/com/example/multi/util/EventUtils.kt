@@ -3,6 +3,7 @@ package com.example.multi.util
 import com.example.multi.Event
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeParseException
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -28,6 +29,14 @@ fun String?.recurringDays(): Set<DayOfWeek>? {
 internal fun String.toDayOrNull(): LocalDate? =
     try {
         LocalDate.parse(this)
+    } catch (_: DateTimeParseException) {
+        null
+    }
+
+/** The time of day this text is, as HH:mm, or null if it isn't one. */
+internal fun String.toTimeOrNull(): LocalTime? =
+    try {
+        LocalTime.parse(this)
     } catch (_: DateTimeParseException) {
         null
     }
@@ -69,6 +78,9 @@ fun EventDate.nextDay(from: LocalDate): LocalDate? = when (this) {
 
 private const val DAYS_TO_THE_NEXT = 3 * 7
 
+/** The order of a day's events: those that last all day, then the others by when they start (#769). */
+val BY_START_TIME: Comparator<Event> = compareBy(nullsFirst()) { it.startTime }
+
 /**
  * Which of [events] are on which day. It reads each one's saved date once, and
  * not again for every day on screen.
@@ -107,7 +119,10 @@ class EventDays(events: List<Event> = emptyList()) {
         undated = others
     }
 
-    /** The events on [day], in the order given: those dated that day, and the ones that repeat on it. */
+    /**
+     * The events on [day], those dated that day and the ones that repeat on
+     * it: [BY_START_TIME], and in the order given where that is the same.
+     */
     fun on(day: LocalDate): List<Event> =
-        (oneDay[day].orEmpty() + weekly.filter { it.date.isOn(day) }).sortedBy { it.order }.map { it.event }
+        (oneDay[day].orEmpty() + weekly.filter { it.date.isOn(day) }).sortedBy { it.order }.map { it.event }.sortedWith(BY_START_TIME)
 }

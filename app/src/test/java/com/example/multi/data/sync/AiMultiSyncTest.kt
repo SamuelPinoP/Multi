@@ -24,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** The phone's database and repositories, kept the same as AI Multi's side by the real sync over real HTTP. */
 @RunWith(RobolectricTestRunner::class)
@@ -79,6 +80,7 @@ class AiMultiSyncTest {
         assertEquals("milk. eggs", phone.note("Groceries").content)
         val dentist = phone.event("Dentist")
         assertEquals("2026-12-20" to "1 Main Street", dentist.date to dentist.address)
+        assertEquals(LocalTime.of(9, 30), dentist.startTime)
         assertFalse(dentist.notificationEnabled)
 
         assertEquals("Only one note is on AI Multi", listOf("n1"), server.inUse("note").map { it.id })

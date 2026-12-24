@@ -2,6 +2,7 @@ package com.example.multi
 
 import android.Manifest
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -40,6 +41,7 @@ import com.example.multi.ui.calendar.dayTitle
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
+import com.example.multi.util.formatTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -50,6 +52,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
@@ -282,6 +285,35 @@ class CalendarTest {
         val saved = savedEvents().single()
         assertEquals("Every ${weekday(tomorrow)}", saved.date)
         assertEquals(listOf(saved.id to saved.reminderTime), reminders.set.map { it.id to it.reminderTime })
+    }
+
+    @Test
+    fun aStartTime_isPickedOnTheSheet_andSaidOnTheCalendar_untilItIsCleared() {
+        insert(Event(title = "Dentist", description = "", date = "${today.plusDays(1)}")) // A new time today would start out later.
+        val nine = formatTime(LocalTime.of(9, 0), DateFormat.is24HourFormat(context))
+        val atNine = hasContentDescription("Dentist, $nine") and hasClickAction()
+        openCalendar()
+        waitFor(event("Dentist"))
+        composeRule.onNode(event("Dentist")).tap()
+        waitFor(hasText("Add a start time"))
+        tap("Add a start time")
+        waitFor(hasText("Starts at"))
+        tap("OK")
+        waitFor(hasText("Starts (optional)") and hasText(nine))
+
+        tap("Save event")
+        waitFor(atNine)
+        assertEquals(LocalTime.of(9, 0), savedEvents().single().startTime)
+        assertEquals("The reminder has a time of its own", null, savedEvents().single().reminderTime)
+
+        waitUntilGone(titleBox)
+        composeRule.onNode(atNine).tap()
+        waitFor(hasContentDescription("Clear the start time"))
+        composeRule.onNodeWithContentDescription("Clear the start time").tap()
+        waitFor(hasText("Add a start time"))
+        tap("Save event")
+        waitFor(event("Dentist"))
+        assertEquals(null, savedEvents().single().startTime)
     }
 
     @Test

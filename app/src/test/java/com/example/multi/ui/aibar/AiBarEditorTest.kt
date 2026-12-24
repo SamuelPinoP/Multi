@@ -24,7 +24,7 @@ class AiBarEditorTest {
             AiBarItem(VoiceTarget.TASK, "Pay the rent", "To Ana", friday, null, TaskPriority.HIGH, "Check").editor(),
         )
         assertEquals(
-            Screen.Calendar(newEvent = EventPrefill("Dentist", "Check-up", friday, LocalTime.of(17, 0), "Check")),
+            Screen.Calendar(newEvent = EventPrefill("Dentist", "Check-up", friday, LocalTime.of(17, 0), "Check", LocalTime.of(17, 0))),
             AiBarItem(VoiceTarget.EVENT, "Dentist", "Check-up", friday, LocalTime.of(17, 0), dateNote = "Check").editor(),
         )
         assertEquals(Screen.NewNote("Groceries", "Milk"), AiBarItem(VoiceTarget.NOTE, "Groceries", "Milk").editor())

@@ -70,6 +70,7 @@ import com.example.multi.ui.chats.shortTime
 import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeScreen
 import com.example.multi.ui.home.HomeUiState
+import com.example.multi.ui.home.NextEvents
 import com.example.multi.ui.navigation.AppMenu
 import com.example.multi.ui.navigation.Section
 import com.example.multi.ui.projects.ProjectsScreen
@@ -97,6 +98,7 @@ import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.trash.TrashScreen
 import com.example.multi.ui.trash.TrashUiState
 import com.example.multi.ui.trash.trashItems
+import com.example.multi.util.formatTime
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -104,6 +106,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /**
@@ -545,11 +548,31 @@ class ReadOnceTest {
             HomeScreen(
                 state = HomeUiState(today = today, greeting = "Good morning", isLoading = false),
                 quickAddText = "",
-                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}),
+                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}),
             )
         }
 
         assertSaid("Quick add a task").assert(hasSetTextAction())
+    }
+
+    @Test
+    fun theNextEventsOnHome_sayWhenTheyStart_andOpen() {
+        val standup = Event(1, "Team standup", "", "Every Monday", startTime = LocalTime.of(10, 30))
+        val dentist = Event(2, "Dentist", "", "$today", "2 Elm St", startTime = LocalTime.of(16, 30))
+        fun time(event: Event) = formatTime(checkNotNull(event.startTime), DateFormat.is24HourFormat(context))
+        show {
+            HomeScreen(
+                state = HomeUiState(
+                    today = today, greeting = "Good morning", isLoading = false, next = NextEvents(standup, minutes = 15, later = dentist),
+                ),
+                quickAddText = "",
+                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, { opened += it.title }),
+            )
+        }
+
+        assertSaid("Next, in 15 minutes, Team standup, ${time(standup)}, every Monday").assert(isButton()).press()
+        assertSaid("Later today, Dentist, ${time(dentist)}, at 2 Elm St").assert(isButton()).press()
+        assertOpened("Team standup", "Dentist")
     }
 
     private fun showSearch() = show {

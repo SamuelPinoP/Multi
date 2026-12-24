@@ -250,6 +250,19 @@ class EventEditorViewModelTest {
     }
 
     @Test
+    fun aStartTime_isSetChangedAndCleared_andTheReminderKeepsItsOwn() = runTest(dispatcher) {
+        listOf(LocalTime.of(10, 0), LocalTime.of(10, 15), null).forEach { time ->
+            viewModel.openEvent(saved)
+            change { copy(startTime = time) }
+            viewModel.save()
+            advanceUntilIdle()
+
+            assertEquals(dentist.copy(startTime = time), saved)
+            assertEquals(LocalTime.of(9, 30), reminders.scheduled.getValue(dentist.id).reminderTime)
+        }
+    }
+
+    @Test
     fun savingOnTheSameDay_doesntMoveTheCalendar() = runTest(dispatcher) {
         viewModel.openEvent(dentist)
         change { copy(title = "Dr. Ruiz") }
@@ -263,11 +276,12 @@ class EventEditorViewModelTest {
     fun saving_keepsWhatSyncChangedMeanwhile() = runTest(dispatcher) {
         viewModel.openEvent(party)
         change { copy(title = "Birthday party") }
-        events.update(party.copy(date = "2026-12-24"), from = party) // As sync writes it.
+        val synced = party.copy(date = "2026-12-24", startTime = LocalTime.of(20, 0))
+        events.update(synced, from = party) // As sync writes it.
         viewModel.save()
         advanceUntilIdle()
 
-        assertEquals(party.copy(title = "Birthday party", date = "2026-12-24"), events.currentEvents.last())
+        assertEquals(synced.copy(title = "Birthday party"), events.currentEvents.last())
     }
 
     @Test
