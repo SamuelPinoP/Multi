@@ -102,6 +102,9 @@ internal class RoomProjectChats(
     /** The messages that the person took back, whose files don't have to go any further. */
     private val takenBack = ConcurrentHashMap.newKeySet<String>()
 
+    /** The messages that this phone has sent, edited or deleted on AI Multi, in that order. */
+    private val changedThere = CopyOnWriteArrayList<String>()
+
     private val listing = Mutex()
 
     /** The push messages since the phone last asked for the list. */
@@ -213,21 +216,34 @@ internal class RoomProjectChats(
         }
     }
 
-    /** Gets what changed in a chat, and marks it as read. Returns when the messages were sent that the person hadn't seen. */
+    /**
+     * Gets what changed in a chat, and marks it as read. Returns when the messages were sent that the person hadn't seen.
+     *
+     * The person can send, edit and delete messages while the answer is on its way (#892). It may be from before that, so
+     * the phone leaves these messages as they are. If the answer has any of them, the next one has them again.
+     */
     private suspend fun open(projectId: String): LongRange {
         val connection = connection
         val cursor = database.withTransaction {
             // The phone keeps it from now on, answer or not, so that signing out finds what's typed in it, too.
             knownChat(projectId)?.also { dao.saveChat(it) }?.cursor
         }
+        val changesBefore = changedThere.size
         val askedAt = now()
         val answer = withToken(projectId) { server.open(projectId, cursor, it) }
         val took = now() - askedAt
         commit(connection) {
             val chat = knownChat(projectId) ?: ChatEntity(projectId, name = "", color = null)
-            if (answer.reset) dao.removeSentMessages(projectId)
+            val changedMeanwhile = changedThere.drop(changesBefore).toSet()
+            val (passedOver, taken) = answer.messages.partition { it.id in changedMeanwhile }
+            if (answer.reset) {
+                // Those from before the page go like the others, so that there's no gap between them and the page.
+                val first = answer.messages.minOfOrNull { it.createdAt } ?: 0
+                val staying = changedMeanwhile.mapNotNull { dao.getMessage(it) }.filter { it.createdAt >= first }
+                dao.removeSentMessages(projectId, except = staying.map { it.id })
+            }
             val oldest = if (answer.reset || chat.older == null) null else dao.getOldestMessage(projectId)
-            answer.messages.forEach { message ->
+            taken.forEach { message ->
                 // A change in one from before the phone's oldest comes with its page, if the person goes that far back.
                 if (oldest == null || message.createdAt >= oldest.createdAt) keep(projectId, message)
             }
@@ -236,7 +252,9 @@ internal class RoomProjectChats(
                 chat.copy(
                     unread = 0,
                     last = lastMessage(projectId),
-                    cursor = answer.cursor,
+                    // What was passed over may also be newer than what the phone has, if another device changed it too. So
+                    // the next answer starts from the same place, unless this one was the chat's newest messages.
+                    cursor = if (passedOver.isEmpty() || answer.reset) answer.cursor else cursor,
                     older = if (answer.reset) answer.older else chat.older,
                     upToDateAt = answer.time?.minus(took) ?: 0,
                 )
@@ -412,14 +430,14 @@ internal class RoomProjectChats(
             } ?: return null
             if (message.state == MessageState.DELETED) {
                 withToken(projectId) { server.delete(projectId, id, it) }
-                commit(connection) { remove(id) }
+                commit(connection) { takeOver(projectId, id, null) }
             } else {
                 // Someone who writes in an open chat has read it so far. Once a message had to wait, nobody knows.
                 val hasRead = message.state == MessageState.SENDING && visit?.projectId == projectId
                 val uploads = filesFromJson(message.files).mapNotNull { it.upload }
                 val sent = withToken(projectId) { server.send(projectId, id, message.text, uploads, hasRead, it) }
                 commit(connection) {
-                    keep(projectId, sent)
+                    takeOver(projectId, id, sent)
                     keepLastMessage(projectId)
                 }
                 // The connection is back, so the chat can catch up.
@@ -430,7 +448,7 @@ internal class RoomProjectChats(
                 // The chat has left the phone, with this message.
                 ChatProblem.Gone -> Unit
                 ChatProblem.Deleted -> commit(connection) {
-                    remove(id)
+                    takeOver(projectId, id, null)
                     keepLastMessage(projectId)
                 }
                 ChatProblem.FilesLost -> {
@@ -574,7 +592,7 @@ internal class RoomProjectChats(
         val connection = connection
         val projectId = dao.getMessage(messageId)?.projectId ?: return
         suspend fun take(message: ChatMessage?) = commit(connection) {
-            if (message == null) remove(messageId) else keep(projectId, message)
+            takeOver(projectId, messageId, message)
             keepLastMessage(projectId)
         }
         try {
@@ -590,6 +608,18 @@ internal class RoomProjectChats(
     /** Makes [changes] with what AI Multi answered, unless the phone doesn't have the [connection] any more that it asked with. */
     private suspend fun commit(connection: Any, changes: suspend () -> Unit) = database.withTransaction {
         if (connection === this.connection) changes()
+    }
+
+    /**
+     * Takes over a message that the phone has just sent, edited or deleted on AI Multi: [message] is how it is there now, or
+     * null when it's gone. If it has left the phone meanwhile, as when it was deleted right after an edit, it stays away.
+     */
+    private suspend fun takeOver(projectId: String, id: String, message: ChatMessage?) {
+        changedThere += id
+        when {
+            message == null -> remove(id)
+            dao.getMessage(id) != null -> keep(projectId, message)
+        }
     }
 
     /** Keeps a message as AI Multi has it, unless the person has deleted it here and AI Multi doesn't know yet. */
