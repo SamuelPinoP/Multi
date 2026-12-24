@@ -1,6 +1,7 @@
 package com.example.multi.ui.home
 
 import android.content.res.Configuration
+import android.text.format.DateFormat
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,10 +27,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -50,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +63,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +75,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.example.multi.Event
 import com.example.multi.Label
 import com.example.multi.LabelColor
 import com.example.multi.Task
@@ -89,6 +99,7 @@ import com.example.multi.ui.tasks.tone
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -103,12 +114,14 @@ class HomeActions(
     val onOpenTask: (Task) -> Unit,
     val onToggleDone: (Task) -> Unit,
     val onOpenGoals: () -> Unit,
+    val onOpenEvent: (Event) -> Unit,
 )
 
 /**
  * Home (#760), as DESIGN.md draws it: the day, a greeting and what is due;
- * the tasks due today, overdue and done this week; the quick add line; the
- * Focus list; and this week's goals. A new person is welcomed instead.
+ * the next event today and the one after it (#826); the tasks due today,
+ * overdue and done this week; the quick add line; the Focus list; and this
+ * week's goals. A new person is welcomed instead of the numbers and the lists.
  */
 @Composable
 fun HomeScreen(
@@ -126,6 +139,7 @@ fun HomeScreen(
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = MultiTheme.spacing.xl),
     ) {
         Header(state)
+        state.next?.let { NextEventsCard(it, actions.onOpenEvent) }
         if (!state.isLoading && !state.isNew) StatsCard(state, actions.onOpenStat)
         QuickAddCard(quickAddText, state.quickAdd, state.today, actions)
         if (state.isNew) {
@@ -177,6 +191,89 @@ private fun Header(state: HomeUiState) {
         }
     }
 }
+
+/**
+ * The next event today, with the time until it starts, and the one after it, side by side (#826). With only one event
+ * left, it has the whole card. A tap opens the event.
+ */
+@Composable
+private fun NextEventsCard(next: NextEvents, onOpen: (Event) -> Unit) {
+    MultiCard(contentPadding = PaddingValues(0.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            NextEvent(
+                event = next.event,
+                label = nextEventLabel(next.minutes),
+                spokenLabel = "Next, in ${spokenDuration(next.minutes)}",
+                hasDot = true,
+                onOpen = onOpen,
+            )
+            next.later?.let { later ->
+                VerticalDivider(color = MultiTheme.colors.line)
+                NextEvent(event = later, label = "Later today", spokenLabel = "Later today", hasDot = false, onOpen = onOpen)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.NextEvent(event: Event, label: String, spokenLabel: String, hasDot: Boolean, onOpen: (Event) -> Unit) {
+    val colors = MultiTheme.colors
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clickable(role = Role.Button, onClickLabel = "Open") { onOpen(event) }
+            .clearAndSetSemantics {
+                contentDescription = nextEventDescription(spokenLabel, event, is24Hour)
+                role = Role.Button
+                onClick(label = "Open") {
+                    onOpen(event)
+                    true
+                }
+            }
+            .padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 14.dp),
+    ) {
+        Text(
+            text = buildAnnotatedString {
+                if (hasDot) appendInlineContent(DOT)
+                append(label.uppercase())
+            },
+            inlineContent = mapOf(
+                // As wide as the dot and the room after it, in sp, so it stays in the middle of the line in any font size.
+                DOT to InlineTextContent(Placeholder(13.sp, 7.sp, PlaceholderVerticalAlign.TextCenter)) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(1f)
+                            .background(colors.accent, CircleShape),
+                    )
+                },
+            ),
+            style = MultiTheme.typography.label,
+            color = colors.muted,
+        )
+        Text(
+            text = event.title,
+            style = MultiTheme.typography.cardTitle.copy(fontSize = 16.sp, letterSpacing = (-0.01).em),
+            color = colors.ink,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 5.dp),
+        )
+        Text(
+            text = nextEventDetails(event, is24Hour),
+            style = MultiTheme.typography.secondary.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+            color = colors.muted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+/** The dot before "Next", among the text's inline content. */
+private const val DOT = "•"
 
 /** Due today, Overdue and Done this week, with a bar for each day of the week. A tap lists their tasks. */
 @Composable
@@ -519,12 +616,15 @@ private fun HomeScreenPreview() {
         Task(3, "Return the library books", dueDate = today, labelUuids = setOf("errands")),
         Task(4, "Buy groceries", dueDate = today),
     )
+    val standup = Event(1, "Team standup", "", "Every Monday", startTime = LocalTime.of(10, 30))
+    val dentist = Event(2, "Dentist", "", "2026-12-07", "2 Elm St", startTime = LocalTime.of(16, 30))
     MultiTheme {
         HomeScreen(
             state = HomeUiState(
                 today = today,
                 greeting = "Good morning",
                 isLoading = false,
+                next = NextEvents(standup, minutes = 15, later = dentist),
                 dueToday = 3,
                 overdue = 1,
                 doneByDay = listOf(2, 4, 0, 0, 0, 0, 0),
@@ -533,7 +633,7 @@ private fun HomeScreenPreview() {
                 goals = listOf(GoalProgress(1, "Run 3× a week", 1, 3), GoalProgress(2, "Read 20 pages", 2, 7)),
             ),
             quickAddText = "",
-            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}),
+            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}),
         )
     }
 }
@@ -545,7 +645,7 @@ private fun HomeWelcomePreview() {
         HomeScreen(
             state = HomeUiState(today = LocalDate.of(2026, 12, 7), greeting = "Good morning", isLoading = false, isNew = true),
             quickAddText = "",
-            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}),
+            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}),
         )
     }
 }

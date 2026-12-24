@@ -1428,13 +1428,18 @@ The task and project sheets still keep their drafts only while the app runs
 ### Home screen
 
 `HomeDestination` is the Home tab: today at a glance (#760). `HomeViewModel`
-reads the Tasks and Weekly Goals repositories, and Weekly Goals' card order,
-and `HomeScreen` draws what it makes:
+reads the Events, Tasks and Weekly Goals repositories, and Weekly Goals' card
+order, and `HomeScreen` draws what it makes:
 
 * The day, the greeting for the time of day (`greeting()`), and what is due,
   as AI Multi words it (`taskSummary()`). An injected ticker reads the clock
   again at the start of each minute, and `shown()` each time Home shows, so the
-  day and the greeting follow the clock while Home is open.
+  day, the greeting and the time until the next event follow the clock while
+  Home is open.
+* The next event today that hasn't started yet, with the time until it starts,
+  and the one after it (`nextEvents()`, #826): events with a start time, on each
+  day they repeat. The card goes once none is left today. A tap opens the event
+  on the Calendar tab, with `Screen.Calendar(eventId = …)`, and Back goes to Home.
 * Due today, Overdue and Done this week (`TaskStat`), with a bar for each day
   from Sunday to Saturday, the week Weekly Goals uses. A number opens
   `Screen.Tasks(stat = …)`: the task list with only the tasks it counts, all of
@@ -1453,10 +1458,9 @@ and `HomeScreen` draws what it makes:
   capped at each goal's target. A goal whose week is over shows none done until
   Weekly Goals starts its new week.
 
-A new person, with no task and no goal, is welcomed instead of the cards. A
-slice that can't be read shows its empty value. The next event and the one
-after it wait on events' start times (#769). `LastNoteWidget` opens the last
-opened note through `NotesRepository`.
+A new person, with no task and no goal, is welcomed instead of the numbers,
+Focus and the goals. A slice that can't be read shows its empty value.
+`LastNoteWidget` opens the last opened note through `NotesRepository`.
 
 ### Search
 
@@ -1574,7 +1578,8 @@ screens, receivers and the widget all go through a repository.
 | `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled and audio notes, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
 | `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording and one with files with those, small letters kept as typed, and saved and shared with a capital where a sentence starts, a new note saved for its files, gone when none was taken and called after them, and what sync changes or deletes while the note is open, and when the note was last edited and whether its last save failed |
 | `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, the files on a note staying while it can come back, how many there are and whether a note has any, and an edit put on top of what sync saved meanwhile |
-| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | Home's numbers and each day's bar, Focus's order and its six at most, a subtask in it by itself with what it's part of, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
+| `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the next event today and the one after it (#826), as the clock and the events change, Home's numbers and each day's bar, Focus's order and its six at most, a subtask in it by itself with what it's part of, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
+| `NextEventsTest` | pure JVM | how Home and TalkBack say the next event today and the one after it, the time left in hours and minutes, right on a day when the clocks change, and nothing once no start time is left |
 | `EventEditorViewModelTest`, `SaveEventTest` | pure JVM + `kotlinx-coroutines-test` | creating and editing events, what a closed sheet keeps, Discard and the trash with their Undo, an event's note, a reminder that follows the event's date, weekdays, time and words (#771) or can't be set, an edit that keeps what sync changed meanwhile, error messages |
 | `CalendarDaysTest`, `CalendarViewModelTest`, `EventPickersTest` | pure JVM + `kotlinx-coroutines-test` | what is on each day, the agenda and its later days, the dots, the weeks and months, the words the page and TalkBack say, with a start time in the phone's format, the view and the day kept after Android ends the app, a new day after midnight, tasks shown or hidden, what can't be read, and the sheet's date and reminder rows |
 | `EventFormTest`, `GoalBoxesTest` | pure JVM | every field of the event and goal sheets back from what their box keeps, what can't be read left empty, the date that weekdays make, the sheet as its event is saved, a spoken request filling it in, and which item each box edits |
@@ -1666,7 +1671,7 @@ screens, receivers and the widget all go through a repository.
 | `AssistantTest` | instrumented, on an Android 15 emulator in CI | with a fake assistant: the bar asking it only on Send, with the chat there when it opens again; the AI page without the bar, where a proposal changes nothing before Apply; without a connection, the text staying and the phone adding it by itself; the page opening again with half a sentence, and nothing asked; and Chat history opening a past chat |
 | `ChatsTest` | instrumented, on an Android 15 emulator in CI | with fake chats: a chat read from the menu and a message sent; a notification's link opening its chat, where the next message comes by itself; what is typed there again after the app is closed; a message edited and deleted by holding it; older ones while scrolling up; a photo picked, there again after the app is closed, sent, opened and deleted; photos, a video and a PDF from others coming once and opening; and a chat from Projects, gone after signing out |
 | `TypingFastTest` | instrumented, on an Android 15 emulator in CI | typing faster than the app draws losing no letter in the AI bar, on Home's quick add line and in a note's title and text; there the keyboard types small letters, sentences start with a capital, and the cursor stays where the person types, also in the middle of the text |
-| `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; what is typed on the quick add line there again after the app is closed |
+| `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; the next event today opens on the Calendar tab, with Back going Home; what is typed on the quick add line there again after the app is closed |
 | `SearchTest` | instrumented, on an Android 15 emulator in CI | Search from the top bar: the words found in every kind and nothing in the trash, with how many results TalkBack says; a note opened, and Back to the same results; a task, an event and a goal changed over them; the app opening again on the search with its sheet, and the next search empty; and typing with 5,000 notes |
 | `SearchScreenTest` | instrumented, on an Android 15 emulator in CI | the results starting from the top for other words and staying where they are for the same ones, a quick flick through them putting the keyboard away, and TalkBack told how many there are once, when the typing stops |
 | `SegmentPageTest` | instrumented, on an Android 15 emulator in CI | the end of a page above the AI bar, or above the keyboard while that still covers the bar |
@@ -1682,6 +1687,6 @@ screens, receivers and the widget all go through a repository.
 | `NoteTextFieldTest` | instrumented, on an Android 15 emulator in CI | what is copied or cut from a note having the capitals that show, and a note in the trash showing as it is |
 | `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words, and how many files a note has; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
 | `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, those that share or delete the notes selected, and those that add files and open a file's menu, have their name and their click for TalkBack |
-| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash and Chats in the menu, the rows of Trash and its filter, a chat in the list and a message with what can be done with it, a label in "Edit labels", the quick add line on Home, the text fields of the label picker and the AI bar, a change of the assistant's to confirm, and the files on a task, with their section's title; and that each still has its click, its heading, and whether it's selected or folded |
+| `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash and Chats in the menu, the rows of Trash and its filter, a chat in the list and a message with what can be done with it, a label in "Edit labels", the quick add line and the next events on Home, the text fields of the label picker and the AI bar, a change of the assistant's to confirm, and the files on a task, with their section's title; and that each still has its click, its heading, and whether it's selected or folded |
 
 All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).

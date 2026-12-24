@@ -10,6 +10,7 @@ import com.example.multi.TaskPriority
 import com.example.multi.WeeklyGoal
 import com.example.multi.completedDays
 import com.example.multi.data.DraftStore
+import com.example.multi.data.EventsRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
@@ -24,6 +25,7 @@ import com.example.multi.ui.voice.VoiceTarget
 import com.example.multi.ui.voice.VoiceWords
 import com.example.multi.ui.voice.parseVoiceCommand
 import com.example.multi.ui.voice.voiceWordsFor
+import com.example.multi.util.EventDays
 import com.example.multi.weekNumber
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -46,6 +48,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -87,10 +90,11 @@ sealed interface HomeMessage {
 }
 
 /**
- * Immutable snapshot Home renders from (#760): the day, the tasks due today,
- * overdue and done each day this week, the Focus list, this week's goals and
- * the quick add line.
+ * Immutable snapshot Home renders from (#760): the day, what is next, the
+ * tasks due today, overdue and done each day this week, the Focus list, this
+ * week's goals and the quick add line.
  *
+ * @property next the next event today and the one after it (#826), or null when none is left.
  * @property doneByDay the tasks done each day this week, Sunday first.
  * @property focus the open tasks overdue and due today, most urgent first,
  *   [FOCUS_LIMIT] at most; [focusMore] says how many more there are.
@@ -100,6 +104,7 @@ data class HomeUiState(
     val today: LocalDate,
     val greeting: String,
     val isLoading: Boolean = true,
+    val next: NextEvents? = null,
     val dueToday: Int = 0,
     val overdue: Int = 0,
     val doneByDay: List<Int> = List(DAYS_IN_WEEK) { 0 },
@@ -170,9 +175,9 @@ internal fun everyMinute(clock: Clock): Flow<Unit> = flow {
 
 /**
  * Owns Home (#760): today at a glance and the quick add line. Everything
- * follows the tasks and goals as they change anywhere in the app, and the
- * day and the greeting follow the clock while Home is open. A slice that
- * can't be read shows its empty value, instead of closing the app.
+ * follows the events, tasks and goals as they change anywhere in the app, and
+ * the day, the greeting and what is next follow the clock while Home is open.
+ * A slice that can't be read shows its empty value, instead of closing the app.
  *
  * The quick add line reads a day in what is typed, as a spoken request is
  * read (#738); a day or priority picked with its buttons wins. What is typed
@@ -183,6 +188,7 @@ internal fun everyMinute(clock: Clock): Flow<Unit> = flow {
  */
 class HomeViewModel(
     private val tasks: TasksRepository,
+    events: EventsRepository,
     goals: WeeklyGoalsRepository,
     private val goalsPreferences: WeeklyGoalsPreferences,
     private val drafts: DraftStore,
@@ -199,7 +205,7 @@ class HomeViewModel(
         val priority: TaskPriority = TaskPriority.NONE,
     )
 
-    private class Library(val tasks: List<Task>?, val labels: List<Label>, val projects: List<Project>)
+    private class Library(val tasks: List<Task>?, val labels: List<Label>, val projects: List<Project>, val events: EventDays)
 
     private class QuickAddInput(val text: String, val picks: Picks)
 
@@ -225,14 +231,15 @@ class HomeViewModel(
     val quickAddText: StateFlow<String> = text.asStateFlow()
 
     /** Now, and again at the start of each minute and each time Home shows. */
-    private val now: Flow<LocalDateTime> = merge(minutes, shown)
+    private val now: Flow<ZonedDateTime> = merge(minutes, shown)
         .onStart { emit(Unit) }
-        .map { LocalDateTime.now(clock) }
+        .map { ZonedDateTime.now(clock) }
 
     private val library = combine(
         tasks.observeTasks().map<List<Task>, List<Task>?> { it }.catch { emit(null) },
         tasks.observeLabels().catch { emit(emptyList()) },
         tasks.observeProjects().catch { emit(emptyList()) },
+        events.observeEvents().map(::EventDays).catch { emit(EventDays()) },
         ::Library,
     )
 
@@ -357,7 +364,7 @@ class HomeViewModel(
     private fun homeState(
         library: Library,
         goals: List<WeeklyGoal>?,
-        now: LocalDateTime,
+        now: ZonedDateTime,
         input: QuickAddInput,
         message: HomeMessage?,
     ): HomeUiState {
@@ -379,6 +386,7 @@ class HomeViewModel(
             today = today,
             greeting = greeting(now.toLocalTime()),
             isLoading = false,
+            next = nextEvents(library.events, now),
             dueToday = all.count { TaskStat.DUE_TODAY.counts(it, today, zone) },
             overdue = all.count { TaskStat.OVERDUE.counts(it, today, zone) },
             doneByDay = doneByDay.toList(),
@@ -423,6 +431,7 @@ class HomeViewModel(
         /** Factory so the screen can hand in what the [com.example.multi.di.ServiceLocator] provides. */
         fun factory(
             tasks: TasksRepository,
+            events: EventsRepository,
             goals: WeeklyGoalsRepository,
             goalsPreferences: WeeklyGoalsPreferences,
             drafts: DraftStore,
@@ -433,7 +442,7 @@ class HomeViewModel(
                     require(modelClass.isAssignableFrom(HomeViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return HomeViewModel(tasks, goals, goalsPreferences, drafts) as T
+                    return HomeViewModel(tasks, events, goals, goalsPreferences, drafts) as T
                 }
             }
     }

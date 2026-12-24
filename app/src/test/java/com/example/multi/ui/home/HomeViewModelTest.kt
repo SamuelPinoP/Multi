@@ -1,10 +1,12 @@
 package com.example.multi.ui.home
 
+import com.example.multi.Event
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.WeeklyGoal
 import com.example.multi.testutil.FakeDraftStore
+import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeTasksRepository
 import com.example.multi.testutil.FakeWeeklyGoalsPreferences
 import com.example.multi.testutil.FakeWeeklyGoalsRepository
@@ -78,11 +80,18 @@ class HomeViewModelTest {
 
     private fun tasks(vararg tasks: Task) = FakeTasksRepository(tasks.toList(), now = clock::millis)
 
+    private fun event(title: String, date: String, startTime: LocalTime?) =
+        Event(id = title.hashCode().toLong(), title = title, description = "", date = date, startTime = startTime)
+
+    private val standup = event("Team standup", "Every Monday", LocalTime.of(10, 30))
+    private val dentist = event("Dentist", "2026-12-07", LocalTime.of(16, 30))
+
     /** Home as it opens, once it has read everything. */
     private fun TestScope.home(
         tasks: FakeTasksRepository = tasks(),
         goals: FakeWeeklyGoalsRepository = FakeWeeklyGoalsRepository(),
-    ) = HomeViewModel(tasks, goals, preferences, drafts, clock, minutes, words = { EnglishVoiceWords }).also {
+        events: FakeEventsRepository = FakeEventsRepository(),
+    ) = HomeViewModel(tasks, events, goals, preferences, drafts, clock, minutes, words = { EnglishVoiceWords }).also {
         it.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
     }
@@ -217,6 +226,64 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun next_isTheEventTodayThatStartsNext_andTheOneAfterIt() = runTest(dispatcher) {
+        val events = FakeEventsRepository(
+            listOf(
+                event("Dinner", "2026-12-07", LocalTime.of(19, 0)),
+                dentist,
+                event("Holiday", "2026-12-07", null),
+                event("Breakfast", "2026-12-07", LocalTime.of(8, 0)),
+                event("Yoga", "2026-12-08", LocalTime.of(9, 45)),
+                event("Choir", "Every Tuesday", LocalTime.of(9, 45)),
+                event("Someday", "", LocalTime.of(9, 45)),
+                standup,
+            ),
+        )
+
+        assertEquals(NextEvents(standup, minutes = 60, later = dentist), home(events = events).uiState.value.next)
+    }
+
+    @Test
+    fun next_followsTheClock_whileHomeIsOpen_untilNoEventIsLeftToday() = runTest(dispatcher) {
+        val home = home(events = FakeEventsRepository(listOf(standup, dentist)))
+        fun nextAt(time: LocalDateTime): NextEvents? {
+            clock.time = time
+            minutes.tryEmit(Unit)
+            advanceUntilIdle()
+            return home.uiState.value.next
+        }
+
+        assertEquals(NextEvents(standup, 15, dentist), nextAt(today.atTime(10, 15)))
+        assertEquals("By the minute the phone shows", NextEvents(standup, 1, dentist), nextAt(today.atTime(10, 29, 59)))
+        assertEquals("It has started", NextEvents(dentist, 360), nextAt(today.atTime(10, 30)))
+        assertEquals(NextEvents(dentist, 1), nextAt(today.atTime(16, 29)))
+        assertNull(nextAt(today.atTime(16, 30)))
+        assertNull(nextAt(today.plusDays(1).atStartOfDay()))
+        assertEquals("Next Monday", NextEvents(standup, 630), nextAt(today.plusDays(7).atStartOfDay()))
+    }
+
+    @Test
+    fun next_followsTheEvents_alsoForAPersonWithNoTaskAndNoGoal() = runTest(dispatcher) {
+        val events = FakeEventsRepository(listOf(standup))
+        val home = home(events = events)
+        assertEquals(NextEvents(standup, 60), home.uiState.value.next)
+        assertTrue(home.uiState.value.isNew)
+
+        events.insert(dentist)
+        advanceUntilIdle()
+        assertEquals("Dentist", home.uiState.value.next?.later?.title)
+
+        val moved = standup.copy(startTime = LocalTime.of(17, 0))
+        events.update(moved, from = standup)
+        advanceUntilIdle()
+        assertEquals(listOf("Dentist", "Team standup"), home.uiState.value.next?.let { listOf(it.event.title, it.later?.title) })
+
+        events.moveToTrash(moved)
+        advanceUntilIdle()
+        assertEquals("Dentist" to null, home.uiState.value.next?.let { it.event.title to it.later })
+    }
+
+    @Test
     fun aNewPerson_isWelcomed_untilTheyHaveATaskOrAGoal() = runTest(dispatcher) {
         val goals = FakeWeeklyGoalsRepository()
         val viewModel = home(goals = goals)
@@ -256,11 +323,13 @@ class HomeViewModelTest {
     fun aSliceThatCannotBeRead_showsItsEmptyValue_andTheOthersTheirs() = runTest(dispatcher) {
         val tasks = tasks(task(1, due = today)).apply { failObserve = true }
         val goals = FakeWeeklyGoalsRepository(listOf(goal(1, "Run", 3, "C------")))
+        val events = FakeEventsRepository(listOf(standup)).apply { failObserve = true }
 
-        val state = home(tasks, goals).uiState.value
+        val state = home(tasks, goals, events).uiState.value
 
         assertFalse(state.isLoading)
         assertEquals(0, state.dueToday)
+        assertNull(state.next)
         assertEquals(listOf(GoalProgress(1, "Run", done = 1, target = 3)), state.goals)
         // Nobody is welcomed as new while their tasks can't be read: they may have some.
         val withoutGoals = home(tasks(task(2)).apply { failObserve = true }).uiState.value

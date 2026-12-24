@@ -42,13 +42,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * Home (#760) in the app: a task added on the quick add line shows in Focus,
  * which checks it off in place, with Undo, and Done this week counts it; a
- * number opens the tasks it counts; and what is typed on the line is still
- * there after the app is closed. What the line keeps goes in the test's own
- * drafts file, not among the phone's.
+ * number opens the tasks it counts; the next event today opens on the calendar
+ * (#826); and what is typed on the line is still there after the app is closed.
+ * What the line keeps goes in the test's own drafts file, not among the phone's.
  */
 @RunWith(AndroidJUnit4::class)
 class HomeTest {
@@ -60,6 +61,7 @@ class HomeTest {
     private val context = instrumentation.targetContext
     private lateinit var database: EventDatabase
     private lateinit var tasks: RoomTasksRepository
+    private lateinit var events: RoomEventsRepository
     private val today = LocalDate.now()
 
     private val home = hasText("Good ", substring = true)
@@ -79,7 +81,8 @@ class HomeTest {
         ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context)))
         ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
-        ServiceLocator.setEventsRepository(RoomEventsRepository(database))
+        events = RoomEventsRepository(database)
+        ServiceLocator.setEventsRepository(events)
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
         tasks = RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setTasksRepository(tasks)
@@ -197,6 +200,26 @@ class HomeTest {
 
         pressBack()
         waitFor(home)
+        composeRule.onNode(tab("Home")).assertIsSelected()
+    }
+
+    @Test
+    fun theNextEventToday_opensOnTheCalendar_andBackGoesHome() {
+        // The last minute of the day, so it hasn't started yet.
+        runBlocking { events.insert(Event(title = "Dentist", description = "", date = "$today", startTime = LocalTime.of(23, 59))) }
+        openApp()
+        val next = hasContentDescription("Next, in ", substring = true) and hasContentDescription("Dentist", substring = true) and hasClickAction()
+        waitFor(next)
+        composeRule.onNode(next).tap()
+
+        val sheet = hasText("Dentist") and hasSetTextAction()
+        waitFor(sheet)
+        composeRule.onNode(tab("Calendar")).assertIsSelected()
+        composeRule.onNode(hasContentDescription("Close")).tap()
+        waitUntilGone(sheet)
+
+        pressBack()
+        waitFor(next)
         composeRule.onNode(tab("Home")).assertIsSelected()
     }
 

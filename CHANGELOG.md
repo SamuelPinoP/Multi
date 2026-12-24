@@ -6,14 +6,20 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Home shows your next event today** (#826). Under what is due, a card says
+  how long until it starts, as "Next · in 15 min", with its title, its time and
+  how it repeats or where it is, and the event after it beside it. A tap opens
+  the event on the Calendar tab. Only events with a start time show there, and
+  the card goes once none is left today.
 * **Events can have a start time** (#769). The event sheet has a row for it: a
   tap sets or changes the time, and × clears it. An event without one lasts all
   day, as before. The calendar lists a day's events that last all day first,
   then the others by when they start, with the time beside each, and Search puts
   the events of a day in the same order. The reminder keeps a time of its own; a
-  request such as "Dentist tomorrow at 5 pm" sets both, and you can change
-  either. Events from AI Multi come with their time. A time set on the phone
-  stays there until AI Multi takes it, with SamuelPinoP/AI-Multi-Task-Management#722.
+  request such as "Schedule dentist tomorrow at 5 pm" sets both, and you can
+  change either. Events from AI Multi come with their time. A time set on the
+  phone stays there until AI Multi takes it, with
+  SamuelPinoP/AI-Multi-Task-Management#722.
 * **Photos, videos and files in your projects' chats** (#859). Photos show in
   their message and open over the whole screen with a tap, to zoom in and swipe
   through the message's others. Videos play in the app, and any other file opens
@@ -128,8 +134,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   opening the tasks it counts; a quick add line that reads a day in what is
   typed, as "Call the bank tomorrow", and keeps its text until the task is
   added; Focus, the overdue tasks and those due today, to check off in place;
-  and this week's goals. A new person is welcomed instead. The next event and
-  the one after it come with events' start times (#826).
+  and this week's goals. A new person is welcomed instead.
 * **The AI bar on every screen** (#759). It sits above the tabs and adds a
   task from anywhere, or an event or a note when the sentence says so,
   understood on the phone. Send shows what it will make, with Edit and Save,
