@@ -3,7 +3,6 @@ package com.example.multi.ui.tasks
 import android.content.res.Configuration
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -165,7 +164,6 @@ fun TasksScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TaskList(
     state: TasksUiState,
@@ -224,7 +222,7 @@ private fun TaskList(
                     foldable = foldable,
                     expanded = doneExpanded,
                     onToggle = onToggleDoneSection,
-                    modifier = Modifier.animateItemPlacement(),
+                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                 )
             }
             if (!foldable || doneExpanded) {
@@ -232,7 +230,7 @@ private fun TaskList(
                     MultiCard(
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
-                            .animateItemPlacement()
+                            .animateItem(fadeInSpec = null, fadeOutSpec = null)
                             .animateContentSize(tween(MultiMotion.DurationMedium, easing = MultiMotion.EasingEmphasized)),
                     ) {
                         Column {
