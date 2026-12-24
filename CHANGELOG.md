@@ -6,6 +6,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **The app next to AI Multi's web app, page by page** (#896).
+  `node scripts/side-by-side/run.mjs` starts both on your PC with the same made-up
+  data, opens the same pages at the same size, date and theme, and makes a picture
+  of each: the web, the app, and what differs in red. `limits.json` keeps how far
+  apart each page may be, so the command fails when one gets worse. It also runs
+  on GitHub on demand. See `CONTRIBUTING.md`, "Side by side with the web".
 * **Home shows your next event today** (#826). Under what is due, a card says
   how long until it starts, as "Next · in 15 min", with its title, its time and
   how it repeats or where it is, and the event after it beside it. A tap opens

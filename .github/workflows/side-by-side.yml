@@ -1,0 +1,106 @@
+name: Side by side
+
+# Puts every page of AI Multi's web app and of this app side by side, on the
+# same made-up data, with the differences in red (#896). Start it from the
+# Actions tab ("Run workflow", on any branch), or with
+#
+#   gh workflow run side-by-side.yml --ref <branch>
+#
+# The run's summary lists how much of each page differs, and its
+# "side-by-side" artifact has the pictures. It fails when a page is further
+# apart than its number in scripts/side-by-side/limits.json allows. The same
+# command runs on a PC: see CONTRIBUTING.md.
+#
+# It isn't one of the checks that a pull request needs. AI Multi runs on
+# GitHub's runner, from a copy of its code: nothing here uses its real site,
+# its database or Vercel.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Only these pages, such as home,tasks (their id in pages.json)'
+        type: string
+      ai_multi:
+        description: "AI Multi's branch or commit"
+        type: string
+        default: main
+  # A pull request that changes the check itself runs it too, but not one that
+  # only brings a page closer and keeps its new number.
+  pull_request:
+    paths:
+      - 'scripts/side-by-side/**'
+      - '!scripts/side-by-side/limits.json'
+      - 'app/src/androidTest/java/com/example/multi/SideBySideTest.kt'
+      - 'app/src/androidTest/java/com/example/multi/NoKeyboard.kt'
+      - '.github/workflows/side-by-side.yml'
+
+concurrency:
+  group: side-by-side-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  side-by-side:
+    name: Side by side
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ONLY: ${{ inputs.only }}
+      AI_MULTI: ${{ inputs.ai_multi || 'main' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      # AI Multi's version of Node.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: gradle/actions/setup-gradle@v5
+      # Lets the emulator use the runner's hardware virtualization.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Built before the emulator starts, so it has the runner to itself.
+      - name: Build AI Multi and the app
+        run: node scripts/side-by-side/run.mjs --prepare --ai-multi "$AI_MULTI"
+      # The same phone as the emulator tests in ci.yml.
+      - name: Put the pages side by side
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: node scripts/side-by-side/run.mjs --device emulator-5554 --ai-multi "$AI_MULTI" ${ONLY:+--only "$ONLY"}
+      - name: Summarize the pages
+        if: ${{ !cancelled() && hashFiles('build/side-by-side/report/summary.md') != '' }}
+        run: cat build/side-by-side/report/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: side-by-side
+          path: |
+            build/side-by-side/report/index.html
+            build/side-by-side/report/summary.md
+            build/side-by-side/report/results.json
+            build/side-by-side/report/pictures
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload the logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: side-by-side-logs
+          path: build/side-by-side/logs
+          if-no-files-found: ignore
+          retention-days: 14
