@@ -1,0 +1,241 @@
+[
+  {
+    "id": "home",
+    "name": "Home",
+    "states": ["full", "empty", "signed-out"],
+    "web": { "path": "/" },
+    "app": { "screen": "home" }
+  },
+  {
+    "id": "home-end",
+    "name": "Home, further down",
+    "states": ["full"],
+    "web": { "path": "/", "steps": [{ "scroll": 10000 }] },
+    "app": { "screen": "home", "steps": [{ "scroll": 10000 }] }
+  },
+  {
+    "id": "menu",
+    "name": "The menu",
+    "states": ["full", "signed-out"],
+    "web": { "path": "/", "steps": [{ "tap": "Open navigation" }] },
+    "app": { "screen": "home", "steps": [{ "tap": "Open the menu" }] }
+  },
+  {
+    "id": "profile",
+    "name": "Your account, from your picture in the top bar",
+    "states": ["full"],
+    "web": { "path": "/", "steps": [{ "tap": "Settings and theme" }] },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/900" }
+  },
+  {
+    "id": "guest",
+    "name": "Signing in, from the top bar",
+    "states": ["signed-out"],
+    "web": { "path": "/", "steps": [{ "tap": "Guest" }] },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/900" }
+  },
+  {
+    "id": "notifications",
+    "name": "Notifications",
+    "states": ["full"],
+    "web": { "path": "/", "steps": [{ "tap": "Open navigation" }, { "tap": "Notifications" }] },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/940" }
+  },
+  {
+    "id": "search",
+    "name": "Search",
+    "states": ["full"],
+    "web": { "path": "/", "steps": [{ "tap": "Search" }] },
+    "app": { "screen": "home", "steps": [{ "tap": "Search" }] }
+  },
+  {
+    "id": "search-results",
+    "name": "Search, with what it finds",
+    "states": ["full"],
+    "web": { "path": "/", "steps": [{ "tap": "Search" }, { "type": "launch" }, { "wait": "Launch checklist" }] },
+    "app": { "screen": "home", "steps": [{ "tap": "Search" }, { "type": "launch" }, { "wait": "Launch checklist" }] }
+  },
+  {
+    "id": "ai",
+    "name": "AI",
+    "states": ["full", "signed-out"],
+    "web": { "path": "/ai" },
+    "app": { "screen": "assistant" }
+  },
+  {
+    "id": "tasks",
+    "name": "Tasks",
+    "states": ["full", "empty", "signed-out"],
+    "web": { "path": "/tasks" },
+    "app": { "screen": "tasks" }
+  },
+  {
+    "id": "task",
+    "name": "A task",
+    "states": ["full"],
+    "web": { "path": "/tasks", "steps": [{ "tap": "Write the launch announcement" }] },
+    "app": { "screen": "tasks", "steps": [{ "tap": "Write the launch announcement" }] }
+  },
+  {
+    "id": "new-task",
+    "name": "New task",
+    "states": ["full"],
+    "web": { "path": "/", "steps": [{ "tap": "New task" }] },
+    "app": { "screen": "home", "steps": [{ "tap": "New task" }] }
+  },
+  {
+    "id": "my-day",
+    "name": "My day",
+    "states": ["full"],
+    "web": { "path": "/today" },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/946" }
+  },
+  {
+    "id": "calendar",
+    "name": "Calendar: agenda",
+    "states": ["full", "empty", "signed-out"],
+    "web": { "path": "/events" },
+    "app": { "screen": "calendar" }
+  },
+  {
+    "id": "calendar-month",
+    "name": "Calendar: month",
+    "states": ["full"],
+    "web": { "path": "/events/calendar" },
+    "app": { "screen": "calendar", "steps": [{ "tap": "Month" }] }
+  },
+  {
+    "id": "event",
+    "name": "An event",
+    "states": ["full"],
+    "web": { "path": "/events", "steps": [{ "tap": "Design review" }] },
+    "app": { "screen": "calendar", "steps": [{ "tap": "Design review" }] }
+  },
+  {
+    "id": "new-event",
+    "name": "New event",
+    "states": ["full"],
+    "web": { "path": "/events", "steps": [{ "tap": "New event" }] },
+    "app": { "screen": "calendar", "steps": [{ "tap": "Event" }] }
+  },
+  {
+    "id": "notes",
+    "name": "Notes",
+    "states": ["full", "empty", "signed-out"],
+    "web": { "path": "/notes" },
+    "app": { "screen": "notes" }
+  },
+  {
+    "id": "note",
+    "name": "A note",
+    "states": ["full"],
+    "web": { "path": "/notes", "steps": [{ "tap": "Weekly review" }] },
+    "app": { "screen": "notes", "steps": [{ "tap": "Weekly review" }] }
+  },
+  {
+    "id": "projects",
+    "name": "Projects",
+    "states": ["full", "empty", "signed-out"],
+    "web": { "path": "/projects" },
+    "app": { "screen": "projects" }
+  },
+  {
+    "id": "new-project",
+    "name": "New project",
+    "states": ["full"],
+    "web": { "path": "/projects", "steps": [{ "tap": "New project" }] },
+    "app": { "screen": "projects", "steps": [{ "tap": "New project" }] }
+  },
+  {
+    "id": "project",
+    "name": "A project",
+    "states": ["full"],
+    "web": { "path": "/projects/demo-project-website" },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/926" }
+  },
+  {
+    "id": "boards",
+    "name": "Boards",
+    "states": ["full"],
+    "web": { "path": "/board" },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/947" }
+  },
+  {
+    "id": "chats",
+    "name": "Chats",
+    "states": ["full", "empty", "signed-out"],
+    "web": { "path": "/chats" },
+    "app": { "screen": "chats" }
+  },
+  {
+    "id": "planner",
+    "name": "Planner",
+    "states": ["full"],
+    "web": { "path": "/planner" },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/935" }
+  },
+  {
+    "id": "goals",
+    "name": "Goals",
+    "states": ["full", "empty"],
+    "web": { "path": "/goals" },
+    "app": { "screen": "goals" }
+  },
+  {
+    "id": "roadmap",
+    "name": "Roadmap",
+    "states": ["full"],
+    "web": { "path": "/roadmap" },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/948" }
+  },
+  {
+    "id": "tree",
+    "name": "Tree",
+    "states": ["full"],
+    "web": { "path": "/tree" },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/950" }
+  },
+  {
+    "id": "integrations",
+    "name": "Integrations",
+    "states": ["full"],
+    "web": { "path": "/integrations" },
+    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/949" }
+  },
+  {
+    "id": "trash",
+    "name": "Trash",
+    "states": ["full", "empty"],
+    "web": { "path": "/trash" },
+    "app": { "screen": "trash" }
+  },
+  {
+    "id": "account",
+    "name": "Account",
+    "states": ["full", "signed-out"],
+    "web": { "path": "/account" },
+    "app": { "screen": "account" }
+  },
+  {
+    "id": "sign-in",
+    "name": "Signing in",
+    "states": ["signed-out"],
+    "web": { "path": "/login" },
+    "app": { "screen": "sign-in-offer" }
+  },
+  {
+    "id": "settings",
+    "name": "Settings, which only the app has",
+    "states": ["full"],
+    "web": { "missing": "https://github.com/SamuelPinoP/Multi/issues/900" },
+    "app": { "screen": "settings" }
+  },
+  {
+    "id": "chat",
+    "name": "A project's chat",
+    "states": ["full"],
+    "last": "Opening a chat marks what's in it as read, which other pages show.",
+    "web": { "path": "/projects/demo-project-website/chat" },
+    "app": { "screen": "chat/demo-project-website" }
+  }
+]

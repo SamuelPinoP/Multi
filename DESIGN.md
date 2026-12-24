@@ -8,6 +8,21 @@ This file is the spec.
 - Every piece of the redesign is built from it.
 - The theme in `ui/theme/` and the shared components in `ui/components/` use the colors, type and shapes below ([#768](https://github.com/SamuelPinoP/Multi/issues/768)). Screens keep today's layouts until their own piece of the redesign rebuilds them.
 
+## The reference
+
+The web's phone layout is the reference: AI Multi as a phone's browser shows it. Where the app or this file differs from it, the web is right, unless [#893](https://github.com/SamuelPinoP/Multi/issues/893) changes both or keeps them different on purpose. These files in AI Multi's repository define it:
+
+| What | File or folder |
+|---|---|
+| The top bar, the menu, the tabs and the + | [`src/components/app-shell.tsx`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/components/app-shell.tsx) |
+| Page titles, and which tab or menu item is lit | [`src/lib/app-nav.ts`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/lib/app-nav.ts) |
+| Colors, type, shadows and motion | [`src/app/globals.css`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/app/globals.css) |
+| The AI bar | [`src/components/ai/ai-dock.tsx`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/components/ai/ai-dock.tsx) |
+| Sheets, menus, messages and the other shared pieces | [`src/components/ui/`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/tree/main/src/components/ui) |
+| Each page | Its `page.tsx` in [`src/app/`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/tree/main/src/app), with its parts in [`src/components/`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/tree/main/src/components) |
+
+They hold the wide layout too: Tailwind classes that start with a width, such as `sm:` or `lg:`, are for wider screens. The pictures that end in `-phone-linux.png` in [`tests/visual/__screenshots__/`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/tree/main/tests/visual/__screenshots__) show the main pages on a phone, 412 px wide.
+
 ## Principles
 
 - **One product on two screens.** Things have the same words, colors and places as on AI Multi, so Phase 2's sync maps one to one.

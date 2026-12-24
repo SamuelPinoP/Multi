@@ -1,0 +1,7 @@
+{
+  "goals": [
+    { "title": "Publish the launch announcement", "timesAWeek": 1, "done": [] },
+    { "title": "Go for a run", "timesAWeek": 3, "done": ["MONDAY"] },
+    { "title": "Read before bed", "timesAWeek": 5, "done": ["SUNDAY", "TUESDAY"] }
+  ]
+}

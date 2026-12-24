@@ -69,6 +69,16 @@ jobs:
       - name: Test the CI scripts
         if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s .github/scripts -v
+      # The check that compares the app's pages with the web's (#896) runs on
+      # demand, in side-by-side.yml. Its own rules are tested here, and that
+      # each page has a number to stay within.
+      - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 24
+      - name: Test the side-by-side check
+        if: ${{ !cancelled() }}
+        run: node --test scripts/side-by-side/side-by-side.test.mjs
 
   lint:
     name: Android Lint

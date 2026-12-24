@@ -8,4 +8,19 @@
             android:value="com.example.multi.SignInOfferAnswered" />
     </instrumentation>
 
+    <application>
+        <!-- For the side-by-side check (#896), which chooses it on its emulator. No other run does. -->
+        <service
+            android:name="com.example.multi.NoKeyboard"
+            android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/no_keyboard" />
+        </service>
+    </application>
+
 </manifest>

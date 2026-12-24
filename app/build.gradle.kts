@@ -46,11 +46,12 @@ android {
 
     buildTypes {
         debug {
-            // A local AI Multi: 10.0.2.2 is the PC, seen from the Android emulator (#740). CI's publish job gives the
-            // build for the owner's phone the real one (#854, CONTRIBUTING.md, "The owner's phone"). Debug builds use
-            // http only with the local one (network_security_config.xml).
+            // A local AI Multi: 10.0.2.2 is the PC, seen from the Android emulator (#740). The side-by-side check
+            // gives another port when something else is at 3000 (#896), and CI's publish job gives the build for the
+            // owner's phone the real one (#854, CONTRIBUTING.md, "The owner's phone"). Debug builds use http only with
+            // the local one (network_security_config.xml).
             val aiMultiUrl = providers.gradleProperty("multiAiMultiUrl").orNull
-                ?.also { requireIssuer("multiAiMultiUrl", it) }
+                ?.also { if (!Regex("http://10\\.0\\.2\\.2:[0-9]+").matches(it)) requireIssuer("multiAiMultiUrl", it) }
                 ?: "http://10.0.2.2:3000"
             buildConfigField("String", "AI_MULTI_URL", "\"$aiMultiUrl\"")
         }
