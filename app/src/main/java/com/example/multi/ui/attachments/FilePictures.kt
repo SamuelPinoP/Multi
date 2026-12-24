@@ -9,9 +9,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.multi.data.attachments.Attachment
 import com.example.multi.data.attachments.pictureOf
+import com.example.multi.util.offMainThread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.withContext
 import java.util.Base64
 
 /** Reads a few pictures at a time, so that a page with twenty photos doesn't take all of the phone's memory and power. */
@@ -36,8 +36,8 @@ internal fun rememberTilePicture(file: Attachment, maxSide: Int): State<ImageBit
             value = tiles[path]
             return@produceState
         }
-        if (value == null) value = withContext(reading) { file.preview?.let(::smallPicture) }
-        val own = withContext(reading) { file.file?.let { pictureOf(it, file.type, maxSide) } }?.asImageBitmap() ?: return@produceState
+        if (value == null) value = offMainThread(reading) { file.preview?.let(::smallPicture) }
+        val own = offMainThread(reading) { file.file?.let { pictureOf(it, file.type, maxSide) } }?.asImageBitmap() ?: return@produceState
         tiles.put(checkNotNull(path), own)
         value = own
     }
@@ -59,7 +59,7 @@ internal fun rememberLargePicture(file: Attachment, maxSide: Int): State<LargePi
     val path = file.file?.path
     // The tile's, until the large one is read.
     return produceState(initialValue = path?.let(tiles::get)?.let(LargePicture::Shown) ?: LargePicture.Reading, path) {
-        val picture = withContext(reading) { file.file?.let { pictureOf(it, file.type, maxSide) } }
+        val picture = offMainThread(reading) { file.file?.let { pictureOf(it, file.type, maxSide) } }
         value = picture?.let { LargePicture.Shown(it.asImageBitmap()) } ?: LargePicture.Unreadable
     }
 }
