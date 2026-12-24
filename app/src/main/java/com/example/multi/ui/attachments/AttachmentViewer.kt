@@ -82,7 +82,6 @@ private const val POSITION_EVERY_MS = 200L
  */
 @Composable
 internal fun AttachmentViewer(files: List<Attachment>, opened: String, onClose: () -> Unit) {
-    android.util.Log.i("P816", "viewer files=" + files.size)
     if (files.isEmpty()) {
         LaunchedEffect(Unit) { onClose() }
         return

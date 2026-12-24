@@ -76,6 +76,12 @@ CI now and then. `waitForIdle()` waits only for Compose:
 - A flow that the test itself changes is changed on the main thread
   (`runOnUiThread { … }`), as the app does. From the test's own thread, a change
   now and then never reaches the screen.
+- An effect in the app (`LaunchedEffect`, `produceState`) that waits for
+  background work does it with
+  [`offMainThread(…)`](app/src/main/java/com/example/multi/util/OffMainThread.kt),
+  so that it continues on the main thread in a test too. After `withContext(…)`
+  alone, it continues in the background there, and what the main thread changes
+  at that moment now and then never reaches the screen: a tap did nothing (#816).
 
 The keyboard also covers more of CI's screen than of most others, and a list
 draws only its rows on screen. So scroll to a row before you look for it
