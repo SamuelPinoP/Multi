@@ -237,7 +237,7 @@ the emulator tests also show their four parts:
 
 | Check | What it runs | It fails when |
 | --- | --- | --- |
-| **Unit tests** | `testDebugUnitTest`, and the tests of the CI scripts in `.github/scripts` | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was; or a CI script's test fails |
+| **Unit tests** | `testDebugUnitTest`, and the tests of the CI scripts in `.github/scripts` and of the [side-by-side check](#side-by-side-with-the-web) | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was; or a CI script's test fails |
 | **Android Lint** | `lintDebug` | lint finds an error that isn't in the baseline |
 | **Build debug APK** | `assembleDebug` | the app doesn't build, or the database changed without its exported schema in `app/schemas/` (see [Room schema changes](#room-schema-changes)) |
 | **Emulator tests (Android 15)** | `connectedDebugAndroidTest` in four parts at once, each on a fresh emulator ([`ci_emulator_tests.sh`](.github/scripts/ci_emulator_tests.sh)). Each part runs a quarter of all the tests once. On a pull request, it first runs its share of the tests that the pull request adds or changes, once with the app's background work late and then five times. Those are the changed `@Test` functions, or every test of their class when the pull request changes something they share: a helper, `@Before` or `@After`, a rule, a field, or an import that other code uses ([`ci_changed_tests.py`](.github/scripts/ci_changed_tests.py)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs, or a part is cancelled or runs out of time |
@@ -264,6 +264,115 @@ otherwise pull requests wait for a check that never reports. The emulator
 tests' parts aren't in the ruleset: the job named "Emulator tests (Android 15)"
 passes only when all of them do, so adding or removing a part needs no change
 there.
+
+## Side by side with the web
+
+The app and [AI Multi's web app](https://github.com/SamuelPinoP/AI-Multi-Task-Management)
+look and behave the same ([#893](https://github.com/SamuelPinoP/Multi/issues/893)).
+One command shows how far each page is from that (#896):
+
+```bash
+node scripts/side-by-side/run.mjs
+```
+
+It starts AI Multi and an emulator on your PC, fills AI Multi with made-up
+data, signs both apps in to the same account, and opens the same pages in both
+at the same size (412 dp wide), date, theme and text size. For each page it
+makes one picture: the web on the left, the app in the middle, and what differs
+in red on the right, with the share of pixels that differ. They are in
+`build/side-by-side/report`: open its `index.html`. The bars, the keyboard and
+whatever else the system draws are left out.
+
+Every run covers the pages of the menu and the tabs, and the sheets for a task,
+an event, a note and a project, in light and dark, with data, without any, and
+not signed in. A page that one of the apps doesn't have yet shows as missing,
+with its issue.
+
+It needs, besides what the app's build needs:
+
+* Node 24, AI Multi's own version.
+* PostgreSQL's programs, 16 or later. The check starts a database of its own on
+  a free port, and never touches the one that may run on your PC. If it doesn't
+  find them, name the folder that has `initdb` in `POSTGRES_BIN`.
+* A virtual phone, such as `Multi_Test` or any you made in Android Studio's
+  Device Manager. What the check does on it is gone when it stops.
+
+The first run downloads AI Multi's code and its packages into
+`build/side-by-side`, and a browser into Playwright's own folder: about 1.5 GB in
+all. It installs nothing else, and nothing in it reaches AI Multi's real site,
+its database or Vercel. A run of every page takes about five minutes; the first
+one takes longer.
+
+While you work on a page, run only that one, which takes under a minute:
+
+```bash
+node scripts/side-by-side/run.mjs --only home,tasks --theme light
+```
+
+`--help` lists the other options, such as `--ai-multi` for a branch, a commit or
+a folder of AI Multi that you changed.
+
+### How close a page has to be
+
+[`limits.json`](scripts/side-by-side/limits.json) has a number for each page: the
+percent of it that may differ, and the commit of AI Multi it was measured with.
+The command fails when a page is further apart than that by more than half a
+point, which is what two computers can differ in drawing the same letters. When
+you bring a page closer, keep its new number and commit it with your change, so
+that it stays that close:
+
+```bash
+node scripts/side-by-side/run.mjs --only home --accept
+```
+
+Don't accept a number that got worse unless the pull request says why. When AI
+Multi changed since a page was measured, the command names the commit to compare
+with, so you can tell whether it was the web or the app that moved.
+
+Two letters are never drawn with the same pixels on the web and on Android, so a
+pixel counts as the same when the other picture has its color within one pixel of
+the same place. A thing that's in another place, or has another size, shape or
+color, counts, even a color so close that nobody sees it.
+
+### Adding a page
+
+Add it to [`pages.json`](scripts/side-by-side/pages.json), in the order of the
+menu:
+
+```json
+{
+  "id": "event",
+  "name": "An event",
+  "states": ["full"],
+  "web": { "path": "/events", "steps": [{ "tap": "Design review" }] },
+  "app": { "screen": "calendar", "steps": [{ "tap": "Design review" }] }
+}
+```
+
+* `states`: `full` (made-up data), `empty` (a new account) and `signed-out`.
+* `path` is the web's address of the page, and `screen` the app's route of it
+  ([`Screen.kt`](app/src/main/java/com/example/multi/ui/navigation/Screen.kt)).
+* `steps` are what to do there first: `tap` something by its name, `type` text,
+  `scroll` by so many dp, or `wait` for some words.
+* In place of a page that an app doesn't have, name its issue:
+  `"app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/946" }`.
+  When you build that page, put its `screen` there.
+
+Then run it with `--only <id> --accept`, look at the picture, and commit both
+files. The made-up data is AI Multi's own demo workspace, with what
+[`seed.ts`](scripts/side-by-side/seed.ts) adds.
+
+### On CI
+
+It isn't one of the checks that every pull request needs. Start it from the
+Actions tab, under **Side by side**, or for a branch with
+
+```bash
+gh workflow run side-by-side.yml --ref <branch>
+```
+
+The run's summary lists the pages, and its artifact has the pictures. A pull
+request that changes the check itself runs it on its own.
 
 ## The owner's phone
 

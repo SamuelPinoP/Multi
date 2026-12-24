@@ -16,7 +16,7 @@
 
 ## Screenshots / recordings
 
-<!-- For UI changes. The side-by-side picture comes from the check in #896: the web on the left, the app on the right, the differences marked. -->
+<!-- For UI changes. `node scripts/side-by-side/run.mjs --only <page>` makes the side-by-side picture: the web, the app, and what differs in red (CONTRIBUTING.md, "Side by side with the web"). -->
 
 Side by side with the web (#896), or why there's no picture:
 
