@@ -479,6 +479,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Every page has one color from top to bottom** (#957), as on the web. The
+  app's pages got lighter toward the bottom, almost white above the tabs in the
+  light theme and gray in the dark one. In the Trash, the lighter color behind
+  the deleted items now ends with the last one.
 * **What you delete or edit in a project's chat stays that way** (#892). A
   deleted message could come back, and an edited one could show its old text, if
   the chat was asking AI Multi what's new at that very moment, as when someone
