@@ -479,6 +479,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **What you delete or edit in a project's chat stays that way** (#892). A
+  deleted message could come back, and an edited one could show its old text, if
+  the chat was asking AI Multi what's new at that very moment, as when someone
+  else's message arrived. It stayed so until the chat asked again. In the same
+  way, a message that you deleted right after an edit could come back, and one
+  that you sent just as a chat opened for the first time could be missing. The
+  unit test of a deletion that waits for a connection no longer fails at random.
 * **A subtask is always in the same task and project on the phone and on AI
   Multi** (#861). When something else changed during a sync, the two could
   disagree for good. A subtask that arrives while you move its task now moves

@@ -135,9 +135,9 @@ interface ChatDao {
     @Query("DELETE FROM chat_messages WHERE id = :id")
     suspend fun removeMessage(id: String)
 
-    /** Removes what the phone has of a chat from AI Multi, and leaves what the person wrote that isn't there yet. */
-    @Query("DELETE FROM chat_messages WHERE projectId = :projectId AND state = 'SENT'")
-    suspend fun removeSentMessages(projectId: String)
+    /** Removes a chat's messages that are on AI Multi, but for [except], and leaves what the person wrote that isn't there yet. */
+    @Query("DELETE FROM chat_messages WHERE projectId = :projectId AND state = 'SENT' AND id NOT IN (:except)")
+    suspend fun removeSentMessages(projectId: String, except: List<String>)
 
     @Query("DELETE FROM chat_messages WHERE projectId = :projectId")
     suspend fun removeMessages(projectId: String)

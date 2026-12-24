@@ -1285,6 +1285,14 @@ sequenceDiagram
   Android runs once there's a connection, sends what waits, also when the app is
   closed. One that is edited or deleted while nobody knows whether AI Multi has
   it is first deleted there, and the new text goes as a new message.
+* **What the person does while the phone asks stays.** They can send, edit and
+  delete messages while an answer about the chat is on its way, and AI Multi may
+  have made it before that. So `RoomProjectChats` notes each message that it has
+  sent, edited or deleted there (`changedThere`), and an answer leaves alone the
+  ones noted since the phone asked for it. After an answer that had one of them,
+  the phone asks from the same cursor again, in case another device changed that
+  message too. A chat that starts over keeps them as well, but for those from
+  before its newest messages, which come with their page.
 * **Text that isn't sent stays** in the box ([Drafts](#drafts)), also while the
   person edits another message, whose own text comes in its place until then.
 * **What the person can't see any more goes from the phone**: a chat with its
@@ -1669,6 +1677,7 @@ screens, receivers and the widget all go through a repository.
 | `AttachmentsViewModelTest`, `AttachmentWordsTest` | pure JVM + `kotlinx-coroutines-test` | only the files of the page in front, adding them and what the refused ones say, asking before one is deleted and when it's the last copy, what fails; and the words for each state, a note called after its first file |
 | `ZoomTest` | pure JVM | a photo zoomed in around the fingers, up to 5 times, moved no further than its edges, and whole again in the middle |
 | `RoomProjectChatsTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | the list and a chat as they come and as the phone keeps them, offline too; asking only for what changed; which messages notify, also in an app that Android just started, and what they ask; a message sent once whatever happens to its answer, waiting offline, in its order, refused, edited and deleted; and what leaves the phone when the person leaves a project or signs out |
+| `ChangedWhileAskingTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what the person sends, edits and deletes while an answer about the chat is on its way: it stays, in the chat and in the list, also in a chat that opens for the first time or starts over; what others did shows all the same, and the next answer brings what another device changed too |
 | `RoomProjectChatsFilesTest` | Robolectric + in-memory Room + a stand-in for AI Multi and one for R2 over real HTTP | files in the box, over a restart too, and why some aren't taken; a message with files sent once, offline too, with nothing sent twice and the token never sent to R2; what AI Multi lost going again; a message edited or taken back while its files go, and a big file that holds no other chat; files of others coming once, their links asked for together, and what a file says that doesn't come; and what is deleted with a message, a project, the account and at the next start |
 | `ChatFilesTest` | pure JVM + a real folder | the files that weren't opened for longest going past the limit, no half files, a file that is deleted while it comes, one that Android took away, and IDs that aren't names |
 | `ChatRowsTest`, `ChatViewModelTest` | pure JVM; Robolectric | a chat's days, authors and the "New messages" line, times in the list and what TalkBack reads; what is typed staying until it's sent, files in the box going with it, editing in the same box, and older messages asked for once |
