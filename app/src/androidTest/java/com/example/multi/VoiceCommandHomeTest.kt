@@ -22,6 +22,8 @@ import com.example.multi.data.SharedDraftStore
 import com.example.multi.data.SpeechEvent
 import com.example.multi.data.SpeechToText
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.calendar.CalendarView
+import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import com.example.multi.util.formatDate
 import com.example.multi.util.formatTime
@@ -71,6 +73,7 @@ class VoiceCommandHomeTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         LastVisitedPreferences.forget(context) // So the app opens on the home screen.
+        LastCalendarPreferences.setLastView(context, CalendarView.AGENDA) // The Calendar tab opens on the view used last.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         tasks = RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context))
         events = RoomEventsRepository(database)
