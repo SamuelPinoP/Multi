@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.createGraph
 import com.example.multi.AccountDestination
+import com.example.multi.AccountSheetHost
 import com.example.multi.AssistantDestination
 import com.example.multi.AudioNoteDestination
 import com.example.multi.CalendarDestination
@@ -185,6 +187,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val scrollToTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     // Saved with the controller's screens, so the app comes back to the same section.
     val section = rememberSaveable { mutableStateOf(Section.HOME) }
+    // Whether the account sheet (#900) is open. Saved too: Android may end the app while AI Multi's sign-in page is over it.
+    val isAccountOpen = rememberSaveable { mutableStateOf(false) }
     val sections = remember(controller) { Sections(controller, section) }
     val shellActions = remember(controller, sections) {
         ShellActions(
@@ -195,6 +199,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             assistant = assistant,
             microphone = microphone,
             shell = shell,
+            isAccountOpen = isAccountOpen,
             openMenu = { scope.launch { drawerState.open() } },
             snackbars = snackbarHostState,
             say = { text ->
@@ -226,6 +231,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             tasks.leaveClosed() // In an app that Android brings back for the link, before the sheet comes back below.
             drawerState.snapTo(DrawerValue.Closed)
             aiBar.close()
+            isAccountOpen.value = false
             shellActions.show(it)
         }
     }
@@ -242,13 +248,14 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         controller.addOnDestinationChangedListener(inFrontChanged)
         onDispose { controller.removeOnDestinationChangedListener(inFrontChanged) }
     }
-    // AI Multi ended the sign-in, maybe while the app was closed (#895). The person hears it once: the AI Multi page says it itself.
+    // AI Multi ended the sign-in, maybe while the app was closed (#895). The person hears it once: the account sheet and the
+    // AI Multi page say it themselves.
     val signInEnded by shell.signInEnded.collectAsStateWithLifecycle()
     if (signInEnded) {
         LaunchedEffect(Unit) {
             shell.signInEndTold()
             // Apart from this effect, which is over now that they're told.
-            if (!shellActions.isOnAccountPage) scope.launch {
+            if (!isAccountOpen.value && !shellActions.isOnAccountPage) scope.launch {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val answer = snackbarHostState.showSnackbar(
                     message = "AI Multi signed this phone out. $WHY_SIGN_IN_ENDED",
@@ -293,9 +300,14 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                         trashCount = trashCount,
                         unreadChats = unreadChats,
                         isDark = isDark,
+                        signedIn = shell.signedIn?.collectAsStateWithLifecycle()?.value,
                         onOpen = { section ->
                             scope.launch { drawerState.close() }
                             shellActions.open(section)
+                        },
+                        onOpenAccount = {
+                            scope.launch { drawerState.close() }
+                            shellActions.openAccount()
                         },
                         onSwitchTheme = { shell.switchTheme(isDark) },
                         onClose = { scope.launch { drawerState.close() } },
@@ -368,11 +380,19 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     if (microphone != null) {
         AiBarListening(microphone, barDictation, onHeard = { aiBar.hear(it) }, onProblem = { aiBar.notHeard(it) })
     }
+    val theme by shell.theme.collectAsStateWithLifecycle()
+    AccountSheetHost(
+        isOpen = isAccountOpen.value,
+        theme = theme,
+        onTheme = { shell.choose(it) },
+        onOpenPage = { shellActions.openAccountPage() },
+        onClose = { isAccountOpen.value = false },
+    )
     // After the NavHost, so that Back closes the menu before it goes back a screen.
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
 }
 
-/** What the screens can ask of the shell: to move between sections, the menu, and the task sheet. */
+/** What the screens can ask of the shell: to move between sections, the menu, the task sheet, and the account sheet. */
 private class ShellActions(
     val controller: NavHostController,
     val sections: Sections,
@@ -381,6 +401,7 @@ private class ShellActions(
     val assistant: AssistantViewModel,
     val microphone: AiBarMicrophone?,
     val shell: ShellViewModel,
+    private val isAccountOpen: MutableState<Boolean>,
     val openMenu: () -> Unit,
     val snackbars: SnackbarHostState,
     /** Tells the person something, in place of what the snackbar still says. The page that asks can close meanwhile. */
@@ -395,10 +416,16 @@ private class ShellActions(
 
     val isOnAccountPage: Boolean get() = controller.currentDestination?.route == ScreenTypes.account.pattern
 
-    /** Opens the AI Multi page over the screen in front, and closes a sheet that is over it, which keeps what was typed in it. */
+    /** Opens the account sheet over the screen in front, in place of another sheet, which keeps what was typed in it. */
     fun openAccount() {
         tasks.closeEditor()
         aiBar.close()
+        isAccountOpen.value = true
+    }
+
+    /** Opens the AI Multi page over the screen in front, in place of the account sheet. */
+    fun openAccountPage() {
+        isAccountOpen.value = false
         if (!isOnAccountPage) controller.navigate(Screen.Account.route)
     }
 
@@ -480,7 +507,7 @@ private fun NavGraphBuilder.screen(
                     navigator.open(Screen.Search)
                 },
                 signedIn = shell.shell.signedIn,
-                openAccount = { navigator.open(Screen.Account) },
+                openAccount = { shell.openAccount() },
                 scrollToTop = if (isTopLevel) shell.scrollToTop else emptyFlow(),
             )
         }

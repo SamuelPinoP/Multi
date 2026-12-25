@@ -1,6 +1,7 @@
 package com.example.multi.ui.navigation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,12 +40,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.multi.ui.components.AccountPicture
 import com.example.multi.ui.components.MultiMark
+import com.example.multi.ui.components.NobodysPicture
+import com.example.multi.ui.components.PicturePlace
 import com.example.multi.ui.components.UnreadBadge
 import com.example.multi.ui.theme.MultiTheme
 
@@ -70,11 +79,14 @@ private fun Section.menuIcon(): ImageVector = when (this) {
 /**
  * The menu that ☰ slides in (#758): Multi's mark, the light and dark switch
  * and × in its header, then every section, with the [current] one selected,
- * the number of items in the trash, and the number of chats with news.
+ * the number of items in the trash, and the number of chats with news. Who is
+ * signed in stays at the bottom while the sections scroll (#900).
  *
  * @param isDark whether the app shows its dark theme, so the switch offers the other one.
  * @param offersAi whether this build has the AI page.
  * @param unreadChats how many project chats have messages that the person hasn't seen, or null without Chats.
+ * @param signedIn whom the last row shows, or null in a build without AI Multi's address, which has no accounts.
+ * @param onOpenAccount opens the account sheet.
  */
 @Composable
 fun AppMenu(
@@ -83,7 +95,9 @@ fun AppMenu(
     trashCount: Int,
     unreadChats: Int?,
     isDark: Boolean,
+    signedIn: WhoIsSignedIn?,
     onOpen: (Section) -> Unit,
+    onOpenAccount: () -> Unit,
     onSwitchTheme: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -111,6 +125,7 @@ fun AppMenu(
         Column(
             verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 4.dp),
         ) {
@@ -135,6 +150,54 @@ fun AppMenu(
                         }
                     }
                 }
+            }
+        }
+        if (signedIn != null && signedIn != WhoIsSignedIn.Unknown) AccountRow(signedIn, onOpenAccount)
+    }
+}
+
+/**
+ * Who is signed in, under a hairline at the bottom of the menu: AI Multi's
+ * account-button.tsx, at its sizes. The words are the button's name.
+ */
+@Composable
+private fun AccountRow(who: WhoIsSignedIn, onClick: () -> Unit) {
+    val colors = MultiTheme.colors
+    val person = who as? WhoIsSignedIn.Person
+    HorizontalDivider(color = colors.line)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(4.dp),
+    ) {
+        if (person != null) {
+            AccountPicture(person.name, person.accountId, place = PicturePlace.MENU)
+        } else {
+            NobodysPicture(PicturePlace.MENU)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = if (person != null) person.name ?: "Your account" else "Not signed in",
+                style = MultiTheme.typography.cardTitle.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (person != null) "Settings and theme" else "Only on this phone",
+                style = MultiTheme.typography.tabLabel,
+                color = colors.muted,
+            )
+        }
+        if (person == null) {
+            Surface(shape = CircleShape, color = colors.accentSoft, contentColor = colors.accent, modifier = Modifier.heightIn(min = 36.dp)) {
+                SignInWords()
             }
         }
     }

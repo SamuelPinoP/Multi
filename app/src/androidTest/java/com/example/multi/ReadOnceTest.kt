@@ -73,6 +73,7 @@ import com.example.multi.ui.home.HomeUiState
 import com.example.multi.ui.home.NextEvents
 import com.example.multi.ui.navigation.AppMenu
 import com.example.multi.ui.navigation.Section
+import com.example.multi.ui.navigation.WhoIsSignedIn
 import com.example.multi.ui.projects.ProjectsScreen
 import com.example.multi.ui.projects.ProjectsUiState
 import com.example.multi.ui.projects.projectSections
@@ -443,13 +444,33 @@ class ReadOnceTest {
         assertOpened("Chats")
     }
 
-    private fun showMenu(current: Section, trashCount: Int, unreadChats: Int? = null) = show {
+    @Test
+    fun theAccountInTheMenu_saysWhoseItIs_andOpens() {
+        showMenu(current = Section.HOME, trashCount = 0, signedIn = WhoIsSignedIn.Person("Ana Ruiz", "ana-1"))
+
+        assertSaid("Ana Ruiz, Settings and theme").assert(isButton()).press()
+
+        assertOpened("Account")
+    }
+
+    @Test
+    fun theAccountInTheMenu_saysThatNobodyIsSignedIn_asOneButton() {
+        showMenu(current = Section.HOME, trashCount = 0, signedIn = WhoIsSignedIn.Nobody)
+
+        assertSaid("Not signed in, Only on this phone, Sign in").assert(isButton()).press()
+
+        assertOpened("Account")
+    }
+
+    private fun showMenu(current: Section, trashCount: Int, unreadChats: Int? = null, signedIn: WhoIsSignedIn? = null) = show {
         AppMenu(
             current = current,
             offersAi = true,
             trashCount = trashCount,
             isDark = false,
+            signedIn = signedIn,
             onOpen = { opened += it.label },
+            onOpenAccount = { opened += "Account" },
             onSwitchTheme = {},
             onClose = {},
             unreadChats = unreadChats,

@@ -22,6 +22,7 @@ import com.example.multi.ui.chats.ChatScreen
 import com.example.multi.ui.chats.ChatViewModel
 import com.example.multi.ui.chats.title
 import com.example.multi.ui.components.collectTyped
+import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 
@@ -73,7 +74,7 @@ fun ChatDestination(screen: Screen.Chat, navigator: Navigator, snackbars: Snackb
                 onEdit = viewModel::edit,
                 onDelete = viewModel::delete,
                 onSendAgain = viewModel::sendAgain,
-                onSignIn = { navigator.open(Screen.Account) },
+                onSignIn = LocalPageChrome.current.openAccount,
                 pickers = pickers,
                 onRemoveFile = viewModel::removeFile,
                 onGetFile = viewModel::getFile,

@@ -98,7 +98,6 @@ class SideBySideTest {
     /** Opens [page] in an app that starts anew, and takes its picture, without the bars that Android draws around it. */
     private fun picture(page: JSONObject, width: Int, height: Int): Bitmap {
         forgetWhereThePersonWas()
-        ThemePreferences.setChoice(context, ThemeChoice.valueOf(page.getString("theme").uppercase()))
         val route = page.getString("screen")
         SignInOfferPreferences.setAnswered(context, route != OFFER)
         if (route != OFFER) {

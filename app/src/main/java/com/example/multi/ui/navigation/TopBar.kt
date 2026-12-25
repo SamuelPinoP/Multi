@@ -148,17 +148,23 @@ private fun SignInButton(onClick: () -> Unit) {
             .heightIn(min = 36.dp)
             .semantics { role = Role.Button },
     ) {
-        Text(
-            text = "Sign in",
-            style = MultiTheme.typography.cardTitle,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            modifier = Modifier
-                .wrapContentHeight()
-                .padding(horizontal = 14.dp)
-                .shrinkToFit(),
-        )
+        SignInWords()
     }
+}
+
+/** What is on the round Sign in button, here and in the menu. */
+@Composable
+internal fun SignInWords() {
+    Text(
+        text = "Sign in",
+        style = MultiTheme.typography.cardTitle,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        modifier = Modifier
+            .wrapContentHeight()
+            .padding(horizontal = 14.dp)
+            .shrinkToFit(),
+    )
 }
 
 /**
