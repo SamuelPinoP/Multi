@@ -195,6 +195,47 @@ class NowAndNextCardTest {
         assertEquals(now.top.value, next.top.value, 0f)
     }
 
+    private fun assertIsWhole(words: String) {
+        val drawn = layout(words)
+        val what = "“$words” in a band $width dp wide with its text at $fontScale"
+        // Not hasVisualOverflow: it says so of any words narrower than the room they have.
+        assertFalse(what, drawn.didOverflowHeight || drawn.isLineEllipsized(drawn.lineCount - 1))
+        assertTrue(what, drawn.getLineRight(drawn.lineCount - 1) <= drawn.size.width + 0.5f)
+    }
+
+    /** With large text, the time beside it left only "The…" of the event. */
+    @Test
+    fun theEventAfterTheNextOne_canBeRead_howeverSmallThePhoneOrLargeItsText() {
+        show()
+        val dentist = Event(6, "Dentist", "", "$today", startTime = LocalTime.of(15, 0))
+        set { band = full.copy(next = NextEvent(review, minutes = 49, later = dentist)) }
+
+        for (phone in listOf(380, 328, 288)) {
+            for (text in listOf(1f, 1.3f, 2f)) {
+                set {
+                    width = phone
+                    fontScale = text
+                }
+                assertIsWhole("Then Dentist")
+                assertIsWhole("3:00")
+            }
+        }
+    }
+
+    @Test
+    fun aLongTitleAfterTheNextEvent_isCut_andKeepsItsTimeOnTheSameLine() {
+        show()
+        fun top(text: String) = composeRule.onNodeWithText(text, substring = true, useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
+
+        for (phone in listOf(380, 328)) {
+            set { width = phone }
+            val title = layout("Then Customer interview")
+            assertEquals(1, title.lineCount)
+            assertTrue(title.isLineEllipsized(0))
+            assertEquals(top("Then Customer interview"), top("3:00"), 0f)
+        }
+    }
+
     @Test
     fun wordsAndTimes_areNeverCut_howeverSmallThePhoneOrLargeItsText() {
         show()
@@ -204,12 +245,8 @@ class NowAndNextCardTest {
                     width = phone
                     fontScale = text
                 }
-                for (words in listOf("Top of your list", "in\u00A049\u00A0min", ", 3:00", "Suggested next".uppercase(), "Due today; schedule")) {
-                    val drawn = layout(words)
-                    val what = "“$words” in a band $phone dp wide with its text at $text"
-                    // Not hasVisualOverflow: it says so of any words narrower than the room they have.
-                    assertFalse(what, drawn.didOverflowHeight || drawn.isLineEllipsized(drawn.lineCount - 1))
-                    assertTrue(what, drawn.getLineRight(drawn.lineCount - 1) <= drawn.size.width + 0.5f)
+                for (words in listOf("Top of your list", "in\u00A049\u00A0min", "3:00", "Suggested next".uppercase(), "Due today; schedule")) {
+                    assertIsWhole(words)
                 }
             }
         }

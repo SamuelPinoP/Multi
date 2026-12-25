@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -58,6 +60,7 @@ import com.example.multi.ui.planner.PlannerSuggestion
 import com.example.multi.ui.tasks.DueTone
 import com.example.multi.ui.theme.MultiTheme
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 /**
  * Home's "Now and next" band (#904), as on AI Multi: what to do now and the
@@ -193,25 +196,37 @@ private fun RowScope.Next(band: NowAndNext, actions: HomeActions) {
     }
 }
 
-/** "Then Dentist, 3:00 PM": the event after the next one. A long title is cut, never the time. */
+/**
+ * "Then Dentist, 3:00 PM": the event after the next one. A long title is cut, never the time. Where the time leaves the
+ * title too little room to be read, as with large text, the time goes under it.
+ */
 @Composable
 private fun Then(event: Event, time: String, onOpen: (Event) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
+    val style = detailStyle()
+    val color = MultiTheme.colors.muted
+    Layout(
+        content = {
+            Text("Then ${event.title},", style = style, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(time, style = style, color = color, maxLines = 1, softWrap = false)
+        },
+        modifier = modifier
             .fillMaxWidth()
             .opens("Then ${event.title}, $time", isHeading = false) { onOpen(event) }
             .padding(start = PartPadding, end = PartPadding, top = 2.dp, bottom = PartPadding),
-    ) {
-        val color = MultiTheme.colors.muted
-        Text(
-            text = "Then ${event.title}",
-            style = detailStyle(),
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(", $time", style = detailStyle(), color = color, maxLines = 1, softWrap = false)
+    ) { (title, time), constraints ->
+        val width = constraints.maxWidth
+        // In pixels first: Android makes large sizes in sp grow less with the phone's text size than small ones.
+        val textSize = style.fontSize.toPx()
+        val space = (textSize / 4).roundToInt()
+        val room = width - space - time.maxIntrinsicWidth(Constraints.Infinity)
+        val isOneLine = room >= minOf(title.maxIntrinsicWidth(Constraints.Infinity).toFloat(), textSize * READABLE_TITLE)
+        val drawnTime = time.measure(Constraints(maxWidth = width))
+        val drawnTitle = title.measure(if (isOneLine) Constraints(maxWidth = room, maxHeight = drawnTime.height) else Constraints(maxWidth = width))
+        val height = if (isOneLine) drawnTime.height else drawnTitle.height + drawnTime.height
+        layout(width, height.coerceAtLeast(constraints.minHeight)) {
+            drawnTitle.placeRelative(0, 0)
+            if (isOneLine) drawnTime.placeRelative(drawnTitle.width + space, 0) else drawnTime.placeRelative(0, drawnTitle.height)
+        }
     }
 }
 
@@ -365,3 +380,6 @@ private fun Progress(progress: Float) {
 private fun is24Hour(): Boolean = DateFormat.is24HourFormat(LocalContext.current)
 
 private val PartPadding = 12.dp
+
+/** The room "Then Dentist," needs, in times the text's size. With less, a title is cut too short to be read. */
+private const val READABLE_TITLE = 6.5f
