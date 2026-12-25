@@ -100,12 +100,13 @@ async function prepare(serial, timeZone) {
   await adb(["-s", serial, "shell", commands.join("; ")]);
 }
 
-/** Leaves an emulator that was there before with its own size, clock and keyboard. */
+/** Leaves an emulator that was there before with its own size, clock and keyboard, and light, as emulators start. */
 async function putBack(serial) {
   const commands = [
     "wm size reset",
     "wm density reset",
     "ime reset",
+    "cmd uimode night no",
     ...["auto_time", "auto_time_zone", "heads_up_notifications_enabled"].map((name) => `settings put global ${name} 1`),
     "settings delete global hide_error_dialogs",
   ];
@@ -133,7 +134,9 @@ export async function takeAppPictures(serial, sessions, goals, pictures, folder,
   for (const [group, all] of groups) {
     const { state, theme } = all[0];
     await reset();
-    await adb(["-s", serial, "shell", `pm clear ${APP} && pm grant ${APP} android.permission.POST_NOTIFICATIONS; pm grant ${APP} android.permission.RECORD_AUDIO`]);
+    // The app follows the phone's theme, as the web's pages follow the browser's: a page that shows the choice has "System" on both.
+    const night = `cmd uimode night ${theme === "dark" ? "yes" : "no"}`;
+    await adb(["-s", serial, "shell", `${night}; pm clear ${APP} && pm grant ${APP} android.permission.POST_NOTIFICATIONS; pm grant ${APP} android.permission.RECORD_AUDIO`]);
     const plan = {
       now: Date.parse(sessions.now),
       width: WIDTH * DENSITY,
@@ -143,7 +146,7 @@ export async function takeAppPictures(serial, sessions, goals, pictures, folder,
       session: state === "signed-out" ? "" : sessions.sessions[state],
       hasData: state === "full",
       goals: state === "full" ? goals : [],
-      pictures: [...all].sort((a, b) => Boolean(a.last) - Boolean(b.last)).map(({ file, app }) => ({ name: file, theme, screen: app.screen, steps: app.steps ?? [] })),
+      pictures: [...all].sort((a, b) => Boolean(a.last) - Boolean(b.last)).map(({ file, app }) => ({ name: file, screen: app.screen, steps: app.steps ?? [] })),
     };
     const planFile = path.join(work, "plan.json");
     writeFileSync(planFile, JSON.stringify(plan));
