@@ -6,6 +6,18 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **A voice note keeps its sound, with its words under it** (#905). Tap Voice
+  note while you speak to the AI bar, in the Notes header or inside a note: the
+  recording starts, your words show as you say them, and Pause, Stop and save and
+  Discard are at the bottom. It goes on with the screen off, and waits by itself
+  while a call has the microphone. The note has a player over its words, with the
+  speed (1×, 1.5×, 2×) and a menu to share, save or delete the sound; the words
+  are the note's text, to correct, search and share, and changing them never
+  changes the sound. The sound is saved before anything else, and when the words
+  can't be written, the note says so. The notes list shows how long each one is.
+  Before Android 13 a phone can't do both at once, so the page asks which one you
+  want, Sound or Words, and remembers it. The audio notes you have keep their
+  sound and their words, and are called voice notes now.
 * **The microphone is in the AI bar, on every page** (#899). While the bar is
   empty, its round button is a microphone, and as soon as you type, it's the
   arrow that sends. Tap it and speak: the page dims, and your words show over the
@@ -507,6 +519,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Words and numbers are as heavy as on the web** (#905). On some pages, medium
+  text was drawn in the regular weight, such as the tasks and the days on
+  Calendar, and so were some times and counts. It happened when Android loaded
+  the app's two fonts one right after the other in the same weight.
 * **Home shows what is due next, and a week that ends today** (#903), as on the
   web. Focus said "All clear" as soon as nothing was overdue or due today. It now
   lists up to six open tasks: the overdue ones, then today's, the later ones and

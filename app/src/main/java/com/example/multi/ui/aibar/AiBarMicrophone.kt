@@ -1,15 +1,15 @@
 package com.example.multi.ui.aibar
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,12 +18,12 @@ import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,11 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -80,9 +76,9 @@ import com.example.multi.ui.voice.DICTATION_REASON
 import com.example.multi.ui.voice.DictationResults
 import com.example.multi.ui.voice.DictationState
 import com.example.multi.ui.voice.DictationViewModel
+import com.example.multi.ui.voice.SoundWave
 import com.example.multi.ui.voice.rememberMicrophoneAccess
-import kotlin.math.abs
-import kotlin.math.sin
+import com.example.multi.ui.voice.stillChanging
 
 /**
  * The AI bar's microphone (#899). While there's nothing to send, it's the
@@ -143,6 +139,10 @@ internal fun MicrophoneCircle(onClick: () -> Unit, modifier: Modifier = Modifier
  * nothing, [onProblem] says why. Cancel and Back drop it. A tap beside the
  * panel does nothing, so that no words are lost by accident.
  *
+ * Voice note hands over the words so far, to go on with them as a voice note
+ * (#905). [voiceNote] is asked when the panel opens for what takes them; when
+ * there's none, as while another one records, the panel has no such button.
+ *
  * TalkBack says "Listening" once the microphone is on, then starts at Stop, so
  * a double tap stops, and says "Stopped" once it's off. It doesn't say the
  * words, so it doesn't talk over the person.
@@ -153,6 +153,7 @@ internal fun AiBarListening(
     dictation: DictationViewModel,
     onHeard: (String) -> Unit,
     onProblem: (String) -> Unit,
+    voiceNote: () -> ((String) -> Unit)? = { null },
 ) {
     val view = LocalView.current
     val state by dictation.state.collectAsStateWithLifecycle()
@@ -171,6 +172,7 @@ internal fun AiBarListening(
     }
 
     val listening = state as? DictationState.Listening ?: return
+    val onVoiceNote = remember { voiceNote() }
     FullScreen(onClose = dictation::cancel, isSeeThrough = true) {
         OverThePage(microphone.box) { modifier ->
             ListeningCard(
@@ -178,6 +180,12 @@ internal fun AiBarListening(
                 level = dictation.level.collectAsStateWithLifecycle(),
                 onCancel = dictation::cancel,
                 onStop = dictation::stop,
+                onVoiceNote = onVoiceNote?.let { goOn ->
+                    {
+                        dictation.cancel()
+                        goOn(listening.words)
+                    }
+                },
                 modifier = modifier,
             )
         }
@@ -224,8 +232,9 @@ private fun OverThePage(box: Rect?, content: @Composable (Modifier) -> Unit) {
 
 /**
  * The listening panel: "Listening" and how loud the person speaks, the words
- * so far, Cancel, and the round button that stops.
+ * so far, Cancel, Voice note, and the round button that stops.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ListeningCard(
     state: DictationState.Listening,
@@ -233,6 +242,7 @@ internal fun ListeningCard(
     onCancel: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    onVoiceNote: (() -> Unit)? = null,
 ) {
     val colors = MultiTheme.colors
     val shape = RoundedCornerShape(28.dp)
@@ -259,7 +269,7 @@ internal fun ListeningCard(
                 color = tone,
                 modifier = Modifier.weight(1f),
             )
-            Wave(level, tone)
+            SoundWave(level, tone, BARS)
         }
         Words(
             state,
@@ -267,16 +277,18 @@ internal fun ListeningCard(
                 .weight(1f, fill = false)
                 .padding(top = 8.dp, end = 4.dp, bottom = 12.dp),
         )
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(44.dp)) {
-            OutlinedButton(
-                onClick = onCancel,
-                shape = MaterialTheme.shapes.small,
-                border = BorderStroke(1.dp, colors.line),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                modifier = Modifier.height(44.dp),
-            ) { Text("Cancel") }
-            Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // With a big font the two go on two lines, rather than cut a word.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+            ) {
+                QuietButton("Cancel", onCancel)
+                if (onVoiceNote != null) QuietButton("Voice note", onVoiceNote, icon = R.drawable.ic_audio_lines)
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -288,6 +300,26 @@ internal fun ListeningCard(
                 Icon(painterResource(R.drawable.ic_square), contentDescription = null, tint = colors.dangerInk, modifier = Modifier.size(17.dp))
             }
         }
+    }
+}
+
+/** One of the panel's quiet buttons, 44 dp high, with an [icon] before its [label] if it has one. */
+@Composable
+private fun QuietButton(label: String, onClick: () -> Unit, icon: Int? = null) {
+    val colors = MultiTheme.colors
+    OutlinedButton(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, colors.line),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        modifier = Modifier.heightIn(min = 44.dp),
+    ) {
+        if (icon != null) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label)
     }
 }
 
@@ -304,7 +336,7 @@ private fun Words(state: DictationState.Listening, modifier: Modifier) {
         text = buildAnnotatedString {
             append(state.words.take(state.settled))
             if (state.settled < state.words.length) {
-                withStyle(SpanStyle(color = colors.muted)) { append(state.words.drop(state.settled) + "…") }
+                withStyle(SpanStyle(color = colors.muted)) { append(stillChanging(state.words.drop(state.settled))) }
             }
         },
         style = style,
@@ -315,25 +347,7 @@ private fun Words(state: DictationState.Listening, modifier: Modifier) {
     )
 }
 
-/** How loud the person speaks: bars that are dots in silence and grow with the [level]. It says nothing to TalkBack. */
-@Composable
-private fun Wave(level: State<Float>, color: Color) {
-    val shown = animateFloatAsState(level.value, tween(MultiMotion.DurationFast), label = "sound level")
-    Canvas(Modifier.size(width = 81.dp, height = 26.dp)) {
-        val bar = 3.dp.toPx()
-        repeat(BARS) { index ->
-            val height = 6.dp.toPx() + 18.dp.toPx() * abs(sin(index * 1.3f + 0.6f)) * shown.value
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(index * 2 * bar, (size.height - height) / 2),
-                size = Size(bar, height),
-                cornerRadius = CornerRadius(bar / 2),
-            )
-        }
-    }
-}
-
-/** How many bars show the sound level: 3 dp each, 3 dp apart. */
+/** How many bars show the sound level. */
 private const val BARS = 14
 
 @Preview(showBackground = true)
@@ -344,7 +358,11 @@ private fun ListeningCardPreview() {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ListeningCard(DictationState.Listening(), level, onCancel = {}, onStop = {})
             ListeningCard(
-                DictationState.Listening("Dentist Thursday at three, and add it to", ready = true, settled = 26), level, onCancel = {}, onStop = {},
+                state = DictationState.Listening("Dentist Thursday at three, and add it to", ready = true, settled = 26),
+                level = level,
+                onCancel = {},
+                onStop = {},
+                onVoiceNote = {},
             )
         }
     }

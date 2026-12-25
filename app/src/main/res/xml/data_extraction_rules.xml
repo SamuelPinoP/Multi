@@ -5,7 +5,7 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Audio notes' recordings stay out of Google Drive (#737); their notes and words are backed up.
+        <!-- Voice notes' recordings stay out of Google Drive (#737); their notes and words are backed up.
              A move to a new phone still takes them. -->
         <exclude domain="file" path="audio/" />
         <!-- So do the files attached to tasks and notes (#864), which can be far more than a backup takes. -->

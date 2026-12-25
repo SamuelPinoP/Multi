@@ -47,7 +47,7 @@ class NavigatorTest {
     @Test
     fun replacing_leavesTheScreenBelow() {
         sections.open(Section.NOTES)
-        front().open(Screen.AudioNote)
+        front().open(Screen.AudioNote())
         front().replaceWith(Screen.Note(5))
 
         assertEquals(Screen.Note(5), inFront)

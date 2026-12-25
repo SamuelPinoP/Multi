@@ -58,6 +58,9 @@ class PipedTranscriberTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val pipes = mutableListOf<FakePipe>()
     private val words = mutableListOf<String>()
+
+    /** Of [words], those that no longer change. */
+    private val settled = mutableListOf<String>()
     private val stopped = mutableListOf<SpeechError>()
     private var now = 0L
     private var transcriber: PipedTranscriber? = null
@@ -89,7 +92,10 @@ class PipedTranscriberTest {
     private fun start(): PipedTranscriber = PipedTranscriber(
         context = context,
         language = Locale.forLanguageTag("es-MX"),
-        onWords = { words += it },
+        onWords = { said, changing ->
+            words += joinWords(said, changing)
+            settled += said
+        },
         onStopped = { stopped += it },
         newPipe = { FakePipe(folder.newFile()).also { pipes += it } },
         clock = { now },
@@ -157,6 +163,7 @@ class PipedTranscriberTest {
         recognizer.listener.onSegmentResults(results("Y huevos."))
 
         assertEquals(listOf("compra", "Compra leche.", "Compra leche. y", "Compra leche. Y huevos."), words)
+        assertEquals(listOf("", "Compra leche.", "Compra leche.", "Compra leche. Y huevos."), settled)
         assertTrue(stopped.isEmpty())
     }
 
@@ -392,6 +399,194 @@ class PipedTranscriberTest {
         assertFalse(transcript.isCompleted)
 
         assertEquals("compra", transcript.await())
+    }
+
+    @Test
+    fun finish_withWordsThatNeverCame_saysSo() = runTest {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        val transcriber = start()
+        recognizer.listener.onSegmentResults(results("Compra leche."))
+        recognizer.shadow.triggerOnPartialResults(results("y"))
+
+        assertEquals("Compra leche. y", transcriber.finish())
+
+        assertEquals(listOf(SpeechError.OTHER), stopped)
+    }
+
+    @Test
+    fun finish_withEveryWordIn_saysNothingIsMissing_whateverTheRecognizerReportsLast() = runTest {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        val transcriber = start()
+        recognizer.listener.onSegmentResults(results("Compra leche."))
+
+        val transcript = async { transcriber.finish() }
+        runCurrent()
+        recognizer.shadow.triggerOnError(SpeechRecognizer.ERROR_CLIENT)
+        idle()
+
+        assertEquals("Compra leche.", transcript.await())
+        assertTrue(stopped.isEmpty())
+    }
+
+    @Test
+    fun aRecordingThatEndsBeforeARecognizerRefuses_isHeardByTheNextOne() = runTest {
+        installRecognizer()
+        onDeviceRecognizer(true)
+        val transcriber = start()
+        val onDevice = recognizer
+        transcriber.write(byteArrayOf(1, 2), 2)
+        val transcript = async { transcriber.finish() }
+        runCurrent()
+
+        onDevice.shadow.triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
+        idle()
+
+        assertNotSame(onDevice, recognizer)
+        assertArrayEquals(byteArrayOf(1, 2), pipes[1].audio())
+        assertTrue(pipes[1].ended)
+        recognizer.shadow.triggerOnResults(results("Compra leche."))
+        idle()
+        assertEquals("Compra leche.", transcript.await())
+        assertTrue(stopped.isEmpty())
+    }
+
+    // Pausing (#905): nobody listens while the recording is paused, and no word is lost when it goes on.
+
+    @Test
+    fun aPause_endsTheAudio_andTheNextSessionStartsOnceTheRecordingGoesOn() {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        val transcriber = start()
+        transcriber.write(byteArrayOf(1), 1)
+
+        transcriber.pause()
+        idle()
+        assertTrue(pipes.single().ended)
+        recognizer.listener.onSegmentResults(results("Compra leche."))
+        recognizer.listener.onEndOfSegmentedSession()
+        quiet(60_000)
+        assertEquals(1, pipes.size)
+
+        transcriber.resume()
+        idle()
+        transcriber.write(byteArrayOf(2), 1)
+
+        assertEquals(2, pipes.size)
+        assertArrayEquals(byteArrayOf(2), pipes[1].audio())
+        recognizer.shadow.triggerOnPartialResults(results("y huevos"))
+        assertEquals("Compra leche. y huevos", words.last())
+        assertTrue(stopped.isEmpty())
+    }
+
+    @Test
+    fun whatIsSaidRightAfterAPause_waitsForTheRecognizer_andIsHeard() {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        val transcriber = start()
+        transcriber.write(byteArrayOf(1), 1)
+        transcriber.pause()
+        transcriber.resume()
+        idle()
+
+        // It's still at the words from before the pause.
+        transcriber.write(byteArrayOf(2), 1)
+        transcriber.write(byteArrayOf(3), 1)
+        assertEquals(1, pipes.size)
+        assertArrayEquals(byteArrayOf(1), pipes[0].audio())
+        recognizer.shadow.triggerOnResults(results("Compra leche."))
+        idle()
+
+        assertArrayEquals(byteArrayOf(2, 3), pipes[1].audio())
+    }
+
+    @Test
+    fun whatIsSaidRightAfterAPause_isHeard_evenWhenTheRecordingEndsBeforeTheRecognizerIsReady() = runTest {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        val transcriber = start()
+        transcriber.write(byteArrayOf(1), 1)
+        transcriber.pause()
+        transcriber.resume()
+        idle()
+        transcriber.write(byteArrayOf(2), 1)
+
+        val transcript = async { transcriber.finish() }
+        runCurrent()
+        recognizer.shadow.triggerOnResults(results("Compra leche."))
+        idle()
+        assertFalse(transcript.isCompleted)
+        assertArrayEquals(byteArrayOf(2), pipes[1].audio())
+        assertTrue(pipes[1].ended)
+        recognizer.shadow.triggerOnResults(results("Y huevos."))
+        idle()
+
+        assertEquals("Compra leche. Y huevos.", transcript.await())
+        assertTrue(stopped.isEmpty())
+    }
+
+    @Test
+    fun aPauseRightAfterTheStart_countsAgainstNoRecognizer() {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        val transcriber = start()
+        val offline = recognizer
+
+        repeat(4) {
+            transcriber.pause()
+            idle()
+            // With next to no audio, some recognizers report an error.
+            recognizer.listener.onError(SpeechRecognizer.ERROR_AUDIO)
+            transcriber.resume()
+            idle()
+        }
+
+        assertSame(offline, recognizer)
+        assertEquals(5, pipes.size)
+        assertTrue(stopped.isEmpty())
+    }
+
+    @Test
+    fun aRecordingThatEndsWhilePaused_hasItsWordsAtOnce() = runTest {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        val transcriber = start()
+        transcriber.pause()
+        idle()
+        recognizer.shadow.triggerOnResults(results("Compra leche."))
+        idle()
+
+        val transcript = async { transcriber.finish() }
+        runCurrent()
+
+        assertTrue(transcript.isCompleted)
+        assertEquals("Compra leche.", transcript.await())
+        assertEquals(1, pipes.size)
+    }
+
+    @Test
+    fun aRecognizerThatIsStillBusy_isAskedAgain_withTheAudioFromTheStart() {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        val transcriber = start()
+        transcriber.write(byteArrayOf(1), 1)
+
+        recognizer.shadow.triggerOnError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+        transcriber.write(byteArrayOf(2), 1)
+        idle()
+        assertEquals(1, pipes.size)
+        quiet(1_000)
+
+        assertEquals(2, pipes.size)
+        assertArrayEquals(byteArrayOf(1, 2), pipes[1].audio())
+        assertTrue(stopped.isEmpty())
+
+        repeat(10) {
+            recognizer.shadow.triggerOnError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+            quiet(1_000)
+        }
+        assertEquals(listOf(SpeechError.BUSY), stopped)
     }
 
     @Test

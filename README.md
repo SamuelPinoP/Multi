@@ -85,9 +85,9 @@ Speak instead of typing: a microphone in the AI bar on every page, in the note e
 
 Android's own speech recognition, on the phone when it can, in the phone's language
 
-Audio notes: record a note and keep the recording on the phone, with what you said as its text
+Voice notes: record from the AI bar, the notes list or inside a note, and keep the recording on the phone, with what you said as the note's text. Play it back at 1×, 1.5× or 2×, share it, or delete it and keep the words
 
-Recording goes on with the screen off, and recordings stay out of Google Drive backups
+Recording goes on with the screen off, waits while a call has the microphone, and recordings stay out of Google Drive backups
 
 📅 Events & Scheduling
 

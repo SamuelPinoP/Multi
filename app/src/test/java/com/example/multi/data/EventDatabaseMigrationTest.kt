@@ -530,7 +530,7 @@ class EventDatabaseMigrationTest {
             ),
         )
 
-    /** Version 21's rows: version 20's, with no recording, and an audio note with one. */
+    /** Version 21's rows: version 20's, with no recording, and a voice note with one. */
     private val version21Rows = version20Rows.map { row -> if (row.table == "notes") row.with("audioFile" to null) else row } +
         Row(
             "notes", "id" to 10L, "header" to "", "content" to "Call the plumber on Monday.",

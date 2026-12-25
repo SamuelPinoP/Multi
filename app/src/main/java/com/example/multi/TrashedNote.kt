@@ -2,7 +2,7 @@ package com.example.multi
 
 /**
  * A note in the trash bin, and when it was [deleted]. Its [id] is the note's
- * own, which it keeps when restored, and an audio note keeps its recording,
+ * own, which it keeps when restored, and a voice note keeps its recording,
  * [audioFile], until it is deleted for good.
  */
 data class TrashedNote(

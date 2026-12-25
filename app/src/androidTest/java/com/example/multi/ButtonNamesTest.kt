@@ -63,18 +63,18 @@ class ButtonNamesTest {
                 showsTitle = true,
                 summary = "12 notes",
                 showsActions = true,
-                canRecordAudioNotes = true,
+                canRecordVoiceNotes = true,
                 onNewNote = { pressed += "New note" },
-                onNewAudioNote = { pressed += "New audio note" },
+                onNewVoiceNote = { pressed += "New voice note" },
                 onImport = {},
                 onOpenTrash = {},
             )
         }
 
         press("New note")
-        press("New audio note")
+        press("New voice note")
 
-        assertPressed("New note", "New audio note")
+        assertPressed("New note", "New voice note")
     }
 
     @Test
