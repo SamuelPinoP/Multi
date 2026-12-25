@@ -1,7 +1,8 @@
 // Draws Multi's redesign mockups (#755), look A (Twin): AI Multi's tokens, type and phone layout.
 // index.html?sheet=tabs | editors | menu | ai draws one sheet; with no sheet it draws all four.
 // The data is made up but consistent from screen to screen: today is Monday, December 7, 2026,
-// and the week runs from Sunday the 6th to Saturday the 12th, as Weekly Goals counts it.
+// and the week runs from Sunday the 6th to Saturday the 12th, as Weekly Goals counts it. Home's
+// numbers count the last seven days instead, from Tuesday the 1st to today (#903).
 (() => {
   const LUCIDE = window.ICONS.lucide;
   const NAMES = {
@@ -112,14 +113,17 @@
     taskRow("Return the library books", ["Today", "today"]),
     taskRow("Buy groceries", ["Today", "today"], "Low"),
   ];
+  const UPCOMING = [
+    taskRow("Renew the car insurance", ["Fri, Dec 11", "soon"], "Medium"),
+    taskRow("Plan Lisa’s birthday dinner", ["Sat, Dec 19"]),
+  ];
 
   function taskList() {
     return `<div class="list">`
       + `<div class="group danger">Overdue <span class="n">1</span></div>${OVERDUE}`
       + `<div class="group">Today <span class="n">3</span></div>${TODAY.join("")}`
       + `<div class="group">Upcoming <span class="n">2</span></div>`
-      + taskRow("Renew the car insurance", ["Fri, Dec 11", "soon"], "Medium")
-      + taskRow("Plan Lisa’s birthday dinner", ["Sat, Dec 19"])
+      + UPCOMING.join("")
       + `<div class="group"><span class="chev">${icon("chevRight", 16, 2.25)}</span>Done <span class="n">9</span></div>`
       + `</div>`;
   }
@@ -147,7 +151,9 @@
   // ---------- Home ----------
 
   function home() {
-    const bars = [2, 4, 0, 0, 0, 0, 0].map((n, i) => `<i class="${i === 1 ? "on" : ""}" style="height:${n ? 4 + n * 3.5 : 3}px"></i>`).join("");
+    /** One of the numbers over its bars: a bar for each of the last seven days, today's last. */
+    const stat = (label, n, days, danger = "") => `<div><div class="stat-label">${label}</div><div class="stat-num ${danger}">${n}</div>`
+      + `<div class="bars">${days.map((d, i) => `<i class="${i === 6 ? "on" : ""}" style="height:${Math.max(2, 20 * d / Math.max(...days))}px"></i>`).join("")}</div></div>`;
     return topBar() + `<div class="page stack">`
       + `<div><div class="date">Monday, December 7</div><div class="greeting">Good morning</div>`
       + `<div class="summary">3 tasks due today and <b>1 overdue</b>.</div></div>`
@@ -156,13 +162,12 @@
       + `<div><div class="kicker">Later today</div><div class="ev-title">Dentist</div><div class="ev-sub">4:30 PM · 2 Elm St</div></div>`
       + `</div>`
       + `<div class="card stats">`
-      + `<div><div class="stat-label">Due today</div><div class="stat-num">3</div></div>`
-      + `<div><div class="stat-label">Overdue</div><div class="stat-num danger">1</div></div>`
-      + `<div><div class="stat-label">Done this week</div><div class="numrow"><span class="stat-num">6</span><span class="bars">${bars}</span></div></div>`
+      + stat("Due today", 3, [1, 0, 2, 1, 0, 1, 3]) + stat("Overdue", 1, [0, 1, 0, 0, 0, 0, 1], "danger")
+      + stat("Done this week", 6, [0, 1, 0, 2, 0, 1, 2])
       + `</div>`
       + `<div class="card quickadd"><span class="plus">${icon("plus", 20, 2.25)}</span><span>Add a task</span>`
       + `<span class="tools"><span>${icon("day", 19)}</span><span>${icon("flag", 19)}</span></span></div>`
-      + `<div class="card"><div class="card-head"><h3>Focus</h3><a>All tasks</a></div>${OVERDUE}${TODAY.join("")}</div>`
+      + `<div class="card"><div class="card-head"><h3>Focus</h3><a>All tasks</a></div>${OVERDUE}${TODAY.join("")}${UPCOMING.join("")}</div>`
       + `<div class="card"><div class="card-head"><h3>This week</h3><a>Weekly Goals</a></div>`
       + homeGoal("Run 3× a week", 1, 3) + homeGoal("Read 20 pages", 2, 7) + `</div>`
       + `</div>` + aiBar() + tabBar("Home");

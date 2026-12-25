@@ -6,7 +6,6 @@ import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
-import com.example.multi.startOfWeek
 import com.example.multi.util.formatDate
 import java.time.Instant
 import java.time.LocalDate
@@ -111,10 +110,13 @@ class TaskFamily(tasks: List<Task>, projects: List<Project>) {
     fun assigneeOf(task: Task): String? = task.assigneeId?.let { memberNames[it] }
 }
 
+/** The days that Done this week counts, and that the bars under Home's numbers show: the last seven, today included. */
+const val STAT_DAYS = 7
+
 /**
  * A number Home shows about the tasks (#760), and the list a tap on it opens:
  * the open tasks due today, the open ones overdue, and those done this week,
- * which runs from Sunday to Saturday, as Weekly Goals' does.
+ * which is the last [STAT_DAYS] days, whatever day it is, as on AI Multi (#903).
  */
 enum class TaskStat(val title: String) {
     DUE_TODAY("Due today"),
@@ -125,13 +127,17 @@ enum class TaskStat(val title: String) {
     fun counts(task: Task, today: LocalDate, zone: ZoneId): Boolean = when (this) {
         DUE_TODAY -> !task.isDone && task.dueDate == today
         OVERDUE -> !task.isDone && task.dueDate?.isBefore(today) == true
-        DONE_THIS_WEEK -> task.isDone && task.completedOn(zone)?.let { startOfWeek(it) == startOfWeek(today) } == true
+        DONE_THIS_WEEK -> task.isDone && task.completedOn(zone)?.let { it > today.minusDays(STAT_DAYS.toLong()) } == true
     }
 }
 
 /** The day [Task.completedAt] falls on in [zone], or null when it isn't known. */
-fun Task.completedOn(zone: ZoneId): LocalDate? =
-    completedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+fun Task.completedOn(zone: ZoneId): LocalDate? = completedAt?.let { dayOf(it, zone) }
+
+/** The day [Task.createdAt] falls on in [zone]. */
+fun Task.createdOn(zone: ZoneId): LocalDate = dayOf(createdAt, zone)
+
+private fun dayOf(time: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
 
 /** The tasks [stat] counts on [today], in the list's groups and order. */
 fun statSections(tasks: List<Task>, today: LocalDate, zone: ZoneId, stat: TaskStat): List<TaskSection> =

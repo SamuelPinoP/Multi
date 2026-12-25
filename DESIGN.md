@@ -183,7 +183,7 @@ In code each style below is a named style, such as `MultiTheme.typography.pageTi
 | Secondary | 13 / 18 | 400 | Due dates, places, reminders and other details |
 | Small | 12.5 / 17 | 400 to 550 | Chips and notes under a sheet (AI Multi's `xs`) |
 | Label | 11 / 16 | 650, +0.07 em, capitals | Section labels such as OVERDUE and MINDSET (AI Multi's `2xs`) |
-| Tab label | 11 / 16 | 400, and 700 when selected | The tabs (AI Multi's `2xs`) |
+| Tab label | 11 / 16 | 400, and 700 when selected | The tabs, and what each of Home's numbers counts (AI Multi's `2xs`) |
 | Numbers | 12.5 / 18 to 26 / 32 | 500 to 600 | Geist Mono, for start and reminder times, counts and stats |
 
 ## Shape, spacing and size
@@ -236,6 +236,7 @@ Motion uses the tokens in `Motion.kt`.
 | **Photo and video viewer** (`AttachmentViewer`) | A photo or a video over the whole screen, dark in both themes. On top, × and the file's name with "2 of 5" in `muted` under it when there are more; then the photo, as big as fits. A swipe shows the one beside it. Two fingers zoom in, up to 5 times, a double tap to 2.5 times, and then one finger moves the photo. A video starts by itself, with the player over its bottom. Back closes it. |
 | **Event row** | A 62 dp column on the left shows the start time, "All day", or "Due" for tasks. Beside it is a card with a 4 dp `accent` bar on its left edge, showing the title, then the reminder (with a bell), the repeat, the place and the note when it has one, each after its icon. Tasks shown on the calendar get a `line` bar and a check ring instead. |
 | **Next events** (`NextEventsCard`) | On Home, a card with the next event today on the left and the one after it on the right, a `line` hairline between them; with only one left, it has the whole card. Each has a line in the label style ("Next · in 15 min" after a 7 dp `accent` dot, or "Later today"), its title at 16 / 22 on up to two lines, then in 13.5 / 19 `muted` its start time with how it repeats, or where it is. A tap opens the event on the Calendar tab. |
+| **Home's numbers** (`StatsCard`) | The web's, at the web's sizes ([#903](https://github.com/SamuelPinoP/Multi/issues/903)): a card with Due today, Overdue and Done this week side by side, a `line` hairline between them. Each has what it counts at 11 / 16 in `muted`, its number at 20 / 28 in `ink`, or `danger` when a task is overdue, and under it a bar for each of the last seven days. A bar is 5 dp wide, 2 dp from the next, and up to 20 dp tall next to that number's busiest day. Today's is the last one, in `accent`; the others are `muted` at 75%. With large text a label takes a second line; it is never cut. A tap lists the tasks the number counts. |
 | **Chip** (`Pill`) | 24 dp tall with 8 dp corners and 12 sp text. Neutral chips have a `line` border; a linked event is `accent-soft`; warnings are `warning-soft`. A tappable chip has a 48 dp target. |
 | **Property chip** (`PropertyChip`) | 38 dp with 12 dp corners: an icon and a value, such as the due date, priority, status, project, assignee or labels. The assignee's shows only in a project that has members. A set value shows its icon in `accent`, or in the project's color for the project, and a tap opens its picker. |
 | **Label chip** (`LabelChip`) | 24 dp tall with full corners: a `line` border on `surface`, an 8 dp dot in the label's color and the name in 12 sp `ink`. A task row shows two, then "+1" for the rest, as AI Multi's rows do. A project shows as its color dot (`ColorDot`) and name. |
@@ -375,7 +376,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | A section title on Tasks and Projects | Its name and how many there are, as a heading: "Upcoming, 14 tasks" or "Active, 2 projects". Done, on Tasks, is a button too, "Folded" or "Shown". |
 | A project | Its name and its open tasks: "Home, 6 open tasks", and "Edit" for a tap. Its chat is a button of its own: "Open the chat of Home". |
 | Home's next events | Each is a button with its time: "Next, in 15 minutes, Team standup, 10:30 AM, every Monday" and "Later today, Dentist, 4:30 PM, at 2 Elm St", and "Open" for a tap |
-| Home's numbers | Each is a button with its number: "Due today: 3", "Overdue: 1", and Done this week with each day so far: "Done this week: 6. Sunday 2, Monday 4". |
+| Home's numbers | Each is a button with its number and what its bars show, in AI Multi's words: "Done this week: 6. Tasks completed on each of the last 7 days: Tue 0, Wed 1, Thu 0, Fri 2, Sat 0, Sun 1, Today 2", and "List them" for a tap |
 | Home's quick add line | "Quick add a task", so it isn't taken for the AI bar. Its buttons say what they hold: "Due date for the new task: none" and "Priority for the new task: No priority". |
 | A goal on Home | Its name and the days done: "Run 3× a week, 1 of 3 days done this week", as a button that opens Weekly Goals |
 | A filter button | What it filters and what it shows, such as "Filter by label: Labels: 2" |
