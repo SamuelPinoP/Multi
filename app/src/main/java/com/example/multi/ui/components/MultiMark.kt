@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.example.multi.R
 import com.example.multi.ui.theme.MultiTheme
@@ -26,17 +27,26 @@ import com.example.multi.ui.theme.MultiTheme
  *
  * The logo (#877) is five ribbon arrows woven together, in their own colors in both
  * themes, with nothing behind them. It's a picture, so it keeps its size when the
- * phone's text is bigger, and only the word grows.
+ * phone's text is bigger, and only the word grows, as far as there's room for it
+ * ([shrinkToFit]).
  */
 @Composable
 fun MultiMark(modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
         modifier = modifier.clearAndSetSemantics { contentDescription = "AI Multi" },
     ) {
         Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(28.dp))
-        Text("AI Multi", color = MultiTheme.colors.ink, fontSize = 17.sp, fontWeight = FontWeight(650))
+        Text(
+            text = "AI Multi",
+            color = MultiTheme.colors.ink,
+            fontSize = 17.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight(650),
+            letterSpacing = (-0.01).em,
+            modifier = Modifier.shrinkToFit(),
+        )
     }
 }
 

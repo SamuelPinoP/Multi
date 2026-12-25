@@ -66,6 +66,7 @@ svg { display: block; flex-shrink: 0; }
 .topbar { height: 56px; display: flex; align-items: center; padding: 0 4px; gap: 2px; position: relative; z-index: 2; }
 .iconbtn { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; color: var(--muted); flex-shrink: 0; }
 .iconbtn.ink { color: var(--ink); }
+.me { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #1d4ed8; color: #fff; font-size: 14px; font-weight: 650; }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 17px; letter-spacing: -.01em; margin-left: 2px; }
 .brand img { width: 28px; height: 28px; display: block; }
 .spacer { flex: 1; }

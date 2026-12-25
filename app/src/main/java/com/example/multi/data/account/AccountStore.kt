@@ -20,6 +20,8 @@ class SavedAccount(
     val scope: String,
     /** The account's email address, or null while the app doesn't know it. */
     val email: String?,
+    /** What AI Multi calls the person, or null while the app doesn't know it. */
+    val name: String?,
 )
 
 /** Keeps the connection to AI Multi between runs of the app. */
@@ -35,6 +37,12 @@ interface AccountStore {
 
     /** Deletes the connection, which AI Multi has ended. */
     fun disconnect()
+
+    /** Whether the person knows that AI Multi ended it. */
+    val isEndTold: Boolean
+
+    /** The person knows now, until AI Multi ends another one. */
+    fun endTold()
 
     /** Deletes everything. */
     fun clear()
@@ -61,6 +69,7 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
                 expiresAt = json.getLong(EXPIRES_AT),
                 scope = json.getString(SCOPE),
                 email = json.textOrNull(EMAIL),
+                name = json.textOrNull(NAME),
             )
         } catch (e: GeneralSecurityException) {
             null
@@ -82,6 +91,7 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
             .put(EXPIRES_AT, account.expiresAt)
             .put(SCOPE, account.scope)
             .put(EMAIL, account.email)
+            .put(NAME, account.name)
         val encrypted = try {
             cipher.encrypt(json.toString().toByteArray())
         } catch (e: GeneralSecurityException) {
@@ -105,12 +115,17 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
         putBoolean(KEY_DISCONNECTED, true)
     }
 
+    override val isEndTold: Boolean get() = preferences.getBoolean(KEY_END_TOLD, false)
+
+    override fun endTold() = preferences.edit { putBoolean(KEY_END_TOLD, true) }
+
     override fun clear() = preferences.edit(commit = true) { clear() }
 
     private companion object {
         const val FILE = "ai_multi_account"
         const val KEY_ACCOUNT = "account"
         const val KEY_DISCONNECTED = "disconnected"
+        const val KEY_END_TOLD = "endTold"
 
         const val CLIENT_ID = "clientId"
         const val TOKEN_ENDPOINT = "tokenEndpoint"
@@ -119,5 +134,6 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
         const val EXPIRES_AT = "expiresAt"
         const val SCOPE = "scope"
         const val EMAIL = "email"
+        const val NAME = "name"
     }
 }

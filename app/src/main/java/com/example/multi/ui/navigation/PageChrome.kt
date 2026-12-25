@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 
 /**
@@ -14,10 +15,14 @@ import kotlinx.coroutines.flow.emptyFlow
  * can show the menu or Back.
  *
  * @property isTopLevel whether the screen is the first one of its section, as
- *   the notes list is: its top bar opens the menu and shows Multi's mark
+ *   the notes list is: it has the [TopBar] with the menu and Multi's mark
  *   instead of Back.
  * @property openMenu slides the menu in.
+ * @property openHome opens Home, as its tab does.
  * @property openSearch opens Search over the screen (#765).
+ * @property signedIn whom the bar shows as signed in to AI Multi (#895), or
+ *   null in a build without its address.
+ * @property openAccount opens the AI Multi page over the screen, to sign in or out.
  * @property scrollToTop says when the person taps the tab that's lit while
  *   this screen is in front, to go back to its top.
  */
@@ -25,7 +30,10 @@ import kotlinx.coroutines.flow.emptyFlow
 class PageChrome(
     val isTopLevel: Boolean = false,
     val openMenu: () -> Unit = {},
+    val openHome: () -> Unit = {},
     val openSearch: () -> Unit = {},
+    val signedIn: StateFlow<WhoIsSignedIn>? = null,
+    val openAccount: () -> Unit = {},
     val scrollToTop: Flow<Unit> = emptyFlow(),
 )
 

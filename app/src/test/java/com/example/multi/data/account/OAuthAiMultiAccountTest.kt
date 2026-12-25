@@ -265,14 +265,44 @@ class OAuthAiMultiAccountTest {
         assertNull((account.status.value as AccountStatus.Connected).email)
     }
 
+    /** What AI Multi calls them goes on the top bar's picture (#895). */
     @Test
-    fun aConnectionFromBeforeTheAppKeptTheEmailAddress_stillWorks() {
-        signIn()
-        assertNull(store.read()!!.email)
+    fun thePersonsName_isTheOneInAiMultisLastAnswer_andOutlivesTheApp() {
+        fun name() = (account.status.value as AccountStatus.Connected).name
         server.email = "ana@example.com"
+        server.name = "Ana Ruiz"
+        signIn()
+        val ana = AccountStatus.Connected(canWrite = true, email = "ana@example.com", name = "Ana Ruiz")
+        assertEquals(ana, account.status.value)
+        assertEquals(ana, runBlocking { newAccount().currentStatus() })
+
+        server.name = "Ana Torres"
         oneHourLater()
         runBlocking { account.refresh() }
-        assertEquals(AccountStatus.Connected(canWrite = true, email = "ana@example.com"), account.status.value)
+        assertEquals("Ana Torres", name())
+
+        // It stays after an answer without it.
+        server.name = null
+        oneHourLater()
+        runBlocking { account.refresh() }
+        assertEquals("Ana Torres", name())
+
+        // The next person's sign-in doesn't show the last one's.
+        runBlocking { account.signOut() }
+        signIn()
+        assertNull(name())
+    }
+
+    @Test
+    fun aConnectionFromBeforeTheAppKeptWhoItIs_stillWorks_andLearnsIt() {
+        signIn()
+        assertNull(store.read()!!.email)
+        assertNull(store.read()!!.name)
+        server.email = "ana@example.com"
+        server.name = "Ana Ruiz"
+        oneHourLater()
+        runBlocking { account.refresh() }
+        assertEquals(AccountStatus.Connected(canWrite = true, email = "ana@example.com", name = "Ana Ruiz"), account.status.value)
     }
 
     @Test
@@ -372,6 +402,36 @@ class OAuthAiMultiAccountTest {
         signIn()
         assertEquals(AccountStatus.Connected(canWrite = true), account.status.value)
         assertFalse(store.disconnected)
+    }
+
+    /** The app says it on whatever page is in front (#895). */
+    @Test
+    fun thatAConnectionEnded_isToldOnce_alsoWhenItWasWhileTheAppWasClosed() {
+        fun endOnAiMulti() {
+            server.disconnectApps()
+            runBlocking { account.refresh(force = true) }
+        }
+        fun openAgain() = newAccount().also { runBlocking { it.currentStatus() } }
+        signIn()
+        assertFalse(account.endToTell.value)
+        endOnAiMulti()
+        assertTrue(account.endToTell.value)
+
+        val reopened = openAgain()
+        assertTrue("Nobody has told them", reopened.endToTell.value)
+        reopened.endTold()
+        assertFalse(reopened.endToTell.value)
+        assertFalse(openAgain().endToTell.value)
+        assertEquals("Being told isn't signing in", AccountStatus.Disconnected, openAgain().status.value)
+
+        signIn()
+        assertFalse(account.endToTell.value)
+        endOnAiMulti()
+        assertTrue("Another one is news again", account.endToTell.value)
+        signIn()
+        assertFalse("They found the way back", account.endToTell.value)
+        runBlocking { account.signOut() }
+        assertFalse("They know, as they did it", openAgain().endToTell.value)
     }
 
     @Test
