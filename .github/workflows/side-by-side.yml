@@ -69,6 +69,9 @@ jobs:
       # Built before the emulator starts, so it has the runner to itself.
       - name: Build AI Multi and the app
         run: node scripts/side-by-side/run.mjs --prepare --ai-multi "$AI_MULTI"
+      # ci.yml runs these too, but without the browser that one of them needs.
+      - name: Test the check itself
+        run: node --test scripts/side-by-side/side-by-side.test.mjs
       # The same phone as the emulator tests in ci.yml.
       - name: Put the pages side by side
         uses: reactivecircus/android-emulator-runner@v2
