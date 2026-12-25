@@ -460,9 +460,9 @@ class RoomNotesRepositoryTest {
         assertTrue(trash().isEmpty())
     }
 
-    // Audio notes (#737): a note keeps its recording until it is deleted for good, and the file goes with it.
+    // Voice notes (#737): a note keeps its recording until it is deleted for good, and the file goes with it.
 
-    /** Makes an audio note whose recording is in [files], as the recorder saves one. */
+    /** Makes a voice note whose recording is in [files], as the recorder saves one. */
     private suspend fun audioNote(header: String = "Memo"): Pair<Long, String> {
         val recording = files.create()
         val id = repository.insert(
@@ -566,6 +566,85 @@ class RoomNotesRepositoryTest {
         assertEquals(listOf(recording), files.deleted)
         assertEquals(setOf(otherRecording), files.names)
         assertEquals(cleared, content(id))
+    }
+
+    // A voice note in a note there is already (#905).
+
+    @Test
+    fun aVoiceNote_joinsItsNote_atTheEndOfTheText_andIsAChangeForSync() = runBlocking {
+        val id = repository.insert(Note(header = "Trip", content = "Pack the bags.", created = 1, lastOpened = 1))
+        clock += 1_000
+
+        val saved = repository.addVoiceNote(id, "Ask Leo", files.create())!!
+
+        assertEquals("Trip" to "Pack the bags.\n\nAsk Leo", saved.header to saved.content)
+        assertEquals(files.names.single(), saved.audioFile)
+        assertEquals(clock, saved.updatedAt)
+        assertEquals(saved, repository.getNote(id))
+
+        clock += 1_000
+        repository.finishWords(id, from = "Ask Leo", to = "Ask Leo about the apartment")
+
+        val finished = repository.getNote(id)!!
+        assertEquals("Pack the bags.\n\nAsk Leo about the apartment", finished.content)
+        assertEquals(saved.audioFile to clock, finished.audioFile to finished.updatedAt)
+    }
+
+    @Test
+    fun aRecordingWithoutWords_isNoChangeForSync() = runBlocking {
+        val id = repository.insert(Note(header = "Trip", content = "Pack the bags.", created = 1, lastOpened = 1))
+        val before = saved(id)
+        clock += 1_000
+
+        val recording = files.create()
+        repository.addVoiceNote(id, "", recording)
+        repository.finishWords(id, from = "", to = "")
+
+        assertEquals(before.copy(audioFile = recording), saved(id))
+    }
+
+    @Test
+    fun aVoiceNote_changesNothing_withoutItsNote_orWhenThatHasARecording() = runBlocking {
+        val (withRecording, _) = audioNote()
+        val trashed = repository.insert(Note(header = "Trashed", content = "x", created = 1, lastOpened = 1))
+        repository.moveToTrash(listOf(repository.getNote(trashed)!!))
+        val before = listOf(withRecording, trashed).map { content(it) }
+
+        for (id in listOf(withRecording, trashed, 99L)) {
+            assertNull("$id", repository.addVoiceNote(id, "Ask Leo", "new.m4a"))
+        }
+        repository.finishWords(trashed, from = "x", to = "xyz")
+
+        assertEquals(before, listOf(withRecording, trashed).map { content(it) })
+        // Words alone, from an older phone, fit in any note.
+        assertEquals("What was said\n\nAsk Leo", repository.addVoiceNote(withRecording, "Ask Leo", null)!!.content)
+    }
+
+    @Test
+    fun deleteRecording_deletesTheFile_andLeavesTheWords() = runBlocking {
+        val (id, recording) = audioNote()
+        val (_, otherRecording) = audioNote("Other")
+        val before = saved(id)
+        clock += 1_000
+
+        repository.deleteRecording(id)
+        repository.deleteRecording(id)
+        repository.deleteRecording(99)
+
+        assertEquals("Nothing changes for sync", before.copy(audioFile = null), saved(id))
+        assertEquals(listOf(recording), files.deleted)
+        assertEquals(setOf(otherRecording), files.names)
+    }
+
+    @Test
+    fun deleteRecording_leavesThatOfANoteInTheTrash() = runBlocking {
+        val (id, recording) = audioNote()
+        repository.moveToTrash(listOf(repository.getNote(id)!!))
+
+        repository.deleteRecording(id)
+
+        assertEquals(recording, trash().single().audioFile)
+        assertEquals(setOf(recording), files.names)
     }
 
     // Attached files (#864): a note keeps them until it is deleted for good, and AI Multi says when the ones it had can go.

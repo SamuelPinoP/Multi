@@ -11,6 +11,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -44,10 +45,16 @@ class NoteCardTest {
     private fun card(text: String) = hasClickAction() and hasText(text)
     private fun toggled(state: ToggleableState) = SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, state)
 
-    private fun show(note: Note, eventTitles: Map<Long, String> = emptyMap(), files: Int = 0) = composeRule.setContent {
+    private fun show(
+        note: Note,
+        eventTitles: Map<Long, String> = emptyMap(),
+        files: Int = 0,
+        lengths: Map<String, Long> = emptyMap(),
+        writing: Set<String> = emptySet(),
+    ) = composeRule.setContent {
         MultiTheme {
             NoteCard(
-                item = noteItem(note, eventTitles, files),
+                item = noteItem(note, eventTitles, files, lengths, writing),
                 now = now,
                 selectionMode = false,
                 selected = false,
@@ -78,10 +85,22 @@ class NoteCardTest {
     }
 
     @Test
-    fun anAudioNotesCard_saysAudio_inPlaceOfItsWords() {
-        show(Note(id = 4, header = "", content = "Call the plumber about the sink", audioFile = "a.m4a", updatedAt = now - 30_000))
+    fun aVoiceNotesCard_saysHowLongItsSoundIs_inPlaceOfItsWords() {
+        show(
+            Note(id = 4, header = "", content = "Call the plumber about the sink", audioFile = "a.m4a", updatedAt = now - 30_000),
+            lengths = mapOf("a.m4a" to 36_400L),
+        )
 
-        composeRule.onNode(card("Call the plumber about the sink")).assert(hasText("Audio") and hasText("Edited just now"))
+        composeRule.onNode(card("Call the plumber about the sink"))
+            .assert(hasContentDescription("Voice note, 36 seconds") and hasText("Edited just now"))
+    }
+
+    @Test
+    fun aNewVoiceNotesCard_saysThatItsWordsAreComing_untilItHasSome() {
+        show(Note(id = 4, content = "", audioFile = "a.m4a", updatedAt = now - 30_000), writing = setOf("a.m4a"))
+
+        // Its length isn't read yet.
+        composeRule.onNode(card("Voice note")).assert(hasText("Writing the words…") and hasContentDescription("Voice note"))
     }
 
     @Test

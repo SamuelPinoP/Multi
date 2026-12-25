@@ -54,7 +54,7 @@ private val editorTurns = Mutex()
  * alone saves nothing until the next change. Opening a note marks it opened
  * and saves it once, and leaving the screen saves what is left. A note whose
  * title and text are both emptied is deleted, without going to the trash,
- * unless there's something else on it: an audio note's recording, or files
+ * unless there's something else on it: a voice note's recording, or files
  * (#865).
  *
  * Saves run one at a time, so a new note is inserted once however fast you
@@ -72,7 +72,8 @@ private val editorTurns = Mutex()
  * Sync with AI Multi can change the note while it is open too (#741). What it
  * changed shows at once, and an edit saves only what the person changed since,
  * so neither undoes the other. A text that both changed stays as it is on
- * screen, and the other one is kept as a note of its own.
+ * screen, and the other one is kept as a note of its own. The last words of a
+ * recording come in the same way (#905).
  *
  * The editor also says when the note was [edited], and whether a save
  * [failed][saveFailed] (#762).
@@ -111,9 +112,10 @@ class NoteEditorViewModel(
     private var attachmentUri: String? = null
     private val lastOpened: Long = now()
 
-    /** An audio note's recording, or null for other notes. */
-    var audioFile: String? = null
-        private set
+    private val _audioFile = MutableStateFlow<String?>(null)
+
+    /** A voice note's recording, or null for other notes. */
+    val audioFile: StateFlow<String?> = _audioFile.asStateFlow()
 
     private val _savedId = MutableStateFlow(args.noteId)
 
@@ -127,6 +129,9 @@ class NoteEditorViewModel(
 
     /** How many times the person picked files that aren't all on the note yet: it stays meanwhile, also with nothing typed in it. */
     private var filesOnTheirWay = 0
+
+    /** Whether the person is on the recording page to put a recording on this note (#905): it stays meanwhile as well. */
+    private var recordingOnItsWay = false
 
     /** [savedId] now. */
     var noteId: Long
@@ -252,7 +257,7 @@ class NoteEditorViewModel(
         away = true
         mayBeOld = true
         write {
-            if (title != null && noteId != 0L && currentNote().isBlank()) {
+            if (title != null && !recordingOnItsWay && noteId != 0L && currentNote().isBlank()) {
                 header = title
                 dirty = true
                 _revision.value++
@@ -282,6 +287,32 @@ class NoteEditorViewModel(
     }
 
     /**
+     * The note that the recording that the person is about to make goes on
+     * (#905): this one, which is saved for it if it isn't yet. It then stays,
+     * also with nothing typed in it, until the person is back.
+     *
+     * @return null when the note can't be saved. [errorMessage] says so.
+     */
+    suspend fun saveForRecording(): Long? {
+        recordingOnItsWay = true
+        dirty = true
+        write { save() }.join()
+        return noteId.takeIf { it != 0L && !_saveFailed.value }.also { if (it == null) recordingOnItsWay = false }
+    }
+
+    /** Deletes the note's recording for good and leaves its words. Without any, and with nothing else on it, the note goes too. */
+    fun deleteRecording() {
+        if (readOnly || !_ready.value || _audioFile.value == null) return
+        write(failed = "Could not delete the sound") {
+            repository.deleteRecording(noteId)
+            _audioFile.value = null
+            lastSaved = lastSaved?.copy(audioFile = null)
+            if (currentNote().isBlank()) dirty = true
+            save()
+        }
+    }
+
+    /**
      * The screen isn't drawn any more: another one covers it, or it closed.
      * The note isn't [ready] until [onReturn] has read it again, so nothing is
      * typed or dictated into an old copy of it.
@@ -294,7 +325,15 @@ class NoteEditorViewModel(
     fun onReturn() {
         if (!away) return
         away = false
-        write { readAgain() }
+        write {
+            readAgain()
+            if (recordingOnItsWay) {
+                recordingOnItsWay = false
+                // Nothing was recorded: a note with nothing else on it goes away.
+                if (!_closed.value && currentNote().isBlank()) dirty = true
+                save()
+            }
+        }
     }
 
     /**
@@ -345,7 +384,7 @@ class NoteEditorViewModel(
         scroll = scroll,
         cursor = cursor,
         attachmentUri = attachmentUri,
-        audioFile = audioFile,
+        audioFile = _audioFile.value,
     )
 
     fun consumeError() {
@@ -424,7 +463,8 @@ class NoteEditorViewModel(
         }
     }
 
-    private fun isAsLastSaved(saved: Note?) = saved?.header == lastSaved?.header && saved?.content == lastSaved?.content
+    private fun isAsLastSaved(saved: Note?) =
+        saved?.header == lastSaved?.header && saved?.content == lastSaved?.content && saved?.audioFile == lastSaved?.audioFile
 
     /**
      * Goes on from the note as it is [saved] now, when this editor last saved
@@ -437,6 +477,7 @@ class NoteEditorViewModel(
     private fun goOnFrom(saved: Note, mine: Note, from: Note): Boolean {
         val newHeader = saved.header != mine.header
         val newContent = saved.content != mine.content
+        _audioFile.value = saved.audioFile
         if (dirty) {
             lastSaved = saved.copy(
                 header = if (newHeader) from.header else saved.header,
@@ -468,7 +509,7 @@ class NoteEditorViewModel(
         scroll = saved.scroll
         created = saved.created
         attachmentUri = saved.attachmentUri
-        audioFile = saved.audioFile
+        _audioFile.value = saved.audioFile
         lastSaved = saved
         _edited.value = saved.updatedAt
     }
@@ -484,7 +525,7 @@ class NoteEditorViewModel(
         header = note.header
         content = note.content
         created = note.created
-        audioFile = note.audioFile
+        _audioFile.value = note.audioFile
         _ready.value = true
     }
 
@@ -524,7 +565,8 @@ class NoteEditorViewModel(
     /** Whether nothing is typed or said in this note. */
     private fun Note.isBlank() = header.isBlank() && content.isBlank() && audioFile == null
 
-    private suspend fun hasFiles() = filesOnTheirWay > 0 || repository.hasFiles(noteId)
+    /** Whether there's something on the note besides its title and text, or there will be. */
+    private suspend fun hasFiles() = filesOnTheirWay > 0 || recordingOnItsWay || repository.hasFiles(noteId)
 
     /**
      * Runs [block] once the writes before it are done, and to its end even if

@@ -8,6 +8,8 @@ import com.example.multi.data.SearchWords
 import com.example.multi.data.attachments.FilesOf
 import com.example.multi.data.conflictCopy
 import com.example.multi.data.rebased
+import com.example.multi.data.withLastWords
+import com.example.multi.data.withParagraph
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,12 +126,31 @@ class FakeNotesRepository(
     override suspend fun update(note: Note, from: Note): Note? {
         write()
         val saved = notes.value.firstOrNull { it.id == note.id } ?: return null
-        // Like Room: an audio note keeps its recording whatever the copy says, and a text that lost becomes a note.
+        // Like Room: a voice note keeps its recording whatever the copy says, and a text that lost becomes a note.
         val edit = note.rebased(from = from, onto = saved)
         val updated = edit.note.copy(audioFile = saved.audioFile)
         val copy = edit.lostText?.let { updated.conflictCopy(it, now()).copy(id = nextId++) }
         notes.value = notes.value.map { if (it.id == note.id) updated else it } + listOfNotNull(copy)
         return updated
+    }
+
+    override suspend fun addVoiceNote(id: Long, words: String, audioFile: String?): Note? {
+        write()
+        val saved = notes.value.firstOrNull { it.id == id } ?: return null
+        if (audioFile != null && saved.audioFile != null) return null
+        val updated = saved.copy(content = saved.content.withParagraph(words), audioFile = audioFile ?: saved.audioFile)
+        notes.value = notes.value.map { if (it.id == id) updated else it }
+        return updated
+    }
+
+    override suspend fun finishWords(id: Long, from: String, to: String) {
+        write()
+        sync(id) { copy(content = content.withLastWords(from, to)) }
+    }
+
+    override suspend fun deleteRecording(id: Long) {
+        write()
+        sync(id) { copy(audioFile = null) }
     }
 
     /** What sync does (#741): changes the note with this [id], without waiting for anyone. */

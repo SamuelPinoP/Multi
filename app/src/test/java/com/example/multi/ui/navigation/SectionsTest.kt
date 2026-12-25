@@ -438,7 +438,7 @@ class SectionsTest {
     @Test
     fun eachScreen_hasASection() {
         assertEquals(Section.HOME, Screen.Search.section())
-        assertEquals(Section.NOTES, Screen.AudioNote.section())
+        assertEquals(Section.NOTES, Screen.AudioNote().section())
         assertEquals(Section.NOTES, Screen.NewNote().section())
         assertEquals(Section.TRASH, Screen.TrashedNote(5).section())
         assertEquals(Section.TRASH, Screen.Trash(TrashKind.EVENT).section())

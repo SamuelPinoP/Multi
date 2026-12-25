@@ -43,7 +43,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.example.multi.data.EventDatabase
+import com.example.multi.data.PrivateAudioFiles
+import com.example.multi.data.RecordingEvent
 import com.example.multi.data.RoomEventsRepository
+import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.SharedDraftStore
 import com.example.multi.data.SpeechError
@@ -70,6 +73,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -80,8 +84,8 @@ import java.util.Locale
 /**
  * The AI bar's microphone (#899), with a recognizer the test speaks into: it's
  * the round button while the bar is empty, what is said waits in the bar for a
- * tap on Send, and from there it works as a typed request does (#759). Tasks
- * and events are kept in memory, not in the phone's database, and drafts in
+ * tap on Send, and from there it works as a typed request does (#759). It can
+ * go on as a voice note too (#905). Tasks and events are kept in memory, not in the phone's database, and drafts in
  * the test's own file, not among the phone's.
  */
 @RunWith(AndroidJUnit4::class)
@@ -299,6 +303,53 @@ class AiBarMicrophoneTest {
             composeRule.onNode(microphone).assertIsDisplayed()
         }
         composeRule.onNode(hasText("Good ", substring = true)).assertIsDisplayed()
+    }
+
+    /** From the bar's Voice note (#905): the recording starts with the tap, and what was said before is in its note. */
+    @Test
+    fun voiceNote_goesOnWithWhatWasSaid_asANoteOfItsOwn() {
+        val folder = File(context.cacheDir, "ai-bar-voice-note")
+        val files = PrivateAudioFiles(folder)
+        val notes = RoomNotesRepository(database, files, ServiceLocator.provideAttachedFiles(context))
+        val recorder = ScriptedAudioRecorder()
+        ServiceLocator.setAudioFiles(files)
+        ServiceLocator.setNotesRepository(notes)
+        ServiceLocator.setAudioRecorder(recorder)
+        try {
+            openApp()
+            startSpeaking()
+            speech.hear(SpeechEvent.Partial("ask Leo"))
+            waitFor("ask Leo…")
+
+            tap("Voice note")
+
+            composeRule.waitUntil(TIMEOUT_MS) { recorder.isRecording }
+            assertFalse("The bar's microphone is off", speech.isListening)
+            recorder.hear(RecordingEvent.Started)
+            recorder.hear(RecordingEvent.Words("about the", changing = "apart"))
+            waitFor("ask Leo about the apart…")
+            // The page has the screen to itself.
+            composeRule.onNode(bar()).assertDoesNotExist()
+            composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertDoesNotExist()
+
+            // What was said before would go with it, so it asks however short it is.
+            tap("Discard")
+            tap("Keep recording")
+            recorder.hear(RecordingEvent.Words("about the apartment"))
+            tap("Stop and save")
+            composeRule.waitUntil(TIMEOUT_MS) { recorder.isStopped }
+            recorder.finishFile()
+            recorder.end()
+
+            waitFor("Ask Leo about the apartment")
+            assertEquals(listOf("Ask Leo about the apartment"), runBlocking { notes.getNotes() }.map { it.content })
+            waitFor(bar()) // Empty again.
+        } finally {
+            ServiceLocator.setAudioRecorder(null)
+            ServiceLocator.setNotesRepository(null)
+            ServiceLocator.setAudioFiles(null)
+            folder.deleteRecursively()
+        }
     }
 
     @Test

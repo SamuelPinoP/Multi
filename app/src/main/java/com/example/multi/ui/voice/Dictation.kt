@@ -94,6 +94,9 @@ fun settled(before: String, words: String): Int {
     return if (same == words.length || words[same].isWhitespace()) same else words.lastIndexOf(' ', same) + 1
 }
 
+/** [words] that may still change, as they show while the person speaks: "…" comes in place of the period some recognizers put after each guess (#905). */
+fun stillChanging(words: String): String = words.trimEnd('.', '…') + "…"
+
 /**
  * The end of [words], so the listening panel shows the latest ones: at most
  * [max] characters, from the start of a word, after "…".

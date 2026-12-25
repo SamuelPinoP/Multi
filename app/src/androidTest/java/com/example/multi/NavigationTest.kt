@@ -101,6 +101,7 @@ class NavigationTest {
     private val noTasks = hasText("No tasks yet")
     private val noProjects = hasText("No projects yet")
     private val noNotes = hasText("No notes yet")
+    private val recordingPage = hasText("Record")
     private val settings = hasText("Theme")
 
     /** The notes list, with notes (its + button) or without them (the button in the middle). */
@@ -302,12 +303,13 @@ class NavigationTest {
     }
 
     @Test
-    fun theRecordingsNotification_opensItsPage_withNoTabLit_andBackGoesToTheList_thenHome() {
-        openClosedAppOn(Screen.AudioNote)
-        waitFor(hasText("Audio note"))
-        assertTabLit(null)
+    fun theRecordingsNotification_opensItsPage_withoutTheTabs_andBackGoesToTheList_thenHome() {
+        openClosedAppOn(Screen.AudioNote())
+        waitFor(recordingPage)
+        tabs.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
         pressBack()
         waitFor(noNotes)
+        assertTabLit(null)
         pressBack()
         waitFor(home)
     }
@@ -370,10 +372,10 @@ class NavigationTest {
     fun theRecordingsNotification_bringsBackThePageThatIsOpen() {
         openClosedAppOn(Screen.Notes)
         waitFor(notesList)
-        composeRule.openLink(Screen.AudioNote)
-        waitFor(hasText("Audio note"))
+        composeRule.openLink(Screen.AudioNote())
+        waitFor(recordingPage)
 
-        composeRule.openLink(Screen.AudioNote)
+        composeRule.openLink(Screen.AudioNote())
         pressBack()
         waitFor(notesList)
     }
@@ -435,12 +437,12 @@ class NavigationTest {
         val note = runBlocking { notes.insert(Note(content = "Gamma", cursor = 5)) }
         openClosedAppOn(Screen.Note(note))
         type(" one")
-        composeRule.openLink(Screen.AudioNote)
+        composeRule.openLink(Screen.AudioNote())
 
         composeRule.openLink(Screen.Note(note))
         type(" two")
         pressBack()
-        waitFor(hasText("Audio note"))
+        waitFor(recordingPage)
         pressBack()
         type(" three")
         pressBack()

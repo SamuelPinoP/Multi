@@ -50,7 +50,7 @@ class TrashItemTest {
 
         assertEquals("Summer recipes", title(note(1, header = " Summer recipes ", content = "Gazpacho")))
         assertEquals("Gazpacho", title(note(1, header = "", content = "\n  Gazpacho\nPaella")))
-        assertEquals("Audio note", title(note(1, header = "", audioFile = "1.m4a")))
+        assertEquals("Voice note", title(note(1, header = "", audioFile = "1.m4a")))
         assertEquals("Untitled note", title(note(1, header = " ", content = " \n ")))
     }
 

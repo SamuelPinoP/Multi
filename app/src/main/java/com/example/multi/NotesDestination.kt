@@ -68,7 +68,9 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -106,10 +108,12 @@ import com.example.multi.ui.notes.wordsLabel
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.trash.TrashKind
+import com.example.multi.util.formatDuration
 import com.example.multi.util.shareNotesAsDocx
 import com.example.multi.util.shareNotesAsPdf
 import com.example.multi.util.shareNotesAsTxt
 import com.example.multi.util.showModernToast
+import com.example.multi.util.spokenDuration
 
 /** Opens note [id], or the file that it is, [fileUri], in the app that the phone opens such a file with. */
 internal fun Navigator.openNote(id: Long, fileUri: String?, context: Context) {
@@ -137,10 +141,15 @@ fun NotesDestination(navigator: Navigator) {
             ServiceLocator.provideNotesRepository(context),
             ServiceLocator.provideEventsRepository(context),
             ServiceLocator.provideAttachmentsRepository(context),
+            ServiceLocator.provideAudioFiles(context),
+            writing = ServiceLocator.provideAudioNoteRecorder(context).writing,
         ),
     )
-    // Whether the phone can make audio notes (#737): it needs a microphone.
-    val canRecordAudioNotes = remember { ServiceLocator.provideAudioNoteRecorder(context).modes.isNotEmpty() }
+    val voiceNotes = remember { ServiceLocator.provideAudioNoteRecorder(context) }
+    val newVoiceNote = rememberVoiceNoteStart(voiceNotes.modes) {
+        voiceNotes.startAtOnce()
+        navigator.open(Screen.AudioNote())
+    }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -204,9 +213,10 @@ fun NotesDestination(navigator: Navigator) {
                 showsTitle = showsTitle,
                 summary = if (uiState.items.isEmpty()) null else notesCount(uiState.items.size),
                 showsActions = !selectionMode,
-                canRecordAudioNotes = canRecordAudioNotes,
+                // It needs a microphone (#737).
+                canRecordVoiceNotes = voiceNotes.modes.isNotEmpty(),
                 onNewNote = { navigator.open(Screen.NewNote()) },
-                onNewAudioNote = { navigator.open(Screen.AudioNote) },
+                onNewVoiceNote = newVoiceNote,
                 onImport = { importLauncher.launch(arrayOf("*/*")) },
                 onOpenTrash = { navigator.open(Screen.Trash(TrashKind.NOTE)) },
             )
@@ -277,7 +287,7 @@ fun NotesDestination(navigator: Navigator) {
 
 /**
  * "Notes", then its buttons: ⋯ (Import a file, Trash), the microphone for a
- * new audio note and "+ Note"; under them, how many notes there are. A list
+ * new voice note and "+ Note"; under them, how many notes there are. A list
  * opened over another page has its title in the top bar instead.
  */
 @Composable
@@ -285,9 +295,9 @@ internal fun NotesHeader(
     showsTitle: Boolean,
     summary: String?,
     showsActions: Boolean,
-    canRecordAudioNotes: Boolean,
+    canRecordVoiceNotes: Boolean,
     onNewNote: () -> Unit,
-    onNewAudioNote: () -> Unit,
+    onNewVoiceNote: () -> Unit,
     onImport: () -> Unit,
     onOpenTrash: () -> Unit,
 ) {
@@ -314,7 +324,7 @@ internal fun NotesHeader(
             }
             if (showsActions) {
                 MoreOptions(onImport = onImport, onOpenTrash = onOpenTrash)
-                if (canRecordAudioNotes) AudioNoteButton(onNewAudioNote)
+                if (canRecordVoiceNotes) NewVoiceNoteButton(onNewVoiceNote)
                 QuietButton(
                     onClick = onNewNote,
                     height = 36.dp,
@@ -371,9 +381,9 @@ private fun MoreOptions(onImport: () -> Unit, onOpenTrash: () -> Unit) {
     }
 }
 
-/** New audio note (#737): a 40 dp `raised` circle with an `accent` microphone, in its 48 dp target. */
+/** New voice note (#737): a 40 dp `raised` circle with an `accent` microphone, in its 48 dp target. */
 @Composable
-private fun AudioNoteButton(onClick: () -> Unit) {
+private fun NewVoiceNoteButton(onClick: () -> Unit) {
     val colors = MultiTheme.colors
     IconButton(onClick = onClick) {
         Box(
@@ -383,7 +393,7 @@ private fun AudioNoteButton(onClick: () -> Unit) {
                 .background(colors.raised, CircleShape)
                 .border(1.dp, colors.line, CircleShape),
         ) {
-            Icon(Icons.Outlined.Mic, contentDescription = "New audio note", tint = colors.accent, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.Mic, contentDescription = "New voice note", tint = colors.accent, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -439,9 +449,10 @@ internal fun NoteCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (item.preview.isNotEmpty()) {
+                val preview = item.preview.ifEmpty { if (item.isWriting) "Writing the words…" else "" }
+                if (preview.isNotEmpty()) {
                     Text(
-                        text = item.preview,
+                        text = preview,
                         style = typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
                         color = colors.muted,
                         maxLines = 2,
@@ -464,7 +475,7 @@ internal fun NoteCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (item.isAudio) Pill(text = "Audio", icon = Icons.Outlined.Mic)
+                    if (item.isAudio) SoundPill(item.length)
                     if (item.isFile) Pill(text = "File", icon = Icons.Outlined.Description)
                     if (item.files > 0) Pill(text = filesCount(item.files), icon = Icons.Outlined.AttachFile)
                     item.event?.let { event ->
@@ -482,7 +493,17 @@ internal fun NoteCard(
     }
 }
 
-/** "Edited today · 72 words": an audio note's chip says "Audio" in place of its words, and a note without words has none. */
+/** How long a voice note's sound is, such as "0:36", or "Voice note" when that can't be read. */
+@Composable
+private fun SoundPill(length: Long?) = Pill(
+    text = length?.let(::formatDuration) ?: "Voice note",
+    icon = ImageVector.vectorResource(R.drawable.ic_audio_lines),
+    modifier = Modifier.clearAndSetSemantics {
+        contentDescription = listOfNotNull("Voice note", length?.let(::spokenDuration)).joinToString(", ")
+    },
+)
+
+/** "Edited today · 72 words": a voice note's chip says how long it is in place of its words, and a note without words has none. */
 private fun cardMeta(item: NoteItem, now: Long): String = listOfNotNull(
     item.edited.takeIf { it > 0 }?.let { editedLabel(it, now) },
     wordsLabel(item.words).takeIf { item.words > 0 && !item.isAudio },

@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.example.multi.data.AudioNoteRecorder
 import com.example.multi.data.AudioNoteState
 import com.example.multi.data.RecordingForeground
+import com.example.multi.data.RecordingPause
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
@@ -25,16 +26,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Keeps Multi in the foreground while an audio note records (#737), so the
+ * Keeps Multi in the foreground while a voice note records (#737), so the
  * recording goes on when the screen turns off or Multi goes to the
- * background. It shows the "Recording audio note" notification, whose Stop
+ * background. It shows the "Recording voice note" notification, whose Stop
  * saves the note and whose tap opens the recording page, and it leaves as
- * soon as nothing records. The recording itself is [AudioNoteRecorder]'s.
+ * soon as nothing records and the last words are in (#905). The recording
+ * itself is [AudioNoteRecorder]'s.
  */
 class AudioNoteService : Service() {
 
@@ -53,27 +55,21 @@ class AudioNoteService : Service() {
             return START_NOT_STICKY
         }
         // In the foreground at once, as Android asks of a service started with startForegroundService.
-        if (!enterForeground(notification(recorder, saving = recorder.state.value is AudioNoteState.Saving))) {
+        if (!enterForeground(notification(recorder, shown(recorder.state.value) ?: Shown.Saving))) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
         if (watching == null) {
             watching = scope.launch {
-                recorder.state
-                    .map { state ->
-                        when (state) {
-                            is AudioNoteState.Recording -> Shown(saving = false, startedAt = state.startedAt)
-                            is AudioNoteState.Saving -> Shown(saving = true, startedAt = null)
-                            else -> null
-                        }
-                    }
+                // The note is saved before its last words are in, which needs the app a moment longer.
+                combine(recorder.state, recorder.writing) { state, writing -> shown(state) ?: Shown.Saving.takeIf { writing.isNotEmpty() } }
                     .distinctUntilChanged()
                     .collect { shown ->
                         if (shown == null) {
                             ServiceCompat.stopForeground(this@AudioNoteService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                             stopSelf(lastStartId)
                         } else {
-                            show(notification(recorder, shown.saving))
+                            show(notification(recorder, shown))
                         }
                     }
             }
@@ -87,7 +83,17 @@ class AudioNoteService : Service() {
     }
 
     /** What the notification shows, which changes far less often than the words. */
-    private data class Shown(val saving: Boolean, val startedAt: Long?)
+    private sealed interface Shown {
+        /** It counts the time itself while the recording is [runningSince] then. */
+        data class Recording(val runningSince: Long?, val pause: RecordingPause?) : Shown
+        data object Saving : Shown
+    }
+
+    private fun shown(state: AudioNoteState): Shown? = when (state) {
+        is AudioNoteState.Recording -> Shown.Recording(state.runningSince, state.pause)
+        is AudioNoteState.Saving -> Shown.Saving
+        else -> null
+    }
 
     private fun enterForeground(notification: Notification): Boolean = try {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
@@ -104,33 +110,37 @@ class AudioNoteService : Service() {
         }
     }
 
-    private fun notification(recorder: AudioNoteRecorder, saving: Boolean): Notification {
+    private fun notification(recorder: AudioNoteRecorder, shown: Shown): Notification {
         createChannel()
         val open = PendingIntent.getActivity(
             this,
             0,
-            linkIntent(this, Screen.AudioNote),
+            linkIntent(this, Screen.AudioNote()),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val recording = shown as? Shown.Recording
+        val title = when (recording?.pause) {
+            null -> if (recording == null) "Saving voice note…" else "Recording voice note"
+            RecordingPause.PERSON -> "Voice note paused"
+            RecordingPause.MICROPHONE_TAKEN -> "Voice note waiting for the microphone"
+        }
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_mic)
-            .setContentTitle(if (saving) "Saving audio note…" else "Recording audio note")
-            .setContentText(if (saving) "Adding it to Notes." else "Stop saves it in Notes.")
+            .setContentTitle(title)
+            .setContentText(if (recording == null) "Adding it to Notes." else "Stop saves it in Notes.")
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        val elapsed = recorder.elapsedMillis()
-        val started = (recorder.state.value as? AudioNoteState.Recording)?.startedAt != null
-        if (!saving && started) {
-            // The notification counts the time itself, from when recording started.
-            builder.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - elapsed)
+        if (recording?.runningSince != null) {
+            // The notification counts the time itself, on from what is recorded.
+            builder.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - recorder.elapsedMillis())
         } else {
             builder.setShowWhen(false)
         }
-        if (!saving) {
+        if (recording != null) {
             val stop = PendingIntent.getService(
                 this,
                 1,
@@ -143,8 +153,8 @@ class AudioNoteService : Service() {
     }
 
     private fun createChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "Audio notes", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Shows while an audio note records, with a button to stop it."
+        val channel = NotificationChannel(CHANNEL_ID, "Voice notes", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Shows while a voice note records, with a button to stop it."
             setShowBadge(false)
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -157,7 +167,7 @@ class AudioNoteService : Service() {
     }
 }
 
-/** Starts [AudioNoteService] when an audio note starts recording. */
+/** Starts [AudioNoteService] when a voice note starts recording. */
 class ServiceRecordingForeground(private val context: Context) : RecordingForeground {
     override fun start() {
         // Never stops recording: without the service, the note still records while Multi is on screen.

@@ -26,7 +26,7 @@ class AppLinksTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val reminder = Screen.Calendar(day = LocalDate.of(2026, 12, 7))
     private val linked = listOf(
-        Screen.Notes, Screen.Note(5), Screen.AudioNote, reminder, Screen.WeeklyGoals(), Screen.Chat("site"), Screen.Chat("trip"),
+        Screen.Notes, Screen.Note(5), Screen.AudioNote(), reminder, Screen.WeeklyGoals(), Screen.Chat("site"), Screen.Chat("trip"),
     )
 
     @Test
