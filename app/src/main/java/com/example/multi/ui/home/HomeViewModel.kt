@@ -45,8 +45,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.Locale
 
@@ -98,7 +96,6 @@ sealed interface HomeMessage {
  */
 data class HomeUiState(
     val today: LocalDate,
-    val greeting: String,
     val isLoading: Boolean = true,
     val next: NextEvents? = null,
     val dueToday: Int = 0,
@@ -145,13 +142,6 @@ fun taskSummary(dueToday: Int, overdue: Int): TaskSummary = when {
 
 private fun tasks(count: Int): String = if (count == 1) "1 task" else "$count tasks"
 
-/** "Good morning", "Good afternoon" or "Good evening", for [time]. */
-fun greeting(time: LocalTime): String = when (time.hour) {
-    in 5..11 -> "Good morning"
-    in 12..17 -> "Good afternoon"
-    else -> "Good evening"
-}
-
 /** Ticks at the start of each minute by [clock]. */
 internal fun everyMinute(clock: Clock): Flow<Unit> = flow {
     while (true) {
@@ -163,7 +153,7 @@ internal fun everyMinute(clock: Clock): Flow<Unit> = flow {
 /**
  * Owns Home (#760): today at a glance and the quick add line. Everything
  * follows the events, tasks and goals as they change anywhere in the app, and
- * the day, the greeting and what is next follow the clock while Home is open.
+ * the day and what is next follow the clock while Home is open.
  * A slice that can't be read shows its empty value, instead of closing the app.
  *
  * The quick add line reads a day in what is typed, as a spoken request is
@@ -243,16 +233,12 @@ class HomeViewModel(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = LocalDateTime.now(clock).let { now ->
-                HomeUiState(
-                    today = now.toLocalDate(),
-                    greeting = greeting(now.toLocalTime()),
-                    quickAdd = quickAdd(text.value, picks.value, now.toLocalDate()),
-                )
+            initialValue = LocalDate.now(clock).let { today ->
+                HomeUiState(today = today, quickAdd = quickAdd(text.value, picks.value, today))
             },
         )
 
-    /** Home is in front again: the day, the greeting and the goals' order are read again. */
+    /** Home is in front again: the day and the goals' order are read again. */
     fun shown() {
         shown.tryEmit(Unit)
     }
@@ -356,7 +342,6 @@ class HomeViewModel(
         fun count(stat: TaskStat) = all.count { stat.counts(it, today, zone) }
         return HomeUiState(
             today = today,
-            greeting = greeting(now.toLocalTime()),
             isLoading = false,
             next = nextEvents(library.events, now),
             dueToday = count(TaskStat.DUE_TODAY),

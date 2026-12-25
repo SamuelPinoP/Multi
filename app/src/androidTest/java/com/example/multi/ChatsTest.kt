@@ -199,7 +199,6 @@ class ChatsTest {
         }
     }
 
-    private val home = hasText("Good ", substring = true)
     private val aiBar = hasContentDescription("Ask AI Multi")
     private val box = hasContentDescription("Message") and hasSetTextAction()
     private val send = hasContentDescription("Send") and hasClickAction()

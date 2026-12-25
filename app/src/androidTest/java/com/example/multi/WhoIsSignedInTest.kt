@@ -54,7 +54,6 @@ class WhoIsSignedInTest {
     private lateinit var database: EventDatabase
 
     private val account = Account()
-    private val home = hasText("Good ", substring = true)
 
     private val isButton = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button) and hasClickAction()
     private val inMessage = hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))

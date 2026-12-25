@@ -49,7 +49,7 @@ fun HomeDestination(
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val quickAddText by viewModel.quickAddText.collectTyped()
-    // Each time Home shows: the day, the greeting and the goals' order may have changed meanwhile.
+    // Each time Home shows: the day and the goals' order may have changed meanwhile.
     LaunchedEffect(Unit) { viewModel.shown() }
     val scrollState = rememberScrollState()
     ScrollsToTopOnReselect(scrollState)

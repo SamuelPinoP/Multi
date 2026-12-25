@@ -120,7 +120,6 @@ class AssistantTest {
     private val send = hasContentDescription("Send") and hasClickAction()
     private val microphone = hasContentDescription("Speak") and hasClickAction()
     private val intro = hasText("What do you want to get done?")
-    private val home = hasText("Good ", substring = true)
 
     private fun SemanticsMatcher.containing(text: String) = this and hasText(text)
 

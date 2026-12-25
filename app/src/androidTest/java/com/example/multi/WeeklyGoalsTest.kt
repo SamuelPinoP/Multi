@@ -130,7 +130,7 @@ class WeeklyGoalsTest {
     /** Opens the app, and Weekly Goals from its menu, once the page shows [what]. */
     private fun openWeeklyGoals(what: SemanticsMatcher = noGoals) {
         ActivityScenario.launch(MainActivity::class.java)
-        waitFor(hasText("Good ", substring = true))
+        waitFor(home)
         composeRule.onNodeWithContentDescription("Open the menu").tap()
         val item = hasText("Weekly Goals") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
         waitFor(item)

@@ -35,7 +35,7 @@ class AppLaunchTest {
 
     @Test
     fun appOpensOnTheHomeScreen() {
-        composeRule.onNode(hasText("Good ", substring = true)).assertIsDisplayed()
+        composeRule.onNode(home).assertIsDisplayed()
         composeRule.onNode(hasText("Home") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertIsSelected()
     }
 }

@@ -91,10 +91,11 @@ svg { display: block; flex-shrink: 0; }
 .chip.warn { background: var(--warning-soft); border-color: transparent; color: var(--warning); }
 
 /* ---------- Home ---------- */
-.date { font-size: 14px; line-height: 20px; color: var(--muted); }
-.greeting { font-size: 31px; line-height: 38px; font-weight: 650; letter-spacing: -.025em; margin-top: 2px; }
-.summary { font-size: 15.5px; line-height: 22px; color: var(--muted); margin-top: 3px; }
-.summary b { color: var(--danger); font-weight: 600; }
+.page:has(> .daytop) { padding-top: 4px; }
+.daytop { min-height: 48px; display: flex; flex-direction: column; justify-content: center; }
+.daytop h1 { font-size: 20px; line-height: 26px; font-weight: 650; letter-spacing: -.015em; }
+.daytop p { font-size: 14px; line-height: 20px; color: var(--muted); }
+.daytop p b { color: var(--danger); font-weight: 600; }
 .nownext { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
 .nownext > div { padding: 13px 14px 14px; }
 .nownext > div + div { border-left: 1px solid var(--line); }
