@@ -328,7 +328,7 @@
       + item("goals", "Weekly Goals") + item("trash", "Trash", false, 5)
       + `<div class="nav-sep"></div>`
       + item("settings", "Settings")
-      + `<div class="dfoot">${icon("phone", 16)}<span>Everything stays on this phone.</span></div></nav>`;
+      + `<div class="dwho"><span class="me">A</span><div><div class="t">Ana Ruiz</div><div class="s">Settings and theme</div></div></div></nav>`;
   }
 
   /** A goal's card. `days` has one letter per day from Sunday: C done, M missed, - nothing yet. Today is Monday. */
