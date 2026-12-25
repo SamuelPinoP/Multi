@@ -62,10 +62,15 @@
 
   const DRAFT = "Buy flowers for Lisa’s birthd";
 
+  /** The round button beside the text: the microphone while there's none, and the arrow that sends once there is (#899). */
+  function roundButton(hasText) {
+    return hasText ? `<span class="send ready">${icon("send", 20, 2.25)}</span>` : `<span class="send mic">${icon("mic", 21)}</span>`;
+  }
+
   /** The AI bar resting above the tabs: its placeholder, or the text kept from before (#757). */
   function aiBar(text) {
     return `<div class="aibar">${spark(22)}<span class="ph-text${text ? " typed" : ""}">${text || "Add a task…"}</span>`
-      + `<span class="send${text ? " ready" : ""}">${icon("send", 20, 2.25)}</span></div>`;
+      + `${roundButton(!!text)}</div>`;
   }
 
   function aiButton() {
@@ -390,11 +395,20 @@
       + `<span class="iconbtn">${icon("more", 20)}</span><span class="iconbtn">${icon("chevDown", 21)}</span></div>`;
   }
 
+  /** The microphone's panel over the bar (#899): the words that are sure in ink, and the ones that may still change in muted. */
+  function aiListening() {
+    const bars = [16, 24, 8, 23, 14, 20, 22, 13, 24, 10, 22, 19, 14, 24];
+    return tasksPage() + `<div class="scrim light"></div><div class="listening">`
+      + `<div class="top">${icon("mic", 18)}<span>Listening</span><div class="wave">${bars.map((height) => `<i style="height:${height}px"></i>`).join("")}</div></div>`
+      + `<div class="words">Buy flowers for Lisa’s birthday <span>and call the…</span></div>`
+      + `<div class="acts"><span class="btn quiet">Cancel</span><span class="stop">${icon("square", 17)}</span></div></div>`;
+  }
+
   function aiTyping() {
     return calendarPage("") + `<div class="scrim"></div><div class="aisheet kb">${aiHead()}`
       + `<div class="aibody">${spark(44)}<div class="lead">Add a task from any screen</div>`
       + `<div class="note">Send shows the task before it’s saved. Everything stays on this phone.</div></div>`
-      + `<div class="composer focus"><div class="text">${DRAFT}<span class="caret"></span></div><span class="send ready">${icon("send", 20, 2.25)}</span></div>`
+      + `<div class="composer focus"><div class="text">${DRAFT}<span class="caret"></span></div>${roundButton(true)}</div>`
       + `<div class="foot">${icon("check", 14, 2.5)}Your text stays here until the task is saved.</div></div>`
       + keyboard(["birthd", "birthday", "birthday’s"]);
   }
@@ -405,7 +419,7 @@
       + `<div class="card proposal"><div class="k">${spark(16)}New task</div><div class="t">Buy flowers for Lisa’s birthday</div>`
       + `<div class="props"><span class="prop">${icon("day", 16)}No date</span><span class="prop">${icon("flag", 16)}No priority</span></div>`
       + `<div class="acts"><span class="btn quiet sm">Edit</span><span class="btn primary sm">Save task</span></div></div></div>`
-      + `<div class="composer"><div class="text placeholder">Add a task…</div><span class="send">${icon("send", 20, 2.25)}</span></div>`
+      + `<div class="composer"><div class="text placeholder">Add a task…</div>${roundButton(false)}</div>`
       + `<div class="foot">${icon("info", 14)}Not saved yet. It waits here until you save it.</div></div>`;
   }
 
@@ -418,7 +432,7 @@
       + `<ul><li>Pay the electricity bill</li><li>Call the bank about the card</li><li>Return the library books</li><li>Buy groceries</li></ul>`
       + `<p class="more">Renew the car insurance is due Friday. Want me to move the library books to tomorrow?</p></div></div></div>`
       + `<div class="pagecomposer"><div class="composer"><div class="text placeholder">Create a task, ask, or create an event</div>`
-      + `<span class="send">${icon("send", 20, 2.25)}</span></div></div>`
+      + `${roundButton(false)}</div></div>`
       + tabBar();
   }
 
@@ -458,8 +472,9 @@
     },
     ai: {
       title: "The AI bar",
-      desc: "Phase 1 adds tasks on the phone alone (#759): a tap opens the bar over the page, Send shows the task before it’s saved, and the text is kept until then, on every screen. Phase 2 adds the AI page (#766).",
+      desc: "Phase 1 adds tasks on the phone alone (#759): a tap opens the bar over the page, Send shows the task before it’s saved, and the text is kept until then, on every screen. With no text, the arrow is a microphone (#899). Phase 2 adds the AI page (#766).",
       cells: [
+        ["Listening", "over Tasks, from the microphone (#899)", aiListening],
         ["Typing", "opened from Calendar", aiTyping],
         ["Sent", "the task before it’s saved", aiSent],
         ["Text kept", "closed, then on Tasks", () => tasksPage(aiBar(DRAFT))],

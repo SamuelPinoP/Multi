@@ -227,6 +227,7 @@ class AudioNoteRecorder(
                 .collect { event ->
                     when (event) {
                         SpeechEvent.Ready -> started()
+                        is SpeechEvent.Level -> Unit
                         is SpeechEvent.Partial -> showWords(join(said, event.words))
                         is SpeechEvent.Final -> {
                             said = join(said, event.text)

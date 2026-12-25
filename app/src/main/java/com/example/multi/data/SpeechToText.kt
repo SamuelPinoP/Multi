@@ -10,8 +10,10 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import java.util.Locale
@@ -20,6 +22,9 @@ import java.util.Locale
 sealed interface SpeechEvent {
     /** The microphone is on: the person can speak. */
     data object Ready : SpeechEvent
+
+    /** How loud the person speaks now, from 0 in silence to 1. Many of these come each second. */
+    data class Level(val level: Float) : SpeechEvent
 
     /** The words recognized so far. */
     data class Partial(val words: String) : SpeechEvent
@@ -70,9 +75,9 @@ interface SpeechToText {
     /**
      * Listens once, until the person pauses or [stop] is called. The flow
      * emits [SpeechEvent.Ready] once the microphone is on, then the words
-     * recognized so far, and ends with [SpeechEvent.Final] or
-     * [SpeechEvent.Failed]. Cancelling its collection turns the microphone off
-     * and drops what was heard.
+     * recognized so far and how loud they are said, and ends with
+     * [SpeechEvent.Final] or [SpeechEvent.Failed]. Cancelling its collection
+     * turns the microphone off and drops what was heard.
      */
     fun listen(): Flow<SpeechEvent>
 
@@ -138,6 +143,10 @@ class AndroidSpeechToText(
                     trySend(SpeechEvent.Ready)
                 }
 
+                override fun onRmsChanged(rmsdB: Float) {
+                    trySend(SpeechEvent.Level(soundLevel(rmsdB)))
+                }
+
                 override fun onPartialResults(partialResults: Bundle?) {
                     val words = partialResults.firstResult()
                     if (words.isNotEmpty()) {
@@ -161,7 +170,6 @@ class AndroidSpeechToText(
                 }
 
                 override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
@@ -180,7 +188,9 @@ class AndroidSpeechToText(
             listening.tried.forEach { it.destroy() }
             if (session === listening) session = null
         }
-    }.flowOn(Dispatchers.Main.immediate) // SpeechRecognizer works only on the main thread.
+    }
+        .buffer(Channel.UNLIMITED) // However many sounds wait for a busy collector, the words after them still fit.
+        .flowOn(Dispatchers.Main.immediate) // SpeechRecognizer works only on the main thread.
 
     override fun stop() {
         session?.let {
@@ -240,6 +250,12 @@ internal fun recognizerIntent(context: Context, kind: Recognizer, language: Loca
 /** The best guess in a recognizer's results, or "" when there is none. */
 internal fun Bundle?.firstResult(): String =
     this?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+
+/** How loud a recognizer hears the person, from 0 to 1. It says it in dB: about -2 in a silent room, and 10 for a loud voice. */
+internal fun soundLevel(rmsdB: Float): Float = ((rmsdB - SILENCE_DB) / (LOUD_DB - SILENCE_DB)).coerceIn(0f, 1f)
+
+private const val SILENCE_DB = -2f
+private const val LOUD_DB = 10f
 
 /**
  * The errors that mean a recognizer can't serve, so the next one is tried:

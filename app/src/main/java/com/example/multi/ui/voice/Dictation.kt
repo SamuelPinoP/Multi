@@ -11,8 +11,11 @@ sealed interface DictationState {
     /** Not listening. */
     data object Idle : DictationState
 
-    /** Listening: [ready] once the microphone is on, with the [words] recognized so far. */
-    data class Listening(val words: String = "", val ready: Boolean = false) : DictationState
+    /**
+     * Listening: [ready] once the microphone is on, with the [words] recognized
+     * so far. The first [settled] characters of them are sure; the rest may still change.
+     */
+    data class Listening(val words: String = "", val ready: Boolean = false, val settled: Int = 0) : DictationState
 
     /** What was said, for the editor to put in at the cursor. */
     data class Result(val text: String) : DictationState
@@ -80,6 +83,15 @@ fun dictate(text: String, start: Int, end: Int, spoken: String, locale: Locale =
 fun TextFieldValue.withDictation(spoken: String): TextFieldValue {
     val dictated = dictate(text, selection.start, selection.end, spoken)
     return TextFieldValue(dictated.text, TextRange(dictated.cursor))
+}
+
+/**
+ * How many characters of [words] the recognizer is sure of: the whole words at
+ * the start that it had already [before]. It still changes the latest ones.
+ */
+fun settled(before: String, words: String): Int {
+    val same = words.commonPrefixWith(before).length
+    return if (same == words.length || words[same].isWhitespace()) same else words.lastIndexOf(' ', same) + 1
 }
 
 /**
