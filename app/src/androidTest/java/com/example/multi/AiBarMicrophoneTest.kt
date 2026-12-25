@@ -402,13 +402,13 @@ class AiBarMicrophoneTest {
     }
 
     @Test
-    fun whatWasSaid_beforeThePhoneTurns_isKept_andGoesInOnce() {
+    fun whatWasSaid_beforeAndroidMakesTheActivityAgain_isKept_andGoesInOnce() {
         val scenario = openApp()
         startSpeaking()
         speech.hear(SpeechEvent.Partial("buy milk"))
         waitFor("buy milk…")
 
-        scenario.recreate() // As when the phone turns or the person leaves, which turns the microphone off.
+        scenario.recreate() // As when the phone goes dark. Like leaving the app, it turns the microphone off.
 
         waitFor(bar("Buy milk"))
         waitUntilGone(listening)

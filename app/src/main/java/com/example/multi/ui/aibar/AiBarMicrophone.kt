@@ -186,8 +186,8 @@ internal fun AiBarListening(
 
 /**
  * The page, a little dimmed, with [content] over [box]: as wide as it, and
- * ending where it ends. When the activity was made again meanwhile, as when
- * the phone turns, it's where the bar rests.
+ * ending where it ends. When Android made the activity again meanwhile, as when
+ * the phone goes dark, it's where the bar rests.
  */
 @Composable
 private fun OverThePage(box: Rect?, content: @Composable (Modifier) -> Unit) {
