@@ -14,6 +14,7 @@ package com.example.multi
  * @property color the value AI Multi stores, such as `#0f9488`, or null for none, as AI Multi allows.
  * @property members the people in it, by name, when it's shared on AI Multi: its tasks can be assigned to them (#855).
  *   The phone only reads them.
+ * @property updatedAt when it last changed, here or on AI Multi. The repository sets it on every write.
  */
 data class Project(
     val uuid: String,
@@ -21,6 +22,7 @@ data class Project(
     val color: String?,
     val status: ProjectStatus = ProjectStatus.ACTIVE,
     val members: List<ProjectMember> = emptyList(),
+    val updatedAt: Long = 0L,
 )
 
 /** Someone in a shared project: the [id] AI Multi has for them in that project, and the [name] it shows. */

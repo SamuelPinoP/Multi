@@ -5,10 +5,11 @@ import java.time.LocalDate
 /**
  * A task, shaped like AI Multi's `Task` so that sync can map one to the other.
  *
- * The repository writes [createdAt] and [completedAt]: a new task is created
- * when it is saved, and a task's [completedAt] is when its [status] became
- * [TaskStatus.DONE], or null while it is open. Both are read back, never taken
- * from what is saved.
+ * The repository writes [createdAt], [completedAt] and [updatedAt]: a new task
+ * is created when it is saved, a task's [completedAt] is when its [status]
+ * became [TaskStatus.DONE], or null while it is open, and [updatedAt] is when it
+ * last changed, here or on AI Multi. All are read back, never taken from what is
+ * saved.
  *
  * @property dueDate the day the task is due, with no time, or null when it has none.
  * @property projectUuid the uuid of the [Project] the task is in, or null when it is in none.
@@ -37,6 +38,7 @@ data class Task(
     val uuid: String = "",
     val parentUuid: String? = null,
     val assigneeId: String? = null,
+    val updatedAt: Long = 0L,
 ) {
     val isDone: Boolean get() = status == TaskStatus.DONE
 }
