@@ -567,7 +567,7 @@ class ReadOnceTest {
     fun theQuickAddLineOnHome_saysItsName() {
         show {
             HomeScreen(
-                state = HomeUiState(today = today, greeting = "Good morning", isLoading = false),
+                state = HomeUiState(today = today, isLoading = false),
                 quickAddText = "",
                 actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}),
             )
@@ -583,9 +583,7 @@ class ReadOnceTest {
         fun time(event: Event) = formatTime(checkNotNull(event.startTime), DateFormat.is24HourFormat(context))
         show {
             HomeScreen(
-                state = HomeUiState(
-                    today = today, greeting = "Good morning", isLoading = false, next = NextEvents(standup, minutes = 15, later = dentist),
-                ),
+                state = HomeUiState(today = today, isLoading = false, next = NextEvents(standup, minutes = 15, later = dentist)),
                 quickAddText = "",
                 actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, { opened += it.title }),
             )

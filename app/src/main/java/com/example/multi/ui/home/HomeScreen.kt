@@ -98,6 +98,7 @@ import com.example.multi.ui.tasks.label
 import com.example.multi.ui.tasks.tone
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.util.formatDate
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -118,8 +119,8 @@ class HomeActions(
 )
 
 /**
- * Home (#760), as DESIGN.md draws it: the day, a greeting and what is due;
- * the next event today and the one after it (#826); the tasks due today,
+ * Home (#760), as DESIGN.md draws it: the day and what is due (#898); the
+ * next event today and the one after it (#826); the tasks due today,
  * overdue and done this week; the quick add line; the Focus list; and this
  * week's goals. A new person is welcomed instead of the numbers and the lists.
  */
@@ -136,9 +137,9 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = MultiTheme.spacing.xl),
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = MultiTheme.spacing.xl),
     ) {
-        Header(state)
+        Day(state)
         state.next?.let { NextEventsCard(it, actions.onOpenEvent) }
         if (!state.isLoading && !state.isNew) StatsCard(state, actions.onOpenStat)
         QuickAddCard(quickAddText, state.quickAdd, state.today, actions)
@@ -158,37 +159,30 @@ fun HomeScreen(
     }
 }
 
-/** "Monday, December 7", the greeting, and what is due: "3 tasks due today and 1 overdue." */
+/**
+ * The day, which is the page's heading, over what is due: "Monday, Dec 7" and "3 tasks due today and 1 overdue." (#898).
+ * Until the tasks are read the second line is empty, but there, so the day stays where it is.
+ */
 @Composable
-private fun Header(state: HomeUiState) {
+private fun Day(state: HomeUiState) {
     val colors = MultiTheme.colors
-    Column {
+    Column(verticalArrangement = Arrangement.Center, modifier = Modifier.heightIn(min = 48.dp)) {
         Text(
-            text = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()).format(state.today),
+            text = formatDate(state.today, state.today, "EEEE, MMM d"),
+            style = MultiTheme.typography.day,
+            color = colors.ink,
+            modifier = Modifier.semantics { heading() },
+        )
+        val summary = if (state.isLoading) TaskSummary("") else taskSummary(state.dueToday, state.overdue)
+        Text(
+            text = buildAnnotatedString {
+                append(summary.before)
+                withStyle(SpanStyle(color = colors.danger, fontWeight = FontWeight(600))) { append(summary.overdue) }
+                append(summary.after)
+            },
             style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
             color = colors.muted,
         )
-        Text(
-            text = state.greeting,
-            style = MultiTheme.typography.greeting,
-            color = colors.ink,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .semantics { heading() },
-        )
-        if (!state.isLoading && !state.isNew) {
-            val summary = taskSummary(state.dueToday, state.overdue)
-            Text(
-                text = buildAnnotatedString {
-                    append(summary.before)
-                    withStyle(SpanStyle(color = colors.danger, fontWeight = FontWeight(600))) { append(summary.overdue) }
-                    append(summary.after)
-                },
-                style = MultiTheme.typography.body.copy(fontSize = 15.5.sp, lineHeight = 22.sp),
-                color = colors.muted,
-                modifier = Modifier.padding(top = 3.dp),
-            )
-        }
     }
 }
 
@@ -606,7 +600,6 @@ private fun HomeScreenPreview() {
         HomeScreen(
             state = HomeUiState(
                 today = today,
-                greeting = "Good morning",
                 isLoading = false,
                 next = NextEvents(standup, minutes = 15, later = dentist),
                 dueToday = 3,
@@ -630,7 +623,7 @@ private fun HomeScreenPreview() {
 private fun HomeWelcomePreview() {
     MultiTheme {
         HomeScreen(
-            state = HomeUiState(today = LocalDate.of(2026, 12, 7), greeting = "Good morning", isLoading = false, isNew = true),
+            state = HomeUiState(today = LocalDate.of(2026, 12, 7), isLoading = false, isNew = true),
             quickAddText = "",
             actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}),
         )

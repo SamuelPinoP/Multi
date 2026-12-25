@@ -86,8 +86,6 @@ class CalendarTest {
     /** The week or the month itself, the only part of the calendar's page that scrolls sideways. */
     private val pages = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
 
-    /** Home's greeting: "Good morning", "Good afternoon" or "Good evening". */
-    private val home = hasText("Good ", substring = true)
 
     /** The event sheet's title. */
     private val titleBox = hasContentDescription("Title") and hasSetTextAction()

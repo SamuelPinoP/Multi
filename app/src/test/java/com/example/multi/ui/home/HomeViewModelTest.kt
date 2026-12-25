@@ -107,7 +107,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun uiState_greetsForTheDay_andCountsTheTasksDueToday_theOverdueOnes_andThoseDoneInTheLastSevenDays() = runTest(dispatcher) {
+    fun uiState_countsTheTasksDueToday_theOverdueOnes_andThoseDoneInTheLastSevenDays() = runTest(dispatcher) {
         val sunday = today.minusDays(1)
         val tasks = tasks(
             task(1, due = today),
@@ -126,7 +126,6 @@ class HomeViewModelTest {
 
         assertFalse(state.isLoading)
         assertEquals(today, state.today)
-        assertEquals("Good morning", state.greeting)
         assertEquals(2, state.dueToday)
         assertEquals(1, state.overdue)
         assertEquals(4, state.doneThisWeek)
@@ -325,22 +324,16 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun theGreetingTheDayAndTheCounts_followTheClock_whileHomeIsOpen() = runTest(dispatcher) {
-        clock.time = today.atTime(11, 59)
+    fun theDayAndTheCounts_followTheClock_whileHomeIsOpen() = runTest(dispatcher) {
+        clock.time = today.atTime(23, 59)
         val viewModel = home(tasks(task(1, due = today), task(2, due = today.plusDays(1))))
-        assertEquals("Good morning", viewModel.uiState.value.greeting)
-
-        clock.time = today.atTime(12, 0)
-        minutes.tryEmit(Unit)
-        advanceUntilIdle()
-        assertEquals("Good afternoon", viewModel.uiState.value.greeting)
+        assertEquals(today, viewModel.uiState.value.today)
 
         clock.time = today.plusDays(1).atStartOfDay()
         minutes.tryEmit(Unit)
         advanceUntilIdle()
         val tuesday = viewModel.uiState.value
         assertEquals(today.plusDays(1), tuesday.today)
-        assertEquals("Good evening", tuesday.greeting)
         assertEquals(1, tuesday.dueToday)
         assertEquals(1, tuesday.overdue)
         assertEquals(listOf(1L, 2L), tuesday.focus.map { it.id })
@@ -504,17 +497,6 @@ class HomeViewModelTest {
         }
 
         assertEquals(listOf(45_000L, 105_000L), ticks)
-    }
-
-    @Test
-    fun greeting_followsTheTimeOfDay() {
-        assertEquals("Good evening", greeting(LocalTime.of(4, 59)))
-        assertEquals("Good morning", greeting(LocalTime.of(5, 0)))
-        assertEquals("Good morning", greeting(LocalTime.of(11, 59)))
-        assertEquals("Good afternoon", greeting(LocalTime.NOON))
-        assertEquals("Good afternoon", greeting(LocalTime.of(17, 59)))
-        assertEquals("Good evening", greeting(LocalTime.of(18, 0)))
-        assertEquals("Good evening", greeting(LocalTime.MIDNIGHT))
     }
 
     @Test

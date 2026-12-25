@@ -65,8 +65,6 @@ class DraftsTest {
     private val goalPreferences = SharedWeeklyGoalsPreferences(context)
     private val mindsetsBefore = goalPreferences.mindsets() to goalPreferences.mindsetsExpanded()
 
-    /** Home's greeting: "Good morning", "Good afternoon" or "Good evening". */
-    private val home = hasText("Good ", substring = true)
     private val noEvents = hasText("No events yet")
 
     /** The title in an event's or a task's sheet. While it's empty, "Event title" or "Task title" shows in it. */

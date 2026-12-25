@@ -148,7 +148,7 @@ class TrashTest {
     /** Opens the app, and the Trash from its menu, once it shows [what]. */
     private fun openTrash(what: String): ActivityScenario<MainActivity> {
         val app = ActivityScenario.launch(MainActivity::class.java)
-        waitFor(hasText("Good ", substring = true))
+        waitFor(home)
         composeRule.onNodeWithContentDescription("Open the menu").performClick()
         val item = hasText("Trash") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
         waitFor(item)
@@ -330,7 +330,7 @@ class TrashTest {
     fun trashInTheNotesMenu_showsTheDeletedNotes_overTheNotesList() {
         trashOneOfEach()
         ActivityScenario.launch(MainActivity::class.java)
-        waitFor(hasText("Good ", substring = true))
+        waitFor(home)
         tap("Open the menu")
         waitFor("Weekly Goals")
         tap("Notes")
