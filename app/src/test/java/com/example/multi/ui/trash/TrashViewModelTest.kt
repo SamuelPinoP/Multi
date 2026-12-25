@@ -220,7 +220,7 @@ class TrashViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("Task 1", "Event 1", "Note 1", "Event 2", "Note 2"), viewModel.titles)
-        assertEquals(listOf(task(2, deletedDaysAgo = 4).task), tasks.currentTasks)
+        assertEquals(listOf(task(2, deletedDaysAgo = 4).task.copy(updatedAt = now)), tasks.currentTasks)
         assertEquals(TrashMessage.Restored(TrashKind.TASK), viewModel.uiState.value.message)
     }
 
