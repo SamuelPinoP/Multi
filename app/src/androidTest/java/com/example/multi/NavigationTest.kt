@@ -95,8 +95,6 @@ class NavigationTest {
     private lateinit var database: EventDatabase
     private lateinit var notes: RoomNotesRepository
 
-    /** Home's greeting: "Good morning", "Good afternoon" or "Good evening". */
-    private val home = hasText("Good ", substring = true)
     private val calendar = hasText("No events yet")
     private val noTasks = hasText("No tasks yet")
     private val noProjects = hasText("No projects yet")

@@ -100,7 +100,10 @@ class RoomSubtasksTest {
 
         val moved = repository.getTask(trip.id)!!
         assertEquals(work.uuid to null, moved.projectUuid to moved.assigneeId)
-        assertEquals(hotel.copy(projectUuid = work.uuid, labelUuids = emptySet(), assigneeId = null), repository.getTask(hotel.id))
+        assertEquals(
+            hotel.copy(projectUuid = work.uuid, labelUuids = emptySet(), assigneeId = null, updatedAt = 2_000_000L),
+            repository.getTask(hotel.id),
+        )
         assertEquals("So that sync sends it", 2_000_000L, db.row("tasks", hotel.id, "updatedAt")["updatedAt"])
         assertEquals("The one in the trash too", work.uuid, repository.observeTrash().first().single().task.projectUuid)
         assertEquals(other, repository.getTask(other.id))

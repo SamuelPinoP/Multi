@@ -129,7 +129,7 @@ class TasksViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf(Task(id = 1, title = "Call the bank", dueDate = today.plusDays(5), createdAt = now, uuid = "task-1")),
+            listOf(Task(id = 1, title = "Call the bank", dueDate = today.plusDays(5), createdAt = now, uuid = "task-1", updatedAt = now)),
             repository.currentTasks,
         )
     }
@@ -192,7 +192,7 @@ class TasksViewModelTest {
             listOf(
                 Task(
                     id = 1, title = "Book the car service", description = "Ask about the brakes.",
-                    priority = TaskPriority.MEDIUM, dueDate = today.plusDays(3), createdAt = now, uuid = "task-1",
+                    priority = TaskPriority.MEDIUM, dueDate = today.plusDays(3), createdAt = now, uuid = "task-1", updatedAt = now,
                 )
             ),
             repository.currentTasks,
@@ -656,6 +656,47 @@ class TasksViewModelTest {
 
         repository.failWrites = true
         assertEquals("Couldn't create the project", viewModel.createProject("Boat").exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun start_marksTheTaskInProgress_andOpensItAsItIsThen() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1, due = today)), now = { 5_000L })
+        val viewModel = subscribedViewModel(repository)
+        val shown = repository.currentTasks.single()
+        // Sync changed it after Home showed it.
+        repository.sync(1) { copy(title = "Task one") }
+
+        viewModel.start(shown)
+        advanceUntilIdle()
+
+        assertEquals(TaskStatus.IN_PROGRESS, repository.currentTasks.single().status)
+        assertEquals(TaskDraft(1, "Task one", "About 1", TaskStatus.IN_PROGRESS, dueDate = today), viewModel.state.editor)
+        assertNull(viewModel.state.message)
+    }
+
+    @Test
+    fun start_aTaskAlreadyInProgress_onlyOpensIt() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1).copy(status = TaskStatus.IN_PROGRESS)), now = { 5_000L })
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.start(repository.currentTasks.single())
+        advanceUntilIdle()
+
+        assertEquals(1L, viewModel.state.editor?.taskId)
+        assertEquals("Nothing was written", 0L, repository.currentTasks.single().updatedAt)
+    }
+
+    @Test
+    fun start_thatCannotBeSaved_opensNothing_andSaysSo() = runTest(dispatcher) {
+        val repository = FakeTasksRepository(listOf(task(1))).apply { failWrites = true }
+        val viewModel = subscribedViewModel(repository)
+
+        viewModel.start(repository.currentTasks.single())
+        advanceUntilIdle()
+
+        assertNull(viewModel.state.editor)
+        assertEquals(TaskStatus.TODO, repository.currentTasks.single().status)
+        assertEquals(TasksMessage.Error("Couldn't start the task"), viewModel.state.message)
     }
 
     // Sync with AI Multi changes a task while its sheet is open or closed with something typed (#741).

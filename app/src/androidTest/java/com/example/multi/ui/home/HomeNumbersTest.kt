@@ -44,9 +44,9 @@ class HomeNumbersTest {
         CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale)) {
             MultiTheme {
                 HomeScreen(
-                    state = HomeUiState(today = LocalDate.of(2026, 12, 7), greeting = "Good morning", isLoading = false),
+                    state = HomeUiState(today = LocalDate.of(2026, 12, 7), isLoading = false),
                     quickAddText = "",
-                    actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}),
+                    actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
                     modifier = Modifier.width(width.dp),
                 )
             }

@@ -73,7 +73,6 @@ class AiBarTest {
     /** Where the phone has the bar, which the test puts back. */
     private val placeBefore = AiBarPreferences.place(context)
 
-    private val home = hasText("Good ", substring = true)
     private val calendar = hasText("No events yet")
     private val noTasks = hasText("No tasks yet")
     private val noProjects = hasText("No projects yet")

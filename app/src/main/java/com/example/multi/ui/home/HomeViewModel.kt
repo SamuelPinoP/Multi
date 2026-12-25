@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.multi.Label
+import com.example.multi.Note
 import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
@@ -11,11 +12,16 @@ import com.example.multi.WeeklyGoal
 import com.example.multi.completedDays
 import com.example.multi.data.DraftStore
 import com.example.multi.data.EventsRepository
+import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
+import com.example.multi.data.chats.ProjectChat
+import com.example.multi.data.chats.ProjectChats
 import com.example.multi.ui.goals.cardOrder
 import com.example.multi.ui.goals.goalKey
+import com.example.multi.ui.planner.PLANNER_NOTES
+import com.example.multi.ui.planner.plannerSuggestions
 import com.example.multi.ui.tasks.STAT_DAYS
 import com.example.multi.ui.tasks.TaskFamily
 import com.example.multi.ui.tasks.TaskStat
@@ -37,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
@@ -45,8 +52,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.Locale
 
@@ -84,12 +89,12 @@ sealed interface HomeMessage {
 }
 
 /**
- * Immutable snapshot Home renders from (#760): the day, what is next, the
- * tasks due today, overdue and done this week, the Focus list, this week's
- * goals and the quick add line. Each number has one more for each of the last
- * [STAT_DAYS] days, oldest first and today's last, which its bars show.
+ * Immutable snapshot Home renders from (#760): the day, what to do now and
+ * next, the tasks due today, overdue and done this week, the Focus list, this
+ * week's goals and the quick add line. Each number has one more for each of the
+ * last [STAT_DAYS] days, oldest first and today's last, which its bars show.
  *
- * @property next the next event today and the one after it (#826), or null when none is left.
+ * @property band what to do now, the next event today and the planner's suggestion (#904).
  * @property dueToday the open tasks due today; [dueByDay] counts the tasks due on each day, done or not.
  * @property overdue the open tasks that are overdue; [overdueByDay] counts those that were at the end of each day.
  * @property doneThisWeek the tasks done in the last [STAT_DAYS] days; [doneByDay] counts those done on each.
@@ -98,9 +103,8 @@ sealed interface HomeMessage {
  */
 data class HomeUiState(
     val today: LocalDate,
-    val greeting: String,
     val isLoading: Boolean = true,
-    val next: NextEvents? = null,
+    val band: NowAndNext = NowAndNext(),
     val dueToday: Int = 0,
     val dueByDay: List<Int> = List(STAT_DAYS) { 0 },
     val overdue: Int = 0,
@@ -145,13 +149,6 @@ fun taskSummary(dueToday: Int, overdue: Int): TaskSummary = when {
 
 private fun tasks(count: Int): String = if (count == 1) "1 task" else "$count tasks"
 
-/** "Good morning", "Good afternoon" or "Good evening", for [time]. */
-fun greeting(time: LocalTime): String = when (time.hour) {
-    in 5..11 -> "Good morning"
-    in 12..17 -> "Good afternoon"
-    else -> "Good evening"
-}
-
 /** Ticks at the start of each minute by [clock]. */
 internal fun everyMinute(clock: Clock): Flow<Unit> = flow {
     while (true) {
@@ -162,20 +159,24 @@ internal fun everyMinute(clock: Clock): Flow<Unit> = flow {
 
 /**
  * Owns Home (#760): today at a glance and the quick add line. Everything
- * follows the events, tasks and goals as they change anywhere in the app, and
- * the day, the greeting and what is next follow the clock while Home is open.
- * A slice that can't be read shows its empty value, instead of closing the app.
+ * follows the events, tasks, notes, chats and goals as they change anywhere in
+ * the app, and the day and what is now and next follow the clock while Home is
+ * open. A slice that can't be read shows its empty value, instead of closing the
+ * app.
  *
  * The quick add line reads a day in what is typed, as a spoken request is
  * read (#738); a day or priority picked with its buttons wins. What is typed
  * and picked is kept until the task is added (DESIGN.md's rule 2).
  *
+ * @param chats the chats of the person's projects, or null for an app that AI Multi can't be connected to.
  * @param minutes ticks when the minute changes: tests tick it themselves.
  * @param words the words the quick add line reads days with, in the phone's language.
  */
 class HomeViewModel(
     private val tasks: TasksRepository,
     events: EventsRepository,
+    notes: NotesRepository,
+    chats: ProjectChats?,
     goals: WeeklyGoalsRepository,
     private val goalsPreferences: WeeklyGoalsPreferences,
     private val drafts: DraftStore,
@@ -193,6 +194,9 @@ class HomeViewModel(
     )
 
     private class Library(val tasks: List<Task>?, val labels: List<Label>, val projects: List<Project>, val events: EventDays)
+
+    /** What the planner's suggestions also come from. */
+    private class News(val notes: List<Note>, val chats: List<ProjectChat>)
 
     private class QuickAddInput(val text: String, val picks: Picks)
 
@@ -230,12 +234,19 @@ class HomeViewModel(
         ::Library,
     )
 
+    private val news = combine(
+        notes.observeLastEdited(PLANNER_NOTES).catch { emit(emptyList()) },
+        (chats?.observeChats() ?: flowOf(emptyList())).catch { emit(emptyList()) },
+        ::News,
+    )
+
     /** Home without its quick add line and message, so that typing there doesn't count and sort every task again. */
     private val glance: Flow<HomeUiState> = combine(
         library,
+        news,
         goals.observeGoals().map<List<WeeklyGoal>, List<WeeklyGoal>?> { it }.catch { emit(null) },
         now,
-    ) { library, goals, now -> homeState(library, goals, now) }
+    ) { library, news, goals, now -> homeState(library, news, goals, now) }
 
     val uiState: StateFlow<HomeUiState> =
         combine(glance, combine(text, picks, ::QuickAddInput), message) { glance, input, message ->
@@ -243,16 +254,12 @@ class HomeViewModel(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = LocalDateTime.now(clock).let { now ->
-                HomeUiState(
-                    today = now.toLocalDate(),
-                    greeting = greeting(now.toLocalTime()),
-                    quickAdd = quickAdd(text.value, picks.value, now.toLocalDate()),
-                )
+            initialValue = LocalDate.now(clock).let { today ->
+                HomeUiState(today = today, quickAdd = quickAdd(text.value, picks.value, today))
             },
         )
 
-    /** Home is in front again: the day, the greeting and the goals' order are read again. */
+    /** Home is in front again: the day and the goals' order are read again. */
     fun shown() {
         shown.tryEmit(Unit)
     }
@@ -349,23 +356,23 @@ class HomeViewModel(
         )
     }
 
-    private fun homeState(library: Library, goals: List<WeeklyGoal>?, now: ZonedDateTime): HomeUiState {
+    private fun homeState(library: Library, news: News, goals: List<WeeklyGoal>?, now: ZonedDateTime): HomeUiState {
         val today = now.toLocalDate()
         val zone = clock.zone
         val all = library.tasks.orEmpty()
+        val focus = focusTasks(all)
         fun count(stat: TaskStat) = all.count { stat.counts(it, today, zone) }
         return HomeUiState(
             today = today,
-            greeting = greeting(now.toLocalTime()),
             isLoading = false,
-            next = nextEvents(library.events, now),
+            band = nowAndNext(library.events.today(now), focus, plannerSuggestions(all, library.projects, news.notes, news.chats, now), now),
             dueToday = count(TaskStat.DUE_TODAY),
             dueByDay = dailyCounts(all.mapNotNull { it.dueDate }, today),
             overdue = count(TaskStat.OVERDUE),
             overdueByDay = overdueCounts(all, today, zone),
             doneThisWeek = count(TaskStat.DONE_THIS_WEEK),
             doneByDay = dailyCounts(all.filter { it.isDone }.mapNotNull { it.completedOn(zone) }, today),
-            focus = focusTasks(all),
+            focus = focus,
             labels = library.labels,
             projects = library.projects,
             goals = goalProgress(goals.orEmpty(), today),
@@ -404,6 +411,8 @@ class HomeViewModel(
         fun factory(
             tasks: TasksRepository,
             events: EventsRepository,
+            notes: NotesRepository,
+            chats: ProjectChats?,
             goals: WeeklyGoalsRepository,
             goalsPreferences: WeeklyGoalsPreferences,
             drafts: DraftStore,
@@ -414,7 +423,7 @@ class HomeViewModel(
                     require(modelClass.isAssignableFrom(HomeViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return HomeViewModel(tasks, events, goals, goalsPreferences, drafts) as T
+                    return HomeViewModel(tasks, events, notes, chats, goals, goalsPreferences, drafts) as T
                 }
             }
     }

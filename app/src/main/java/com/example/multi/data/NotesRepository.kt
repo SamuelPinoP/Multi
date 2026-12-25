@@ -25,6 +25,9 @@ interface NotesRepository {
     /** Emits the full note list (newest first) and re-emits on every change. */
     fun observeNotes(): Flow<List<Note>>
 
+    /** Emits the [limit] notes edited last (see [Note.updatedAt]), the latest first, and re-emits on every change. */
+    fun observeLastEdited(limit: Int): Flow<List<Note>>
+
     /** Emits how many notes there are and re-emits on every change. */
     fun observeCount(): Flow<Int>
 
@@ -169,6 +172,9 @@ class RoomNotesRepository(
 
     override fun observeNotes(): Flow<List<Note>> =
         noteDao.observeNotes().map { entities -> entities.map(NoteEntity::toModel) }
+
+    override fun observeLastEdited(limit: Int): Flow<List<Note>> =
+        noteDao.observeLastEdited(limit).map { entities -> entities.map(NoteEntity::toModel) }
 
     override fun observeCount(): Flow<Int> = noteDao.observeCount()
 

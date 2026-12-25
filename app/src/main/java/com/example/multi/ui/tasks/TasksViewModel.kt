@@ -460,6 +460,15 @@ class TasksViewModel(
         }
     }
 
+    /** Marks [task] in progress, unless it is already, and opens its sheet, as Start does in Home's band (#904). */
+    fun start(task: Task) {
+        if (task.status == TaskStatus.IN_PROGRESS) return openTask(task)
+        launchCatching("Couldn't start the task") {
+            repository.setStatus(task.id, TaskStatus.IN_PROGRESS)
+            repository.getTask(task.id)?.let(::openTask)
+        }
+    }
+
     /** Undoes what [message] said was done. */
     fun undo(message: TasksMessage) {
         when (message) {

@@ -22,14 +22,16 @@ import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.navigation.Section
+import com.example.multi.ui.planner.PlannerSuggestion
 import com.example.multi.ui.tasks.TasksViewModel
 import kotlinx.coroutines.launch
 
 /**
  * The Home tab: today at a glance (#760). It only renders: [HomeViewModel]
- * reads the events, tasks and goals, and the app's one [TasksViewModel] opens a
- * task in its sheet and checks one off, with its Undo on the shell's
- * [snackbars]. An event opens on the Calendar tab (#826).
+ * reads the events, tasks, notes, chats and goals, and the app's one
+ * [TasksViewModel] opens a task in its sheet, starts one (#904) and checks one
+ * off, with its Undo on the shell's [snackbars]. An event opens on the Calendar
+ * tab (#826), and a note or a chat in its own section.
  */
 @Composable
 fun HomeDestination(
@@ -42,6 +44,8 @@ fun HomeDestination(
         factory = HomeViewModel.factory(
             tasks = ServiceLocator.provideTasksRepository(context),
             events = ServiceLocator.provideEventsRepository(context),
+            notes = ServiceLocator.provideNotesRepository(context),
+            chats = ServiceLocator.provideProjectChats(context),
             goals = ServiceLocator.provideWeeklyGoalsRepository(context),
             goalsPreferences = ServiceLocator.provideWeeklyGoalsPreferences(context),
             drafts = ServiceLocator.provideDraftStore(context),
@@ -49,7 +53,7 @@ fun HomeDestination(
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val quickAddText by viewModel.quickAddText.collectTyped()
-    // Each time Home shows: the day, the greeting and the goals' order may have changed meanwhile.
+    // Each time Home shows: the day and the goals' order may have changed meanwhile.
     LaunchedEffect(Unit) { viewModel.shown() }
     val scrollState = rememberScrollState()
     ScrollsToTopOnReselect(scrollState)
@@ -84,6 +88,15 @@ fun HomeDestination(
             onToggleDone = { tasks.toggleDone(it) },
             onOpenGoals = { navigator.open(Section.WEEKLY_GOALS) },
             onOpenEvent = { navigator.go(Screen.Calendar(eventId = it.id)) },
+            onOpenCalendar = { navigator.open(Section.CALENDAR) },
+            onSuggested = { suggestion ->
+                when (suggestion) {
+                    is PlannerSuggestion.OfTask -> tasks.start(suggestion.task)
+                    is PlannerSuggestion.OfNote -> navigator.go(Screen.Note(suggestion.noteId))
+                    is PlannerSuggestion.OfProject -> navigator.open(Section.PROJECTS)
+                    is PlannerSuggestion.OfChat -> navigator.go(Screen.Chat(suggestion.projectId))
+                }
+            },
         )
     }
 
