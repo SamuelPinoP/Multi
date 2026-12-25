@@ -68,6 +68,21 @@ data class MultiColors(
     val labelTones: Map<LabelColor, Color>,
 )
 
+/**
+ * The colors behind the initial in a person's picture, with white on them, in light and dark: AI Multi's
+ * `AVATAR_COLORS`. Their order counts, since an account's ID picks one by its place.
+ */
+internal val PictureColors = listOf(
+    Color(0xFF0A6F68),
+    Color(0xFF9C5300),
+    Color(0xFFB3361F),
+    Color(0xFF475569),
+    Color(0xFF1D4ED8),
+    Color(0xFF6D28D9),
+    Color(0xFFBE185D),
+    Color(0xFF15803D),
+)
+
 internal val LightMultiColors = MultiColors(
     canvas = Color(0xFFF6F8F7),
     surface = Color(0xFFFFFFFF),

@@ -22,8 +22,10 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -75,6 +77,7 @@ import com.example.multi.ThemeChoice
 import com.example.multi.TrashDestination
 import com.example.multi.WeeklyGoalsDestination
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.account.WHY_SIGN_IN_ENDED
 import com.example.multi.ui.aibar.AiBarDock
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarSheetHost
@@ -226,6 +229,23 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         controller.addOnDestinationChangedListener(inFrontChanged)
         onDispose { controller.removeOnDestinationChangedListener(inFrontChanged) }
     }
+    // AI Multi ended the sign-in, maybe while the app was closed (#895). The person hears it once: the AI Multi page says it itself.
+    val signInEnded by shell.signInEnded.collectAsStateWithLifecycle()
+    if (signInEnded) {
+        LaunchedEffect(Unit) {
+            shell.signInEndTold()
+            // Apart from this effect, which is over now that they're told.
+            if (!shellActions.isOnAccountPage) scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val answer = snackbarHostState.showSnackbar(
+                    message = "AI Multi signed this phone out. $WHY_SIGN_IN_ENDED",
+                    actionLabel = "Sign in",
+                    duration = SnackbarDuration.Long,
+                )
+                if (answer == SnackbarResult.ActionPerformed) shellActions.openAccount()
+            }
+        }
+    }
     val current = sections.current
     // Whether a field of the page in front has the focus: then the keyboard, if it's up, is the page's own.
     var pageHasFocus by remember { mutableStateOf(false) }
@@ -354,6 +374,15 @@ private class ShellActions(
         if (sections.open(section)) scrollToTop.tryEmit(Unit)
     }
 
+    val isOnAccountPage: Boolean get() = controller.currentDestination?.route == ScreenTypes.account.pattern
+
+    /** Opens the AI Multi page over the screen in front, and closes a sheet that is over it, which keeps what was typed in it. */
+    fun openAccount() {
+        tasks.closeEditor()
+        aiBar.close()
+        if (!isOnAccountPage) controller.navigate(Screen.Account.route)
+    }
+
     /**
      * Shows [screen] in its own section, as a link does. A new task, such as a
      * spoken one, opens in the task sheet over the screen in front instead.
@@ -425,10 +454,13 @@ private fun NavGraphBuilder.screen(
             PageChrome(
                 isTopLevel = isTopLevel,
                 openMenu = shell.openMenu,
+                openHome = { shell.open(Section.HOME) },
                 openSearch = {
                     ServiceLocator.provideDraftStore(context).startNewSearch()
                     navigator.open(Screen.Search)
                 },
+                signedIn = shell.shell.signedIn,
+                openAccount = { navigator.open(Screen.Account) },
                 scrollToTop = if (isTopLevel) shell.scrollToTop else emptyFlow(),
             )
         }
@@ -450,9 +482,9 @@ private const val SLIDE_FRACTION = 10
 private fun ScreenChange.isPush(controller: NavHostController): Boolean =
     controller.previousBackStackEntry?.id == initialState.id
 
-/** Whether Back, or the Home tab, goes to Home from another section: over Home itself, there's only Search. */
+/** Whether Back, or the Home tab, goes to Home from another section, and not from a screen that was open over Home itself. */
 private fun ScreenChange.isToHome(): Boolean =
-    targetState.destination.route == ScreenTypes.home.pattern && initialState.destination.route != ScreenTypes.search.pattern
+    targetState.destination.route == ScreenTypes.home.pattern && !opensOverHome(initialState)
 
 private fun appear(): EnterTransition = fadeIn(tween(MultiMotion.DurationFast))
 

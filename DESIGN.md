@@ -14,7 +14,8 @@ The web's phone layout is the reference: AI Multi as a phone's browser shows it.
 
 | What | File or folder |
 |---|---|
-| The top bar, the menu, the tabs and the + | [`src/components/app-shell.tsx`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/components/app-shell.tsx) |
+| The top bar | [`src/components/top-bar.tsx`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/components/top-bar.tsx), with [`account-button.tsx`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/components/account-button.tsx) |
+| The menu, the tabs and the + | [`src/components/app-shell.tsx`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/components/app-shell.tsx) |
 | Page titles, and which tab or menu item is lit | [`src/lib/app-nav.ts`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/lib/app-nav.ts) |
 | Colors, type, shadows and motion | [`src/app/globals.css`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/app/globals.css) |
 | The AI bar | [`src/components/ai/ai-dock.tsx`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/components/ai/ai-dock.tsx) |
@@ -29,7 +30,7 @@ They hold the wide layout too: Tailwind classes that start with a width, such as
 - **One accent.** Teal marks what you can act on and what is selected. Red, amber and green carry meaning (overdue, soon, done) and are never decoration. The medallion's element colors are not kept.
 - **Nothing is lost.** The app reopens where you left it, and every box keeps what you typed (see [Rules](#rules)).
 - **Everything stays on the phone** until a person signs in to AI Multi ([#740](https://github.com/SamuelPinoP/Multi/issues/740)). From then on, the notes, tasks, labels, projects and one-day events they make or change sync with their account ([#741](https://github.com/SamuelPinoP/Multi/issues/741)). What was there before goes up once, and only after they say yes ([#743](https://github.com/SamuelPinoP/Multi/issues/743)).
-- **Within reach of a thumb.** The tabs, the + and the AI bar sit at the bottom. The top bar holds only the menu and search.
+- **Within reach of a thumb.** The tabs, the + and the AI bar sit at the bottom. The top bar holds the menu, search and who is signed in.
 
 ## Screens
 
@@ -47,7 +48,7 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 
 | Part | What it is |
 |---|---|
-| **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is AI Multi's mark: the logo, followed by "AI Multi". Search sits on the right, after the page's own actions. A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
+| **Top bar** | 56 dp, on the page's color. On the left, ☰ opens the menu; next to it is AI Multi's mark, the logo followed by "AI Multi", which opens Home. On the right, after the page's own actions, are search and who is signed in to AI Multi ([#895](https://github.com/SamuelPinoP/Multi/issues/895)): their picture, or a Sign in button. Either opens the AI Multi page over the page in front. A page opened from another one, such as a note or past weeks, shows ← and its own actions instead. |
 | **Search** | The top bar's search button opens it over the page in front ([#765](https://github.com/SamuelPinoP/Multi/issues/765)), in the same tab, with the keyboard up. Its field is in the top bar, after ←. Back from something it opened returns to the same words and results, where they were scrolled, and a new search starts empty. |
 | **Tabs** | Home, Tasks, +, Calendar and Projects, at the bottom of every screen, as on the web ([#897](https://github.com/SamuelPinoP/Multi/issues/897)). Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
@@ -149,6 +150,21 @@ Labels and projects take their color from AI Multi's palette of eight (`LABEL_CO
 | Green | `#65a30d` | `#65a30d` | `#a3e635` | 3.09:1 | 9.67:1 |
 | Slate | `#64748b` | `#64748b` | `#94a3b8` | 4.76:1 | 5.69:1 |
 
+### Picture colors
+
+Someone's picture is their initial in white on one of eight colors, the same in light and dark: AI Multi's `AVATAR_COLORS` in its [`src/lib/project-color.ts`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/lib/project-color.ts). The ID of their account there picks the color by its place in this list, so it's the same one on the web ([#895](https://github.com/SamuelPinoP/Multi/issues/895)). White needs 4.5:1 on each. In code they are `PictureColors` in `Color.kt`, and `DesignTokensTest` checks this table too.
+
+| Picture color | White on it |
+|---|---|
+| `#0a6f68` | 6.02:1 |
+| `#9c5300` | 5.75:1 |
+| `#b3361f` | 6.06:1 |
+| `#475569` | 7.58:1 |
+| `#1d4ed8` | 6.70:1 |
+| `#6d28d9` | 7.10:1 |
+| `#be185d` | 6.04:1 |
+| `#15803d` | 5.02:1 |
+
 ## Logo
 
 The logo is five ribbon arrows woven together: tasks, events, notes, goals and projects, each holding the next and each going its own way ([#844](https://github.com/SamuelPinoP/Multi/issues/844), [#871](https://github.com/SamuelPinoP/Multi/issues/871), [#877](https://github.com/SamuelPinoP/Multi/issues/877)). Its colors are soft, so it's easy on the eyes.
@@ -215,8 +231,10 @@ Motion uses the tokens in `Motion.kt`.
 
 | Component | Spec |
 |---|---|
-| **Top bar** | 56 dp on `canvas`, with no shadow. Its icon buttons are 48 dp, with 21 to 22 dp icons in `ink`. |
-| **AI Multi's mark** (`MultiMark`) | In the top bar, the menu's header and the sign-in offer: the logo in color, 28 dp, with nothing behind it, then "AI Multi" at 17 sp. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#871](https://github.com/SamuelPinoP/Multi/issues/871)). |
+| **Top bar** | 56 dp on `canvas`, with no shadow. 4 dp from each side and 2 dp between its parts. Its icon buttons are 48 dp, with 21 to 22 dp icons in `ink`: ☰ and search are the web's own, from Lucide. Where a narrow screen or big text leaves too little room, "AI Multi" and "Sign in" get smaller together, so both stay whole on one line. |
+| **AI Multi's mark** (`MultiMark`) | In the top bar, the menu's header and the sign-in offer: the logo in color, 28 dp, with nothing behind it, then, after 9 dp, "AI Multi" at 17 sp and 650. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#871](https://github.com/SamuelPinoP/Multi/issues/871)). |
+| **A person's picture** (`AccountPicture`) | A 32 dp circle in their [picture color](#picture-colors) with the first letter or digit of their name in white, 14 dp and 650, or their email address's while AI Multi hasn't said their name. With neither, a person's outline. It keeps its size with big text. In the top bar it's in a 48 dp button. |
+| **Sign in, in the top bar** | Where the picture goes, for someone who isn't signed in: a round `accent-soft` button, 36 dp tall inside a 48 dp touch target and 14 dp of padding on each side, 8 dp before the bar's edge, with "Sign in" in `accent` at 14 sp and 600. |
 | **Search field** (`SearchField`) | In Search's top bar, from ← to the right edge: 48 dp tall with 12 dp corners, on `surface` with a `line` border. A 20 dp search icon in `muted`, then the words in the row title style, or "Search tasks, events, notes, goals" in `muted` while there are none. With words, a `muted` × empties it. |
 | **Search results** (`SearchScreen`) | How many there are, such as "12 results", in `muted`. Then a card for each kind found, always in this order: Tasks, Events, Notes, Goals. Over each card, the kind in the label style and how many it has. A card lists five, the ones with the words in their title first, and ends with "Show all 23 notes" in `accent`. While nothing is typed, and when nothing is found, an empty state says so. |
 | **Search result** | A row of at least 56 dp: its kind's 20 dp icon in `muted` (for a task, a box that is checked once it's done), the title on up to two lines, then its details in `muted`: a task's due date and project as on Tasks, an event's day and place, when a note was edited, or a goal's days done. When the words aren't in what shows, up to two lines of the text that has them follow. The words are bold in `accent` wherever they show. |
@@ -250,7 +268,7 @@ Motion uses the tokens in `Motion.kt`.
 | **Project chat** (`ChatScreen`) | Messages in bubbles with 18 dp corners. The person's are `accent-soft`, on the right, with a 6 dp corner at the bottom right; the others' are `surface` with a `line` border, on the left, with that corner at the bottom left and their author above the first one in a row. The time is in each bubble. Each day has its name in the middle, and "New messages" in `accent`, between two lines, comes above the first one that is new. A message that hasn't gone yet says so under its bubble: "Sending…", "Waiting to be sent", or why AI Multi didn't take it, in `danger`, with Try again. Holding a message opens its menu: Copy text, and Edit and Delete for one's own; Edit puts it in the box, with "Editing your message" and × above. Scrolled up, a round `raised` button leads to the newest message and says how many came meanwhile. |
 | **Unread badge** (`UnreadBadge`) | How many are new, in `accent-ink` on an `accent` pill at least 22 dp wide and tall. With none, there's no badge. |
 | **Empty state** (`EmptyState`) | Centered: a 44 dp icon or the spark in `accent`, a 17.5 sp title, one line in `muted`, and at most one button. The AI sheet before anything is typed is one. |
-| **Snackbar** | Offers Undo after a task is checked off, an item goes to the trash, a draft is discarded or the AI bar is hidden. In Trash it only says what was done: "Note restored.", "Deleted forever." or "Trash emptied." In a task's sheet it also says why a file wasn't attached or doesn't come. |
+| **Snackbar** | Offers Undo after a task is checked off, an item goes to the trash, a draft is discarded or the AI bar is hidden. In Trash it only says what was done: "Note restored.", "Deleted forever." or "Trash emptied." In a task's sheet it also says why a file wasn't attached or doesn't come. When AI Multi ended the sign-in, it says so once on whatever page is in front, with what can end one and Sign in. |
 | **Microphone button** (`MicrophoneButton`) | Speech to text ([#736](https://github.com/SamuelPinoP/Multi/issues/736)), in the note editor's top bar and the task sheet's header: a 48 dp icon button with a `muted` microphone. While it listens, the microphone is `accent-ink` on a 36 dp `accent` circle, and a tap stops it. It's hidden on phones that can't turn speech into text and for notes in the trash. The first tap says why in a dialog before Android asks for the microphone: "Multi listens only while the microphone button is on, and types what you say", with a note in `muted` that Android's speech service may send the audio to Google when the phone can't recognize its language by itself. Once Android won't ask again, a tap says how to allow it in Settings. |
 | **Listening panel** (`ListeningPanel`) | A `raised` box with a `line` border and 16 dp corners, at least 56 dp tall and 12 dp from the sides: above the keyboard in the note editor, and above the footer in a sheet. A 28 dp `accent` circle with the microphone, then "Listening…" in `muted` until words come, then the words in `ink`, the latest ones when there are many. After a problem, a `sunken` circle with a crossed-out microphone and what went wrong, for 5 seconds. |
 | **Notes header** | The page's title, "Notes", in the page title style, then ⋯ (Import a file, Trash), the new audio note button and "+ Note", a 36 dp small button with a `line` border on `surface` and 12 dp corners. Under them, "12 notes" in `muted`. While notes are selected, the buttons step aside for the selection bar. |
@@ -349,7 +367,8 @@ Each of today's screens, and the piece of #754 that moves it.
 | The ✦ button | "Add a task" |
 | The bar's ⋯ and ⌄ | "More options", "Close" |
 | ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
-| AI Multi's mark | "AI Multi", once |
+| AI Multi's mark | "AI Multi", once. In the top bar it's a button, with "Open Home" for a tap. |
+| Who is signed in, in the top bar | "Account, Ana Ruiz", or "Account" while the phone doesn't know the name. For someone who isn't signed in, "Sign in". |
 | Continue with Google | "Continue with Google, button". Nothing while AI Multi hasn't said whether it offers it. |
 | How signing in goes | "Signing in…", and then why it didn't work, as soon as either shows |
 | Search's field | "Search", and its × "Clear" |
@@ -405,7 +424,7 @@ Each of today's screens, and the piece of #754 that moves it.
 
 **Lists that change:** keep one `LazyListState` for a list whose rows change as the person types. With another one, the list no longer tells TalkBack that it scrolls, and TalkBack goes from the last row on the screen back to the top bar ([#765](https://github.com/SamuelPinoP/Multi/issues/765)).
 
-**Font size:** layouts reflow up to 200%. Titles wrap and rows grow, and a segmented control's words stay whole; the tab labels may be shortened, but they never overlap.
+**Font size:** layouts reflow up to 200%. Titles wrap and rows grow, and a segmented control's words and the top bar's stay whole; the tab labels may be shortened, but they never overlap.
 
 **Motion:** "Remove animations" turns off all motion.
 

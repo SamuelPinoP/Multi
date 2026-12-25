@@ -63,20 +63,25 @@ private fun Screen.isFirstOf(section: Section): Boolean =
 private fun isHome(entry: NavBackStackEntry?): Boolean = entry?.destination?.route == Section.HOME.pattern
 
 /**
+ * Whether [entry] is Search or the AI Multi page, which the top bar opens over
+ * the screen in front. Over Home, any other screen is the first one of its section.
+ */
+internal fun opensOverHome(entry: NavBackStackEntry): Boolean = entry.screen() in setOf(Screen.Search, Screen.Account)
+
+/**
  * Whether [entry], the screen in front of [controller], is the first screen of
- * its section, or Home: those show the menu's ☰ instead of ←. Over Home, only
- * Search isn't the first one of another section.
+ * its section, or Home: those show the menu's ☰ instead of ←.
  */
 internal fun isTopLevel(entry: NavBackStackEntry, controller: NavController): Boolean = isHome(entry) ||
-    (controller.currentBackStackEntry?.id == entry.id && isHome(controller.previousBackStackEntry) && entry.screen() != Screen.Search)
+    (controller.currentBackStackEntry?.id == entry.id && isHome(controller.previousBackStackEntry) && !opensOverHome(entry))
 
 /**
  * Moves between the [Section]s, in [controller]'s one back stack (#758). It
  * always starts with Home, followed by the screens of the section in front:
- * while that is Home, only Search and what opens from it (#765). The screens
- * of the other sections wait apart: the navigation library saves them, with
- * their state and ViewModels, and brings them back when their section opens
- * again, scrolled where they were.
+ * while that is Home, only Search and what opens from it (#765), or the AI
+ * Multi page (#895). The screens of the other sections wait apart: the
+ * navigation library saves them, with their state and ViewModels, and brings
+ * them back when their section opens again, scrolled where they were.
  *
  * Back pops the screens of the section in front, then goes to Home, then
  * leaves the app.

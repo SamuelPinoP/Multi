@@ -34,6 +34,7 @@ class SyncVisitsTest {
 
     private val sync = object : AiMultiSync {
         override val status = flowOf(SyncStatus())
+        override val accountId = flowOf(null)
         override fun onOpen() {
             asked += "open"
         }
