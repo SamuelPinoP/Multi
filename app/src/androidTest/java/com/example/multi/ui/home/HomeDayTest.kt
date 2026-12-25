@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -45,8 +46,8 @@ class HomeDayTest {
     private var width by mutableStateOf(412)
     private var fontScale by mutableStateOf(1f)
 
-    /** The first of Home's numbers, at the top of the first card. */
-    private val firstCard = hasContentDescription("Due today: ", substring = true) and hasClickAction()
+    /** The first card, around the first of Home's numbers. */
+    private fun firstCard() = composeRule.onNode(hasContentDescription("Due today: ", substring = true) and hasClickAction()).onParent()
 
     private fun show() = composeRule.setContent {
         CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale)) {
@@ -97,7 +98,7 @@ class HomeDayTest {
     fun theFirstCard_startsWhereTheDesignHasIt() {
         show()
 
-        composeRule.onNode(firstCard).assertTopPositionInRootIsEqualTo(66.dp)
+        firstCard().assertTopPositionInRootIsEqualTo(66.dp)
         composeRule.onNodeWithText("Wednesday, Dec 23").assertHeightIsEqualTo(26.dp)
         composeRule.onNodeWithText("Nothing is due today.").assertHeightIsEqualTo(20.dp)
     }
@@ -134,7 +135,7 @@ class HomeDayTest {
                 assertFalse("What is due is cut $what", isCut(due))
                 val dayAt = composeRule.onNodeWithText(day).getUnclippedBoundsInRoot()
                 val dueAt = composeRule.onNodeWithText(due).getUnclippedBoundsInRoot()
-                val card = composeRule.onNode(firstCard).getUnclippedBoundsInRoot()
+                val card = firstCard().getUnclippedBoundsInRoot()
                 assertEquals("What is due starts under the day $what", dayAt.bottom.value, dueAt.top.value, 0.5f)
                 assertTrue("The first card starts under the row $what", card.top - dueAt.bottom >= 14.dp)
                 assertTrue("The row stays on the screen $what", maxOf(dayAt.right, dueAt.right) <= phone.dp)
