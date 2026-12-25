@@ -278,21 +278,12 @@ fun taskDescription(
     assignee: String? = null,
 ): String {
     val due = task.dueDate
-    val days = due?.let { ChronoUnit.DAYS.between(today, it) }
-    val dueWords = when {
-        due == null || days == null -> "no due date"
-        days == -1L -> "due yesterday"
-        days < -1 -> "due ${-days} days ago"
-        days == 0L -> "due today"
-        days == 1L -> "due tomorrow"
-        else -> "due " + formatDate(due, today, "EEEE, MMMM d", locale)
-    }
-    val overdue = !task.isDone && days != null && days < 0
+    val overdue = !task.isDone && due != null && due < today
     return listOfNotNull(
         task.title,
         parent?.let { "subtask of $it" },
         "overdue".takeIf { overdue },
-        dueWords,
+        due?.let { spokenDue(it, today, locale) } ?: "no due date",
         task.priority.spokenLabel,
         task.status.label.lowercase(Locale.ENGLISH),
         progress?.let { "${it.done} of ${it.total} ${if (it.total == 1) "subtask" else "subtasks"} done" },
@@ -300,6 +291,18 @@ fun taskDescription(
         assignee?.let { "assigned to $it" },
         spokenList(labels)?.let { (if (labels.size == 1) "label " else "labels ") + it },
     ).joinToString(", ")
+}
+
+/** A [due] date as TalkBack says it: "due 3 days ago", "due yesterday", "due today", "due tomorrow" or "due Friday, December 11". */
+internal fun spokenDue(due: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+    val days = ChronoUnit.DAYS.between(today, due)
+    return when {
+        days < -1 -> "due ${-days} days ago"
+        days == -1L -> "due yesterday"
+        days == 0L -> "due today"
+        days == 1L -> "due tomorrow"
+        else -> "due " + formatDate(due, today, "EEEE, MMMM d", locale)
+    }
 }
 
 /** "A", "A and B", or "A, B and C"; null when there are none. */

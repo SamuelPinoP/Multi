@@ -101,6 +101,24 @@ class RoomNotesRepositoryTest {
     }
 
     @Test
+    fun observeLastEdited_emitsTheNotesInUse_byWhenTheyChanged_notByWhenTheyWereOpened() = runBlocking {
+        val ids = listOf("first", "second", "third", "trashed").map { title ->
+            clock += 1_000
+            repository.insert(Note(header = title, content = "a", created = 1, lastOpened = 1))
+        }
+        suspend fun edited(limit: Int) = repository.observeLastEdited(limit).first().map { it.header }
+        repository.moveToTrash(listOf(repository.getNote(ids.last())!!))
+        assertEquals(listOf("third", "second", "first"), edited(limit = 5))
+
+        clock += 1_000
+        val first = repository.getNote(ids.first())!!
+        repository.update(first.copy(content = "b"), from = first)
+        repository.markOpened(ids[1], time = clock + 1_000)
+
+        assertEquals(listOf("first", "third"), edited(limit = 2))
+    }
+
+    @Test
     fun moveToTrash_marksTheNoteDeleted_soOnlyTheTrashShowsIt() = runBlocking {
         val id = repository.insert(Note(header = "doomed", content = "x", created = 1, lastOpened = 1))
         val uuid = saved(id).uuid

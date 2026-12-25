@@ -168,7 +168,7 @@ class RoomTaskLabelsAndProjectsTest {
             listOf(
                 Task(
                     id = id, title = "Call the bank", createdAt = 1_000_000L, projectUuid = work.uuid, labelUuids = setOf(workLabel.uuid),
-                    uuid = uuidOf(id),
+                    uuid = uuidOf(id), updatedAt = 1_000_000L,
                 ),
             ),
             repository.observeTasks().first(),
@@ -220,7 +220,7 @@ class RoomTaskLabelsAndProjectsTest {
         repository.moveToTrash(id)
         repository.restore(id)
 
-        assertEquals(task.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id)), repository.getTask(id))
+        assertEquals(task.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id), updatedAt = 1_000_000L), repository.getTask(id))
     }
 
     @Test
@@ -320,7 +320,7 @@ class RoomTaskLabelsAndProjectsTest {
     fun insertProject_savesItsNameColorAndStatus_withAUuidAndWhenItWasCreated() = runBlocking {
         val project = repository.insertProject(Project(uuid = "ignored", name = "  Home  ", color = "#2563EB"))
 
-        assertEquals(Project(project.uuid, "Home", "#2563eb"), project)
+        assertEquals(Project(project.uuid, "Home", "#2563eb", updatedAt = 1_000_000L), project)
         assertTrue(project.uuid, UUID_V4.matches(project.uuid))
         assertEquals(
             mapOf(
@@ -338,7 +338,10 @@ class RoomTaskLabelsAndProjectsTest {
         clock = 2_000_000L
 
         repository.updateProject(project.copy(name = "House", color = "#7c3aed", status = ProjectStatus.COMPLETED))
-        assertEquals(listOf(Project(project.uuid, "House", "#7c3aed", ProjectStatus.COMPLETED)), repository.observeProjects().first())
+        assertEquals(
+            listOf(Project(project.uuid, "House", "#7c3aed", ProjectStatus.COMPLETED, updatedAt = 2_000_000L)),
+            repository.observeProjects().first(),
+        )
         clock = 3_000_000L
         repository.updateProject(project.copy(name = "House", color = "#7c3aed", status = ProjectStatus.ARCHIVED))
 

@@ -29,11 +29,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   of each: the web, the app, and what differs in red. `limits.json` keeps how far
   apart each page may be, so the command fails when one gets worse. It also runs
   on GitHub on demand. See `CONTRIBUTING.md`, "Side by side with the web".
-* **Home shows your next event today** (#826). Under what is due, a card says
-  how long until it starts, as "Next · in 15 min", with its title, its time and
-  how it repeats or where it is, and the event after it beside it. A tap opens
-  the event on the Calendar tab. Only events with a start time show there, and
-  the card goes once none is left today.
+* **Home says what to do now, what comes next and what to start** (#904, #826),
+  as AI Multi does. Now has the first task of Focus. Next has today's next event,
+  with its time and how long until it starts, and the one after it. Suggested next
+  has what the planner picks after that, with why: Start sets the task to In
+  progress and opens it. With no other task, it may suggest a note you edited
+  lately, a project that needs a look or a chat with news. With no event today and
+  no open task, there is one line with a link to add one. The phone works it all
+  out by itself, also without a connection.
 * **Events can have a start time** (#769). The event sheet has a row for it: a
   tap sets or changes the time, and × clears it. An event without one lasts all
   day, as before. The calendar lists a day's events that last all day first,

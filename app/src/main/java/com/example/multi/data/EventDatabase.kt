@@ -393,6 +393,10 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE $NOT_DELETED ORDER BY lastOpened DESC")
     fun observeNotes(): Flow<List<NoteEntity>>
 
+    /** The [limit] notes whose title or text changed last, the latest first. */
+    @Query("SELECT * FROM notes WHERE $NOT_DELETED ORDER BY updatedAt DESC, id DESC LIMIT :limit")
+    fun observeLastEdited(limit: Int): Flow<List<NoteEntity>>
+
     /** The IDs of the notes a [query] of [SearchWords.query] finds, in its order (#765). */
     @RawQuery(observedEntities = [NoteEntity::class])
     fun search(query: SupportSQLiteQuery): Flow<List<Long>>
@@ -1060,6 +1064,7 @@ fun TaskEntity.toModel(labelUuids: Collection<String> = emptyList()) = Task(
     uuid = uuid,
     parentUuid = parentUuid,
     assigneeId = assigneeId,
+    updatedAt = updatedAt,
 )
 
 fun TaskWithLabels.toModel() = task.toModel(labelUuids)
@@ -1107,6 +1112,7 @@ fun ProjectEntity.toModel(members: List<ProjectMemberEntity> = emptyList()) = Pr
     status = status,
     members = members.map { ProjectMember(it.memberId, it.name) }
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, ProjectMember::name).thenBy { it.id }),
+    updatedAt = updatedAt,
 )
 
 fun ProjectWithMembers.toModel() = project.toModel(members)

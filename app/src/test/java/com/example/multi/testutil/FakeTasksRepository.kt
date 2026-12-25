@@ -24,7 +24,8 @@ import kotlinx.coroutines.flow.map
 
 /**
  * In-memory [TasksRepository] for fast, deterministic unit tests. Like Room, it
- * writes when a task was created and completed with its own clock, keeps a task
+ * writes when a task was created, completed and last changed with its own clock,
+ * and when a project last changed, keeps a task
  * in the trash with its ID, leaves a task that is no longer where a write
  * expects it as it is, and keeps a task's project and labels as Room does:
  * a project in use, and the labels in use in the task's scope. New labels and
@@ -87,6 +88,7 @@ class FakeTasksRepository(
             uuid = "task-$id",
             createdAt = time,
             completedAt = if (task.isDone) time else null,
+            updatedAt = time,
         )
         return id
     }
@@ -98,13 +100,13 @@ class FakeTasksRepository(
         val moves = edited.projectUuid != before.projectUuid
         fun moved(other: Task) =
             if (moves && other.parentUuid == before.uuid && before.uuid.isNotEmpty()) {
-                other.copy(projectUuid = edited.projectUuid, labelUuids = emptySet(), assigneeId = null)
+                other.copy(projectUuid = edited.projectUuid, labelUuids = emptySet(), assigneeId = null, updatedAt = now())
             } else {
                 other
             }
         tasks.value = tasks.value.map { saved ->
             if (saved.id != task.id) moved(saved)
-            else edited.copy(createdAt = saved.createdAt, completedAt = completedAt(saved, edited.status))
+            else edited.copy(createdAt = saved.createdAt, completedAt = completedAt(saved, edited.status), updatedAt = now())
         }
         trash.value = trash.value.map { it.copy(task = moved(it.task)) }
     }
@@ -122,7 +124,7 @@ class FakeTasksRepository(
     override suspend fun setStatus(id: Long, status: TaskStatus) {
         write()
         tasks.value = tasks.value.map { saved ->
-            if (saved.id == id) saved.copy(status = status, completedAt = completedAt(saved, status)) else saved
+            if (saved.id == id) saved.copy(status = status, completedAt = completedAt(saved, status), updatedAt = now()) else saved
         }
     }
 
@@ -142,7 +144,7 @@ class FakeTasksRepository(
         write()
         val trashed = trash.value.firstOrNull { it.task.id == id } ?: return
         trash.value = trash.value - trashed
-        tasks.value = tasks.value + trashed.task
+        tasks.value = tasks.value + trashed.task.copy(updatedAt = now())
     }
 
     override suspend fun deleteForever(id: Long) {
@@ -211,7 +213,7 @@ class FakeTasksRepository(
     override suspend fun insertProject(project: Project): Project {
         write()
         val name = cleanProjectName(project.name) ?: throw NameRejectedException.projectName()
-        val saved = project.copy(uuid = "project-${nextUuid++}", name = name)
+        val saved = project.copy(uuid = "project-${nextUuid++}", name = name, updatedAt = now())
         projects.value = projects.value + saved
         return saved
     }
@@ -219,7 +221,9 @@ class FakeTasksRepository(
     override suspend fun updateProject(project: Project) {
         write()
         val name = cleanProjectName(project.name) ?: throw NameRejectedException.projectName()
-        projects.value = projects.value.map { if (it.uuid == project.uuid) project.copy(name = name, members = it.members) else it }
+        projects.value = projects.value.map {
+            if (it.uuid == project.uuid) project.copy(name = name, members = it.members, updatedAt = now()) else it
+        }
     }
 
     /** The task with this [uuid], in use or in the trash. */

@@ -70,10 +70,12 @@ import com.example.multi.ui.chats.shortTime
 import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeScreen
 import com.example.multi.ui.home.HomeUiState
-import com.example.multi.ui.home.NextEvents
+import com.example.multi.ui.home.NextEvent
+import com.example.multi.ui.home.NowAndNext
 import com.example.multi.ui.navigation.AppMenu
 import com.example.multi.ui.navigation.Section
 import com.example.multi.ui.navigation.WhoIsSignedIn
+import com.example.multi.ui.planner.PlannerSuggestion
 import com.example.multi.ui.projects.ProjectsScreen
 import com.example.multi.ui.projects.ProjectsUiState
 import com.example.multi.ui.projects.projectSections
@@ -569,29 +571,40 @@ class ReadOnceTest {
             HomeScreen(
                 state = HomeUiState(today = today, isLoading = false),
                 quickAddText = "",
-                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}),
+                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
             )
         }
 
         assertSaid("Quick add a task").assert(hasSetTextAction())
     }
 
+    /** The band's two halves are each one stop, and headings, as its sections are on AI Multi (#904). */
     @Test
-    fun theNextEventsOnHome_sayWhenTheyStart_andOpen() {
+    fun theBandOnHome_saysWhatIsNowAndNext_andWhatThePlannerSuggests() {
         val standup = Event(1, "Team standup", "", "Every Monday", startTime = LocalTime.of(10, 30))
         val dentist = Event(2, "Dentist", "", "$today", "2 Elm St", startTime = LocalTime.of(16, 30))
         fun time(event: Event) = formatTime(checkNotNull(event.startTime), DateFormat.is24HourFormat(context))
+        val band = NowAndNext(
+            task = task("Pay the rent", due = today),
+            next = NextEvent(standup, minutes = 15, later = dentist),
+            hasEvents = true,
+            suggestion = PlannerSuggestion.OfTask(task("Water the plants"), "Active task."),
+        )
         show {
             HomeScreen(
-                state = HomeUiState(today = today, isLoading = false, next = NextEvents(standup, minutes = 15, later = dentist)),
+                state = HomeUiState(today = today, isLoading = false, band = band),
                 quickAddText = "",
-                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, { opened += it.title }),
+                actions = HomeActions(
+                    { true }, { true }, {}, {}, {}, {}, { opened += it.title }, {}, {}, { opened += it.title }, {}, { opened += "start ${it.title}" },
+                ),
             )
         }
 
-        assertSaid("Next, in 15 minutes, Team standup, ${time(standup)}, every Monday").assert(isButton()).press()
-        assertSaid("Later today, Dentist, ${time(dentist)}, at 2 Elm St").assert(isButton()).press()
-        assertOpened("Team standup", "Dentist")
+        assertSaid("Now, Pay the rent, top of your list, due today").assert(isButton() and isHeading()).press()
+        assertSaid("Next, in 15 minutes, Team standup, ${time(standup)}").assert(isButton() and isHeading()).press()
+        assertSaid("Then Dentist, ${time(dentist)}").assert(isButton()).press()
+        assertSaid("Start Water the plants").assert(isButton()).press()
+        assertOpened("Pay the rent", "Team standup", "Dentist", "start Water the plants")
     }
 
     private fun showSearch() = show {

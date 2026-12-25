@@ -18,11 +18,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onParent
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.multi.Task
 import com.example.multi.ui.theme.MultiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,12 +42,14 @@ class HomeDayTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private var state by mutableStateOf(HomeUiState(today = LocalDate.of(2026, 12, 23), isLoading = false))
+    private var state by mutableStateOf(
+        HomeUiState(today = LocalDate.of(2026, 12, 23), isLoading = false, band = NowAndNext(task = Task(1, "Pay the rent"))),
+    )
     private var width by mutableStateOf(412)
     private var fontScale by mutableStateOf(1f)
 
-    /** The first card, around the first of Home's numbers. */
-    private fun firstCard() = composeRule.onNode(hasContentDescription("Due today: ", substring = true) and hasClickAction()).onParent()
+    /** What to do now, at the top of the first card. */
+    private val firstCard = hasContentDescription("Now, ", substring = true) and hasClickAction()
 
     private fun show() = composeRule.setContent {
         CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale)) {
@@ -55,7 +57,7 @@ class HomeDayTest {
                 HomeScreen(
                     state = state,
                     quickAddText = "",
-                    actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}),
+                    actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
                     modifier = Modifier.width(width.dp),
                 )
             }
@@ -93,12 +95,12 @@ class HomeDayTest {
         composeRule.onNodeWithText("Nothing is due today.").assertExists()
     }
 
-    /** The design puts it 122 dp below the top of the bar, which has 56 of them. */
+    /** The design puts it 122 dp below the top of the bar, which has 56 of them. Its first words start inside its 1 dp border. */
     @Test
     fun theFirstCard_startsWhereTheDesignHasIt() {
         show()
 
-        firstCard().assertTopPositionInRootIsEqualTo(66.dp)
+        composeRule.onNode(firstCard).assertTopPositionInRootIsEqualTo(67.dp)
         composeRule.onNodeWithText("Wednesday, Dec 23").assertHeightIsEqualTo(26.dp)
         composeRule.onNodeWithText("Nothing is due today.").assertHeightIsEqualTo(20.dp)
     }
@@ -135,7 +137,7 @@ class HomeDayTest {
                 assertFalse("What is due is cut $what", isCut(due))
                 val dayAt = composeRule.onNodeWithText(day).getUnclippedBoundsInRoot()
                 val dueAt = composeRule.onNodeWithText(due).getUnclippedBoundsInRoot()
-                val card = firstCard().getUnclippedBoundsInRoot()
+                val card = composeRule.onNode(firstCard).getUnclippedBoundsInRoot()
                 assertEquals("What is due starts under the day $what", dayAt.bottom.value, dueAt.top.value, 0.5f)
                 assertTrue("The first card starts under the row $what", card.top - dueAt.bottom >= 14.dp)
                 assertTrue("The row stays on the screen $what", maxOf(dayAt.right, dueAt.right) <= phone.dp)
