@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -143,11 +144,16 @@ class HomeTest {
         composeRule.waitUntil(TIMEOUT_MS) { activity.isDestroyed }
     }
 
-    /** Closes the keyboard, as Back does while it's up. */
-    private fun closeKeyboard() {
-        composeRule.waitForIdle()
+    /**
+     * Closes the keyboard, as Back does while it's up, and waits until [row] shows. Since Home has its band (#904), Focus
+     * starts behind the keyboard, where a tap does nothing, and the keyboard goes some time after it's told to.
+     */
+    private fun closeKeyboardOver(row: SemanticsMatcher) {
+        composeRule.waitForTheKeyboard()
         val window = activityInFront().window
         instrumentation.runOnMainSync { WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime()) }
+        waitFor(tab("Home")) // The tabs step aside for the keyboard.
+        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onNode(row).isDisplayed() }
     }
 
     private fun pressBack() {
@@ -191,8 +197,9 @@ class HomeTest {
         waitFor(quickAdd and hasText("")) // Empty, for the next task.
         waitFor(number("Due today: 1"))
 
-        closeKeyboard()
-        composeRule.onNode(hasContentDescription("Mark done")).tap()
+        val ring = hasContentDescription("Mark done")
+        closeKeyboardOver(ring)
+        composeRule.onNode(ring).tap()
         waitFor(hasText("Task done"))
         waitUntilGone(called)
         composeRule.waitUntil(TIMEOUT_MS) { savedTasks().single().isDone }
