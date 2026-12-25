@@ -1,9 +1,9 @@
 {
   "home": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 39.4, "dark": 39.4 }, "empty": { "light": 59.6, "dark": 58.8 }, "signed-out": { "light": 60.8, "dark": 63.9 } },
   "home-end": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 20.7, "dark": 19.7 } },
-  "menu": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 96.8, "dark": 84.2 }, "signed-out": { "light": 85.6, "dark": 89.9 } },
-  "profile": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 65.4, "dark": 41.7 } },
-  "guest": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "signed-out": { "light": 66.5, "dark": 45.9 } },
+  "menu": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 96.8, "dark": 85.5 }, "signed-out": { "light": 85.6, "dark": 90.1 } },
+  "profile": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 65.5, "dark": 45.7 } },
+  "guest": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "signed-out": { "light": 66.6, "dark": 47.4 } },
   "search": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 99.9, "dark": 87.6 } },
   "search-results": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 79.1, "dark": 81.9 } },
   "ai": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 76.7, "dark": 76.8 }, "signed-out": { "light": 99.1, "dark": 61.7 } },
