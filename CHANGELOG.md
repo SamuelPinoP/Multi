@@ -306,6 +306,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **Projects is in the tabs, as on the web** (#897). The tabs at the bottom are
+  now AI Multi's own: Home, Tasks, the +, Calendar and Projects, with the web's
+  icons, sizes and colors. Notes is in the menu, right after Calendar, where the
+  web has it. Search, the widget and notifications open notes as before, and the
+  app still opens on Notes if you left it there.
 * **The task list moves its rows with Compose 1.7's own `animateItem`** (#820)
   instead of `animateItemPlacement`, which Compose 1.7 deprecates. The rows
   slide to their new places as before, and don't fade.
@@ -487,6 +492,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **The side-by-side check takes each picture once its page is there** (#962).
+  When AI Multi answered late, as on a busy PC, the web's picture of a task could
+  show the Tasks list, and Search, Notifications, a note and the app's chat could
+  be without what they load. The check now waits for it, and goes on when the app
+  takes long to open. It also finds the web's account sheet again, which AI
+  Multi's new top bar opens in another way. Nothing changes in the app.
 * **Every page has one color from top to bottom** (#957), as on the web. The
   app's pages got lighter toward the bottom, almost white above the tabs in the
   light theme and gray in the dark one. In the Trash, the lighter color behind

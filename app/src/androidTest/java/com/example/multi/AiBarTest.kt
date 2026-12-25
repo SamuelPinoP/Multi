@@ -76,6 +76,7 @@ class AiBarTest {
     private val home = hasText("Good ", substring = true)
     private val calendar = hasText("No events yet")
     private val noTasks = hasText("No tasks yet")
+    private val noProjects = hasText("No projects yet")
     private val noNotes = hasText("No notes yet")
     private val settings = hasText("Theme")
 
@@ -169,6 +170,14 @@ class AiBarTest {
         composeRule.onNode(tab(name)).tap()
     }
 
+    /** Opens the menu with ☰, and one of its sections that has no tab. */
+    private fun openFromMenu(section: String) {
+        composeRule.onNodeWithContentDescription("Open the menu").tap()
+        val item = hasText(section) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+        waitFor(item)
+        composeRule.onNode(item).tap()
+    }
+
     /** Opens the bar with a tap on it, or on the ✦. */
     private fun openBar(text: String = "") {
         waitFor(bar(text))
@@ -211,7 +220,7 @@ class AiBarTest {
         waitUntilGone(box)
         waitFor(bar("Call the bank"))
 
-        listOf("Tasks" to noTasks, "Calendar" to calendar, "Notes" to noNotes).forEach { (name, screen) ->
+        listOf("Tasks" to noTasks, "Calendar" to calendar, "Projects" to noProjects).forEach { (name, screen) ->
             tapTab(name)
             waitFor(screen)
             waitFor(bar("Call the bank"))
@@ -220,7 +229,7 @@ class AiBarTest {
         waitFor(boxWith("Call the bank"))
         composeRule.onNodeWithContentDescription("Close").tap()
         waitUntilGone(box)
-        waitFor(noNotes)
+        waitFor(noProjects)
         waitFor(bar("Call the bank"))
         assertTrue(savedTasks().isEmpty())
     }
@@ -303,10 +312,7 @@ class AiBarTest {
         waitFor(home)
         composeRule.onNode(bar()).assertDoesNotExist()
 
-        composeRule.onNodeWithContentDescription("Open the menu").tap()
-        val settingsItem = hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
-        waitFor(settingsItem)
-        composeRule.onNode(settingsItem).tap()
+        openFromMenu("Settings")
         waitFor(settings)
         composeRule.onNode(hasText("Hidden") and hasClickAction()).assertIsSelected()
         composeRule.onNode(hasText("Bar") and hasClickAction()).tap()
@@ -329,7 +335,8 @@ class AiBarTest {
     @Test
     fun theBar_stepsAsideForThePagesKeyboard() {
         openApp()
-        tapTab("Notes")
+        waitFor(home)
+        openFromMenu("Notes")
         waitFor(noNotes)
         waitFor(bar())
         composeRule.onNodeWithText("New note").tap()

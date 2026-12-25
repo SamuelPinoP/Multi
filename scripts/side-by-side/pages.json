@@ -24,14 +24,14 @@
     "id": "profile",
     "name": "Your account, from your picture in the top bar",
     "states": ["full"],
-    "web": { "path": "/", "steps": [{ "tap": "Settings and theme" }] },
+    "web": { "path": "/", "steps": [{ "tap": "Account: Maya Chen" }] },
     "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/900" }
   },
   {
     "id": "guest",
-    "name": "Signing in, from the top bar",
+    "name": "Your account, not signed in",
     "states": ["signed-out"],
-    "web": { "path": "/", "steps": [{ "tap": "Guest" }] },
+    "web": { "path": "/", "steps": [{ "tap": "Open navigation" }, { "tap": "Settings and theme" }] },
     "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/900" }
   },
   {
@@ -52,8 +52,8 @@
     "id": "search-results",
     "name": "Search, with what it finds",
     "states": ["full"],
-    "web": { "path": "/", "steps": [{ "tap": "Search" }, { "type": "launch" }, { "wait": "Launch checklist" }] },
-    "app": { "screen": "home", "steps": [{ "tap": "Search" }, { "type": "launch" }, { "wait": "Launch checklist" }] }
+    "web": { "path": "/", "steps": [{ "tap": "Search" }, { "type": "launch" }, { "wait": "Draft the launch plan" }] },
+    "app": { "screen": "home", "steps": [{ "tap": "Search" }, { "type": "launch" }, { "wait": "Draft the launch plan" }] }
   },
   {
     "id": "ai",
@@ -73,7 +73,7 @@
     "id": "task",
     "name": "A task",
     "states": ["full"],
-    "web": { "path": "/tasks", "steps": [{ "tap": "Write the launch announcement" }] },
+    "web": { "path": "/tasks", "steps": [{ "tap": "Write the launch announcement" }, { "wait": "Collect the numbers" }] },
     "app": { "screen": "tasks", "steps": [{ "tap": "Write the launch announcement" }] }
   },
   {

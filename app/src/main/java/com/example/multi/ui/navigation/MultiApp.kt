@@ -102,7 +102,7 @@ import kotlinx.coroutines.launch
 /**
  * The whole app (#758): every [Screen], in one navigation graph that starts on
  * Home, inside the shell that every screen shares. The tabs at the bottom open
- * Home, Tasks, Calendar and Notes, each with the screens it had ([Sections]);
+ * Home, Tasks, Calendar and Projects, each with the screens it had ([Sections]);
  * the + between them opens New task over the screen in front; and ☰ in a
  * section's first screen slides in the menu, which reaches every section.
  * Above the tabs, the AI bar (#759) adds a task, an event or a note from

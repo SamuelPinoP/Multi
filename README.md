@@ -35,11 +35,11 @@ the instrumented tests on an Android 15 emulator in
 ✨ Features
 🧭 Tabs and a menu
 
-Home, Tasks, Calendar and Notes tabs, each keeping its own screens
+Home, Tasks, Calendar and Projects tabs, each keeping its own screens
 
 A + on every screen for a new task
 
-A menu with every section: Projects, Weekly Goals, Trash and Settings
+A menu with every section, also Notes, Weekly Goals, Trash and Settings
 
 Search in the top bar, for the words in your tasks, events, notes and goals
 

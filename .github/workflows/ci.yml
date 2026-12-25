@@ -71,7 +71,8 @@ jobs:
         run: python3 -m unittest discover -s .github/scripts -v
       # The check that compares the app's pages with the web's (#896) runs on
       # demand, in side-by-side.yml. Its own rules are tested here, and that
-      # each page has a number to stay within.
+      # each page has a number to stay within. The one test that needs a
+      # browser runs there.
       - uses: actions/setup-node@v7
         if: ${{ !cancelled() }}
         with:

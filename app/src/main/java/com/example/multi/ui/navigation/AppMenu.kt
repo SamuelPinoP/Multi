@@ -46,9 +46,9 @@ import com.example.multi.ui.components.MultiMark
 import com.example.multi.ui.components.UnreadBadge
 import com.example.multi.ui.theme.MultiTheme
 
-/** The menu's items, in groups: the tabs; AI; then Projects, Chats, Weekly Goals and Trash; then Settings. */
+/** The menu's items, in groups. Notes, which has no tab, comes after Calendar, as in AI Multi's menu (#897). */
 private val MenuGroups = listOf(
-    Section.tabs,
+    listOf(Section.HOME, Section.TASKS, Section.CALENDAR, Section.NOTES),
     listOf(Section.AI),
     listOf(Section.PROJECTS, Section.CHATS, Section.WEEKLY_GOALS, Section.TRASH),
     listOf(Section.SETTINGS),

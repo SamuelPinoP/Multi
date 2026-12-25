@@ -313,7 +313,7 @@ private fun RestoreButton(title: String, onClick: () -> Unit, modifier: Modifier
 /** The font scale from which a row's button goes under its text. */
 private const val BIG_TEXT = 1.5f
 
-/** The icon the menu and the tabs have for this kind. */
+/** The icon the menu has for this kind. */
 internal val TrashKind.icon: ImageVector
     get() = when (this) {
         TrashKind.NOTE -> Icons.Outlined.Description

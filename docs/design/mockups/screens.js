@@ -5,7 +5,7 @@
 (() => {
   const LUCIDE = window.ICONS.lucide;
   const NAMES = {
-    home: "house", tasks: "square-check-big", calendar: "calendar-days", notes: "notebook-pen", goals: "target",
+    home: "house", tasks: "square-check-big", calendar: "calendar-days", projects: "folder-kanban", notes: "notebook-pen", goals: "target",
     trash: "trash-2", settings: "settings", menu: "menu", search: "search", plus: "plus", filter: "list-filter",
     more: "ellipsis", chevDown: "chevron-down", chevRight: "chevron-right", chevLeft: "chevron-left", send: "arrow-up",
     back: "arrow-left", flag: "flag", check: "check", close: "x", pin: "map-pin", bell: "bell", repeat: "repeat",
@@ -48,14 +48,14 @@
       + `<span class="iconbtn ink">${icon("search", 21)}</span></header>`;
   }
 
-  const TABS = [["home", "Home"], ["tasks", "Tasks"], null, ["calendar", "Calendar"], ["notes", "Notes"]];
+  const TABS = [["home", "Home"], ["tasks", "Tasks"], null, ["calendar", "Calendar"], ["projects", "Projects"]];
 
-  /** The tabs, with the + in the middle. `active` is a tab's name, or nothing on a page from the menu. */
+  /** The tabs, with the + in the middle, as on the web (#897). `active` is a tab's name, or nothing on a page from the menu. */
   function tabBar(active) {
     return `<nav class="tabbar">${TABS.map((tab) => {
-      if (!tab) return `<div class="plusbtn">${icon("plus", 24, 2.25)}</div>`;
+      if (!tab) return `<div class="plusbtn">${icon("plus")}</div>`;
       const on = tab[1] === active;
-      return `<div class="tab${on ? " on" : ""}">${icon(tab[0], 22, on ? 2.25 : 1.9)}<span>${tab[1]}</span></div>`;
+      return `<div class="tab${on ? " on" : ""}">${icon(tab[0])}<span>${tab[1]}</span></div>`;
     }).join("")}</nav>`;
   }
 
@@ -293,7 +293,7 @@
       + noteCard("Lease renewal", "The landlord’s letter: the new rent starts in February, the deposit stays the same, and the parking spot is no longer included.", "Edited Dec 2", `<span class="chip">${icon("note", 13)}File</span>`)
       + noteCard("Reading list", "Two novels for the holidays, the gardening book Mom lent me, and the history of maps Dad keeps talking about.", "Edited Nov 28")
       + noteCard("Grocery staples", "Oats, eggs, spinach, rice, coffee, lemons, olive oil, yogurt, frozen berries.", "Edited Nov 20")
-      + `</div>` + bar + tabBar("Notes");
+      + `</div>` + bar + tabBar();
   }
 
   function noteEditor() {
@@ -422,12 +422,12 @@
   const SHEETS = {
     tabs: {
       title: "The tabs",
-      desc: "Home, Tasks, Calendar and Notes, with the + in the middle of the tabs and the AI bar resting above them. Colors, type and shapes are AI Multi’s.",
+      desc: "Home, Tasks and Calendar, and Notes from the menu, over the tabs: Home, Tasks, the +, Calendar and Projects, as on the web (#897). The AI bar rests above them. Colors, type and shapes are AI Multi’s.",
       cells: [
         ["Home", "today at a glance (#760)", home],
         ["Tasks", "overdue, today, upcoming", () => tasksPage()],
         ["Calendar", "Agenda: events and tasks by day", () => calendarPage()],
-        ["Notes", "the list (#762)", () => notesPage()],
+        ["Notes", "the list, in the menu (#762)", () => notesPage()],
       ],
     },
     editors: {
@@ -443,7 +443,7 @@
     },
     menu: {
       title: "The menu and its pages",
-      desc: "☰ opens the menu, which reaches every section. Weekly Goals, Trash and Settings live there; on those pages no tab is lit.",
+      desc: "☰ opens the menu, which reaches every section. Notes, Weekly Goals, Trash and Settings live there; on those pages no tab is lit.",
       cells: [
         ["Menu", "over Home", menuOverHome],
         ["Weekly Goals", "this week (#763)", weeklyGoals],

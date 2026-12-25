@@ -75,7 +75,7 @@ class SectionsTest {
     }
 
     @Test
-    fun eachTab_keepsItsOwnScreens() {
+    fun eachSection_keepsItsOwnScreens() {
         sections.open(Section.NOTES)
         push(Screen.Note(5))
         sections.open(Section.CALENDAR)
@@ -91,7 +91,7 @@ class SectionsTest {
     }
 
     @Test
-    fun aTabsScreens_areOverHome_only() {
+    fun aSectionsScreens_areOverHome_only() {
         sections.open(Section.NOTES)
         push(Screen.Note(5))
         sections.open(Section.TASKS)
@@ -102,7 +102,7 @@ class SectionsTest {
     }
 
     @Test
-    fun theHomeTab_keepsTheScreensOfTheTabItLeft() {
+    fun theHomeTab_keepsTheScreensOfTheSectionItLeft() {
         sections.open(Section.NOTES)
         push(Screen.Note(5))
 
@@ -117,16 +117,28 @@ class SectionsTest {
 
     @Test
     fun tappingTheTabInFront_goesBackToItsFirstScreen_thenToItsTop() {
-        sections.open(Section.NOTES)
-        push(Screen.Note(5))
-        push(Screen.Note(6))
+        sections.open(Section.PROJECTS)
+        push(Screen.Chat("garden"))
+        push(Screen.Search)
 
-        assertFalse(sections.open(Section.NOTES))
-        assertEquals(Screen.Notes, inFront)
+        assertFalse(sections.open(Section.PROJECTS))
+        assertEquals(Screen.Projects, inFront)
         assertEquals(Screen.Home, below)
 
-        assertTrue(sections.open(Section.NOTES))
-        assertEquals(Screen.Notes, inFront)
+        assertTrue(sections.open(Section.PROJECTS))
+        assertEquals(Screen.Projects, inFront)
+    }
+
+    /** As on AI Multi, where a project's chat is a page of its project, and Chats lights no tab. */
+    @Test
+    fun aProjectsChat_isInTheSectionItOpenedFrom() {
+        sections.open(Section.PROJECTS)
+        push(Screen.Chat("garden"))
+        assertEquals(Section.PROJECTS, sections.current)
+
+        sections.show(Screen.Chat("garden")) // From a notification.
+        assertEquals(Section.CHATS, sections.current)
+        assertEquals(Screen.Chats, below)
     }
 
     @Test
@@ -163,7 +175,7 @@ class SectionsTest {
 
     @Test
     fun theMenusSections_lightNoTab() {
-        for (section in listOf(Section.AI, Section.PROJECTS, Section.WEEKLY_GOALS, Section.TRASH, Section.SETTINGS)) {
+        for (section in listOf(Section.NOTES, Section.AI, Section.CHATS, Section.WEEKLY_GOALS, Section.TRASH, Section.SETTINGS)) {
             sections.open(section)
             assertEquals(section.root, inFront)
             assertEquals(Screen.Home, below)
@@ -172,8 +184,8 @@ class SectionsTest {
     }
 
     @Test
-    fun theTabs_areHomeTasksCalendarAndNotes() {
-        assertEquals(listOf(Section.HOME, Section.TASKS, Section.CALENDAR, Section.NOTES), Section.tabs)
+    fun theTabs_areHomeTasksCalendarAndProjects_asOnTheWeb() {
+        assertEquals(listOf(Section.HOME, Section.TASKS, Section.CALENDAR, Section.PROJECTS), Section.tabs)
     }
 
     /** The calendar is one page (#761): a reminder's day, or a new event, opens there and not on another one over it. */
@@ -351,7 +363,7 @@ class SectionsTest {
     }
 
     @Test
-    fun searchOverATabsScreen_waitsThere_andTheTabClosesIt() {
+    fun searchOverASectionsScreen_waitsThere_andTheSectionClosesIt() {
         sections.open(Section.NOTES)
         push(Screen.Search)
         push(Screen.Note(5))

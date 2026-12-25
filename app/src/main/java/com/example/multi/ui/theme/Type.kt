@@ -88,8 +88,8 @@ data class MultiTypography(
     val small: TextStyle = style(400, 12.5f, 17f),
     /** Section labels such as OVERDUE and MINDSET, set in capitals: 11 / 16, 650. */
     val label: TextStyle = style(650, 11f, 16f, tracking = 0.07f),
-    /** The tabs: 11.5 / 16, 500, and 700 when selected. */
-    val tabLabel: TextStyle = style(500, 11.5f, 16f),
+    /** The tabs: 11 / 16, and 700 when selected. */
+    val tabLabel: TextStyle = style(400, 11f, 16f),
     /** Start and reminder times and counts, in Geist Mono: 12.5 / 18, 500. */
     val numbers: TextStyle = style(500, 12.5f, 18f, family = GeistMono),
     /** Stats, in Geist Mono: 26 / 32, 600. */

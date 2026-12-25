@@ -8,8 +8,10 @@ import { say } from "./tools.mjs";
 
 /** How many pages load at once. */
 const AT_ONCE = 6;
-/** How long a page or a step may take. */
-const TIMEOUT_MS = 10_000;
+/** How long a page or a step may take, also on a busy PC. */
+const TIMEOUT_MS = 30_000;
+/** How long a page must ask the server for nothing to count as complete. Its own pauses are shorter, such as Search's after a letter. */
+const QUIET_MS = 500;
 
 /**
  * Opens Chromium with AI Multi's own Playwright, so this check has no packages of its own. On Linux it would round
@@ -44,6 +46,39 @@ function scrollLongest(distance) {
   parts.reduce((longest, part) => (room(part) > room(longest) ? part : longest), document.scrollingElement).scrollBy({ top: distance, behavior: "instant" });
 }
 
+/**
+ * Follows what `page` asks the server for. Gives back a wait until all of it is there and drawn.
+ *
+ * Playwright's "networkidle" only tells that of a page that loads whole. A tap that opens another page of AI Multi asks
+ * for what's new and puts it in the page that's there, which was idle long before: that wait is over at once, while the
+ * page before still shows.
+ */
+function follow(page) {
+  const underway = new Set();
+  let changes = 0;
+  page.on("request", (request) => {
+    underway.add(request);
+    changes++;
+  });
+  for (const ending of ["requestfinished", "requestfailed"]) {
+    page.on(ending, (request) => {
+      underway.delete(request);
+      changes++;
+    });
+  }
+  return async () => {
+    const end = Date.now() + TIMEOUT_MS;
+    for (;;) {
+      const before = changes;
+      await page.waitForTimeout(QUIET_MS);
+      // On a busy PC the page may have an answer and still be drawing it. This is done once the page has nothing else to do, and fails when another page takes its place meanwhile.
+      await page.evaluate(() => new Promise((resolve) => scheduler.postTask(resolve, { priority: "background" }))).catch(() => {});
+      if (underway.size === 0 && changes === before) return;
+      if (Date.now() > end) throw new Error(`Still loading after ${TIMEOUT_MS / 1000} seconds: ${[...underway].map((request) => request.url()).join(", ")}`);
+    }
+  };
+}
+
 /** Opens the page of `picture` as its person, and takes its picture once nothing on it moves. */
 async function takePicture(browser, { address, sessions }, picture, folder) {
   const context = await browser.newContext({
@@ -66,11 +101,14 @@ async function takePicture(browser, { address, sessions }, picture, folder) {
     await context.route("**/*", (route) => (["GET", "HEAD"].includes(route.request().method()) ? route.fallback() : route.abort()));
     const page = await context.newPage();
     await page.clock.setFixedTime(new Date(sessions.now));
+    const complete = follow(page);
 
     await page.goto(picture.web.path);
-    await page.waitForLoadState("networkidle");
-    for (const step of picture.web.steps ?? []) await take(page, step);
-    await page.waitForLoadState("networkidle");
+    await complete();
+    for (const step of picture.web.steps ?? []) {
+      await take(page, step);
+      await complete();
+    }
     // Its contact address belongs to a real person.
     await page.locator('a[href^="mailto:"]').evaluateAll((links) => links.forEach((link) => (link.textContent = "someone@example.test")));
     await page.evaluate(() => document.fonts.ready);

@@ -353,7 +353,13 @@ menu:
 * `path` is the web's address of the page, and `screen` the app's route of it
   ([`Screen.kt`](app/src/main/java/com/example/multi/ui/navigation/Screen.kt)).
 * `steps` are what to do there first: `tap` something by its name, `type` text,
-  `scroll` by so many dp, or `wait` for some words.
+  `scroll` by so many dp, or `wait` for some words. The check waits for each page
+  by itself: on the web until AI Multi has answered everything that the page
+  asked for, and in the app until its database has nothing to do, no circle turns
+  and nothing moves. When a step opens another page of the web, add a `wait` for
+  words that only that page has, as `task` does. If they don't come, the picture
+  counts as one that couldn't be opened, and never gets the number of another
+  page.
 * In place of a page that an app doesn't have, name its issue:
   `"app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/946" }`.
   When you build that page, put its `screen` there.
@@ -372,7 +378,9 @@ gh workflow run side-by-side.yml --ref <branch>
 ```
 
 The run's summary lists the pages, and its artifact has the pictures. A pull
-request that changes the check itself runs it on its own.
+request that changes the check itself runs it on its own, and the check's tests
+with it: one of them needs its browser, which the **Unit tests** check doesn't
+have.
 
 ## The owner's phone
 
