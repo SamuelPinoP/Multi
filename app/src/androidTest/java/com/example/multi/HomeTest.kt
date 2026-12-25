@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
@@ -50,9 +51,10 @@ import java.time.ZoneId
  * which checks it off in place, with Undo, and Done this week counts it; Focus
  * lists the tasks with no date too, and Done this week the last seven days
  * (#903); a number opens the tasks it counts; the next event today opens on the
- * calendar (#826); and what is typed on the line is still there after the app is
- * closed. What the line keeps goes in the test's own drafts file, not among the
- * phone's.
+ * calendar (#826), Suggested next starts its task, and with nothing planned the
+ * band leads to the quick add line (#904); and what is typed on the line is still
+ * there after the app is closed. What the line keeps goes in the test's own
+ * drafts file, not among the phone's.
  */
 @RunWith(AndroidJUnit4::class)
 class HomeTest {
@@ -266,6 +268,42 @@ class HomeTest {
         pressBack()
         waitFor(next)
         composeRule.onNode(tab("Home")).assertIsSelected()
+    }
+
+    /** Focus and the planner both start with the late task, so Now has it and Suggested next the one after it. */
+    @Test
+    fun suggestedNext_startsItsTask_andOpensIt_andIsThenContinued() {
+        val water = runBlocking {
+            tasks.insert(Task(title = "Pay the rent", dueDate = today.minusDays(1)))
+            tasks.insert(Task(title = "Water the plants", dueDate = today))
+        }
+        openApp()
+        waitFor(row("Now, Pay the rent, top of your list, due yesterday"))
+        waitFor(hasText("Due today; schedule it before flexible work."))
+        composeRule.onNode(row("Start Water the plants")).tap()
+
+        val sheet = hasText("Water the plants") and hasSetTextAction()
+        waitFor(sheet)
+        composeRule.waitUntil(TIMEOUT_MS) { savedTasks().single { it.id == water }.status == TaskStatus.IN_PROGRESS }
+        waitFor(hasContentDescription("Status: In progress"))
+        composeRule.onNode(hasContentDescription("Close")).tap()
+        waitUntilGone(sheet)
+
+        waitFor(row("Continue Water the plants"))
+    }
+
+    @Test
+    fun withNothingPlanned_theBandLeadsToTheQuickAddLine_andShowsTheTaskOnceItIsAdded() {
+        openApp()
+        waitFor(hasText("No events today and no open tasks."))
+        composeRule.onNode(hasText("Add a task") and hasClickAction()).tap()
+        waitFor(quickAdd and isFocused())
+        composeRule.onNode(quickAdd).performTextInput("Call the bank today")
+        composeRule.onNode(quickAdd).performImeAction()
+
+        waitFor(row("Now, Call the bank, top of your list, due today"))
+        waitFor(row("Next, no events today"))
+        waitFor(hasText("Nothing else lined up"))
     }
 
     @Test

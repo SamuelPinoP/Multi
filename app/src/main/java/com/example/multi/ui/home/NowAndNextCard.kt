@@ -250,7 +250,8 @@ private fun SuggestedNext(suggestion: PlannerSuggestion?, onSuggested: (PlannerS
                     .clip(MaterialTheme.shapes.extraSmall)
                     .background(colors.accent)
                     .opens("$label ${suggestion.title}", label = null, isHeading = false) { onSuggested(suggestion) }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    // The web's is as tall as the outlined "See the full plan" beside it, which comes with #935.
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
             )
         }
     }

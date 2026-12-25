@@ -119,9 +119,9 @@ private fun taskReason(task: Task, project: String?, today: LocalDate): String {
             val priority = if (task.priority == TaskPriority.NONE) "" else "${task.priority.name.lowercase(Locale.ROOT)} priority "
             "Active ${priority}task${project?.let { " in $it" }.orEmpty()}."
         }
-        days < 0 -> "Overdue by ${days(-days)}."
+        days < 0 -> "Overdue by ${dayCount(-days)}."
         days == 0L -> "Due today; schedule it before flexible work."
-        else -> "Due in ${days(days)}."
+        else -> "Due in ${dayCount(days)}."
     }
 }
 
@@ -132,4 +132,4 @@ private fun projectReason(project: Project, overdue: Int, now: ZonedDateTime): S
     else -> null
 }
 
-private fun days(count: Long): String = if (count == 1L) "1 day" else "$count days"
+private fun dayCount(count: Long): String = if (count == 1L) "1 day" else "$count days"

@@ -158,8 +158,10 @@
       + `<div><div class="date">Monday, December 7</div><div class="greeting">Good morning</div>`
       + `<div class="summary">3 tasks due today and <b>1 overdue</b>.</div></div>`
       + `<div class="card nownext">`
-      + `<div><div class="kicker"><span class="dot"></span>Next · in 15 min</div><div class="ev-title">Team standup</div><div class="ev-sub">10:30 AM · Every Monday</div></div>`
-      + `<div><div class="kicker">Later today</div><div class="ev-title">Dentist</div><div class="ev-sub">4:30 PM · 2 Elm St</div></div>`
+      + `<div class="halves"><div><div class="kicker">Now</div><div class="nn-title">Pay the electricity bill</div><div class="nn-sub">Top of your list · <b>Yesterday</b></div></div>`
+      + `<div><div class="kicker">Next</div><div class="nn-title">Team standup</div><div class="nn-sub">10:30 AM · in 15 min</div><div class="nn-sub">Then Dentist, 4:30 PM</div></div></div>`
+      + `<div class="suggested"><div class="kicker">${icon("compass", 14)}Suggested next</div><div class="nn-title">Call the bank about the card</div>`
+      + `<div class="nn-sub">Due today; schedule it before flexible work.</div><span class="nn-button">Start</span></div>`
       + `</div>`
       + `<div class="card stats">`
       + stat("Due today", 3, [1, 0, 2, 1, 0, 1, 3]) + stat("Overdue", 1, [0, 1, 0, 0, 0, 0, 1], "danger")

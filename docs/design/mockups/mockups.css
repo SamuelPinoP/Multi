@@ -94,13 +94,17 @@ svg { display: block; flex-shrink: 0; }
 .greeting { font-size: 31px; line-height: 38px; font-weight: 650; letter-spacing: -.025em; margin-top: 2px; }
 .summary { font-size: 15.5px; line-height: 22px; color: var(--muted); margin-top: 3px; }
 .summary b { color: var(--danger); font-weight: 600; }
-.nownext { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
-.nownext > div { padding: 13px 14px 14px; }
-.nownext > div + div { border-left: 1px solid var(--line); }
-.kicker { font-size: 11px; line-height: 16px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-.kicker .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-.ev-title { font-size: 16px; line-height: 22px; font-weight: 600; margin-top: 5px; letter-spacing: -.01em; }
-.ev-sub { font-size: 13.5px; line-height: 19px; color: var(--muted); margin-top: 2px; }
+.nownext { overflow: hidden; }
+.nownext .halves { display: grid; grid-template-columns: 1fr 1fr; }
+.nownext .halves > div, .nownext .suggested { padding: 12px; }
+.nownext .halves > div + div { border-left: 1px solid var(--line); }
+.nownext .suggested { border-top: 1px solid var(--line); background: var(--accent-soft); }
+.nownext .suggested .kicker { color: var(--accent); }
+.kicker { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: .025em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.nn-title { font-size: 14px; line-height: 20px; font-weight: 600; margin-top: 4px; }
+.nn-sub { font-size: 12.5px; line-height: 16.67px; color: var(--muted); margin-top: 2px; }
+.nn-sub b { color: var(--danger); font-weight: 600; }
+.nn-button { display: inline-block; margin-top: 8px; padding: 4px 10px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 12.5px; line-height: 16.67px; font-weight: 600; }
 .meter { height: 5px; border-radius: 3px; background: var(--accent-soft); margin-top: 10px; overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); overflow: hidden; }
