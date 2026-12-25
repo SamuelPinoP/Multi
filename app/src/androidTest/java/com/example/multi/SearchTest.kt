@@ -84,7 +84,6 @@ class SearchTest {
         }
     }
 
-    private val home = hasText("Good ", substring = true)
     private val searchButton = hasContentDescription("Search") and hasClickAction() and !hasSetTextAction()
     private val field = hasContentDescription("Search") and hasSetTextAction()
     private val nothingTyped = hasText("Search everything")

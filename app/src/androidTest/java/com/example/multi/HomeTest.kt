@@ -73,7 +73,8 @@ class HomeTest {
     private lateinit var events: RoomEventsRepository
     private val today = LocalDate.now()
 
-    private val home = hasText(formatDate(today, today, "EEEE, MMM d")) and isHeading()
+    /** The day, Home's heading. */
+    private val day = hasText(formatDate(today, today, "EEEE, MMM d")) and isHeading()
     private val allClear = hasText("All clear. Nice work.")
     private val quickAdd = hasContentDescription(QUICK_ADD_LABEL) and hasSetTextAction()
 
@@ -169,7 +170,7 @@ class HomeTest {
     @Test
     fun underTheDay_homeSaysWhatIsDue_andWhatIsOverdue_asTheTasksChange() {
         openApp()
-        waitFor(home)
+        waitFor(day)
         waitFor(hasText("Nothing is due today."))
 
         val bank = runBlocking { tasks.insert(Task(title = "Call the bank", dueDate = today)) }
@@ -180,7 +181,7 @@ class HomeTest {
 
         runBlocking { tasks.setStatus(bank, TaskStatus.DONE) }
         waitFor(hasText("1 task overdue."))
-        waitFor(home)
+        waitFor(day)
     }
 
     @Test

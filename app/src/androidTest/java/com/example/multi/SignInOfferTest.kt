@@ -66,7 +66,6 @@ class SignInOfferTest {
     private lateinit var notes: RoomNotesRepository
 
     private val offer = hasText("Not now")
-    private val home = hasText("Good ", substring = true)
     private val tabs = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
     private val account = NewPhone()

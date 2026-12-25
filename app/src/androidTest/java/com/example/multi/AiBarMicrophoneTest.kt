@@ -251,7 +251,7 @@ class AiBarMicrophoneTest {
 
         waitFor(bar("Create a task call the bank tomorrow"))
         composeRule.onNode(box).assertDoesNotExist()
-        composeRule.onNode(hasText("Good ", substring = true)).assertIsDisplayed()
+        composeRule.onNode(home).assertIsDisplayed()
         tap(bar("Create a task call the bank tomorrow"))
         waitFor(box and hasText("Create a task call the bank tomorrow"))
         assertTrue("Nothing is saved, or on a card, without a tap", savedTasks().isEmpty())
@@ -298,7 +298,7 @@ class AiBarMicrophoneTest {
             assertFalse(speech.isListening)
             composeRule.onNode(microphone).assertIsDisplayed()
         }
-        composeRule.onNode(hasText("Good ", substring = true)).assertIsDisplayed()
+        composeRule.onNode(home).assertIsDisplayed()
     }
 
     @Test
