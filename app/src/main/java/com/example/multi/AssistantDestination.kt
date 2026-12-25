@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.ui.aibar.AiBarItem
+import com.example.multi.ui.aibar.AiBarMicrophone
 import com.example.multi.ui.aibar.AiBarViewModel
 import com.example.multi.ui.aibar.PhoneCard
 import com.example.multi.ui.aibar.PhoneCardActions
@@ -32,6 +33,7 @@ fun AssistantDestination(
     navigator: Navigator,
     bar: AiBarViewModel,
     chat: AssistantViewModel,
+    microphone: AiBarMicrophone?,
     onEdit: (AiBarItem) -> Unit,
     snackbars: SnackbarHostState,
     say: (String) -> Unit,
@@ -49,6 +51,7 @@ fun AssistantDestination(
             bar = barState,
             chat = chatState,
             actions = rememberChatActions(bar, chat),
+            microphone = microphone,
             onType = bar::typeOnPage,
             onSend = { bar.send() },
             onAddOnPhone = bar::addOnPhone,

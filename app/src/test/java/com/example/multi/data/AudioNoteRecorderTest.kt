@@ -324,6 +324,7 @@ class AudioNoteRecorderTest {
         assertEquals(1, speech.listens)
         speech.hear(SpeechEvent.Ready)
         speech.hear(SpeechEvent.Partial("buy"))
+        speech.hear(SpeechEvent.Level(0.5f)) // How loud it is changes nothing here.
         runCurrent()
         val listening = audio.state.value as AudioNoteState.Recording
         assertEquals(testScheduler.currentTime, listening.startedAt)

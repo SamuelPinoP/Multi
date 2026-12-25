@@ -264,7 +264,7 @@ class DesignTokensTest {
         /** Every token DESIGN.md names, as it spells them. */
         val TOKENS = listOf(
             "canvas", "surface", "raised", "sunken", "hover", "ink", "muted", "line", "accent", "accent-ink",
-            "accent-soft", "ai-from", "ai-to", "ai-spark", "danger", "danger-soft", "warning", "warning-soft",
+            "accent-soft", "ai-from", "ai-to", "ai-spark", "danger", "danger-soft", "danger-ink", "warning", "warning-soft",
             "success", "success-soft", "success-ink", "scrim",
         )
 
@@ -285,6 +285,7 @@ class DesignTokensTest {
             "ai-spark" -> aiSpark
             "danger" -> danger
             "danger-soft" -> dangerSoft
+            "danger-ink" -> dangerInk
             "warning" -> warning
             "warning-soft" -> warningSoft
             "success" -> success

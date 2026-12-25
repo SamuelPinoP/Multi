@@ -81,7 +81,7 @@ Deleted notes stay in the Trash for 30 days, with the deleted events and tasks
 
 🎙 Speech to Text
 
-Speak a note or a task: a microphone in the note editor and the task sheet types what you say
+Speak instead of typing: a microphone in the AI bar on every page, in the note editor and in the task sheet types what you say
 
 Android's own speech recognition, on the phone when it can, in the phone's language
 

@@ -44,10 +44,12 @@ data class MultiColors(
     val aiTo: Color,
     /** The spark's small star. The big one is [accent]. */
     val aiSpark: Color,
-    /** Overdue, High, a missed day, Empty trash. */
+    /** Overdue, High, a missed day, Empty trash, and the button that stops listening. */
     val danger: Color,
     /** Behind [danger] text, such as a missed day. */
     val dangerSoft: Color,
+    /** Icons on [danger]. */
+    val dangerInk: Color,
     /** Due soon, Medium, items about to leave the trash. */
     val warning: Color,
     /** Behind [warning] text, such as the warning chip. */
@@ -100,6 +102,7 @@ internal val LightMultiColors = MultiColors(
     aiSpark = Color(0xFF3FC2B4),
     danger = Color(0xFFB3361F),
     dangerSoft = Color(0xFFF7E0D9),
+    dangerInk = Color(0xFFFFFFFF),
     warning = Color(0xFF9C5300),
     warningSoft = Color(0xFFF8E7CF),
     success = Color(0xFF26733F),
@@ -135,6 +138,7 @@ internal val DarkMultiColors = MultiColors(
     aiSpark = Color(0xFF5FD3C6),
     danger = Color(0xFFF08B75),
     dangerSoft = Color(0xFF3B1F19),
+    dangerInk = Color(0xFF2B0F09),
     warning = Color(0xFFF0AB5B),
     warningSoft = Color(0xFF3A2A15),
     success = Color(0xFF74CF90),

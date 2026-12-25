@@ -29,6 +29,7 @@ import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.data.SharedDraftStore
+import com.example.multi.data.SpeechEvent
 import com.example.multi.data.assistant.Answer
 import com.example.multi.data.assistant.Assistant
 import com.example.multi.data.assistant.AssistantProblem
@@ -107,6 +108,7 @@ class AssistantTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val assistant = FakeAssistant()
+    private val speech = ScriptedSpeech()
     private lateinit var database: EventDatabase
     private lateinit var tasks: RoomTasksRepository
 
@@ -116,6 +118,7 @@ class AssistantTest {
     private val bar = hasContentDescription("Ask AI Multi") and hasClickAction() and !hasSetTextAction()
     private val box = hasContentDescription("Ask AI Multi") and hasSetTextAction()
     private val send = hasContentDescription("Send") and hasClickAction()
+    private val microphone = hasContentDescription("Speak") and hasClickAction()
     private val intro = hasText("What do you want to get done?")
     private val home = hasText("Good ", substring = true)
 
@@ -123,6 +126,7 @@ class AssistantTest {
 
     @Before
     fun setUp() {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -136,6 +140,7 @@ class AssistantTest {
         context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
         ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))
         ServiceLocator.setAssistant(assistant)
+        ServiceLocator.setSpeechToText(speech)
     }
 
     @After
@@ -149,6 +154,7 @@ class AssistantTest {
         ServiceLocator.setWeeklyGoalsRepository(null)
         ServiceLocator.setDraftStore(null)
         ServiceLocator.setAssistant(null)
+        ServiceLocator.setSpeechToText(null)
         AiBarPreferences.setPlace(context, placeBefore)
         database.close()
     }
@@ -222,6 +228,43 @@ class AssistantTest {
         waitUntilGone(box)
         tap(bar)
         waitFor(hasText("Nothing is overdue."))
+    }
+
+    /** Says [question] into the microphone in front. */
+    private fun ask(question: String) {
+        tap(microphone)
+        composeRule.waitUntil(TIMEOUT_MS) { speech.isListening }
+        speech.hear(SpeechEvent.Ready)
+        waitFor(hasText("Listening"))
+        speech.hear(SpeechEvent.Final(question))
+        waitUntilGone(hasText("Listening"))
+    }
+
+    @Test
+    fun aSpokenQuestion_waitsInTheBox_andOnlySendAsksIt_fromTheBarAndOnTheAiPage() {
+        openApp()
+        waitFor(bar)
+        ask("what's overdue")
+        waitFor(hasContentDescription("Ask AI Multi: What's overdue"))
+        assertEquals("Nothing is sent without a tap", emptyList<String>(), assistant.asked)
+        tap(hasContentDescription("Ask AI Multi: What's overdue"))
+        waitFor(box.containing("What's overdue"))
+        tap(send)
+        waitFor(hasText("Nothing is overdue."))
+        composeRule.pressBackIn(box)
+        waitUntilGone(box)
+
+        tap(hasContentDescription("Open the menu"))
+        tap(hasText("AI") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        waitFor(box)
+        ask("plan my garden")
+        waitFor(box.containing("Plan my garden"))
+        composeRule.onNode(microphone).assertDoesNotExist()
+        assertEquals(listOf("What's overdue"), assistant.asked)
+        tap(send)
+        waitFor(hasContentDescription("You: Plan my garden"))
+        assertEquals(listOf("What's overdue", "Plan my garden"), assistant.asked)
+        waitFor(microphone) // The box is empty again.
     }
 
     @Test

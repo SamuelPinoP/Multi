@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
  * saved, and that the bar was hidden, with Undo.
  *
  * @param chat the chat with AI Multi's assistant (#766), which the bar shows when there is one.
+ * @param microphone the bar's (#899), or null on a phone that can't turn speech into text.
  * @param place where the bar rests, which ⋯ changes through [onPlace].
  * @param onEdit opens the editor of what Edit hands over, filled in.
  * @param onOpenPage opens the AI page, with the same chat.
@@ -34,6 +35,7 @@ import kotlinx.coroutines.launch
 fun AiBarSheetHost(
     viewModel: AiBarViewModel,
     chat: AssistantViewModel,
+    microphone: AiBarMicrophone?,
     place: AiBarPlace,
     snackbarHostState: SnackbarHostState,
     onPlace: (AiBarPlace) -> Unit,
@@ -44,7 +46,7 @@ fun AiBarSheetHost(
     val chatState by chat.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // The sheet's own, since it covers the page's: what went wrong while saving shows over it.
+    // The sheet's own, since it covers the page's: what went wrong while saving or listening shows over it.
     val sheetSnackbars = remember { SnackbarHostState() }
 
     state.message?.let { message ->
@@ -68,8 +70,7 @@ fun AiBarSheetHost(
 
     // A hidden bar is closed, so that bringing it back doesn't open it over the page.
     LaunchedEffect(place) { if (place == AiBarPlace.HIDDEN) viewModel.close() }
-    // A spoken request (#744) shows its answer here even while the bar rests hidden.
-    val shows = state.isOpen && (place != AiBarPlace.HIDDEN || state.isSpoken)
+    val shows = state.isOpen && place != AiBarPlace.HIDDEN
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // Still drawn while it slides away.
     if (shows || sheetState.isVisible) {
@@ -79,6 +80,7 @@ fun AiBarSheetHost(
             chatActions = rememberChatActions(viewModel, chat),
             sheetState = sheetState,
             snackbarHostState = sheetSnackbars,
+            microphone = microphone,
             canMinimize = place == AiBarPlace.BAR,
             onType = viewModel::type,
             onSend = { viewModel.send() },

@@ -108,6 +108,8 @@ class AiBarTest {
         ServiceLocator.setTasksRepository(tasks)
         context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
         ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))
+        // A phone that can't turn speech into text, where Send is always there. AiBarMicrophoneTest has the microphone.
+        ServiceLocator.setSpeechToText(ScriptedSpeech(isThere = false))
     }
 
     @After
@@ -123,6 +125,7 @@ class AiBarTest {
         ServiceLocator.setWeeklyGoalsRepository(null)
         ServiceLocator.setTasksRepository(null)
         ServiceLocator.setDraftStore(null)
+        ServiceLocator.setSpeechToText(null)
         AiBarPreferences.setPlace(context, placeBefore)
         database.close()
     }

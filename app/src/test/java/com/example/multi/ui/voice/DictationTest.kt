@@ -73,6 +73,16 @@ class DictationTest {
     }
 
     @Test
+    fun settledWords_areTheWholeOnesThatCameTwice() {
+        assertEquals("Nothing came before", 0, settled("", "what's"))
+        assertEquals("what's".length, settled("what's", "what's on"))
+        assertEquals("The last word grew", "what's on my ".length, settled("what's on my cal", "what's on my calendar this"))
+        assertEquals("A word changed", "what's ".length, settled("what's on my", "what's in my"))
+        assertEquals("The first one did", 0, settled("watts on", "what's on"))
+        assertEquals("All of it came again", "what's on".length, settled("what's on", "what's on"))
+    }
+
+    @Test
     fun thePanel_showsShortWordsWhole_andTheLatestOfLongOnes() {
         assertEquals("buy milk", latestWords("buy milk"))
 

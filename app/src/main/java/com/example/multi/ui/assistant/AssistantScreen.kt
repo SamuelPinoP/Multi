@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.multi.data.assistant.Availability
+import com.example.multi.ui.aibar.AiBarMicrophone
 import com.example.multi.ui.aibar.AiBarUiState
 import com.example.multi.ui.aibar.AiBarWords
 import com.example.multi.ui.aibar.Composer
@@ -32,6 +33,7 @@ import com.example.multi.ui.theme.MultiTheme
  *
  * @param bar the text, which is the AI bar's too, and what the phone made of it by itself.
  * @param phoneCard that, on its card.
+ * @param microphone the AI bar's (#899), which the box here has too while it's empty.
  * @param snackbar the shell's, which shows above the box here.
  */
 @Composable
@@ -48,6 +50,7 @@ internal fun AssistantScreen(
     onDelete: () -> Unit,
     onSignIn: () -> Unit,
     phoneCard: (@Composable () -> Unit)?,
+    microphone: AiBarMicrophone?,
     snackbar: @Composable () -> Unit,
 ) {
     when (chat.assistant.availability) {
@@ -67,7 +70,7 @@ internal fun AssistantScreen(
         )
         Availability.ON -> Column(Modifier.fillMaxSize()) {
             ChatHeader(chat.assistant.chat, onOpenChats, onNewChat, onRename, onDelete)
-            ChatBody(bar, chat, actions, focusesBox = false, onType, onSend, onAddOnPhone, phoneCard, aboveBox = snackbar)
+            ChatBody(bar, chat, actions, focusesBox = false, onType, onSend, onAddOnPhone, phoneCard, microphone, aboveBox = snackbar)
         }
     }
 }
@@ -77,6 +80,7 @@ internal fun AssistantScreen(
  *
  * @param focusesBox whether the box comes up ready to type, with the keyboard.
  * @param phoneCard the card of what the phone made of the text by itself, or null.
+ * @param microphone the box's while it's empty (#899), or null on a phone that can't turn speech into text.
  */
 @Composable
 internal fun ColumnScope.ChatBody(
@@ -88,6 +92,7 @@ internal fun ColumnScope.ChatBody(
     onSend: () -> Unit,
     onAddOnPhone: () -> Unit,
     phoneCard: (@Composable () -> Unit)?,
+    microphone: AiBarMicrophone?,
     aboveBox: @Composable () -> Unit = {},
 ) {
     val assistant = chat.assistant
@@ -116,6 +121,7 @@ internal fun ColumnScope.ChatBody(
         focusesOnOpen = focusesBox,
         onType = onType,
         onSend = onSend,
+        microphone = microphone,
     )
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,

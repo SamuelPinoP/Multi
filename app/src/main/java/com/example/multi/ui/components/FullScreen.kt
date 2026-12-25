@@ -13,19 +13,23 @@ import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
+import com.example.multi.util.findActivity
 
 /**
- * Something dark over the whole screen, sheets, status bar and camera included,
- * such as a photo (#865). Back closes it, with [onClose].
+ * Something over the whole screen, sheets, status bar and camera included:
+ * dark, such as a photo (#865), or with the page still in sight under it when
+ * it [isSeeThrough], such as the AI bar's listening panel (#899). Back closes
+ * it, with [onClose].
  *
  * It's a window of its own. Compose's `Dialog` is one too, but before Android
  * 15 that ends where the status bar starts.
  */
 @Composable
-internal fun FullScreen(onClose: () -> Unit, content: @Composable () -> Unit) {
+internal fun FullScreen(onClose: () -> Unit, isSeeThrough: Boolean = false, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val composition = rememberCompositionContext()
@@ -42,15 +46,21 @@ internal fun FullScreen(onClose: () -> Unit, content: @Composable () -> Unit) {
             }
         )
         dialog.setOnCancelListener { currentOnClose() }
-        dialog.window?.coverScreen()
+        dialog.window?.coverScreen(page = context.findActivity()?.window?.takeIf { isSeeThrough })
         dialog.show()
         onDispose { dialog.dismiss() }
     }
 }
 
-private fun Window.coverScreen() {
+/** @param page the window that stays in sight, or null when this one hides it. */
+private fun Window.coverScreen(page: Window?) {
     setLayout(MATCH_PARENT, MATCH_PARENT)
-    setWindowAnimations(android.R.style.Animation_Dialog)
+    if (page == null) {
+        setWindowAnimations(android.R.style.Animation_Dialog)
+    } else {
+        setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+        setWindowAnimations(0) // Android's grows from the middle, and the edges of what's over the page would show.
+    }
     WindowCompat.setDecorFitsSystemWindows(this, false)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         attributes = attributes.apply {
@@ -61,8 +71,9 @@ private fun Window.coverScreen() {
     statusBarColor = Color.TRANSPARENT
     @Suppress("DEPRECATION")
     navigationBarColor = Color.TRANSPARENT
+    val pages = page?.let { WindowCompat.getInsetsController(it, it.decorView) }
     WindowCompat.getInsetsController(this, decorView).apply {
-        isAppearanceLightStatusBars = false
-        isAppearanceLightNavigationBars = false
+        isAppearanceLightStatusBars = pages?.isAppearanceLightStatusBars ?: false
+        isAppearanceLightNavigationBars = pages?.isAppearanceLightNavigationBars ?: false
     }
 }
