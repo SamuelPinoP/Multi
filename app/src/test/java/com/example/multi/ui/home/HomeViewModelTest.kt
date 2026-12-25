@@ -1,12 +1,19 @@
 package com.example.multi.ui.home
 
 import com.example.multi.Event
+import com.example.multi.Note
+import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.WeeklyGoal
+import com.example.multi.data.chats.LastMessage
+import com.example.multi.data.chats.ProjectChat
+import com.example.multi.data.chats.ProjectChats
 import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakeEventsRepository
+import com.example.multi.testutil.FakeNotesRepository
+import com.example.multi.testutil.FakeProjectChats
 import com.example.multi.testutil.FakeTasksRepository
 import com.example.multi.testutil.FakeWeeklyGoalsPreferences
 import com.example.multi.testutil.FakeWeeklyGoalsRepository
@@ -91,7 +98,9 @@ class HomeViewModelTest {
         tasks: FakeTasksRepository = tasks(),
         goals: FakeWeeklyGoalsRepository = FakeWeeklyGoalsRepository(),
         events: FakeEventsRepository = FakeEventsRepository(),
-    ) = HomeViewModel(tasks, events, goals, preferences, drafts, clock, minutes, words = { EnglishVoiceWords }).also {
+        notes: FakeNotesRepository = FakeNotesRepository(),
+        chats: ProjectChats? = FakeProjectChats(),
+    ) = HomeViewModel(tasks, events, notes, chats, goals, preferences, drafts, clock, minutes, words = { EnglishVoiceWords }).also {
         it.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
     }
@@ -266,47 +275,111 @@ class HomeViewModelTest {
             ),
         )
 
-        assertEquals(NextEvents(standup, minutes = 60, later = dentist), home(events = events).uiState.value.next)
+        val band = home(events = events).uiState.value.band
+
+        assertEquals(NextEvent(standup, minutes = 60, later = dentist), band.next)
+        // Breakfast has started, but the phone doesn't know until when it is.
+        assertNull(band.current)
     }
 
     @Test
     fun next_followsTheClock_whileHomeIsOpen_untilNoEventIsLeftToday() = runTest(dispatcher) {
         val home = home(events = FakeEventsRepository(listOf(standup, dentist)))
-        fun nextAt(time: LocalDateTime): NextEvents? {
+        fun nextAt(time: LocalDateTime): NextEvent? {
             clock.time = time
             minutes.tryEmit(Unit)
             advanceUntilIdle()
-            return home.uiState.value.next
+            return home.uiState.value.band.next
         }
 
-        assertEquals(NextEvents(standup, 15, dentist), nextAt(today.atTime(10, 15)))
-        assertEquals("By the minute the phone shows", NextEvents(standup, 1, dentist), nextAt(today.atTime(10, 29, 59)))
-        assertEquals("It has started", NextEvents(dentist, 360), nextAt(today.atTime(10, 30)))
-        assertEquals(NextEvents(dentist, 1), nextAt(today.atTime(16, 29)))
+        assertEquals(NextEvent(standup, 15, dentist), nextAt(today.atTime(10, 15)))
+        assertEquals(NextEvent(standup, 1, dentist), nextAt(today.atTime(10, 29)))
+        assertEquals("It has started", NextEvent(dentist, 360), nextAt(today.atTime(10, 30)))
+        assertEquals(NextEvent(dentist, 1), nextAt(today.atTime(16, 29)))
         assertNull(nextAt(today.atTime(16, 30)))
+        assertTrue("It had events", home.uiState.value.band.hasEvents)
         assertNull(nextAt(today.plusDays(1).atStartOfDay()))
-        assertEquals("Next Monday", NextEvents(standup, 630), nextAt(today.plusDays(7).atStartOfDay()))
+        assertFalse(home.uiState.value.band.hasEvents)
+        assertEquals("Next Monday", NextEvent(standup, 630), nextAt(today.plusDays(7).atStartOfDay()))
     }
 
     @Test
     fun next_followsTheEvents_alsoForAPersonWithNoTaskAndNoGoal() = runTest(dispatcher) {
         val events = FakeEventsRepository(listOf(standup))
         val home = home(events = events)
-        assertEquals(NextEvents(standup, 60), home.uiState.value.next)
+        assertEquals(NextEvent(standup, 60), home.uiState.value.band.next)
         assertTrue(home.uiState.value.isNew)
 
         events.insert(dentist)
         advanceUntilIdle()
-        assertEquals("Dentist", home.uiState.value.next?.later?.title)
+        assertEquals("Dentist", home.uiState.value.band.next?.later?.title)
 
         val moved = standup.copy(startTime = LocalTime.of(17, 0))
         events.update(moved, from = standup)
         advanceUntilIdle()
-        assertEquals(listOf("Dentist", "Team standup"), home.uiState.value.next?.let { listOf(it.event.title, it.later?.title) })
+        assertEquals(listOf("Dentist", "Team standup"), home.uiState.value.band.next?.let { listOf(it.event.title, it.later?.title) })
 
         events.moveToTrash(moved)
         advanceUntilIdle()
-        assertEquals("Dentist" to null, home.uiState.value.next?.let { it.event.title to it.later })
+        assertEquals("Dentist" to null, home.uiState.value.band.next?.let { it.event.title to it.later })
+    }
+
+    @Test
+    fun now_isTheTopTaskOfFocus_andSuggestedNextIsWhatThePlannerSaysAfterIt() = runTest(dispatcher) {
+        val tasks = tasks(task(1, due = today), task(2, due = today.plusDays(4)), task(3, due = today.minusDays(1)))
+        val home = home(tasks)
+        fun band() = home.uiState.value.band.let { band -> band.task?.id to band.suggestion?.let { it.title to it.reason } }
+
+        assertEquals(3L to ("Task 1" to "Due today; schedule it before flexible work."), band())
+
+        tasks.setStatus(3, TaskStatus.DONE)
+        advanceUntilIdle()
+        assertEquals(1L to ("Task 2" to "Due in 4 days."), band())
+
+        // At midnight Task 1 is late, and Task 2 a day closer.
+        clock.time = today.plusDays(1).atStartOfDay()
+        minutes.tryEmit(Unit)
+        advanceUntilIdle()
+        assertEquals(1L to ("Task 2" to "Due in 3 days."), band())
+    }
+
+    @Test
+    fun suggestedNext_isANote_thenAProject_thenAChat_onceNowShowsTheOnlyTask() = runTest(dispatcher) {
+        fun daysAgo(days: Long) = today.minusDays(days).atTime(9, 30).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val note = Note(id = 5, header = "Ideas for the trip", content = "", updatedAt = daysAgo(1))
+        val tasks = FakeTasksRepository(listOf(task(1)), projects = listOf(Project("garden", "Garden", null, updatedAt = daysAgo(6))))
+        val chats = FakeProjectChats()
+        chats.chats.value = listOf(ProjectChat("site", "Website", null, last = LastMessage("Ana", false, "Hello", 0, at = daysAgo(2))))
+        val notes = FakeNotesRepository(listOf(note))
+        val home = home(tasks, notes = notes, chats = chats)
+        fun suggested() = home.uiState.value.band.suggestion?.title
+
+        assertEquals("Turn note into action: Ideas for the trip", suggested())
+
+        notes.moveToTrash(listOf(note))
+        advanceUntilIdle()
+        assertEquals("Review Garden", suggested())
+
+        tasks.syncProject("garden") { null }
+        advanceUntilIdle()
+        assertEquals("Respond or act on Website discussion", suggested())
+
+        chats.chats.value = emptyList()
+        advanceUntilIdle()
+        assertNull(suggested())
+    }
+
+    @Test
+    fun theBand_isEmpty_untilThereIsAnEventTodayOrAnOpenTask() = runTest(dispatcher) {
+        val tasks = tasks(task(1, doneAt = at(today, 8)))
+        val home = home(tasks, chats = null)
+        assertEquals(NowAndNext(), home.uiState.value.band)
+        assertTrue(home.uiState.value.band.isEmpty)
+
+        tasks.insert(Task(title = "Call the bank"))
+        advanceUntilIdle()
+        assertEquals("Call the bank", home.uiState.value.band.task?.title)
+        assertFalse(home.uiState.value.band.isEmpty)
     }
 
     @Test
@@ -344,12 +417,13 @@ class HomeViewModelTest {
         val tasks = tasks(task(1, due = today)).apply { failObserve = true }
         val goals = FakeWeeklyGoalsRepository(listOf(goal(1, "Run", 3, "C------")))
         val events = FakeEventsRepository(listOf(standup)).apply { failObserve = true }
+        val notes = FakeNotesRepository(listOf(Note(id = 1, content = "Ideas", updatedAt = at(today, 8)))).apply { failObserve = true }
 
-        val state = home(tasks, goals, events).uiState.value
+        val state = home(tasks, goals, events, notes).uiState.value
 
         assertFalse(state.isLoading)
         assertEquals(0, state.dueToday)
-        assertNull(state.next)
+        assertEquals(NowAndNext(), state.band)
         assertEquals(listOf(GoalProgress(1, "Run", done = 1, target = 3)), state.goals)
         // Nobody is welcomed as new while their tasks can't be read: they may have some.
         val withoutGoals = home(tasks(task(2)).apply { failObserve = true }).uiState.value
@@ -417,7 +491,10 @@ class HomeViewModelTest {
         viewModel.pickQuickAddDate(null)
         assertTrue(viewModel.addQuickTask())
         advanceUntilIdle()
-        assertEquals(Task(id = 1, title = "Pay rent", priority = TaskPriority.HIGH, uuid = "task-1"), tasks.currentTasks.single().copy(createdAt = 0))
+        assertEquals(
+            Task(id = 1, title = "Pay rent", priority = TaskPriority.HIGH, uuid = "task-1"),
+            tasks.currentTasks.single().copy(createdAt = 0, updatedAt = 0),
+        )
     }
 
     @Test

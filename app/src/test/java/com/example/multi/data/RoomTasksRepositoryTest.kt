@@ -72,8 +72,9 @@ class RoomTasksRepositoryTest {
     fun insert_savesEveryField_withAiMultisNamesForStatusAndPriority() = runBlocking {
         val id = repository.insert(bills)
 
-        assertEquals(bills.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id)), repository.getTask(id))
-        assertEquals(listOf(bills.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id))), tasks())
+        val task = bills.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id), updatedAt = 1_000_000L)
+        assertEquals(task, repository.getTask(id))
+        assertEquals(listOf(task), tasks())
         val row = saved(id)
         assertEquals(
             mapOf(
@@ -88,12 +89,15 @@ class RoomTasksRepositoryTest {
 
     @Test
     fun insert_givesEachTaskItsOwnUuid_andTakesNoIdOrTimesFromTheModel() = runBlocking {
-        val first = repository.insert(Task(id = 40, title = "One", completedAt = 5, createdAt = 6))
+        val first = repository.insert(Task(id = 40, title = "One", completedAt = 5, createdAt = 6, updatedAt = 7))
         val second = repository.insert(Task(title = "Two"))
 
         assertNotEquals(40L, first)
         assertNotEquals(saved(first)["uuid"], saved(second)["uuid"])
-        assertEquals(mapOf("completedAt" to null, "createdAt" to 1_000_000L), saved(first).filterKeys { it in setOf("completedAt", "createdAt") })
+        assertEquals(
+            mapOf("completedAt" to null, "createdAt" to 1_000_000L, "updatedAt" to 1_000_000L),
+            saved(first).filterKeys { it in setOf("completedAt", "createdAt", "updatedAt") },
+        )
     }
 
     @Test
@@ -118,7 +122,10 @@ class RoomTasksRepositoryTest {
         )
 
         assertEquals(
-            Task(id = id, title = "Pay the gas bill", priority = TaskPriority.LOW, createdAt = 1_000_000L, uuid = uuidOf(id)),
+            Task(
+                id = id, title = "Pay the gas bill", priority = TaskPriority.LOW, createdAt = 1_000_000L, uuid = uuidOf(id),
+                updatedAt = 2_000_000L,
+            ),
             repository.getTask(id),
         )
         assertEquals(uuid, saved(id)["uuid"])
@@ -229,7 +236,7 @@ class RoomTasksRepositoryTest {
 
         repository.restore(id)
 
-        assertEquals(bills.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id)), repository.getTask(id))
+        assertEquals(bills.copy(id = id, createdAt = 1_000_000L, uuid = uuidOf(id), updatedAt = 2_000_000L), repository.getTask(id))
         assertEquals(
             mapOf("uuid" to uuid, "updatedAt" to 2_000_000L, "deletedAt" to null, "purged" to 0L),
             saved(id).filterKeys { it in setOf("uuid", "updatedAt", "deletedAt", "purged") },
@@ -249,8 +256,14 @@ class RoomTasksRepositoryTest {
 
         assertEquals(
             listOf(
-                TrashedTask(Task(id = second, title = "Buy groceries", createdAt = 1_000_000L, uuid = uuidOf(second)), deleted = 3_000_000L),
-                TrashedTask(bills.copy(id = first, createdAt = 1_000_000L, uuid = uuidOf(first)), deleted = 2_000_000L),
+                TrashedTask(
+                    Task(id = second, title = "Buy groceries", createdAt = 1_000_000L, uuid = uuidOf(second), updatedAt = 3_000_000L),
+                    deleted = 3_000_000L,
+                ),
+                TrashedTask(
+                    bills.copy(id = first, createdAt = 1_000_000L, uuid = uuidOf(first), updatedAt = 2_000_000L),
+                    deleted = 2_000_000L,
+                ),
             ),
             trash(),
         )

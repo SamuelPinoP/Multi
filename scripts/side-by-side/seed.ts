@@ -54,6 +54,8 @@ async function addToTheDemo() {
       labels: { create: [writing, launch].map((label) => ({ labelId: label.id, createdAt: hoursAgo(190) })) },
     },
   });
+  // The app takes when the task got its labels from this record, which the database dates today, for its last change.
+  await prisma.syncRecord.updateMany({ where: { itemId: announcement.id }, data: { at: hoursAgo(190) } });
   const subtask = { userId: maya.id, projectId: website.id, parentId: announcement.id };
   await prisma.task.createMany({
     data: [

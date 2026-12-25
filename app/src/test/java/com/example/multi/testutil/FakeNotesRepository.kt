@@ -62,7 +62,10 @@ class FakeNotesRepository(
     var purgeCallCount = 0
         private set
 
-    /** When true, [observeNotes], [observeCount], [search] and [observeTrash] fail, to exercise the error messages. */
+    /**
+     * When true, [observeNotes], [observeLastEdited], [observeCount], [search] and [observeTrash] fail, to exercise the
+     * error messages.
+     */
     var failObserve = false
 
     /** When true, every write fails, to exercise the error messages. */
@@ -75,6 +78,9 @@ class FakeNotesRepository(
         if (failObserve) return flow { throw IllegalStateException("boom") }
         return notes.asStateFlow()
     }
+
+    override fun observeLastEdited(limit: Int): Flow<List<Note>> =
+        observeNotes().map { notes -> notes.sortedByDescending { it.updatedAt }.take(limit) }
 
     override fun observeCount(): Flow<Int> {
         if (failObserve) return flow { throw IllegalStateException("boom") }
