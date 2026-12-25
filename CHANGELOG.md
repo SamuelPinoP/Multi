@@ -311,6 +311,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   icons, sizes and colors. Notes is in the menu, right after Calendar, where the
   web has it. Search, the widget and notifications open notes as before, and the
   app still opens on Notes if you left it there.
+* **Home starts with your day** (#898). Its first row is the day, such as
+  "Wednesday, Dec 23", over what is due. The big greeting is gone, so your next
+  event, your numbers and the rest of Home start higher up. The row grows with
+  large text, and TalkBack reads the day as the page's heading.
 * **The task list moves its rows with Compose 1.7's own `animateItem`** (#820)
   instead of `animateItemPlacement`, which Compose 1.7 deprecates. The rows
   slide to their new places as before, and don't fade.

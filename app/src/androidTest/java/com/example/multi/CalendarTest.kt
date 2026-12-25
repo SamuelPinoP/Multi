@@ -38,6 +38,7 @@ import com.example.multi.ui.calendar.CalendarPreferences
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.calendar.dayDescription
 import com.example.multi.ui.calendar.dayTitle
+import com.example.multi.ui.home.QUICK_ADD_LABEL
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
@@ -86,8 +87,8 @@ class CalendarTest {
     /** The week or the month itself, the only part of the calendar's page that scrolls sideways. */
     private val pages = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
 
-    /** Home's greeting: "Good morning", "Good afternoon" or "Good evening". */
-    private val home = hasText("Good ", substring = true)
+    /** Home's quick add line, which no other page has. */
+    private val home = hasContentDescription(QUICK_ADD_LABEL)
 
     /** The event sheet's title. */
     private val titleBox = hasContentDescription("Title") and hasSetTextAction()

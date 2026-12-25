@@ -68,14 +68,14 @@ private fun style(
  */
 @Immutable
 data class MultiTypography(
-    /** Home's "Good morning": 31 / 38, 650. */
-    val greeting: TextStyle = style(650, 31f, 38f, tracking = -0.025f),
     /** Tasks, Calendar, Notes and the other pages' titles: 28 / 34, 650. */
     val pageTitle: TextStyle = style(650, 28f, 34f, tracking = -0.02f),
     /** A note's title: 26 / 32, 650. */
     val noteTitle: TextStyle = style(650, 26f, 32f, tracking = -0.015f),
     /** A task or event in its sheet: 22 / 30, 650. */
     val itemTitle: TextStyle = style(650, 22f, 30f, tracking = -0.015f),
+    /** The day at the top of Home: 20 / 26, 650. */
+    val day: TextStyle = style(650, 20f, 26f, tracking = -0.015f),
     /** Card headers and event titles: 15 / 22, 600. */
     val cardTitle: TextStyle = style(600, 15f, 22f),
     /** Rows and paragraphs: 15 / 22. */
@@ -106,7 +106,7 @@ val LocalMultiTypography = staticCompositionLocalOf { DefaultMultiTypography }
  *
  *  | Role                      | Style                                        |
  *  |---------------------------|----------------------------------------------|
- *  | display (all three)       | greeting, the largest style                  |
+ *  | display (all three)       | pageTitle, the largest style                 |
  *  | headlineLarge             | pageTitle                                    |
  *  | headlineMedium            | noteTitle                                    |
  *  | headlineSmall, titleLarge | itemTitle (dialog and app bar titles)        |
@@ -119,9 +119,9 @@ val LocalMultiTypography = staticCompositionLocalOf { DefaultMultiTypography }
  *  | labelSmall                | label                                        |
  */
 internal fun MultiTypography.toMaterialTypography() = Typography(
-    displayLarge = greeting,
-    displayMedium = greeting,
-    displaySmall = greeting,
+    displayLarge = pageTitle,
+    displayMedium = pageTitle,
+    displaySmall = pageTitle,
     headlineLarge = pageTitle,
     headlineMedium = noteTitle,
     headlineSmall = itemTitle,
