@@ -80,11 +80,13 @@ class SignInOfferTest {
         override val address = "ai-multi.example"
         override val origin = "https://ai-multi.example"
         override val status = MutableStateFlow<AccountStatus?>(null)
+        override val endToTell = MutableStateFlow(false)
 
         /** Whether each sign-in with AI Multi's page was for a new account. */
         val pages = CopyOnWriteArrayList<Boolean>()
         val idTokens = CopyOnWriteArrayList<String>()
 
+        override fun endTold() = Unit
         override suspend fun currentStatus() = status.value ?: AccountStatus.SignedOut.also { status.value = it }
 
         override suspend fun refresh(force: Boolean) {
@@ -123,6 +125,7 @@ class SignInOfferTest {
 
     private val sync = object : AiMultiSync {
         override val status = flowOf(SyncStatus())
+        override val accountId = flowOf(null)
         override fun onOpen() = Unit
         override fun onLeave() = Unit
         override fun onConnect() {
@@ -157,12 +160,7 @@ class SignInOfferTest {
 
     @After
     fun tearDown() {
-        ServiceLocator.setNotesRepository(null)
-        ServiceLocator.setEventsRepository(null)
-        ServiceLocator.setTasksRepository(null)
-        ServiceLocator.setAiMultiAccount(null)
-        ServiceLocator.setAiMultiSync(null)
-        ServiceLocator.setGoogleAccounts(null)
+        ServiceLocator.reset() // Drops the assistant too, made with this test's account: the next test's app would get that one.
         LastVisitedPreferences.forget(context) // So the next test's app opens on the home screen.
         database.close()
     }

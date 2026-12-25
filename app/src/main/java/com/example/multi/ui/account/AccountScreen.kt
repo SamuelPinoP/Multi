@@ -97,7 +97,7 @@ fun AccountScreen(
                     }
                     AccountStatus.Disconnected -> {
                         Heading(Icons.Outlined.CloudOff, colors.warning, "AI Multi signed this phone out", state.address)
-                        Text("Sign in again to use your AI Multi account here.", style = MultiTheme.typography.body)
+                        Text("$WHY_SIGN_IN_ENDED Sign in again to use your AI Multi account here.", style = MultiTheme.typography.body)
                         SignInButtons(state, signIn)
                     }
                     AccountStatus.SignedOut -> {
@@ -151,6 +151,9 @@ private fun listed(names: List<String>): String {
 }
 
 private const val NAMES_SHOWN = 3
+
+/** What can end the sign-in on AI Multi, which doesn't say which one it was. */
+internal const val WHY_SIGN_IN_ENDED = "It was disconnected there, your password changed, or you were away for a long time."
 
 /** What syncs and when, what doesn't yet, and what never does. */
 @Composable

@@ -9,8 +9,11 @@ import com.example.multi.ThemePreferences
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
+import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.ProjectChats
+import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
@@ -29,13 +32,15 @@ import kotlinx.coroutines.flow.stateIn
  * Owns what the app's shell shows around every screen (#758): the theme,
  * which the menu's switch and Settings change, how many items the menu's
  * Trash holds and how many of its Chats have news (#858), where the AI bar
- * waits on the pages (#759), which the bar and Settings change, and whether
- * the calendar shows tasks (#761), which Settings changes.
+ * waits on the pages (#759), which the bar and Settings change, whether the
+ * calendar shows tasks (#761), which Settings changes, and who is signed in to
+ * AI Multi (#895), which the top bar shows.
  *
  * @param readTheme reads the person's [ThemeChoice], and [saveTheme] keeps a new one.
  * @param readAiBar reads where the person put the AI bar, and [saveAiBar] keeps a new place.
  * @param readCalendarTasks reads whether the calendar shows tasks, and [saveCalendarTasks] keeps a new choice.
  * @param chats null in a build without AI Multi's address, which then has no project chats.
+ * @param account null in that build too, as [sync] is.
  */
 class ShellViewModel(
     readTheme: () -> ThemeChoice,
@@ -48,6 +53,8 @@ class ShellViewModel(
     readCalendarTasks: () -> Boolean,
     private val saveCalendarTasks: (Boolean) -> Unit,
     chats: ProjectChats? = null,
+    private val account: AiMultiAccount? = null,
+    sync: AiMultiSync? = null,
 ) : ViewModel() {
 
     private val _theme = MutableStateFlow(readTheme())
@@ -80,6 +87,31 @@ class ShellViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = null,
         )
+
+    /** Whom the top bar shows as signed in, or null in a build without AI Multi's address. */
+    val signedIn: StateFlow<WhoIsSignedIn>? =
+        if (account == null || sync == null) {
+            null
+        } else {
+            combine(account.status, sync.accountId.catch { emit(null) }) { status, accountId ->
+                when (status) {
+                    null -> WhoIsSignedIn.Unknown
+                    is AccountStatus.Connected -> WhoIsSignedIn.Person(status.name ?: status.email, accountId)
+                    AccountStatus.SignedOut, AccountStatus.Disconnected -> WhoIsSignedIn.Nobody
+                }
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+                initialValue = WhoIsSignedIn.Unknown,
+            )
+        }
+
+    /** Whether to tell the person now that AI Multi ended their sign-in, until [signInEndTold]. */
+    val signInEnded: StateFlow<Boolean> = account?.endToTell ?: MutableStateFlow(false)
+
+    fun signInEndTold() {
+        account?.endTold()
+    }
 
     fun choose(theme: ThemeChoice) {
         _theme.value = theme
@@ -131,6 +163,8 @@ class ShellViewModel(
                         readCalendarTasks = { CalendarPreferences.showsTasks(appContext) },
                         saveCalendarTasks = { CalendarPreferences.setShowsTasks(appContext, it) },
                         chats = ServiceLocator.provideProjectChats(appContext),
+                        account = ServiceLocator.provideAiMultiAccount(appContext),
+                        sync = ServiceLocator.provideAiMultiSync(appContext),
                     ) as T
                 }
             }

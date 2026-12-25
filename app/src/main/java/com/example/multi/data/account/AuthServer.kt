@@ -61,8 +61,18 @@ data class AuthEndpoints(val authorize: String, val token: String, val register:
  */
 data class GoogleEndpoints(val serverClientId: String, val nonce: String, val token: String)
 
-/** An answer of the token endpoint. [email] is the account's address, or null from an AI Multi that doesn't say it. */
-class Tokens(val accessToken: String, val refreshToken: String, val expiresInSeconds: Long, val scope: String?, val email: String?)
+/**
+ * An answer of the token endpoint. [email] is the account's address, and [name]
+ * what AI Multi calls the person, or null from an AI Multi that doesn't say them.
+ */
+class Tokens(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresInSeconds: Long,
+    val scope: String?,
+    val email: String?,
+    val name: String?,
+)
 
 /**
  * AI Multi's OAuth server, as plain blocking requests. The sign-in page itself
@@ -136,6 +146,7 @@ class AuthServer(val origin: String) {
             expiresInSeconds = answer.optLong("expires_in"),
             scope = answer.optString("scope").ifEmpty { null },
             email = answer.textOrNull("email"),
+            name = answer.textOrNull("name"),
         )
     }
 

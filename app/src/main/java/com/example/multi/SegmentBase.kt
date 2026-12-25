@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,16 +33,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.multi.ui.aibar.LocalAiBarSpace
-import com.example.multi.ui.components.MultiMark
 import com.example.multi.ui.navigation.LocalPageChrome
+import com.example.multi.ui.navigation.TopBar
 import com.example.multi.ui.theme.MultiTheme
 
 /**
  * A screen with the app's top bar, [actions] and, with [overflowItems], a ⋯ menu.
  *
- * The first screen of a section, such as the notes list, has ☰, which
- * opens the menu, Multi's mark and Search in its top bar, with [title] under
- * it, unless [showsTitle] is false. A screen opened from another one has Back
+ * The first screen of a section, such as the notes list, has the [TopBar] with
+ * ☰, Multi's mark, Search and who is signed in, with [title] under it, unless
+ * [showsTitle] is false. A screen opened from another one has Back
  * and [title] instead ([LocalPageChrome]), or only Back when [titleInBar] is
  * false, as the note editor, whose note's title is its heading. Search has
  * its [field] there, in place of the title.
@@ -63,18 +61,14 @@ fun SegmentPage(
     field: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val chrome = LocalPageChrome.current
     SegmentScreen(
         title = title,
         onBack = onBack,
-        isTopLevel = chrome.isTopLevel,
-        openMenu = chrome.openMenu,
         showsTitle = showsTitle,
         titleInBar = titleInBar,
         field = field,
         actions = {
             actions()
-            if (chrome.isTopLevel) SearchAction(chrome.openSearch)
             if (overflowItems != null) OverflowAction(overflowItems)
         },
         content = content,
@@ -86,8 +80,6 @@ fun SegmentPage(
 private fun SegmentScreen(
     title: String,
     onBack: () -> Unit,
-    isTopLevel: Boolean,
-    openMenu: () -> Unit,
     showsTitle: Boolean,
     titleInBar: Boolean,
     field: (@Composable () -> Unit)?,
@@ -95,27 +87,13 @@ private fun SegmentScreen(
     content: @Composable () -> Unit,
 ) {
     val colors = MultiTheme.colors
+    val chrome = LocalPageChrome.current
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (isTopLevel) {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.canvas,
-                        scrolledContainerColor = colors.canvas,
-                        titleContentColor = colors.ink,
-                        navigationIconContentColor = colors.ink,
-                        actionIconContentColor = colors.ink,
-                    ),
-                    title = { MultiMark() },
-                    navigationIcon = {
-                        IconButton(onClick = openMenu) {
-                            Icon(Icons.Default.Menu, contentDescription = "Open the menu")
-                        }
-                    },
-                    actions = actions,
-                )
+            if (chrome.isTopLevel) {
+                TopBar(chrome, actions = actions)
             } else if (field != null) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -158,7 +136,7 @@ private fun SegmentScreen(
                 .consumeWindowInsets(innerPadding)
                 .fillMaxSize(),
         ) {
-            if (isTopLevel && showsTitle) {
+            if (chrome.isTopLevel && showsTitle) {
                 Text(
                     text = title,
                     style = MultiTheme.typography.pageTitle,
@@ -186,13 +164,6 @@ private fun SegmentScreen(
 private fun BackAction(onBack: () -> Unit) {
     IconButton(onClick = onBack) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-    }
-}
-
-@Composable
-private fun SearchAction(onOpen: () -> Unit) {
-    IconButton(onClick = onOpen) {
-        Icon(Icons.Default.Search, contentDescription = "Search")
     }
 }
 
