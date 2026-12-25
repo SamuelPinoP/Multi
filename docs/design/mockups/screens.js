@@ -42,11 +42,11 @@
     return `<div class="phone ${theme}"><div class="viewport">${screen}</div>${statusBar()}<div class="gesture"></div></div>`;
   }
 
-  /** The top bar: the menu, Multi's mark and search (#765). */
+  /** The top bar: the menu, Multi's mark, search (#765) and who is signed in (#895). */
   function topBar() {
     return `<header class="topbar"><span class="iconbtn ink">${icon("menu", 22)}</span>`
       + `<span class="brand"><img src="../logo.svg" alt="">AI Multi</span><span class="spacer"></span>`
-      + `<span class="iconbtn ink">${icon("search", 21)}</span></header>`;
+      + `<span class="iconbtn ink">${icon("search", 21)}</span><span class="iconbtn"><span class="me">A</span></span></header>`;
   }
 
   const TABS = [["home", "Home"], ["tasks", "Tasks"], null, ["calendar", "Calendar"], ["projects", "Projects"]];

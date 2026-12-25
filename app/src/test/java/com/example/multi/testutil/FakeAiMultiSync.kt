@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class FakeAiMultiSync : AiMultiSync {
 
     override val status = MutableStateFlow(SyncStatus())
+    override val accountId = MutableStateFlow<String?>(null)
 
     /**
      * What asked for a sync, in order: "open", "leave", "connect", "upload", "sign out", "address <it>",

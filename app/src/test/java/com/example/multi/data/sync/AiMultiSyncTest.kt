@@ -742,6 +742,19 @@ class AiMultiSyncTest {
         assertEquals(listOf("Theirs", "New"), server.inUse("note").map { it["title"] })
     }
 
+    /** The top bar's picture has the color of that account (#895). */
+    @Test
+    fun theAccountsId_isKnownFromTheFirstSyncOn_andIsTheLastOnesToSync() = runBlocking {
+        assertNull(phone.sync.accountId.first())
+        phone.sync.sync()
+        assertEquals("person-1", phone.sync.accountId.first())
+        assertEquals("In the next run of the app", "person-1", phone.newSync().accountId.first())
+
+        server.signInAs("person-2")
+        phone.sync.sync()
+        assertEquals("person-2", phone.sync.accountId.first())
+    }
+
     @Test
     fun anExpiredCursor_readsEverythingAgain_andFindsWhatIsGone() = runBlocking {
         server.put("note", "n1", "title" to "Kept", "content" to "1")

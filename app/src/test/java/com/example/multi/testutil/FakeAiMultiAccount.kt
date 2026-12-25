@@ -16,6 +16,7 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
     override val address = "ai-multi.example"
     override val origin = "https://ai-multi.example"
     override val status = MutableStateFlow<AccountStatus?>(null)
+    override val endToTell = MutableStateFlow(false)
 
     /** The connection that the phone has saved, which [currentStatus] reads. */
     var saved: AccountStatus? = null
@@ -59,6 +60,10 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
     /** Google's word for who the person is, each time that signing in took it. */
     val idTokens = mutableListOf<String>()
     val refreshes = mutableListOf<Boolean>()
+
+    override fun endTold() {
+        endToTell.value = false
+    }
 
     override suspend fun startSignIn(newAccount: Boolean): AuthorizationRequest {
         started += newAccount

@@ -306,6 +306,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **The top bar shows who is signed in** (#895), as on the web. At its end is
+  your picture, your initial on the same color as there, or a Sign in button.
+  Either one opens the AI Multi page over the page you're on. The logo and "AI
+  Multi" open Home. If AI Multi ends your sign-in, because you disconnected the
+  phone there, changed your password or were away for a long time, the button is
+  back and the app says why, once. The bar has the web's icons and sizes, and on
+  a narrow phone or with large text its words get smaller instead of being cut
+  off.
 * **Projects is in the tabs, as on the web** (#897). The tabs at the bottom are
   now AI Multi's own: Home, Tasks, the +, Calendar and Projects, with the web's
   icons, sizes and colors. Notes is in the menu, right after Calendar, where the

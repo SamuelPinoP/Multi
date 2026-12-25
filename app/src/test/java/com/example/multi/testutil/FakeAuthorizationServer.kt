@@ -28,6 +28,10 @@ class FakeAuthorizationServer : LocalServer() {
     @Volatile
     var email: String? = null
 
+    /** What AI Multi calls the person, in the token answers too. */
+    @Volatile
+    var name: String? = null
+
     private val nonces = mutableSetOf<String>()
     private val clients = mutableMapOf<String, String>()
     private val codes = mutableMapOf<String, Code>()
@@ -155,6 +159,7 @@ class FakeAuthorizationServer : LocalServer() {
         .put("refresh_token", refreshToken)
         .put("scope", scope)
         .put("email", email)
+        .put("name", name)
         .toString()
 
     private fun refuse(error: String, status: Int = 400) =

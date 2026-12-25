@@ -19,8 +19,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -77,6 +79,9 @@ sealed interface FirstUpload {
 interface AiMultiSync {
 
     val status: Flow<SyncStatus>
+
+    /** AI Multi's ID of the account that the phone last synced with, or null before the first sync. */
+    val accountId: Flow<String?>
 
     /**
      * The app is on screen. Syncs once for each visit, however often the screen
@@ -191,6 +196,8 @@ internal class RoomAiMultiSync(
         combine(progress, dao.observeState(), dao.observeRefused(), firstUpload, push) { progress, state, refused, firstUpload, push ->
             SyncStatus(progress.running, state?.syncedAt, progress.problem, refused, firstUpload, push, ATTACHMENTS in state?.known.orEmpty())
         }
+
+    override val accountId: Flow<String?> = dao.observeState().map { it?.account }.distinctUntilChanged()
 
     override fun onOpen() {
         if (visiting) return

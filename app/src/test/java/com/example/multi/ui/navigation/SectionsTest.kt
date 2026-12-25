@@ -391,6 +391,28 @@ class SectionsTest {
         assertEquals(Screen.Calendar(), other.previousBackStackEntry?.screen())
     }
 
+    // The AI Multi page (#895), which the top bar opens over the screen in front, too.
+
+    @Test
+    fun theAiMultiPage_overHome_hasBack_andTheHomeTabClosesIt() {
+        push(Screen.Account)
+        assertEquals(Section.HOME, sections.current)
+        assertFalse("It has Back, and not the menu", isTopLevel(checkNotNull(controller.currentBackStackEntry), controller))
+
+        assertFalse(sections.open(Section.HOME))
+        assertEquals(Screen.Home, inFront)
+        assertNull(below)
+    }
+
+    @Test
+    fun theAppStarts_onTheAiMultiPageItWasLeftOn_overSettings() {
+        sections.start(Screen.Account, Section.HOME)
+
+        assertEquals(Section.SETTINGS, sections.current)
+        assertEquals(Screen.Account, inFront)
+        assertEquals(Screen.Settings, below)
+    }
+
     @Test
     fun theFirstScreenOfEachSection_andHome_areTopLevel() {
         val home = checkNotNull(controller.currentBackStackEntry)

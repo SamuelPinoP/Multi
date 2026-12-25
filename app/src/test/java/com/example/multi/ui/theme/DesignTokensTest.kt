@@ -111,6 +111,21 @@ class DesignTokensTest {
     }
 
     @Test
+    fun pictureColorsAreDesignDocColors_inOrder_andWhiteStandsOutOnThem() {
+        val rows = table("| Picture color | White on it |")
+        assertEquals(PictureColors, rows.map { parseHex(codeSpans(it[0]).single()) })
+        val failures = rows.mapNotNull { (color, documented) ->
+            val actual = contrast(Color.White, parseHex(codeSpans(color).single()))
+            when {
+                actual < 4.5 -> "$color: %.2f:1, needs 4.5:1".format(actual)
+                abs(actual - ratio(documented)) > 0.0051 -> "$color: %.2f:1, DESIGN.md says $documented".format(actual)
+                else -> null
+            }
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
+    @Test
     fun materialRolesAreMappedAsDesignDocSays() {
         val start = design.indexOfFirst { it.startsWith("Material 3 components take their roles") }
         assertTrue("DESIGN.md's role list not found", start >= 0)

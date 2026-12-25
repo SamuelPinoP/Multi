@@ -28,8 +28,10 @@ sealed interface AccountStatus {
     /**
      * @param canWrite whether the person let the app change their work, or only see it.
      * @param email the account's address, or null while the app doesn't know it.
+     * @param name what AI Multi calls the person (#895), or null while the app doesn't know it: their name, or their
+     *   username or address when they have none.
      */
-    data class Connected(val canWrite: Boolean, val email: String? = null) : AccountStatus
+    data class Connected(val canWrite: Boolean, val email: String? = null, val name: String? = null) : AccountStatus
 }
 
 /** What Google's list of the phone's accounts needs, to answer for AI Multi and only this once. */
@@ -53,6 +55,15 @@ interface AiMultiAccount {
 
     /** Null until the saved connection has been read, which [currentStatus], [refresh] and [accessToken] do. */
     val status: StateFlow<AccountStatus?>
+
+    /**
+     * Whether AI Multi ended the connection and the person hasn't been told, also when that was while the app was
+     * closed (#895). It stays until [endTold], or until they sign in or out.
+     */
+    val endToTell: StateFlow<Boolean>
+
+    /** The person has been told that AI Multi ended the connection. */
+    fun endTold()
 
     /**
      * [status], read from the phone first if nobody has yet, such as in an app
@@ -123,6 +134,19 @@ class OAuthAiMultiAccount(
 
     private val _status = MutableStateFlow<AccountStatus?>(null)
     override val status: StateFlow<AccountStatus?> = _status
+
+    private val _endToTell = MutableStateFlow(false)
+    override val endToTell: StateFlow<Boolean> = _endToTell
+
+    private fun show(status: AccountStatus) {
+        _status.value = status
+        _endToTell.value = status == AccountStatus.Disconnected && !store.isEndTold
+    }
+
+    override fun endTold() {
+        store.endTold()
+        _endToTell.value = false
+    }
 
     /** One change at a time: a refresh token works once, and using it twice makes AI Multi end the connection. */
     private val lock = Mutex()
@@ -239,7 +263,7 @@ class OAuthAiMultiAccount(
     } catch (e: AuthServerException) {
         if (e.problem != AuthProblem.Ended) throw e
         store.disconnect()
-        _status.value = AccountStatus.Disconnected
+        show(AccountStatus.Disconnected)
         null
     }
 
@@ -253,7 +277,7 @@ class OAuthAiMultiAccount(
             false
         }
         // Last, so the page says "Signing out…" until it's over.
-        _status.value = AccountStatus.SignedOut
+        show(AccountStatus.SignedOut)
         told
     }
 
@@ -262,11 +286,13 @@ class OAuthAiMultiAccount(
 
     private fun load(): SavedAccount? {
         val account = store.read()
-        _status.value = when {
-            account != null -> account.status()
-            store.disconnected -> AccountStatus.Disconnected
-            else -> AccountStatus.SignedOut
-        }
+        show(
+            when {
+                account != null -> account.status()
+                store.disconnected -> AccountStatus.Disconnected
+                else -> AccountStatus.SignedOut
+            },
+        )
         return account
     }
 
@@ -286,13 +312,14 @@ class OAuthAiMultiAccount(
             expiresAt = now() + tokens.expiresInSeconds * 1000,
             scope = tokens.scope ?: before?.scope ?: SCOPE,
             email = tokens.email ?: email,
+            name = tokens.name ?: before?.name,
         )
         store.write(account)
-        _status.value = account.status()
+        show(account.status())
         return account
     }
 
-    private fun SavedAccount.status() = AccountStatus.Connected(canWrite = "write" in scope.split(" "), email = email)
+    private fun SavedAccount.status() = AccountStatus.Connected(canWrite = "write" in scope.split(" "), email = email, name = name)
 
     private companion object {
         /**

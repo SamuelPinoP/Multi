@@ -6,10 +6,15 @@ import com.example.multi.ThemeChoice
 import com.example.multi.TrashedEvent
 import com.example.multi.TrashedNote
 import com.example.multi.TrashedTask
+import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
+import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.testutil.FakeAiMultiAccount
+import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.testutil.FakeProjectChats
@@ -29,7 +34,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
-/** The shell around every screen (#758): the theme, and the number of items in the menu's Trash. */
+/** The shell around every screen (#758): the theme, the number of items in the menu's Trash, and who is signed in. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShellViewModelTest {
 
@@ -64,9 +69,11 @@ class ShellViewModelTest {
         aiBar: AiBarPlace = AiBarPlace.BAR,
         showsCalendarTasks: Boolean = true,
         chats: ProjectChats? = null,
+        account: AiMultiAccount? = null,
+        sync: AiMultiSync? = null,
     ) = ShellViewModel(
         { theme }, { saved += it }, notes, events, tasks, { aiBar }, { placed += it }, { showsCalendarTasks },
-        { calendarTasks += it }, chats,
+        { calendarTasks += it }, chats, account, sync,
     )
 
     @Before
@@ -123,6 +130,45 @@ class ShellViewModelTest {
             advanceUntilIdle()
             assertNull("$it", unread.value)
         }
+    }
+
+    /** The top bar's picture, or its Sign in button (#895). */
+    @Test
+    fun whoIsSignedIn_isAsTheAccountSays_withTheColorOfWhatSynced() = runTest(dispatcher) {
+        val account = FakeAiMultiAccount()
+        val sync = FakeAiMultiSync()
+        val signedIn = checkNotNull(shell(account = account, sync = sync).signedIn)
+        signedIn.launchIn(backgroundScope)
+        fun shown() = advanceUntilIdle().let { signedIn.value }
+        assertEquals("Not read yet", WhoIsSignedIn.Unknown, shown())
+
+        account.status.value = AccountStatus.SignedOut
+        assertEquals(WhoIsSignedIn.Nobody, shown())
+
+        account.status.value = AccountStatus.Connected(canWrite = true)
+        assertEquals("An AI Multi that says nothing about them", WhoIsSignedIn.Person(null, null), shown())
+        account.status.value = AccountStatus.Connected(canWrite = true, email = "ana@example.com")
+        assertEquals(WhoIsSignedIn.Person("ana@example.com", null), shown())
+        account.status.value = AccountStatus.Connected(canWrite = true, email = "ana@example.com", name = "Ana Ruiz")
+        sync.accountId.value = "ana-1"
+        assertEquals(WhoIsSignedIn.Person("Ana Ruiz", "ana-1"), shown())
+
+        account.status.value = AccountStatus.Disconnected
+        assertEquals(WhoIsSignedIn.Nobody, shown())
+        assertNull("A build without AI Multi's address", shell().signedIn)
+    }
+
+    @Test
+    fun thatAiMultiEndedTheSignIn_isToldUntilItWas() {
+        val account = FakeAiMultiAccount()
+        val shell = shell(account = account, sync = FakeAiMultiSync())
+        assertEquals(false, shell.signInEnded.value)
+
+        account.endToTell.value = true
+        assertEquals(true, shell.signInEnded.value)
+        shell.signInEndTold()
+        assertEquals(false, shell.signInEnded.value)
+        assertEquals("A build without AI Multi's address", false, shell().signInEnded.value)
     }
 
     @Test
