@@ -484,6 +484,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Home shows what is due next, and a week that ends today** (#903), as on the
+  web. Focus said "All clear" as soon as nothing was overdue or due today. It now
+  lists up to six open tasks: the overdue ones, then today's, the later ones and
+  those without a date, and says "All clear" only when no task is open. The row
+  "2 more in Tasks" is gone; All tasks opens them all. Done this week counts the
+  last seven days, today included, instead of starting again each Sunday, and the
+  list it opens shows the same tasks. Due today and Overdue have a bar for each of
+  the last seven days too, and what each number counts shows in whole words,
+  where it could end in "Done this w…".
 * **The side-by-side check takes each picture once its page is there** (#962).
   When AI Multi answered late, as on a busy PC, the web's picture of a task could
   show the Tasks list, and Search, Notifications, a note and the app's chat could

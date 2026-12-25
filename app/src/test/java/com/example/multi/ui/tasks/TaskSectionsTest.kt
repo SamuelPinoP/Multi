@@ -106,7 +106,6 @@ class TaskSectionsTest {
 
     @Test
     fun taskStat_countsTheOpenTasksDueToday_theOverdueOnes_andThoseDoneThisWeek() {
-        val sunday = today.minusDays(1)
         val tasks = listOf(
             task(1, due = today),
             task(2, due = today, status = TaskStatus.IN_PROGRESS),
@@ -115,9 +114,9 @@ class TaskSectionsTest {
             task(5, due = today.minusYears(1), priority = TaskPriority.URGENT),
             task(6, due = today.plusDays(1)),
             task(7),
-            // Weekly Goals' week, which Home counts too, starts on Sunday.
-            task(8, status = TaskStatus.DONE, completedAt = at(sunday, 0)),
-            task(9, status = TaskStatus.DONE, completedAt = at(sunday.minusDays(1), 23, 59)),
+            // The last seven days, today included.
+            task(8, status = TaskStatus.DONE, completedAt = at(today.minusDays(6), 0)),
+            task(9, status = TaskStatus.DONE, completedAt = at(today.minusDays(7), 23, 59)),
             task(10, status = TaskStatus.DONE, due = today.minusDays(2), completedAt = null),
         )
 
@@ -129,17 +128,16 @@ class TaskSectionsTest {
     }
 
     @Test
-    fun taskStat_doneThisWeek_runsFromSundayToSaturday_inThePhonesTimeZone() {
-        val saturdayNight = task(1, status = TaskStatus.DONE, completedAt = at(today.minusDays(2), 23, 30))
-        val sundayMorning = task(2, status = TaskStatus.DONE, completedAt = at(today.minusDays(1), 8))
-        val saturday = today.plusDays(5)
+    fun taskStat_doneThisWeek_isTheLastSevenDays_inThePhonesTimeZone() {
+        // 23:30 in UTC is already the next day an hour east of it, and that one is among the seven.
+        val lateAtNight = task(1, status = TaskStatus.DONE, completedAt = at(today.minusDays(7), 23, 30))
+        assertFalse(TaskStat.DONE_THIS_WEEK.counts(lateAtNight, today, ZoneOffset.UTC))
+        assertTrue(TaskStat.DONE_THIS_WEEK.counts(lateAtNight, today, ZoneOffset.ofHours(1)))
 
-        // 23:30 on Saturday in UTC is already Sunday an hour east of it.
-        assertFalse(TaskStat.DONE_THIS_WEEK.counts(saturdayNight, today, ZoneOffset.UTC))
-        assertTrue(TaskStat.DONE_THIS_WEEK.counts(saturdayNight, today, ZoneOffset.ofHours(1)))
-        // Until Saturday the week is the same; the Sunday after, a new one starts.
-        assertTrue(TaskStat.DONE_THIS_WEEK.counts(sundayMorning, saturday, ZoneOffset.UTC))
-        assertFalse(TaskStat.DONE_THIS_WEEK.counts(sundayMorning, saturday.plusDays(1), ZoneOffset.UTC))
+        // Done on Saturday, December 5: it counts from then until Friday the 11th, over the Sunday between.
+        val onSaturday = task(2, status = TaskStatus.DONE, completedAt = at(LocalDate.of(2026, 12, 5), 8))
+        val days = (5..14).filter { TaskStat.DONE_THIS_WEEK.counts(onSaturday, LocalDate.of(2026, 12, it), ZoneOffset.UTC) }
+        assertEquals((5..11).toList(), days)
     }
 
     @Test
