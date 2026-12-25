@@ -474,6 +474,10 @@ which did what was said right away.
 * **Leaving stops it.** When the person leaves the app, or Android makes the
   activity again, as when the phone goes dark, the microphone goes off, and what
   was heard is in the box.
+* **Voice note goes on with it** (#905). The panel's button drops the dictation,
+  hands what was said to the [recorder](#voice-notes) and opens the recording
+  page (`Screen.AudioNote(said)`). It isn't there while a voice note is made
+  already, or on a phone without a microphone.
 
 ### Requests understood on the phone
 
@@ -546,21 +550,23 @@ the way to add something without it: "Add it on this phone instead".
   and Home's quick add line, uses `collectTyped()` and `rememberTyped()`
   (`ui/components/TypedText.kt`).
 
-### Audio notes
+### Voice notes
 
-An audio note keeps its recording on the phone, with what was said as its text
-(#737). The recording is AAC in an `.m4a` file of its own in the app's private
-`files/audio/` folder, which Google Drive backups leave out
+A voice note keeps its recording on the phone, with what was said as its text
+(#737, #905). The recording is AAC in an `.m4a` file of its own in the app's
+private `files/audio/` folder, which Google Drive backups leave out
 (`backup_rules.xml` and `data_extraction_rules.xml`); the note's `audioFile`
 column names it, and its text is backed up with the note. Migration 20 → 21
 added that column, empty for every note it found. `AudioFiles`
 (`PrivateAudioFiles` in the app, `FakeAudioFiles` in tests) makes, lists and
-deletes the files, and never touches one whose name isn't a recording's.
+deletes the files, and never touches one whose name isn't a recording's. It
+also reads how long each one is, once, for the notes list. In the code, the
+classes keep the name they were made with, "audio note".
 
 `AudioNoteRecorder`, one for the app, makes a note in a way that depends on
 the phone:
 
-* From Android 13 it keeps the audio and types what is said while it records.
+* From Android 13 it keeps the sound and types what is said while it records.
   `AndroidAudioRecorder` reads the microphone at 16 kHz, encodes AAC with
   `MediaCodec` into the file with `MediaMuxer`, and hands the same audio to
   `PipedTranscriber`, which a recognizer reads through a pipe
@@ -571,27 +577,55 @@ the phone:
   a pause, is cancelled, and listens again once it reports that session's end,
   so the late report isn't taken for the new session's. A problem with the
   words never stops the recording.
-* Before Android 13 the recording page offers a choice, which
-  `AudioNotePreferences` remembers: keep the audio without words, or type what
-  is said with `SpeechToText` and keep no audio.
-* Without a microphone, the notes list has no button for it.
+* Before Android 13 the recording page offers a switch, which
+  `AudioNotePreferences` remembers: Sound keeps the recording without words,
+  and Words types what is said with `SpeechToText` and keeps no sound. Nothing
+  records before Record is tapped.
+* Without a microphone, there's no button for it.
 
-The recording goes on with the screen off: `AudioNoteService` is a foreground
-service of type `microphone`, whose notification counts the time and can stop
-it. Stopping saves the note through `NotesRepository` and opens it in the
-editor; Discard, a problem, or a note that can't be saved deletes the file. A
-recording that the app's end interrupted leaves a file no note names, and the
-recorder deletes those once it is made, before anything records.
+A Voice note button is in the AI bar's listening panel, in the Notes header and
+in a note without a recording. On a phone with one way to make a note,
+`startAtOnce()` starts it with that tap. The page only shows the recording,
+which belongs to the app: opening the page never starts one, not even from a
+link, a widget or a restart.
+
+* **The sound is saved first.** `stop()` finishes the file, and
+  `RecordingEvent.Finished` comes as soon as it can be played. The note is
+  saved right then, with the words so far, and opens. The recognizer's last
+  words come after it: `finishWords()` puts them in place of the ones the note
+  was saved with, or at the end if those were changed meanwhile, and until then
+  the editor doesn't take typing. If the app ends in between, the note has its
+  sound and the first words.
+* **`wordsOf(audioFile)`** says whether a recording's words are written, still
+  coming, or missing, so the note can say so under its player. Which ones are
+  missing is kept in `AudioNotePreferences`, by the file's name.
+* **In a note that is there already,** `addVoiceNote()` gives it the recording,
+  and its words go in a paragraph of their own at the end of the text. The note
+  is saved before the recording page opens. If it's gone by the time the
+  recording stops, or has a recording by then, the voice note is a new note.
+* **Pause and a call.** The person can pause it. While a call or another app
+  has the microphone, Android gives silence
+  (`AudioRecordingConfiguration.isClientSilenced`, from Android 10), so nothing
+  is recorded and the time stands still until it's free again.
+* **With the screen off** it goes on: `AudioNoteService` is a foreground
+  service of type `microphone`, whose notification counts the time and can stop
+  it. It stays until the last words are in.
+
+Discard, a problem, or a note that can't be saved deletes the file. A recording
+that the app's end interrupted leaves a file no note names, and the recorder
+deletes those once it is made, before anything records.
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `AudioNoteViewModel` | `AudioNoteDestination` | the ways this phone can make a note and the one chosen, the recorder's state (idle, recording with its words, saving, or what went wrong), and the time it shows, once a second |
-| `NotePlayerViewModel` | `NoteEditorDestination`, for an audio note | the player: opening the recording, or saying it's missing or can't be played; play, pause, the position while it plays, and seeking |
+| `AudioNoteViewModel` | `AudioNoteDestination` | the ways this phone can make a note and the one chosen, the recorder's state (idle, recording with its words, saving, or what went wrong), how loud the voice is, and the time it shows, once a second |
+| `NotePlayerViewModel` | `NoteEditorDestination`, for a note with a recording | the player: opening the recording, or saying it's missing or can't be played; play, pause, the position while it plays, seeking and the speed; whether its words are written; and saving a copy of the sound where the person picks |
 
 The repository keeps the recording through edits, the trash and back, and
 deletes the file once the note is deleted for good: Delete forever, Empty
-trash, the 30-day purge, or deleting without the trash. An audio note whose
-title and text were emptied stays, with its recording.
+trash, the 30-day purge, or deleting without the trash. Delete the sound
+(`deleteRecording()`) deletes only the file, and the text stays. A voice note
+whose title and text were emptied stays, with its recording. Share the sound
+hands other apps the file through the app's `FileProvider`, for that share only.
 
 ### AI Multi account
 
@@ -1663,9 +1697,9 @@ screens, receivers and the widget all go through a repository.
 | Test | Type | What it proves |
 | --- | --- | --- |
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, an imported file on its note or left where it is, how many files each note has, error handling, one-shot trash purge, each note's title, preview, words and when it was edited, its event's title as it is now, and events that can't be read |
-| `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled and audio notes, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
-| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, an audio note emptied of its title and text kept with its recording and one with files with those, small letters kept as typed, and saved and shared with a capital where a sentence starts, a new note saved for its files, gone when none was taken and called after them, and what sync changes or deletes while the note is open, and when the note was last edited and whether its last save failed |
-| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the notes edited last (#904), the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, an audio note's recording kept through edits, the trash and back, deleted with the note for good, the recordings notes keep, the files on a note staying while it can come back, how many there are and whether a note has any, and an edit put on top of what sync saved meanwhile |
+| `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled notes, a voice note with its length and while its words are written, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, emptied notes deleted, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, a voice note emptied of its title and text kept with its recording and one with files with those, small letters kept as typed, and saved and shared with a capital where a sentence starts, a new note saved for its files, gone when none was taken and called after them, and what sync changes or deletes while the note is open, when the note was last edited and whether its last save failed, and a recording added to the note, its last words while it's open, and its sound deleted |
+| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the notes edited last (#904), the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, a voice note's recording kept through edits, the trash and back, deleted with the note for good or alone, one added to a note with its words at the end, the last words in place of the first ones, the recordings notes keep, the files on a note staying while it can come back, how many there are and whether a note has any, and an edit put on top of what sync saved meanwhile |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the next event today and the one after it (#826), as the clock and the events change, the first task of Focus as what to do now and what the planner suggests after it, a task, then a note, a project or a chat, and the band empty only with no event today and no open task (#904), Home's numbers and each day's bar, what was done on Saturday still counted on Sunday (#903), Focus's open tasks and empty only once none is open, no sorting again while typing on the quick add line, a subtask in Focus by itself with what it's part of, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
 | `HomeSummaryTest` | pure JVM | the rules of Focus and Home's numbers with AI Multi's own examples (#903): the order by date, priority and age, six at most, each of the last seven days' count, the tasks overdue at the end of each in the phone's time zone, how tall the bars are, and the words TalkBack reads |
 | `NowAndNextTest` | pure JVM | Home's Now, Next and Suggested next with AI Multi's own examples (#904): the event that's on and the one that starts next, the first task of Focus when none is on, the first suggestion that Now doesn't show, and when the band is empty; the event after the next one, the time left to the nearest minute, in hours and minutes and right on a day when the clocks change, and the words Home and TalkBack say |
@@ -1714,11 +1748,11 @@ screens, receivers and the widget all go through a repository.
 | `LastScreenPreferencesTest` | Robolectric | the last route and its section are kept without what was typed, and forgotten when the app crashes, the calendar's last view, and the calendar a phone kept before #761 opening on its view |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; which words came the same twice; whether a tap listens, says why or points to Settings |
 | `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; how loud the person speaks, which never costs a word; Android's error codes |
-| `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, and a name that isn't a recording's never reaching a file |
-| `AudioNoteRecorderTest` | pure JVM + `kotlinx-coroutines-test` | the ways to make a note on each kind of phone; a recording's time and words and the note saved with them; words that stop while the recording goes on; Discard, a problem, a recording too short and a note that can't be saved leaving no file; text only listening again after each pause; whether a note is being made; and the recordings no note keeps deleted before anything records |
-| `AudioNoteViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the choice on older phones, remembered; recording the chosen way; the time each second while recording; a note saved with no page open not shown again, a recording still going shown by a new page; what each problem says |
-| `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; letting every recognizer go |
-| `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; letting the player go when the editor closes |
+| `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, how long each one is, read once, and a name that isn't a recording's never reaching a file |
+| `AudioNoteRecorderTest` | pure JVM + `kotlinx-coroutines-test` | the ways to make a note on each kind of phone, and starting at once where there is one; a recording's time, level and words; the note saved as soon as its file can be played, and its last words after it; a recording added to a note, or a new note when that one is gone; what was said before; pause, and a microphone that another app takes; words that stop, or never come, while the recording goes on, and the note that says so; Discard, a problem, a recording too short and a note that can't be saved leaving no file; words only listening again after each pause; whether a note is being made; and the recordings no note keeps deleted before anything records |
+| `AudioNoteViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the choice on older phones, remembered; recording the chosen way; the time each second while recording, and standing still while paused; what was said before and the note it's for; a note saved with no page open not shown again, a recording still going shown by a new page; what each problem says |
+| `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; nothing heard while paused; letting every recognizer go |
+| `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; the speed, kept from one play to the next; whether its words are written; a copy of the sound saved, or why not; letting the player go when the editor closes |
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, version 24 adds empty tables for files, version 25 adds empty chat tables, version 26 gives no event a start time but the ones that have it on AI Multi, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
@@ -1762,7 +1796,7 @@ screens, receivers and the widget all go through a repository.
 | `WhoIsSignedInTest` | instrumented, on an Android 15 emulator in CI | the picture on every page with the menu, or Sign in, opening the account sheet over the page in front, Home too, and so does the menu's last row; the theme picked there; what waits or wasn't accepted, opened from the sheet with the reason; signing in and logging out in it; the logo opening Home; a sign-in that AI Multi ended, while the app was open or closed, told once with Sign in |
 | `TabBarTest` | instrumented, on an Android 15 emulator in CI | the tabs and the + in the web's order, places and sizes, the current one bold in the accent, and the bar growing with the phone's text |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
-| `AiBarMicrophoneTest` | instrumented, on an Android 15 emulator in CI | with a scripted recognizer: the round button being the microphone until there is text, on every page and in the open bar; the words showing as they are said, then waiting in the bar until they are sent and saved; Stop, Cancel and Back; why nothing was heard, over the page and in the open bar; what TalkBack says; a refused permission; the gray arrow on a phone that can't turn speech into text; what was said kept, once, when Android makes the activity again; and an event said in English and in Spanish, edited in its sheet, where a guessed date's note goes once the event repeats on weekdays |
+| `AiBarMicrophoneTest` | instrumented, on an Android 15 emulator in CI | with a scripted recognizer: the round button being the microphone until there is text, on every page and in the open bar; the words showing as they are said, then waiting in the bar until they are sent and saved; Stop, Cancel and Back; why nothing was heard, over the page and in the open bar; what TalkBack says; a refused permission; the gray arrow on a phone that can't turn speech into text; what was said kept, once, when Android makes the activity again; a voice note that goes on with what was said; and an event said in English and in Spanish, edited in its sheet, where a guessed date's note goes once the event repeats on weekdays |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
 | `AssistantTest` | instrumented, on an Android 15 emulator in CI | with a fake assistant: the bar asking it only on Send, with the chat there when it opens again; a spoken question waiting in the box until Send, in the bar and on the AI page; the AI page without the bar, where a proposal changes nothing before Apply; without a connection, the text staying and the phone adding it by itself; the page opening again with half a sentence, and nothing asked; and Chat history opening a past chat |
 | `ChatsTest` | instrumented, on an Android 15 emulator in CI | with fake chats: a chat read from the menu and a message sent; a notification's link opening its chat, where the next message comes by itself; what is typed there again after the app is closed; a message edited and deleted by holding it; older ones while scrolling up; a photo picked, there again after the app is closed, sent, opened and deleted; photos, a video and a PDF from others coming once and opening; and a chat from Projects, gone after signing out |
@@ -1782,10 +1816,10 @@ screens, receivers and the widget all go through a repository.
 | `TrashTest` | instrumented, on an Android 15 emulator in CI | the Trash from the menu: notes, events and tasks in one list, the last one deleted first, with their days left; each restored, until it's empty; the filter, whose button deletes only what shows; a deleted task and event opened to read, also after Android makes the activity again, and deleted forever only after asking; a deleted note restored or deleted forever from its page; and, from the notes list, only the notes at first |
 | `SegmentedControlTest` | instrumented, on an Android 15 emulator in CI | the segments as wide as each other, and no word cut with the biggest font on a small phone |
 | `GoalCardsTest` | instrumented, on an Android 15 emulator in CI | what TalkBack finds on a goal's card, a mindset's and a past week's, and what a tap does on each of their parts: the goal opening from its card, its check marking only today, a day asking whether it was done or missed, a long description unfolding, the days of a past week only showing, and 48 dp to tap |
-| `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | an audio note made from the notes list shows its words, opens with its player and is listed as Audio; Discard asks first and leaves no note and no file; a problem says why; text only on an older phone makes a note with no recording |
+| `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | with a scripted microphone: a voice note saved before its last words are in, then listed with its length; Discard, which asks after a few seconds and leaves no note and no file; a problem that says why; Pause, and a call that takes the microphone; words that can't be written, which the note says; the switch of an older phone, which comes first and is remembered; the player's speed, and its sound deleted while the words stay; and a voice note added to a note |
 | `AttachmentsTest` | instrumented, on an Android 15 emulator in CI | with Android's pickers and other apps answering as they would: a photo added to a task, opened over the whole screen and deleted after asking; a video that plays in the app; a file on a new note, opened in its app, with the note called after it; and a note's files staying while its keyboard is up |
 | `NoteTextFieldTest` | instrumented, on an Android 15 emulator in CI | what is copied or cut from a note having the capitals that show, and a note in the trash showing as it is |
-| `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; an audio note's chip in place of its words, and how many files a note has; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
+| `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; a voice note's length in place of its words, "Writing the words…" until it has some, and how many files a note has; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
 | `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, those that share or delete the notes selected, and those that add files and open a file's menu, have their name and their click for TalkBack |
 | `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash and Chats in the menu, the rows of Trash and its filter, a chat in the list and a message with what can be done with it, a label in "Edit labels", the quick add line and Now, Next and Suggested next on Home, the text fields of the label picker and the AI bar, a change of the assistant's to confirm, and the files on a task, with their section's title; and that each still has its click, its heading, and whether it's selected or folded |
 

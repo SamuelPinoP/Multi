@@ -1,14 +1,20 @@
 package com.example.multi
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -27,11 +33,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.TopBar
@@ -44,8 +53,10 @@ import com.example.multi.ui.theme.MultiTheme
  * ☰, Multi's mark, Search and who is signed in, with [title] under it, unless
  * [showsTitle] is false. A screen opened from another one has Back
  * and [title] instead ([LocalPageChrome]), or only Back when [titleInBar] is
- * false, as the note editor, whose note's title is its heading. Search has
- * its [field] there, in place of the title.
+ * false, as the note editor, whose note's title is its heading. With
+ * [titleAtStart], [title] is right after Back, in a bar as tall as the
+ * [TopBar], as on the recording page. Search has its [field] in the bar, in
+ * place of the title.
  *
  * The page ends above the AI bar ([LocalAiBarSpace]), so the bar never
  * covers its last row, a field or a button at its bottom.
@@ -58,6 +69,7 @@ fun SegmentPage(
     overflowItems: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
     showsTitle: Boolean = true,
     titleInBar: Boolean = true,
+    titleAtStart: Boolean = false,
     field: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -66,6 +78,7 @@ fun SegmentPage(
         onBack = onBack,
         showsTitle = showsTitle,
         titleInBar = titleInBar,
+        titleAtStart = titleAtStart,
         field = field,
         actions = {
             actions()
@@ -82,6 +95,7 @@ private fun SegmentScreen(
     onBack: () -> Unit,
     showsTitle: Boolean,
     titleInBar: Boolean,
+    titleAtStart: Boolean,
     field: (@Composable () -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable () -> Unit,
@@ -94,6 +108,8 @@ private fun SegmentScreen(
         topBar = {
             if (chrome.isTopLevel) {
                 TopBar(chrome, actions = actions)
+            } else if (titleAtStart) {
+                TitleBar(title, onBack)
             } else if (field != null) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -157,6 +173,33 @@ private fun SegmentScreen(
                     .padding(bottom = (LocalAiBarSpace.current - keyboard).coerceAtLeast(0.dp)),
             ) { content() }
         }
+    }
+}
+
+/** Back and [title] at 16 sp right after it, 56 dp tall on `canvas`, as AI Multi has it on the web. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TitleBar(title: String, onBack: () -> Unit) {
+    val colors = MultiTheme.colors
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.canvas)
+            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 4.dp),
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+            Icon(painterResource(R.drawable.ic_arrow_left), contentDescription = "Back", tint = colors.ink, modifier = Modifier.size(22.dp))
+        }
+        Text(
+            text = title,
+            style = MultiTheme.typography.cardTitle.copy(fontSize = 16.sp),
+            color = colors.ink,
+            modifier = Modifier.semantics { heading() },
+        )
     }
 }
 

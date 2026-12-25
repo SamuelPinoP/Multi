@@ -134,7 +134,7 @@ class SearchResultsTest {
 
         val group = noteGroup(FoundNotes(notes, count = 30), words("milk"))
 
-        assertEquals(listOf("Groceries", "Milk and eggs", "Audio note", "milk.pdf", "Milkman"), titles(group))
+        assertEquals(listOf("Groceries", "Milk and eggs", "Voice note", "milk.pdf", "Milkman"), titles(group))
         assertEquals(30, group.count)
         val results = group.results.map { it as NoteResult }
         assertEquals(listOf(5L, 0L, 0L, 0L, 0L), results.map { it.edited })
@@ -246,7 +246,7 @@ class SearchResultsTest {
         assertEquals("Every Monday and Friday", details(event("Every Monday and Friday")))
         assertEquals("No date", details(event(null)))
         assertEquals("Edited yesterday", details(note(now - day)))
-        assertEquals("Edited today · Audio", details(note(now - 3_600_000, isAudio = true)))
+        assertEquals("Edited today · Voice note", details(note(now - 3_600_000, isAudio = true)))
         assertEquals("File", details(note(0, fileUri = "content://files/4")))
         assertEquals("2 of 3 days done", details(GoalResult(WeeklyGoal(id = 1, header = "Gym", frequency = 3), "", daysDone = 2, excerpt = null)))
     }
@@ -277,7 +277,7 @@ class SearchResultsTest {
             "Groceries, edited yesterday. eggs, milk",
             spoken(NoteResult(1, "Groceries", now - day, isAudio = false, fileUri = null, excerpt = "…eggs, milk…")),
         )
-        assertEquals("Call, audio note", spoken(NoteResult(1, "Call", 0, isAudio = true, fileUri = null, excerpt = null)))
+        assertEquals("Call, voice note", spoken(NoteResult(1, "Call", 0, isAudio = true, fileUri = null, excerpt = null)))
         assertEquals("bill.pdf, file", spoken(NoteResult(1, "bill.pdf", 0, isAudio = false, fileUri = "content://4", excerpt = null)))
         assertEquals(
             "Read, 4 of 3 days done, 1 over the target",

@@ -17,25 +17,34 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * The recording page (#737): on older phones, the choice between keeping the
- * audio and keeping only its words, remembered for next time; then Record,
- * Stop and Discard for the note that [recorder] makes.
+ * The recording page (#737): on older phones, the choice between the sound
+ * and its words, remembered for next time (#905); then Record, Pause, Stop
+ * and Discard for the voice note that [recorder] makes.
  *
  * The recording belongs to [recorder], not to the page, so it goes on when
- * the page closes, and a page opened again shows it.
+ * the page closes, and a page opened again shows it. The button that opens
+ * the page starts it ([AudioNoteRecorder.startAtOnce]), never the page itself,
+ * which Android can bring back long after.
+ *
+ * @param before what was said to the AI bar, which a note recorded here starts with.
+ * @param noteId the note that a recording made here goes to, or null for a note of its own.
  */
 class AudioNoteViewModel(
     private val recorder: AudioNoteRecorder,
     private val preferences: AudioNotePreferences,
+    private val before: String = "",
+    private val noteId: Long? = null,
 ) : ViewModel() {
 
-    /** The ways this phone can make an audio note. The page offers a choice only when there are two. */
+    /** The ways this phone can make a voice note. The page offers a choice only when there are two. */
     val modes: List<RecordingMode> = recorder.modes
 
     private val _mode = MutableStateFlow(preferences.mode?.takeIf { it in modes } ?: modes.firstOrNull())
@@ -45,17 +54,16 @@ class AudioNoteViewModel(
 
     val state: StateFlow<AudioNoteState> = recorder.state
 
+    /** How loud the person speaks now, from 0 to 1. */
+    val level: StateFlow<Float> = recorder.level
+
     /** How long the note has recorded, in milliseconds, counting on while it records. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val elapsed: StateFlow<Long> = recorder.state
-        .flatMapLatest { state -> if (state is AudioNoteState.Recording) counting() else flowOf(recorder.elapsedMillis()) }
+        .map { (it as? AudioNoteState.Recording)?.runningSince }
+        .distinctUntilChanged()
+        .flatMapLatest { running -> if (running != null) counting() else flowOf(recorder.elapsedMillis()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), recorder.elapsedMillis())
-
-    init {
-        // A note that was saved, or failed, while no page showed it is old news to a new page:
-        // a saved one is in Notes already.
-        recorder.acknowledge()
-    }
 
     /** Makes the next notes in [mode], one of [modes]. */
     fun choose(mode: RecordingMode) {
@@ -67,8 +75,13 @@ class AudioNoteViewModel(
     /** Starts a note in the chosen way. The microphone must be allowed already. */
     fun record() {
         val mode = _mode.value ?: return
-        recorder.start(mode)
+        recorder.start(mode, before, noteId)
     }
+
+    /** Turns the microphone off until [resume]. */
+    fun pause() = recorder.pause()
+
+    fun resume() = recorder.resume()
 
     /** Stops recording and saves the note. */
     fun stop() = recorder.stop()
@@ -93,20 +106,25 @@ class AudioNoteViewModel(
         private const val SECOND_MS = 1_000L
 
         /** Factory so the screen can hand in the recorder from the [com.example.multi.di.ServiceLocator]. */
-        fun factory(recorder: AudioNoteRecorder, preferences: AudioNotePreferences): ViewModelProvider.Factory =
+        fun factory(
+            recorder: AudioNoteRecorder,
+            preferences: AudioNotePreferences,
+            before: String,
+            noteId: Long?,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(AudioNoteViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return AudioNoteViewModel(recorder, preferences) as T
+                    return AudioNoteViewModel(recorder, preferences, before, noteId) as T
                 }
             }
     }
 }
 
-/** What the recording page says when an audio note couldn't be made. */
+/** What the recording page says when a voice note couldn't be made. */
 fun audioNoteProblem(failed: AudioNoteState.Failed): String {
     val speechError = failed.speechError
     return when {
@@ -116,7 +134,7 @@ fun audioNoteProblem(failed: AudioNoteState.Failed): String {
             "The recording couldn't be saved. Check that the phone has space, then try again."
         speechError == SpeechError.NOTHING_HEARD -> "Didn't catch anything, so there's no note. Try again."
         speechError != null -> dictationMessage(speechError)
-        else -> "The audio note couldn't be saved. Try again."
+        else -> "The voice note couldn't be saved. Try again."
     }
 }
 

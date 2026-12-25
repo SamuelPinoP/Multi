@@ -43,7 +43,7 @@ class ScreenTest {
     @Test
     fun everyScreenWithoutArguments_opens() {
         listOf(
-            Screen.Home, Screen.Notes, Screen.AudioNote, Screen.Projects, Screen.Calendar(), Screen.Record, Screen.Account,
+            Screen.Home, Screen.Notes, Screen.AudioNote(), Screen.Projects, Screen.Calendar(), Screen.Record, Screen.Account,
             Screen.Tasks(), Screen.WeeklyGoals(), Screen.NewNote(), Screen.Trash(), Screen.Settings, Screen.Search,
             Screen.Assistant, Screen.Chats,
         ).forEach(::assertOpens)
@@ -53,7 +53,7 @@ class ScreenTest {
     @Test
     fun aRoute_namesItsScreen() {
         val screens = listOf(
-            Screen.Home, Screen.Notes, Screen.Note(5), Screen.NewNote(), Screen.TrashedNote(6), Screen.AudioNote,
+            Screen.Home, Screen.Notes, Screen.Note(5), Screen.NewNote(), Screen.TrashedNote(6), Screen.AudioNote(),
             Screen.Tasks(), Screen.Projects, Screen.Calendar(), Screen.WeeklyGoals(), Screen.Record, Screen.Account,
             Screen.Trash(), Screen.Settings, Screen.Search, Screen.Assistant, Screen.Chats, Screen.Chat("0b6b2a1e-6f4e"),
         )
@@ -89,6 +89,7 @@ class ScreenTest {
         assertOpens(Screen.Note(5))
         assertOpens(Screen.Note(Long.MAX_VALUE))
         assertOpens(Screen.TrashedNote(6))
+        assertOpens(Screen.AudioNote(noteId = 6))
         assertOpens(Screen.Calendar(eventId = 7))
         assertOpens(Screen.WeeklyGoals(goalId = 8))
         assertOpens(Screen.Chat("0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d17"))
@@ -99,6 +100,7 @@ class ScreenTest {
         val date = LocalDate.of(2026, 12, 12)
         listOf("Camping trip", "50% off + más & ¿qué? #1 / {title} = 2", "Two\nlines", "100%25", "\"Quotes\" 🎉").forEach { words ->
             assertOpens(Screen.NewNote(title = words, text = words))
+            assertOpens(Screen.AudioNote(said = words))
             assertOpens(Screen.Tasks(TaskDraft(title = words, description = words, dueDate = date, dateNote = words)))
             assertOpens(Screen.Calendar(newEvent = EventPrefill(words, words, date, LocalTime.of(17, 30), words, LocalTime.of(18, 0))))
         }

@@ -75,7 +75,7 @@ class NoteItemTest {
     @Test
     fun aNoteWithNoWords_isAnUntitledNote_orAnAudioNote() {
         assertEquals("Untitled note", noteItem(Note(content = " \n ")).title)
-        assertEquals("Audio note", noteItem(Note(content = "", audioFile = "memo.m4a")).title)
+        assertEquals("Voice note", noteItem(Note(content = "", audioFile = "memo.m4a")).title)
         assertEquals("", noteItem(Note(content = "")).preview)
     }
 
@@ -105,6 +105,9 @@ class NoteItemTest {
         assertTrue(file.isFile)
         assertNull(file.event)
         assertTrue(audio.isAudio)
+        assertNull(audio.length)
+        assertEquals(36_000L, noteItem(audio.note, lengths = mapOf("memo.m4a" to 36_000L, "other.m4a" to 1L)).length)
+        assertEquals(listOf(true, false), listOf(audio, plain).map { noteItem(it.note, writing = setOf("memo.m4a")).isWriting })
         assertFalse(plain.isFile || plain.isAudio || plain.event != null)
     }
 

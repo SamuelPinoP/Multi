@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Plays an audio note's recording in the note editor (#737). */
+/** Plays a voice note's recording in the note editor (#737). */
 interface AudioPlayer {
 
     /** Opens [file] to play from the start, and returns its length in milliseconds. Throws when it can't be played. */
@@ -17,6 +17,9 @@ interface AudioPlayer {
     fun pause()
 
     fun seekTo(millis: Long)
+
+    /** Plays [speed] times as fast from now on, with the voice as high as it is (#905). */
+    fun setSpeed(speed: Float)
 
     /** Where playback is, in milliseconds. */
     fun position(): Long
@@ -32,6 +35,7 @@ interface AudioPlayer {
 class MediaAudioPlayer : AudioPlayer {
 
     private var player: MediaPlayer? = null
+    private var speed = 1f
     private var onCompletion: () -> Unit = {}
 
     override suspend fun open(file: File): Long {
@@ -60,7 +64,10 @@ class MediaAudioPlayer : AudioPlayer {
     }
 
     override fun play() {
-        player?.start()
+        player?.let {
+            it.start()
+            it.takeSpeed()
+        }
     }
 
     override fun pause() {
@@ -69,6 +76,16 @@ class MediaAudioPlayer : AudioPlayer {
 
     override fun seekTo(millis: Long) {
         player?.seekTo(millis.toInt())
+    }
+
+    override fun setSpeed(speed: Float) {
+        this.speed = speed
+        // A paused player would start with a new speed, so it gets it when it plays.
+        player?.takeIf { it.isPlaying }?.takeSpeed()
+    }
+
+    private fun MediaPlayer.takeSpeed() {
+        if (playbackParams.speed != speed) playbackParams = playbackParams.setSpeed(speed)
     }
 
     override fun position(): Long = player?.currentPosition?.toLong() ?: 0L

@@ -242,7 +242,7 @@ object ServiceLocator {
     fun provideSpeechToText(context: Context): SpeechToText =
         speechToTextOverride ?: AndroidSpeechToText(context.applicationContext)
 
-    /** Where audio notes keep their recordings: `files/audio/` in the app's private storage. */
+    /** Where voice notes keep their recordings: `files/audio/` in the app's private storage. */
     fun provideAudioFiles(context: Context): AudioFiles {
         audioFilesOverride?.let { return it }
         return audioFilesInstance ?: synchronized(this) {
@@ -278,7 +278,7 @@ object ServiceLocator {
     )
 
     /**
-     * The audio note being recorded, one for the whole app, since recording
+     * The voice note being recorded, one for the whole app, since recording
      * goes on when its screen closes (#737).
      */
     fun provideAudioNoteRecorder(context: Context): AudioNoteRecorder {
@@ -294,6 +294,7 @@ object ServiceLocator {
         speech = provideSpeechToText(context),
         files = provideAudioFiles(context),
         notes = provideNotesRepository(context),
+        preferences = provideAudioNotePreferences(context),
         foreground = ServiceRecordingForeground(context),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     ).also { it.deleteLeftovers() }
@@ -481,7 +482,7 @@ object ServiceLocator {
         attachmentsRepositoryOverride = repository
     }
 
-    /** Test hook: record with [recorder] instead of the microphone, in an audio note recorder made again. */
+    /** Test hook: record with [recorder] instead of the microphone, in a voice note recorder made again. */
     fun setAudioRecorder(recorder: AudioRecorder?) {
         audioRecorderOverride = recorder
         audioNoteRecorderInstance = null

@@ -259,7 +259,7 @@ class MainViewModelTest {
 
     @Test
     fun aRecordingThatWentOnWithoutItsPage_opensItsPage() {
-        assertEquals(Screen.AudioNote, open(lastRoute = "audio-note", isMakingAudioNote = true).first)
+        assertEquals(Screen.AudioNote(), open(lastRoute = "audio-note", isMakingAudioNote = true).first)
         assertEquals(Screen.Notes, open(lastRoute = "new-note", isMakingAudioNote = true).first)
     }
 

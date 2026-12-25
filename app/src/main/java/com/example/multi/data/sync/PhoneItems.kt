@@ -45,7 +45,7 @@ internal class PhoneItem(
 
     /**
      * Whether AI Multi can have the item like this. Its notes need a title or
-     * a text, and an audio note may have neither. Its events are all on a day,
+     * a text, and a voice note may have neither. Its events are all on a day,
      * so the phone's events without one stay on the phone, as the ones that
      * repeat do: the phone repeats them in its own way.
      */

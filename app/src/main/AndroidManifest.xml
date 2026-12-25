@@ -7,9 +7,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Speech to text in the note and task editors (#736) and audio notes (#737), asked for at first use. -->
+    <!-- Speech to text in the note and task editors (#736) and voice notes (#737), asked for at first use. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- An audio note goes on recording with the screen off, with a notification (#737). -->
+    <!-- A voice note goes on recording with the screen off, with a notification (#737). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- AI Multi: signing in (#740), sync (#741) with the files on tasks and notes (#864), its assistant (#766), its project
@@ -144,7 +144,7 @@
             android:name=".AttachmentJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
-        <!-- Keeps an audio note recording with the screen off, and shows its notification (#737). -->
+        <!-- Keeps a voice note recording with the screen off, and shows its notification (#737). -->
         <service
             android:name=".AudioNoteService"
             android:exported="false"

@@ -85,6 +85,25 @@ internal fun noteTextKey(text: String): String = text.trim().capitalizeSentences
 /** The [text] of a note that the [winner] replaces, to keep it, or null if all of it is in there. */
 internal fun lostText(text: String, winner: String): String? = text.trim().takeIf { it !in winner }
 
+/** This text of a note with [words] after it, as a paragraph of their own (#905). */
+internal fun String.withParagraph(words: String): String = when {
+    words.isBlank() -> this
+    isBlank() -> words
+    else -> trimEnd() + "\n\n" + words
+}
+
+/**
+ * This text of a note with all the words of its recording, [to], in place of
+ * the ones it was saved with, [from], before the last ones were in (#905). If
+ * those were changed meanwhile, they stay as they are, and what came after
+ * them goes at the end.
+ */
+internal fun String.withLastWords(from: String, to: String): String {
+    if (to.isBlank() || to == from) return this
+    val start = if (from.isBlank()) -1 else lastIndexOf(from)
+    return if (start >= 0) replaceRange(start, start + from.length, to) else withParagraph(to.removePrefix(from).trim())
+}
+
 /** A note of its own for [text], which a later text of this note replaced. It goes right under this one in the list. */
 internal fun Note.conflictCopy(text: String, time: Long): Note =
     Note(header = "$header (conflict copy)".trim(), content = text, created = time, lastOpened = lastOpened - 1)

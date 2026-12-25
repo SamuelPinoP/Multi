@@ -55,7 +55,7 @@ internal fun linkedScreen(link: Uri?): Screen? {
     return when (path.firstOrNull()) {
         "notes" -> Screen.Notes
         "note" -> path.getOrNull(1)?.toLongOrNull()?.let { Screen.Note(it) }
-        "audio-note" -> Screen.AudioNote
+        "audio-note" -> Screen.AudioNote()
         "chat" -> path.getOrNull(1)?.takeIf(::isChatId)?.let { Screen.Chat(it) }
         CALENDAR -> Screen.Calendar(day = path.getOrNull(1)?.toDayOrNull())
         // The reminders shown before #761 ask for the events list.

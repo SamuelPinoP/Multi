@@ -1,6 +1,7 @@
 package com.example.multi.testutil
 
 import com.example.multi.data.AudioFiles
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
 /** Recordings for tests on the JVM: their names, with no files behind them. */
@@ -31,4 +32,13 @@ class FakeAudioFiles : AudioFiles {
     }
 
     override fun list(): List<String> = names.toList()
+
+    /** How long each recording is, for [readLengths] to find. */
+    var realLengths = emptyMap<String, Long>()
+
+    override val lengths = MutableStateFlow(emptyMap<String, Long>())
+
+    override fun readLengths(names: Collection<String>) {
+        lengths.value += realLengths.filterKeys { it in names }
+    }
 }

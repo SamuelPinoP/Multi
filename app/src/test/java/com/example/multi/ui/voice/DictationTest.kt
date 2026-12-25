@@ -72,6 +72,14 @@ class DictationTest {
         assertEquals(TextFieldValue("Call the bank before noon", TextRange(13)), field.withDictation("the bank"))
     }
 
+    /** Android's own recognizer ends each guess with a period, and "the river.…" looked like a mistake. */
+    @Test
+    fun wordsThatMayStillChange_endInThreeDots_notFour() {
+        assertEquals("near the…", stillChanging("near the"))
+        assertEquals("near the river…", stillChanging("near the river."))
+        assertEquals("near the river?…", stillChanging("near the river?"))
+    }
+
     @Test
     fun settledWords_areTheWholeOnesThatCameTwice() {
         assertEquals("Nothing came before", 0, settled("", "what's"))

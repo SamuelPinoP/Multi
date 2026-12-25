@@ -55,8 +55,13 @@ sealed interface Screen {
         override val route = "trashed-note/$id"
     }
 
-    data object AudioNote : Screen {
-        override val route = "audio-note"
+    /**
+     * The recording page (#737). A voice note made there starts with what was
+     * [said] to the AI bar before (#905), and goes to the note [noteId], or
+     * becomes one of its own.
+     */
+    data class AudioNote(val said: String = "", val noteId: Long? = null) : Screen {
+        override val route = filled("audio-note", SAID to said, NOTE_ID to noteId)
     }
 
     /**
@@ -164,6 +169,7 @@ private const val STAT = "stat"
 private const val VIEW = "view"
 private const val DAY = "day"
 private const val KIND = "kind"
+private const val SAID = "said"
 
 /** [path] with the [arguments] that have a value. */
 private fun filled(path: String, vararg arguments: Pair<String, Any?>): String {
@@ -238,7 +244,9 @@ internal object ScreenTypes {
         Screen.NewNote(it.getString(TITLE).orEmpty(), it.getString(DESCRIPTION).orEmpty())
     }
     val trashedNote = ScreenType("trashed-note/{$NOTE_ID}", listOf(id(NOTE_ID))) { Screen.TrashedNote(it.getLong(NOTE_ID)) }
-    val audioNote = ScreenType("audio-note") { Screen.AudioNote }
+    val audioNote = ScreenType("audio-note", listOf(text(SAID), optionalId(NOTE_ID))) {
+        Screen.AudioNote(it.getString(SAID).orEmpty(), it.idOrNull(NOTE_ID))
+    }
     val tasks = ScreenType("tasks", listOf(flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE), text(DATE_NOTE), text(STAT))) {
         Screen.Tasks(
             newTask = if (!it.getBoolean(CREATE)) {
