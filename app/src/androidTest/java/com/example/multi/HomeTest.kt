@@ -45,14 +45,17 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * Home (#760) in the app: under the day, its heading, it says what is due as
  * the tasks change (#898); a task added on the quick add line shows in Focus,
- * which checks it off in place, with Undo, and Done this week counts it; a
- * number opens the tasks it counts; the next event today opens on the calendar
- * (#826); and what is typed on the line is still there after the app is closed.
- * What the line keeps goes in the test's own drafts file, not among the phone's.
+ * which checks it off in place, with Undo, and Done this week counts it; Focus
+ * lists the tasks with no date too, and Done this week the last seven days
+ * (#903); a number opens the tasks it counts; the next event today opens on the
+ * calendar (#826); and what is typed on the line is still there after the app is
+ * closed. What the line keeps goes in the test's own drafts file, not among the
+ * phone's.
  */
 @RunWith(AndroidJUnit4::class)
 class HomeTest {
@@ -67,8 +70,13 @@ class HomeTest {
     private lateinit var events: RoomEventsRepository
     private val today = LocalDate.now()
 
-    private val home = hasText(formatDate(today, today, "EEEE, MMM d")) and isHeading()
+    /** The day, Home's heading. */
+    private val day = hasText(formatDate(today, today, "EEEE, MMM d")) and isHeading()
+    private val allClear = hasText("All clear. Nice work.")
     private val quickAdd = hasContentDescription(QUICK_ADD_LABEL) and hasSetTextAction()
+
+    /** One of Home's numbers, which TalkBack reads before its bars. */
+    private fun number(words: String) = hasContentDescription("$words. ", substring = true) and hasClickAction()
 
     /** A task's row, as TalkBack reads it. */
     private fun row(words: String) = hasContentDescription(words, substring = true) and hasClickAction()
@@ -154,7 +162,7 @@ class HomeTest {
     @Test
     fun underTheDay_homeSaysWhatIsDue_andWhatIsOverdue_asTheTasksChange() {
         openApp()
-        waitFor(home)
+        waitFor(day)
         waitFor(hasText("Nothing is due today."))
 
         val bank = runBlocking { tasks.insert(Task(title = "Call the bank", dueDate = today)) }
@@ -165,7 +173,7 @@ class HomeTest {
 
         runBlocking { tasks.setStatus(bank, TaskStatus.DONE) }
         waitFor(hasText("1 task overdue."))
-        waitFor(home)
+        waitFor(day)
     }
 
     @Test
@@ -180,20 +188,58 @@ class HomeTest {
         val called = row("Call the bank, due today")
         waitFor(called)
         waitFor(quickAdd and hasText("")) // Empty, for the next task.
-        waitFor(hasContentDescription("Due today: 1"))
+        waitFor(number("Due today: 1"))
 
         closeKeyboard()
         composeRule.onNode(hasContentDescription("Mark done")).tap()
         waitFor(hasText("Task done"))
         waitUntilGone(called)
         composeRule.waitUntil(TIMEOUT_MS) { savedTasks().single().isDone }
-        waitFor(hasContentDescription("Done this week: 1", substring = true))
-        waitFor(hasText("All clear. Nice work."))
+        waitFor(number("Done this week: 1"))
+        waitFor(allClear)
 
         composeRule.onNode(hasText("Undo") and hasClickAction()).tap()
         waitFor(called)
         composeRule.waitUntil(TIMEOUT_MS) { !savedTasks().single().isDone }
-        waitFor(hasContentDescription("Done this week: 0", substring = true))
+        waitFor(number("Done this week: 0"))
+    }
+
+    /** Home said "All clear" with these open, as none was due by today (#903). */
+    @Test
+    fun focus_listsTheTasksDueLater_andWithNoDate_andSaysAllClear_onlyOnceNoneIsOpen() {
+        val (photos, passport) = runBlocking {
+            tasks.insert(Task(title = "Sort the photos")) to tasks.insert(Task(title = "Renew the passport", dueDate = today.plusDays(20)))
+        }
+        openApp()
+        waitFor(row("Renew the passport, due "))
+        waitFor(row("Sort the photos, no due date"))
+        composeRule.onAllNodes(allClear).assertCountEquals(0)
+
+        runBlocking { tasks.setStatus(passport, TaskStatus.DONE) }
+        waitUntilGone(row("Renew the passport"))
+        waitFor(row("Sort the photos"))
+        composeRule.onAllNodes(allClear).assertCountEquals(0)
+
+        runBlocking { tasks.setStatus(photos, TaskStatus.DONE) }
+        waitFor(allClear)
+    }
+
+    /** It counted from Sunday on, and AI Multi counts the last seven days (#903). */
+    @Test
+    fun doneThisWeek_countsTheLastSevenDays_andListsTheirTasks() {
+        fun doneAt(date: LocalDate, title: String) = runBlocking {
+            val noon = date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            RoomTasksRepository(database, ServiceLocator.provideAttachedFiles(context), now = { noon })
+                .insert(Task(title = title, status = TaskStatus.DONE))
+        }
+        doneAt(today.minusDays(6), "Fix the sink")
+        doneAt(today.minusDays(7), "Paint the door")
+        openApp()
+        waitFor(number("Done this week: 1"))
+        composeRule.onNode(number("Done this week: 1")).tap()
+
+        waitFor(row("Fix the sink"))
+        composeRule.onAllNodes(row("Paint the door")).assertCountEquals(0)
     }
 
     @Test
@@ -203,7 +249,7 @@ class HomeTest {
             tasks.insert(Task(title = "Return the library books", dueDate = today))
         }
         openApp()
-        val overdue = hasContentDescription("Overdue: 1") and hasClickAction()
+        val overdue = number("Overdue: 1")
         waitFor(overdue)
         composeRule.onNode(overdue).tap()
 

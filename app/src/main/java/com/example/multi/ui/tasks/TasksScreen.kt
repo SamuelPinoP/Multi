@@ -320,7 +320,7 @@ private val TaskStat.emptySubtitle: String
     get() = when (this) {
         TaskStat.DUE_TODAY -> "Tasks due today show here."
         TaskStat.OVERDUE -> "Tasks past their due date show here."
-        TaskStat.DONE_THIS_WEEK -> "Tasks you check off from Sunday on show here."
+        TaskStat.DONE_THIS_WEEK -> "Tasks you check off show here for $STAT_DAYS days."
     }
 
 /**

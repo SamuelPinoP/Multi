@@ -14,13 +14,12 @@ import com.example.multi.data.EventsRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
-import com.example.multi.startOfWeek
 import com.example.multi.ui.goals.cardOrder
 import com.example.multi.ui.goals.goalKey
+import com.example.multi.ui.tasks.STAT_DAYS
 import com.example.multi.ui.tasks.TaskFamily
 import com.example.multi.ui.tasks.TaskStat
 import com.example.multi.ui.tasks.completedOn
-import com.example.multi.ui.tasks.taskSections
 import com.example.multi.ui.voice.VoiceTarget
 import com.example.multi.ui.voice.VoiceWords
 import com.example.multi.ui.voice.parseVoiceCommand
@@ -47,15 +46,10 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZonedDateTime
-import java.time.format.TextStyle
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** The box the quick add line keeps its text in (see [DraftStore]). */
 const val QUICK_ADD_BOX = "quick-add"
-
-/** How many tasks Home's Focus list shows, as on AI Multi. */
-const val FOCUS_LIMIT = 6
 
 /** A weekly goal as Home shows it: the days [done] this week, out of the [target] days a week. */
 data class GoalProgress(val id: Long, val name: String, val done: Int, val target: Int) {
@@ -89,13 +83,15 @@ sealed interface HomeMessage {
 
 /**
  * Immutable snapshot Home renders from (#760): the day, what is next, the
- * tasks due today, overdue and done each day this week, the Focus list, this
- * week's goals and the quick add line.
+ * tasks due today, overdue and done this week, the Focus list, this week's
+ * goals and the quick add line. Each number has one more for each of the last
+ * [STAT_DAYS] days, oldest first and today's last, which its bars show.
  *
  * @property next the next event today and the one after it (#826), or null when none is left.
- * @property doneByDay the tasks done each day this week, Sunday first.
- * @property focus the open tasks overdue and due today, most urgent first,
- *   [FOCUS_LIMIT] at most; [focusMore] says how many more there are.
+ * @property dueToday the open tasks due today; [dueByDay] counts the tasks due on each day, done or not.
+ * @property overdue the open tasks that are overdue; [overdueByDay] counts those that were at the end of each day.
+ * @property doneThisWeek the tasks done in the last [STAT_DAYS] days; [doneByDay] counts those done on each.
+ * @property focus the open tasks, the most pressing first, [FOCUS_LIMIT] at most: empty only when none is open.
  * @property isNew no task and no goal yet: Home welcomes the person instead.
  */
 data class HomeUiState(
@@ -103,10 +99,12 @@ data class HomeUiState(
     val isLoading: Boolean = true,
     val next: NextEvents? = null,
     val dueToday: Int = 0,
+    val dueByDay: List<Int> = List(STAT_DAYS) { 0 },
     val overdue: Int = 0,
-    val doneByDay: List<Int> = List(DAYS_IN_WEEK) { 0 },
+    val overdueByDay: List<Int> = List(STAT_DAYS) { 0 },
+    val doneThisWeek: Int = 0,
+    val doneByDay: List<Int> = List(STAT_DAYS) { 0 },
     val focus: List<Task> = emptyList(),
-    val focusMore: Int = 0,
     val labels: List<Label> = emptyList(),
     val projects: List<Project> = emptyList(),
     val goals: List<GoalProgress> = emptyList(),
@@ -117,8 +115,6 @@ data class HomeUiState(
     val tasks: List<Task> = emptyList(),
 ) {
     val family = TaskFamily(tasks, projects)
-
-    val doneThisWeek: Int get() = doneByDay.sum()
 
     private val projectsByUuid: Map<String, Project> = projects.associateBy { it.uuid }
 
@@ -145,15 +141,6 @@ fun taskSummary(dueToday: Int, overdue: Int): TaskSummary = when {
 }
 
 private fun tasks(count: Int): String = if (count == 1) "1 task" else "$count tasks"
-
-/** What TalkBack reads for Done this week and its bars: "Done this week: 6. Sunday 2, Monday 4", up to [today]. */
-fun doneThisWeekDescription(doneByDay: List<Int>, today: LocalDate, locale: Locale = Locale.getDefault()): String {
-    val start = startOfWeek(today)
-    val days = (0..ChronoUnit.DAYS.between(start, today).toInt()).joinToString(", ") { i ->
-        start.plusDays(i.toLong()).dayOfWeek.getDisplayName(TextStyle.FULL, locale) + " " + doneByDay[i]
-    }
-    return "Done this week: ${doneByDay.sum()}. $days"
-}
 
 /** Ticks at the start of each minute by [clock]. */
 internal fun everyMinute(clock: Clock): Flow<Unit> = flow {
@@ -233,15 +220,16 @@ class HomeViewModel(
         ::Library,
     )
 
+    /** Home without its quick add line and message, so that typing there doesn't count and sort every task again. */
+    private val glance: Flow<HomeUiState> = combine(
+        library,
+        goals.observeGoals().map<List<WeeklyGoal>, List<WeeklyGoal>?> { it }.catch { emit(null) },
+        now,
+    ) { library, goals, now -> homeState(library, goals, now) }
+
     val uiState: StateFlow<HomeUiState> =
-        combine(
-            library,
-            goals.observeGoals().map<List<WeeklyGoal>, List<WeeklyGoal>?> { it }.catch { emit(null) },
-            now,
-            combine(text, picks, ::QuickAddInput),
-            message,
-        ) { library, goals, now, input, message ->
-            homeState(library, goals, now, input, message)
+        combine(glance, combine(text, picks, ::QuickAddInput), message) { glance, input, message ->
+            glance.copy(quickAdd = quickAdd(input.text, input.picks, glance.today), message = message)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -347,42 +335,26 @@ class HomeViewModel(
         )
     }
 
-    private fun homeState(
-        library: Library,
-        goals: List<WeeklyGoal>?,
-        now: ZonedDateTime,
-        input: QuickAddInput,
-        message: HomeMessage?,
-    ): HomeUiState {
+    private fun homeState(library: Library, goals: List<WeeklyGoal>?, now: ZonedDateTime): HomeUiState {
         val today = now.toLocalDate()
         val zone = clock.zone
         val all = library.tasks.orEmpty()
-        val focus = taskSections(
-            all.filter { TaskStat.OVERDUE.counts(it, today, zone) || TaskStat.DUE_TODAY.counts(it, today, zone) },
-            today,
-        ).flatMap { it.tasks }
-        val weekStart = startOfWeek(today)
-        val doneByDay = IntArray(DAYS_IN_WEEK)
-        all.forEach { task ->
-            if (TaskStat.DONE_THIS_WEEK.counts(task, today, zone)) {
-                doneByDay[ChronoUnit.DAYS.between(weekStart, task.completedOn(zone)).toInt()]++
-            }
-        }
+        fun count(stat: TaskStat) = all.count { stat.counts(it, today, zone) }
         return HomeUiState(
             today = today,
             isLoading = false,
             next = nextEvents(library.events, now),
-            dueToday = all.count { TaskStat.DUE_TODAY.counts(it, today, zone) },
-            overdue = all.count { TaskStat.OVERDUE.counts(it, today, zone) },
-            doneByDay = doneByDay.toList(),
-            focus = focus.take(FOCUS_LIMIT),
-            focusMore = (focus.size - FOCUS_LIMIT).coerceAtLeast(0),
+            dueToday = count(TaskStat.DUE_TODAY),
+            dueByDay = dailyCounts(all.mapNotNull { it.dueDate }, today),
+            overdue = count(TaskStat.OVERDUE),
+            overdueByDay = overdueCounts(all, today, zone),
+            doneThisWeek = count(TaskStat.DONE_THIS_WEEK),
+            doneByDay = dailyCounts(all.filter { it.isDone }.mapNotNull { it.completedOn(zone) }, today),
+            focus = focusTasks(all),
             labels = library.labels,
             projects = library.projects,
             goals = goalProgress(goals.orEmpty(), today),
             isNew = library.tasks?.isEmpty() == true && goals?.isEmpty() == true,
-            quickAdd = quickAdd(input.text, input.picks, today),
-            message = message,
             tasks = all,
         )
     }
@@ -433,5 +405,4 @@ class HomeViewModel(
     }
 }
 
-private const val DAYS_IN_WEEK = 7
 private const val MINUTE_MS = 60_000L
