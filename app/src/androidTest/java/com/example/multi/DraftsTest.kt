@@ -9,7 +9,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextInput
@@ -364,7 +363,7 @@ class DraftsTest {
 
         ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Notes))
 
-        waitFor(tab("Notes") and isSelected())
+        waitFor(hasText("No notes yet"))
         composeRule.waitForIdle()
         composeRule.onNode(titleBox).assertDoesNotExist()
         addTask(typedIn("Buy milk"))

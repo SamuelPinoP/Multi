@@ -15,7 +15,7 @@ import com.example.multi.ui.projects.ProjectsScreen
 import com.example.multi.ui.projects.ProjectsViewModel
 
 /**
- * The projects and their sheet, in the menu (#758). It only renders: the
+ * The projects and their sheet, the Projects tab (#897). It only renders: the
  * state and every change go through [ProjectsViewModel].
  */
 @Composable

@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -464,10 +465,11 @@ class ChatsTest {
     fun fromProjects_aChatOpens_andSigningOutTakesItAway() {
         openApp()
         waitFor(home)
-        tap(hasContentDescription("Open the menu"))
-        tap(hasText("Projects") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        val projectsTab = hasText("Projects") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        tap(projectsTab)
         tap(hasContentDescription("Open the chat of Website redesign"))
         waitFor(message("Copy is ready"))
+        composeRule.onNode(projectsTab).assertIsSelected() // A project's chat is a page of Projects, as on the web (#897).
 
         onMain { chats.state.value = ChatsState(ChatAvailability.NOT_CONNECTED) }
 

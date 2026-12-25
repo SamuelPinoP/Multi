@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.emptyFlow
  * can show the menu or Back.
  *
  * @property isTopLevel whether the screen is the first one of its section, as
- *   the Notes tab's list is: its top bar opens the menu and shows Multi's mark
+ *   the notes list is: its top bar opens the menu and shows Multi's mark
  *   instead of Back.
  * @property openMenu slides the menu in.
  * @property openSearch opens Search over the screen (#765).

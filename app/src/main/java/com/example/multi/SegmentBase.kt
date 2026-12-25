@@ -42,7 +42,7 @@ import com.example.multi.ui.theme.MultiTheme
 /**
  * A screen with the app's top bar, [actions] and, with [overflowItems], a ⋯ menu.
  *
- * The first screen of a section, such as the Notes tab's list, has ☰, which
+ * The first screen of a section, such as the notes list, has ☰, which
  * opens the menu, Multi's mark and Search in its top bar, with [title] under
  * it, unless [showsTitle] is false. A screen opened from another one has Back
  * and [title] instead ([LocalPageChrome]), or only Back when [titleInBar] is

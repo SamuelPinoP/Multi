@@ -165,7 +165,7 @@ class TrashTest {
     private fun answer(button: String) =
         composeRule.onNode(hasText(button) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
 
-    /** A segment of the filter. The Notes tab and the Tasks tab have the same words, at the bottom of the screen. */
+    /** A segment of the filter. The Tasks tab has the same word, at the bottom of the screen. */
     private fun segment(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and
         SemanticsMatcher("is in the filter") { node -> node.parent?.children.orEmpty().any { "All" in it.texts() } }
 
@@ -327,11 +327,13 @@ class TrashTest {
     }
 
     @Test
-    fun trashInTheNotesMenu_showsTheDeletedNotes_overTheNotesTab() {
+    fun trashInTheNotesMenu_showsTheDeletedNotes_overTheNotesList() {
         trashOneOfEach()
         ActivityScenario.launch(MainActivity::class.java)
         waitFor(hasText("Good ", substring = true))
-        composeRule.onNode(hasText("Notes") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        tap("Open the menu")
+        waitFor("Weekly Goals")
+        tap("Notes")
         waitFor("No notes yet")
 
         tap("More options")

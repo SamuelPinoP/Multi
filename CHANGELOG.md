@@ -298,6 +298,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **Projects is in the tabs, as on the web** (#897). The tabs at the bottom are
+  now AI Multi's own: Home, Tasks, the +, Calendar and Projects, with the web's
+  icons, sizes and colors. Notes is in the menu, right after Calendar, where the
+  web has it. Search, the widget and notifications open notes as before, and the
+  app still opens on Notes if you left it there.
 * **The task list moves its rows with Compose 1.7's own `animateItem`** (#820)
   instead of `animateItemPlacement`, which Compose 1.7 deprecates. The rows
   slide to their new places as before, and don't fade.

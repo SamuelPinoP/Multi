@@ -22,7 +22,7 @@ import com.example.multi.ui.trash.text
 import com.example.multi.util.openAddressInMaps
 
 /**
- * The Trash (#764), in the menu, and over the Notes tab from its ⋯ with only
+ * The Trash (#764), in the menu, and over the notes list from its ⋯ with only
  * the notes at first ([Screen.Trash.kind]). It only renders: the list and
  * every change go through [TrashViewModel], and [say] tells the person what
  * was done, in the shell's snackbar.

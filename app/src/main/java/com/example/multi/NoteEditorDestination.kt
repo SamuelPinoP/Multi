@@ -125,7 +125,7 @@ private val HEIGHT_WITH_FILES = 360.dp
 /**
  * The note editor, with the note that [screen] names: a saved one, a new one or one in the trash.
  *
- * A page over the Notes tab (#762), as DESIGN.md draws it: Back, then whether the note is saved, the microphone, the
+ * A page over the notes list (#762), as DESIGN.md draws it: Back, then whether the note is saved, the microphone, the
  * text size, Share and ⋯ (Delete) in the top bar; the title, when it was edited and its words, with a paperclip that
  * adds files, then its files (#865) and its text. For a note in the trash, ⋯ has Restore and Delete forever (#764),
  * and [say] tells the person which one it did.
