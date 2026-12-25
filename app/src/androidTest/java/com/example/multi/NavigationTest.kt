@@ -53,7 +53,6 @@ import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.data.SharedDraftStore
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.calendar.CalendarView
-import com.example.multi.ui.home.QUICK_ADD_LABEL
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastCalendarPreferences
@@ -96,8 +95,6 @@ class NavigationTest {
     private lateinit var database: EventDatabase
     private lateinit var notes: RoomNotesRepository
 
-    /** Home's quick add line, which no other page has. */
-    private val home = hasContentDescription(QUICK_ADD_LABEL)
     private val calendar = hasText("No events yet")
     private val noTasks = hasText("No tasks yet")
     private val noProjects = hasText("No projects yet")

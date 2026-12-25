@@ -29,7 +29,6 @@ import com.example.multi.data.SharedDraftStore
 import com.example.multi.data.SharedWeeklyGoalsPreferences
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.calendar.CalendarView
-import com.example.multi.ui.home.QUICK_ADD_LABEL
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastCalendarPreferences
@@ -66,8 +65,6 @@ class DraftsTest {
     private val goalPreferences = SharedWeeklyGoalsPreferences(context)
     private val mindsetsBefore = goalPreferences.mindsets() to goalPreferences.mindsetsExpanded()
 
-    /** Home's quick add line, which no other page has. */
-    private val home = hasContentDescription(QUICK_ADD_LABEL)
     private val noEvents = hasText("No events yet")
 
     /** The title in an event's or a task's sheet. While it's empty, "Event title" or "Task title" shows in it. */
