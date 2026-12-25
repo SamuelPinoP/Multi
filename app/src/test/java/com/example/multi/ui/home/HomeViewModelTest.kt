@@ -29,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -39,7 +40,6 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
@@ -53,7 +53,7 @@ class HomeViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
 
-    /** Monday, December 7, 2026, as in DESIGN.md's screens: its week runs from Sunday the 6th to Saturday the 12th. */
+    /** Monday, December 7, 2026, as in DESIGN.md's screens. The last seven days start on Tuesday the 1st. */
     private val today = LocalDate.of(2026, 12, 7)
     private val clock = MovableClock(today.atTime(9, 30))
 
@@ -107,7 +107,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun uiState_greetsForTheDay_andCountsTheTasksDueToday_theOverdueOnes_andThoseDoneEachDayThisWeek() = runTest(dispatcher) {
+    fun uiState_greetsForTheDay_andCountsTheTasksDueToday_theOverdueOnes_andThoseDoneInTheLastSevenDays() = runTest(dispatcher) {
         val sunday = today.minusDays(1)
         val tasks = tasks(
             task(1, due = today),
@@ -118,7 +118,8 @@ class HomeViewModelTest {
             task(6),
             task(7, doneAt = at(sunday, 18)),
             task(8, doneAt = at(sunday, 20)),
-            task(9, doneAt = at(sunday.minusDays(1), 12)), // last week's Saturday
+            task(9, doneAt = at(today.minusDays(6), 0)), // the first of the seven days
+            task(10, doneAt = at(today.minusDays(7), 23)), // the day before it
         )
 
         val state = home(tasks).uiState.value
@@ -128,29 +129,55 @@ class HomeViewModelTest {
         assertEquals("Good morning", state.greeting)
         assertEquals(2, state.dueToday)
         assertEquals(1, state.overdue)
-        assertEquals(listOf(2, 1, 0, 0, 0, 0, 0), state.doneByDay)
-        assertEquals(3, state.doneThisWeek)
+        assertEquals(4, state.doneThisWeek)
+        // Each over its bars for Tuesday the 1st to today.
+        assertEquals(listOf(0, 0, 0, 0, 1, 0, 3), state.dueByDay)
+        assertEquals(listOf(0, 0, 0, 0, 0, 1, 1), state.overdueByDay)
+        assertEquals(listOf(1, 0, 0, 0, 0, 2, 1), state.doneByDay)
+    }
+
+    /** The app counted from Sunday on, so on a Sunday it said 0 where AI Multi said 1 (#903). */
+    @Test
+    fun doneThisWeek_onASunday_stillCountsWhatWasDoneOnSaturday() = runTest(dispatcher) {
+        val saturday = LocalDate.of(2026, 12, 5)
+        clock.time = saturday.plusDays(1).atTime(9, 0)
+
+        val state = home(tasks(task(1, doneAt = at(saturday, 12)))).uiState.value
+
+        assertEquals(1, state.doneThisWeek)
+        assertEquals(listOf(0, 0, 0, 0, 0, 1, 0), state.doneByDay)
     }
 
     @Test
-    fun focus_listsTheOverdueTasksAndThoseDueToday_mostUrgentFirst_sixAtMost() = runTest(dispatcher) {
+    fun focus_listsTheOpenTasks_overdueFirst_thenTodays_laterOnes_andThoseWithoutADate_sixAtMost() = runTest(dispatcher) {
         val tasks = tasks(
-            task(1, due = today),
-            task(2, due = today, priority = TaskPriority.HIGH),
-            task(3, due = today.minusDays(1)),
-            task(4, due = today.minusDays(5)),
-            task(5, due = today, priority = TaskPriority.LOW),
-            task(6, due = today.plusDays(1), priority = TaskPriority.URGENT),
-            task(7, due = today, doneAt = at(today, 8)),
-            task(8, due = today),
-            task(9, due = today.minusDays(1), priority = TaskPriority.MEDIUM),
-            task(10),
+            task(1),
+            task(2, priority = TaskPriority.HIGH),
+            task(3, due = today.plusDays(9), priority = TaskPriority.URGENT),
+            task(4, due = today.plusDays(1)),
+            task(5, due = today),
+            task(6, due = today, priority = TaskPriority.HIGH),
+            task(7, due = today.minusDays(3), priority = TaskPriority.LOW),
+            task(8, due = today.minusDays(3), doneAt = at(today, 8)),
         )
 
-        val state = home(tasks).uiState.value
+        assertEquals(listOf(7L, 6L, 5L, 4L, 3L, 2L), home(tasks).uiState.value.focus.map { it.id })
+    }
 
-        assertEquals(listOf(4L, 9L, 3L, 2L, 5L, 1L), state.focus.map { it.id })
-        assertEquals(1, state.focusMore)
+    /** Home said "All clear" while tasks were open, when none was due by today (#903). */
+    @Test
+    fun focus_isEmpty_onlyOnceNoTaskIsOpen() = runTest(dispatcher) {
+        val tasks = tasks(task(1), task(2, due = today.plusDays(30)))
+        val viewModel = home(tasks)
+        assertEquals(listOf(2L, 1L), viewModel.uiState.value.focus.map { it.id })
+
+        tasks.setStatus(2, TaskStatus.DONE)
+        advanceUntilIdle()
+        assertEquals(listOf(1L), viewModel.uiState.value.focus.map { it.id })
+
+        tasks.setStatus(1, TaskStatus.DONE)
+        advanceUntilIdle()
+        assertEquals(emptyList<Task>(), viewModel.uiState.value.focus)
     }
 
     @Test
@@ -161,7 +188,7 @@ class HomeViewModelTest {
 
         val state = home(tasks(trip, hotel, bags)).uiState.value
 
-        assertEquals(listOf(2L), state.focus.map { it.id })
+        assertEquals(listOf(2L, 1L), state.focus.map { it.id })
         assertEquals(1, state.dueToday)
         assertEquals("Plan the trip", state.family.parentOf(hotel)?.title)
         assertEquals(1 to 2, state.family.progressOf(trip)!!.let { it.done to it.total })
@@ -220,7 +247,7 @@ class HomeViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(0, state.dueToday)
         assertEquals(1, state.overdue)
-        assertEquals(listOf(0, 1, 0, 0, 0, 0, 0), state.doneByDay)
+        assertEquals(listOf(0, 0, 0, 0, 0, 0, 1), state.doneByDay)
         assertEquals(listOf(2L), state.focus.map { it.id })
         assertEquals(listOf(GoalProgress(1, "Run", done = 1, target = 3)), state.goals)
     }
@@ -364,6 +391,18 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun quickAdd_typing_doesNotSortTheTasksAgain() = runTest(dispatcher) {
+        val viewModel = home(tasks(task(1), task(2, due = today)))
+        val before = viewModel.uiState.value.focus
+
+        viewModel.typeQuickAdd("Call the bank")
+        advanceUntilIdle()
+
+        assertEquals("Call the bank", viewModel.uiState.value.quickAdd.title)
+        assertSame(before, viewModel.uiState.value.focus)
+    }
+
+    @Test
     fun quickAdd_aPickedDayAndPriority_winOverWhatIsTyped() = runTest(dispatcher) {
         val tasks = tasks()
         val viewModel = home(tasks)
@@ -490,12 +529,6 @@ class HomeViewModelTest {
         assertEquals("1 overdue", taskSummary(3, 1).overdue)
         assertEquals("2 tasks overdue", taskSummary(0, 2).overdue)
         assertEquals("", taskSummary(3, 0).overdue)
-    }
-
-    @Test
-    fun doneThisWeekDescription_readsEachDaySoFar() {
-        assertEquals("Done this week: 6. Sunday 2, Monday 4", doneThisWeekDescription(listOf(2, 4, 0, 0, 0, 0, 0), today, Locale.US))
-        assertEquals("Done this week: 0. Sunday 0", doneThisWeekDescription(List(7) { 0 }, today.minusDays(1), Locale.US))
     }
 
     @Test

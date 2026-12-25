@@ -275,37 +275,39 @@ private fun RowScope.NextEvent(event: Event, label: String, spokenLabel: String,
 /** The dot before "Next", among the text's inline content. */
 private const val DOT = "•"
 
-/** Due today, Overdue and Done this week, with a bar for each day of the week. A tap lists their tasks. */
+/**
+ * Due today, Overdue and Done this week, each over its bars for the last seven
+ * days, as on AI Multi (#903). A tap lists their tasks. The bars are under the
+ * number and not beside it, where two digits leave them no room on a small phone.
+ */
 @Composable
 private fun StatsCard(state: HomeUiState, onOpen: (TaskStat) -> Unit) {
     val colors = MultiTheme.colors
-    MultiCard(contentPadding = PaddingValues(0.dp)) {
+    // The web's border takes room of its own, and MultiCard's is drawn over the content.
+    MultiCard(contentPadding = PaddingValues(1.dp)) {
         Row(Modifier.height(IntrinsicSize.Min)) {
-            Stat(TaskStat.DUE_TODAY, "${TaskStat.DUE_TODAY.title}: ${state.dueToday}", onOpen) {
-                StatNumber(state.dueToday, colors.ink)
-            }
+            Stat(TaskStat.DUE_TODAY, state.dueToday, state.dueByDay, state.today, onOpen)
             VerticalDivider(color = colors.line)
-            Stat(TaskStat.OVERDUE, "${TaskStat.OVERDUE.title}: ${state.overdue}", onOpen) {
-                StatNumber(state.overdue, if (state.overdue > 0) colors.danger else colors.ink)
-            }
+            Stat(TaskStat.OVERDUE, state.overdue, state.overdueByDay, state.today, onOpen, if (state.overdue > 0) colors.danger else colors.ink)
             VerticalDivider(color = colors.line)
-            Stat(TaskStat.DONE_THIS_WEEK, doneThisWeekDescription(state.doneByDay, state.today), onOpen) {
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    StatNumber(state.doneThisWeek, colors.ink)
-                    WeekBars(state.doneByDay, state.today, Modifier.padding(bottom = 7.dp))
-                }
-            }
+            Stat(TaskStat.DONE_THIS_WEEK, state.doneThisWeek, state.doneByDay, state.today, onOpen)
         }
     }
 }
 
 @Composable
-private fun RowScope.Stat(stat: TaskStat, description: String, onOpen: (TaskStat) -> Unit, number: @Composable () -> Unit) {
+private fun RowScope.Stat(
+    stat: TaskStat,
+    value: Int,
+    byDay: List<Int>,
+    today: LocalDate,
+    onOpen: (TaskStat) -> Unit,
+    color: Color = MultiTheme.colors.ink,
+) {
+    val description = statDescription(stat, value, byDay, today)
     Column(
+        // The numbers stay in line when large text puts one label on more lines than the others.
+        verticalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
@@ -318,47 +320,42 @@ private fun RowScope.Stat(stat: TaskStat, description: String, onOpen: (TaskStat
                     true
                 }
             }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Text(
-            text = stat.title,
-            style = MultiTheme.typography.secondary,
-            color = MultiTheme.colors.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Box(Modifier.padding(top = 2.dp)) { number() }
+        Text(text = stat.title, style = MultiTheme.typography.tabLabel, color = MultiTheme.colors.muted)
+        Column {
+            Text(
+                text = value.toString(),
+                style = MultiTheme.typography.cardTitle.copy(fontSize = 20.sp, lineHeight = 28.sp),
+                color = color,
+            )
+            DayBars(byDay, Modifier.padding(top = 6.dp))
+        }
     }
 }
 
+/** A bar for each of the last seven days, as tall as its count next to the busiest day's; today's, the last, in `accent`. */
 @Composable
-private fun StatNumber(value: Int, color: Color) {
-    Text(text = value.toString(), style = MultiTheme.typography.stat, color = color)
-}
-
-/** A bar for each day from Sunday to Saturday, as tall as the tasks done that day; today's in `accent`. */
-@Composable
-private fun WeekBars(doneByDay: List<Int>, today: LocalDate, modifier: Modifier = Modifier) {
+private fun DayBars(byDay: List<Int>, modifier: Modifier = Modifier) {
     val colors = MultiTheme.colors
-    val todayIndex = today.dayOfWeek.value % 7
     Row(
         verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier.height(BarsHeight),
     ) {
-        doneByDay.forEachIndexed { day, done ->
+        barHeights(byDay).forEachIndexed { day, height ->
             Box(
                 Modifier
-                    .width(6.dp)
-                    .height(if (done == 0) 3.dp else (4f + done * 3.5f).dp.coerceAtMost(BarsHeight))
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (day == todayIndex) colors.accent else colors.line),
+                    .width(5.dp)
+                    .height((BarsHeight * height).coerceAtLeast(2.dp))
+                    .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                    .background(if (day == byDay.lastIndex) colors.accent else colors.muted.copy(alpha = 0.75f)),
             )
         }
     }
 }
 
-private val BarsHeight = 18.dp
+private val BarsHeight = 20.dp
 
 /**
  * The quick add line: Enter adds the task it reads, with a day said in it,
@@ -471,7 +468,7 @@ private fun QuickAddCard(text: String, quickAdd: QuickAddUiState, today: LocalDa
     }
 }
 
-/** The open tasks overdue and due today, most urgent first, to check off in place. */
+/** The most pressing of the open tasks, to check off in place. "All clear" only when none is open. */
 @Composable
 private fun FocusCard(state: HomeUiState, actions: HomeActions) {
     val colors = MultiTheme.colors
@@ -503,19 +500,6 @@ private fun FocusCard(state: HomeUiState, actions: HomeActions) {
                     parent = state.family.parentOf(task)?.title,
                     progress = state.family.progressOf(task),
                     assignee = state.family.assigneeOf(task),
-                )
-            }
-            if (state.focusMore > 0) {
-                HorizontalDivider(color = colors.line, modifier = Modifier.padding(start = TaskRowTextStart))
-                Text(
-                    text = "${state.focusMore} more in Tasks",
-                    style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight(550)),
-                    color = colors.accent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClick = actions.onOpenTasks)
-                        .padding(start = TaskRowTextStart, end = 14.dp, top = 14.dp, bottom = 14.dp),
                 )
             }
         }
@@ -626,8 +610,11 @@ private fun HomeScreenPreview() {
                 isLoading = false,
                 next = NextEvents(standup, minutes = 15, later = dentist),
                 dueToday = 3,
+                dueByDay = listOf(1, 0, 2, 1, 0, 1, 3),
                 overdue = 1,
-                doneByDay = listOf(2, 4, 0, 0, 0, 0, 0),
+                overdueByDay = listOf(0, 0, 0, 1, 2, 1, 1),
+                doneThisWeek = 6,
+                doneByDay = listOf(0, 1, 0, 2, 0, 1, 2),
                 focus = focus,
                 labels = labels,
                 goals = listOf(GoalProgress(1, "Run 3× a week", 1, 3), GoalProgress(2, "Read 20 pages", 2, 7)),
