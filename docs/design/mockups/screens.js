@@ -155,8 +155,7 @@
     const stat = (label, n, days, danger = "") => `<div><div class="stat-label">${label}</div><div class="stat-num ${danger}">${n}</div>`
       + `<div class="bars">${days.map((d, i) => `<i class="${i === 6 ? "on" : ""}" style="height:${Math.max(2, 20 * d / Math.max(...days))}px"></i>`).join("")}</div></div>`;
     return topBar() + `<div class="page stack">`
-      + `<div><div class="date">Monday, December 7</div><div class="greeting">Good morning</div>`
-      + `<div class="summary">3 tasks due today and <b>1 overdue</b>.</div></div>`
+      + `<div class="daytop"><h1>Monday, Dec 7</h1><p>3 tasks due today and <b>1 overdue</b>.</p></div>`
       + `<div class="card nownext">`
       + `<div class="halves"><div><div class="kicker">Now</div><div class="nn-title">Pay the electricity bill</div><div class="nn-sub">Top of your list · <b>Yesterday</b></div></div>`
       + `<div><div class="kicker">Next</div><div class="nn-title">Team standup</div><div class="nn-sub">10:30 AM · in 15 min</div><div class="nn-sub">Then Dentist, 4:30 PM</div></div></div>`

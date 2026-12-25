@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
@@ -33,6 +34,7 @@ import com.example.multi.data.SharedDraftStore
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.home.QUICK_ADD_LABEL
 import com.example.multi.util.LastVisitedPreferences
+import com.example.multi.util.formatDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -47,7 +49,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 /**
- * Home (#760) in the app: a task added on the quick add line shows in Focus,
+ * Home (#760) in the app: under the day, its heading, it says what is due as
+ * the tasks change (#898); a task added on the quick add line shows in Focus,
  * which checks it off in place, with Undo, and Done this week counts it; Focus
  * lists the tasks with no date too, and Done this week the last seven days
  * (#903); a number opens the tasks it counts; the next event today opens on the
@@ -69,7 +72,7 @@ class HomeTest {
     private lateinit var events: RoomEventsRepository
     private val today = LocalDate.now()
 
-    private val home = hasText("Good ", substring = true)
+    private val home = hasText(formatDate(today, today, "EEEE, MMM d")) and isHeading()
     private val allClear = hasText("All clear. Nice work.")
     private val quickAdd = hasContentDescription(QUICK_ADD_LABEL) and hasSetTextAction()
 
@@ -156,6 +159,23 @@ class HomeTest {
     private fun tab(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
     private fun savedTasks() = runBlocking { tasks.observeTasks().first() }
+
+    @Test
+    fun underTheDay_homeSaysWhatIsDue_andWhatIsOverdue_asTheTasksChange() {
+        openApp()
+        waitFor(home)
+        waitFor(hasText("Nothing is due today."))
+
+        val bank = runBlocking { tasks.insert(Task(title = "Call the bank", dueDate = today)) }
+        waitFor(hasText("1 task due today."))
+
+        runBlocking { tasks.insert(Task(title = "Pay the electricity bill", dueDate = today.minusDays(2))) }
+        waitFor(hasText("1 task due today and 1 overdue."))
+
+        runBlocking { tasks.setStatus(bank, TaskStatus.DONE) }
+        waitFor(hasText("1 task overdue."))
+        waitFor(home)
+    }
 
     @Test
     fun aTaskAddedOnTheQuickAddLine_showsInFocus_andChecksOffThere_withUndo() {

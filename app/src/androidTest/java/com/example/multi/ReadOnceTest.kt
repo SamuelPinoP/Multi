@@ -548,7 +548,7 @@ class ReadOnceTest {
     fun theQuickAddLineOnHome_saysItsName() {
         show {
             HomeScreen(
-                state = HomeUiState(today = today, greeting = "Good morning", isLoading = false),
+                state = HomeUiState(today = today, isLoading = false),
                 quickAddText = "",
                 actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
             )
@@ -571,7 +571,7 @@ class ReadOnceTest {
         )
         show {
             HomeScreen(
-                state = HomeUiState(today = today, greeting = "Good morning", isLoading = false, band = band),
+                state = HomeUiState(today = today, isLoading = false, band = band),
                 quickAddText = "",
                 actions = HomeActions(
                     { true }, { true }, {}, {}, {}, {}, { opened += it.title }, {}, {}, { opened += it.title }, {}, { opened += "start ${it.title}" },
