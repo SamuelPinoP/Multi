@@ -40,6 +40,7 @@ import java.time.ZoneId
  * @property running whether a sync is under way.
  * @property syncedAt when one last finished, or null if none has.
  * @property problem why the last one didn't finish, or null if it did.
+ * @property waiting what the person changed here that goes to AI Multi with the next one, the latest change first (#900).
  * @property refused what AI Multi can't have as it is here, with the reason. It stays on the phone.
  * @property firstUpload what was on the phone before it was connected, or null when there is nothing to say about it.
  * @property push whether AI Multi tells the phone when something changes there, so that it syncs then too (#742).
@@ -49,6 +50,7 @@ data class SyncStatus(
     val running: Boolean = false,
     val syncedAt: Long? = null,
     val problem: SyncProblem? = null,
+    val waiting: List<WaitingItem> = emptyList(),
     val refused: List<RefusedItem> = emptyList(),
     val firstUpload: FirstUpload? = null,
     val push: Boolean = false,
@@ -192,9 +194,21 @@ internal class RoomAiMultiSync(
         }
     }
 
+    /** What AI Multi doesn't have as it is here: what goes with the next sync, and what AI Multi can't have. */
+    private val onlyHere: Flow<Pair<List<WaitingItem>, List<RefusedItem>>> = combine(dao.observeWaiting(), dao.observeRefused(), ::Pair)
+
     override val status: Flow<SyncStatus> =
-        combine(progress, dao.observeState(), dao.observeRefused(), firstUpload, push) { progress, state, refused, firstUpload, push ->
-            SyncStatus(progress.running, state?.syncedAt, progress.problem, refused, firstUpload, push, ATTACHMENTS in state?.known.orEmpty())
+        combine(progress, dao.observeState(), onlyHere, firstUpload, push) { progress, state, (waiting, refused), firstUpload, push ->
+            SyncStatus(
+                running = progress.running,
+                syncedAt = state?.syncedAt,
+                problem = progress.problem,
+                waiting = waiting,
+                refused = refused,
+                firstUpload = firstUpload,
+                push = push,
+                files = ATTACHMENTS in state?.known.orEmpty(),
+            )
         }
 
     override val accountId: Flow<String?> = dao.observeState().map { it?.account }.distinctUntilChanged()

@@ -43,6 +43,7 @@ class SyncConvergenceTest {
                 val onAiMulti = story.aiMulti()
                 story.phones.forEachIndexed { i, phone ->
                     assertNull("Seed $seed, phone $i", phone.problem())
+                    assertEquals("Seed $seed, phone $i", emptyList<WaitingItem>(), phone.status().waiting)
                     val onPhone = phone.everything()
                     val different = (onAiMulti.keys + onPhone.keys).filter { onAiMulti[it] != onPhone[it] }
                     assertEquals("Seed $seed, phone $i", different.associateWith { onAiMulti[it] }, different.associateWith { onPhone[it] })

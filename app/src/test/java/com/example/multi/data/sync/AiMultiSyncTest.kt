@@ -902,6 +902,76 @@ class AiMultiSyncTest {
         assertEquals(listOf(RefusedItem("A".repeat(100), "Not today.")), phone.status().refused)
     }
 
+    // What waits to go to AI Multi (#900).
+
+    @Test
+    fun whatChangesHere_waitsUntilAiMultiHasIt_theLatestFirst() = runBlocking {
+        server.put("note", "n1", "title" to "Diary", "content" to "Monday.")
+        server.put("task", "t1", "title" to "Pay the bill")
+        server.put("note", "n2", "title" to "Old")
+        phone.tasks.insert(Task(title = "From before"))
+        assertTrue("Before the first sync, nobody knows", phone.status().waiting.isEmpty())
+        phone.sync.sync()
+        assertTrue("What was here before waits for the person's yes instead", phone.status().waiting.isEmpty())
+
+        phone.account.problem = AuthProblem.Unreachable
+        phone.edit(phone.note("Diary")) { copy(content = "Monday. Tuesday.") }
+        phone.tasks.moveToTrash(phone.task("Pay the bill").id)
+        phone.notes.delete(phone.note("Old"))
+        phone.notes.insert(Note(header = " ", content = "Buy milk"))
+        phone.events.insert(Event(title = "Dentist", description = "", date = "2026-12-20"))
+        phone.tasks.createLabel("Garden", null)
+        phone.sync.sync()
+
+        assertEquals(SyncProblem.Unreachable, phone.problem())
+        val waiting = listOf(
+            WaitingItem("label", "Garden", isNew = true),
+            WaitingItem("event", "Dentist", isNew = true),
+            WaitingItem("note", "Buy milk", isNew = true),
+            WaitingItem("note", "", isDeleted = true),
+            WaitingItem("task", "Pay the bill", isDeleted = true),
+            WaitingItem("note", "Diary"),
+        )
+        assertEquals(waiting, phone.status().waiting)
+
+        phone.account.problem = null
+        phone.sync.sync()
+        assertEquals("As many as were waiting", waiting.size, changesIn(server.syncs.last()))
+        assertTrue(phone.status().waiting.isEmpty())
+    }
+
+    @Test
+    fun whatNeverGoesToAiMulti_doesntWait() = runBlocking {
+        server.knows = emptySet()
+        phone.sync.sync()
+        phone.account.problem = AuthProblem.Unreachable
+
+        phone.events.insert(Event(title = "Gym", description = "", date = "Every Monday"))
+        phone.events.insert(Event(title = "Some day", description = ""))
+        phone.notes.insert(Note(header = "", content = "\n", audioFile = "memo.m4a")) // An audio note without words.
+        phone.tasks.insert(Task(title = "Never mind"))
+        phone.tasks.moveToTrash(phone.task("Never mind").id)
+        assertEquals(emptyList<WaitingItem>(), phone.status().waiting)
+
+        // This AI Multi is from before subtasks (#855).
+        phone.tasks.insert(Task(title = "Trip"))
+        phone.tasks.insert(Task(title = "Book the hotel", parentUuid = phone.task("Trip").uuid))
+        assertEquals(listOf(WaitingItem("task", "Trip", isNew = true)), phone.status().waiting)
+    }
+
+    @Test
+    fun whatAiMultiRefused_doesntWaitAnyMore() = runBlocking {
+        phone.sync.sync()
+        server.refusal = { _, _ -> "Not today." }
+        phone.tasks.insert(Task(title = "Call"))
+        assertEquals(listOf(WaitingItem("task", "Call", isNew = true)), phone.status().waiting)
+
+        phone.sync.sync()
+        assertTrue(phone.status().waiting.isEmpty())
+        phone.edit(phone.task("Call")) { copy(title = "Call Ana") }
+        assertEquals("It goes again as it is now", listOf(WaitingItem("task", "Call Ana", isNew = true)), phone.status().waiting)
+    }
+
     @Test
     fun aNoteTooLongToSync_staysWhereItWasMade_andKeepsNothingElseFromSyncing() = runBlocking {
         val book = "Word. ".repeat(200_000)
