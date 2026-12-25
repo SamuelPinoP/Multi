@@ -11,6 +11,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -158,6 +159,40 @@ class AndroidSpeechToTextTest {
         )
         assertTrue(listening.isCompleted)
         assertTrue(listener.shadow.isDestroyed)
+    }
+
+    @Test
+    fun reportsHowLoudThePersonSpeaks_from0To1() {
+        installRecognizer()
+        listen()
+
+        // In dB, as recognizers say it: a silent room, speech, a loud voice, and more than there is.
+        listOf(-2f, 4f, 10f, 40f, -160f).forEach { recognizer.shadow.triggerOnRmsChanged(it) }
+        idle()
+
+        assertEquals(listOf(0f, 0.5f, 1f, 1f, 0f).map { SpeechEvent.Level(it) }, events)
+    }
+
+    @Test
+    fun manySounds_neverCostAWord() {
+        installRecognizer()
+        val isFree = CompletableDeferred<Unit>()
+        listening = scope.launch {
+            speech.listen().collect {
+                isFree.await() // Whoever listens can be busy for a while.
+                events += it
+            }
+        }
+        idle()
+
+        repeat(500) { recognizer.shadow.triggerOnRmsChanged(4f) }
+        recognizer.shadow.triggerOnResults(words("Compra leche"))
+        idle()
+        isFree.complete(Unit)
+        idle()
+
+        assertEquals(SpeechEvent.Final("Compra leche"), events.last())
+        assertTrue(listening.isCompleted)
     }
 
     @Test

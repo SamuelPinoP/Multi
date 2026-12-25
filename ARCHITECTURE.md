@@ -419,7 +419,7 @@ connects to the same recognition service can disconnect the next one too.
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
-| `DictationViewModel` | `NoteEditorDestination` and `TasksDestination`, one each | whether the phone can turn speech into text, and the listening state: idle, listening with the words so far, the text waiting for the editor, or what went wrong |
+| `DictationViewModel` | `NoteEditorDestination`, `TasksDestination` and the shell, for [the AI bar's microphone](#the-ai-bars-microphone), one each | whether the phone can turn speech into text; the listening state: idle, listening with the words so far, the text waiting for the editor, or what went wrong; and how loud the person speaks |
 
 The editors reach it through the `Dictation` interface, so the task sheet is
 tested without a ViewModel. What is said goes in at the cursor of the field
@@ -430,32 +430,51 @@ on the microphone listens, says why Multi wants it, or points to Settings.
 When the editor goes to the background, listening stops and what was heard
 goes in when it is back; closing the task sheet drops it.
 
-### Spoken requests
+How loud the person speaks (`SpeechEvent.Level`, from 0 to 1) comes many times a
+second, so it's a flow of its own, `DictationViewModel.level`: only what shows it
+is drawn again. The recognizer's events wait in a queue without a limit, so that
+a burst of sounds never costs a word.
 
-Home has a microphone button too: say "Create an event on Saturday the 12th,
-camping trip", and the event sheet opens with "Camping trip" on that date
-(#738). The sentence is understood on the phone, with rules and no AI, so it
-is free and works offline. On a phone connected to AI Multi, it goes to
-[its assistant](#ai-multis-assistant) first (#744), and this is the fallback.
-Nothing is saved until the person taps the editor's button, or Apply.
+### The AI bar's microphone
 
-* **To the assistant, as text.** `VoiceCommands` hands what was heard to
-  `SpokenRequests.ask()`, which `AiBarViewModel` answers: the words go as a
-  question of their own, so what is typed in the bar stays, and the bar's
-  sheet opens on the answer and the changes to apply, even while the bar
-  rests hidden (`AiBarUiState.isSpoken`). No sound leaves the phone, and
-  each request counts as one of the day's messages.
-* **Back to the phone, with why.** A request the assistant can't take comes
-  back on `SpokenRequests.returned`: no connection, today's
-  `MESSAGES_A_DAY` used up, AI Multi's planner answering for the AI (its
-  own daily limit, for one), an answer that broke off before it proposed
-  anything, or another question still on its way. The sheet closes, the
-  shell's snackbar says why (`ReturnedWhy`), and the sentence is understood
-  on the phone, as without a connection. An AI Multi without an assistant for
-  the app sends it back with nothing to say.
-* **The notice.** Before the person's first question, AI Multi wants them to
-  agree to its notice: the sheet shows it, and "Agree and send" sends what was
-  heard.
+While the [AI bar](#ai-bar) is empty, its round button is a microphone (#899), on
+every page, in the open bar and on the AI page. What is said goes in the bar's
+box, to read and correct, and from there it's what a typed request is: the
+arrow sends it, to AI Multi's assistant or to the phone's own rules, and nothing
+is sent or saved without a tap. It took the place of Home's microphone (#738),
+which did what was said right away.
+
+* **One for all of them.** The shell has a `DictationViewModel` of its own for
+  it, with the key `aiBar`, so that it never mixes with a note's or a task's,
+  and `rememberAiBarMicrophone()` asks for Android's permission with the same
+  words as the editors. It's null on a phone that can't turn speech into text,
+  where the bar keeps its gray arrow.
+* **The panel is a window over the others.** `AiBarListening` shows it in a
+  see-through `FullScreen`, because the open bar is a window too. It covers the
+  bar or the box that was tapped: `Modifier.keepsPlace()` follows where that is
+  on the screen, also while the keyboard closes under it. Back cancels, and a
+  tap beside the panel does nothing, so no words are lost by accident.
+* **What was heard** goes to `AiBarViewModel.hear()`, which puts it in the box
+  with the editors' `dictate()`. When nothing was, `notHeard()` has the page's or
+  the open bar's snackbar say why. No sound goes to AI Multi: only Android's
+  recognizer hears it, as in the editors.
+* **Words that may still change are gray.** `settled()` counts the whole words
+  that came the same twice in a row, and the panel shows the rest `muted`.
+* **TalkBack says each thing once.** The panel's `paneTitle` is what it's doing,
+  so TalkBack says "Listening" when that begins, and then goes to Stop, which
+  comes first (`traversalIndex`). A double tap anywhere then stops.
+* **Leaving stops it.** When the person leaves the app, or Android makes the
+  activity again, as when the phone goes dark, the microphone goes off, and what
+  was heard is in the box.
+
+### Requests understood on the phone
+
+Say or type "Create an event on Saturday the 12th, camping trip" in the AI bar,
+and it makes an event with the title "Camping trip" on that date (#738). The
+sentence is understood on the phone, with rules and no AI, so it's free and
+works offline. On a phone connected to AI Multi, a request goes to
+[its assistant](#ai-multis-assistant) instead, and this is the way to add
+something without it.
 
 How a sentence is understood is plain code in `ui/voice/VoiceCommand.kt`:
 `parseVoiceCommand()` finds what to make (an event, a task or a note), the
@@ -465,23 +484,22 @@ when the day is a guess. Its words are all in `ui/voice/VoiceWords.kt`, one
 Spanish so far, so another language is another `VoiceWords`.
 `voiceWordsFor()` picks the phone's language, the one the recognizer listens
 in, and any other language is understood as English.
-`ui/voice/VoiceCommandScreens.kt` turns the result into the `Screen` that opens
-its editor: the Calendar tab opens the event sheet with an `EventPrefill`,
-where the time said is both when it starts (#769) and when its reminder goes off;
-the task list opens the new-task sheet with a `TaskDraft` through `TasksViewModel.newTask(draft)`; and a note opens in the note editor.
-A guessed day shows in the form or the sheet as a line saying what to check
-(`TaskDraft.dateNote`, never saved), until a date is picked. `VoiceCommands`
-in `ui/voice/VoiceCommandUi.kt` does this on Home, with the same
-`DictationViewModel` as the editors, and asks "What should AI Multi make?" when
-the sentence doesn't say.
+The bar shows the result on a card, and `AiBarItem.editor()` turns it into the
+`Screen` that opens its editor: the Calendar tab opens the event sheet with an
+`EventPrefill`, where the time said is both when it starts (#769) and when its
+reminder goes off; the task list opens the new-task sheet with a `TaskDraft`
+through `TasksViewModel.newTask(draft)`; and a note opens in the note editor.
+A guessed day shows on the card, in the form or in the sheet as a line saying
+what to check (`TaskDraft.dateNote`, never saved), until a date is picked.
 
 ### AI bar
 
 The AI bar (#759, `ui/aibar`) adds a task, an event or a note from any
-screen. It understands what is typed with the same `parseVoiceCommand()` as a
-spoken request, and a sentence that doesn't say what to make is a task, as its
-placeholder, "Add a task…", says, and nothing leaves the phone. Once the phone
-is connected to AI Multi, the bar writes to
+screen. What is typed in it, or said into [its
+microphone](#the-ai-bars-microphone), is [understood on the
+phone](#requests-understood-on-the-phone), and the text never leaves it. A
+sentence that doesn't say what to make is a task, as the bar's placeholder, "Add
+a task…", says. Once the phone is connected to AI Multi, the bar writes to
 [its assistant](#ai-multis-assistant) instead (#766), and the rest stays as
 the way to add something without it: "Add it on this phone instead".
 
@@ -496,9 +514,8 @@ the way to add something without it: "Add it on this phone instead".
   set. Save saves it as a task, a note, or an event that starts and has its
   reminder at the time said (`createEvent()`, which the event sheet uses too), and only then
   drops the text; if it can't be saved, the bar opens again with everything
-  and says why. Edit opens the item's editor filled in, as a spoken request
-  does (`AiBarItem.editor()`), and the bar is empty again: the editor keeps
-  the text from there.
+  and says why. Edit opens the item's editor filled in (`AiBarItem.editor()`),
+  and the bar is empty again: the editor keeps the text from there.
 * **Where it rests.** `AiBarPlace` is the bar, the ✦ button or hidden, kept in
   `AiBarPreferences` and read and changed through `ShellViewModel.aiBar`: the
   bar's ⋯ menu and Settings change it. `AiBarDock` draws the bar or the ✦
@@ -1169,8 +1186,7 @@ show. There is no AI in the app and no key for one: AI Multi has both.
 `AssistantViewModel` belongs to the shell, as the bar's does. The assistant's
 words show as they are, with their paragraphs, lists and bold
 (`answerBlocks()`), and a link in them isn't one to tap. Not here yet: opening
-what an answer used, and changing a proposal's words before Apply. Home's
-microphone speaks to it ([Spoken requests](#spoken-requests), #744).
+what an answer used, and changing a proposal's words before Apply.
 
 #### The assistant's API
 
@@ -1444,7 +1460,7 @@ the footer says so. Saving, once what was typed is in the database, Discard and
 deleting the item drop it, and Discard offers Undo. If saving fails, the sheet
 opens again with it. When the app reopens on a screen (#756), the screen opens
 the box it had open once what the box edits has loaded, or forgets it if that
-is gone. A spoken request starts a new event over with what was said, while
+is gone. Edit in the AI bar starts a new event over with what was asked for, while
 "+ Event", which says nothing, opens the draft. A goal's description had a box
 of its own until #763, `goal-description:<id>`; what it kept joins the goal's.
 
@@ -1474,8 +1490,8 @@ order, and `HomeScreen` draws what it makes:
   `Screen.Tasks(stat = …)`: the task list with only the tasks it counts, all of
   them, whatever the list's filters (`statSections()`), over the Tasks tab's
   list.
-* The quick add line, which reads a day in what is typed with the spoken
-  request's rules (`parseVoiceCommand()`, #738); a day or priority picked with
+* The quick add line, which reads a day in what is typed with the AI bar's
+  rules (`parseVoiceCommand()`, #738); a day or priority picked with
   its buttons wins. What is typed and picked is kept in the `quick-add` box
   ([Drafts](#drafts)) until the task is added. Like the AI bar, it ignores the
   keyboard sending the words just added once more (#818).
@@ -1638,22 +1654,21 @@ screens, receivers and the widget all go through a repository.
 | `SharedDraftStoreTest` | Robolectric, on a fixed clock | a draft kept for its box until it's dropped, also for the app started again; new fields in place of the old ones, a deleted text kept as empty, and nothing kept as no draft; a draft and an open box kept for 7 days from their last change, reading not counting as one, then dropped; the box open on each screen; and the first use dropping every old or unreadable entry and leaving the rest |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done; and reminders at the same moment all show |
 | `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day, across month and year boundaries, in the order they start |
-| `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, and listening again after one |
+| `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, listening again after one, how loud the person speaks only while it listens, and the words that came the same twice |
 | `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
-| `VoiceCommandScreensTest` | Robolectric | which editor a spoken request opens, and what it starts with there |
 | `ScreenTest` | Robolectric | every screen has a destination, and its route gives back the same arguments, text with slashes, accents and question marks included, and each of Home's numbers its list; a kept route gives back its screen, and anything else gives none |
 | `NavigatorTest` | Robolectric | a double tap opens one screen and goes back once, opening in place of a screen, what the app reopens on once a new note is saved, and a link to the screen in front opens nothing more |
 | `SectionsTest` | Robolectric | the app starting on Home, each tab and menu section keeping its own screens, tapping the section in front going to its first screen, Back going Home, a link opening in its own section, the Calendar tab's one page, which a link to a day or a new event opens in place, the section each screen belongs to, and which screens are a section's first |
 | `ShellViewModelTest`, `ThemePreferencesTest` | Robolectric | the theme following the phone until the person picks one, the menu's switch, the number of items in the trash, and where the AI bar rests, shown at once and kept |
-| `AiBarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the AI bar's text kept at once, open or closed, for a bar made again as after a restart; the keyboard's late text ignored; empty text not sent; Send showing what it makes, kept with its date on another day; the date and priority picked on the card; Save making a task, a note or an event with its reminder and only then dropping the text, once; an event waiting for "Alarms & reminders"; a failed save or reminder keeping everything; Edit handing the item to its editor, which keeps it from there; and, with AI Multi's assistant, the text kept until it has answered, and what the phone adds by itself; and Home's spoken requests (#744): asked in the sheet with the typed text left alone, or sent back with why when there's no connection, the day's messages are used up, the planner answers, an answer broke off before a proposal or another question is on its way, kept for the notice's "Agree and send", and staying for a proposal to decide on |
+| `AiBarViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the AI bar's text kept at once, open or closed, for a bar made again as after a restart; the keyboard's late text ignored; empty text not sent; Send showing what it makes, kept with its date on another day; the date and priority picked on the card; Save making a task, a note or an event with its reminder and only then dropping the text, once; an event waiting for "Alarms & reminders"; a failed save or reminder keeping everything; Edit handing the item to its editor, which keeps it from there; and, with AI Multi's assistant, the text kept until it has answered, and what the phone adds by itself; and what is said into its microphone (#899): waiting in the box for a tap on Send, after what is there, left out once Send showed a card, and why nothing was heard |
 | `AiBarItemTest`, `AiBarEditorTest`, `AiBarPreferencesTest` | pure JVM; Robolectric | what Send makes of a sentence, in English and Spanish, a task when it doesn't say, with a guessed day's note; the item kept field by field and read back, an unreadable one left empty; what can be saved, and as what; the editor Edit opens, filled in; and where the bar rests, kept on the phone |
 | `AiMultiAssistantTest`, `ProposalTest` | Robolectric + a stand-in for AI Multi over real HTTP | a question and its answer as it arrives, in the same chat until a new one; the phone's changes sent first, and a sync after Apply; no connection, an answer that stops partway, the planner answering, a full chat and a limit all leaving the person their text; the notice agreed to before the first question; the messages a day, counted across starts; an AI Multi without an assistant asked once; a renewed token; the open chat there after the app starts again, without a request, and gone with the sign-out; a new chat stopping an answer; past chats opened, renamed and deleted; and every kind of change, what each needs, and one this app doesn't know |
 | `AssistantViewModelTest`, `ChatWordsTest` | pure JVM + `kotlinx-coroutines-test` | nothing asked when the chat opens; what is picked to apply; the list of chats, also when it can't load; and the words: each change under what it goes in, when an event is, what a task was before, an answer's paragraphs and lists, and what TalkBack says once an answer is over |
 | `MainViewModelTest` | Robolectric | the screen and section the app opens on, and whether it's a link or where the person left off: Home with nothing kept or an unknown route, the screen the person left in the section it was in, a link before it, a deleted note's list, a form's list, the recording page only while it records, and Home when the notes can't be read; the offer to sign in before it on the first start only, until it's answered, and what opens after it; then the 30-day purge of every trash |
 | `AppLinksTest` | Robolectric | each link leads back to its screen, two links are never the same pending intent, and only the screens the app links to are accepted |
 | `LastScreenPreferencesTest` | Robolectric | the last route and its section are kept without what was typed, and forgotten when the app crashes, the calendar's last view, and the calendar a phone kept before #761 opening on its view |
-| `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; whether a tap listens, says why or points to Settings |
-| `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; Android's error codes |
+| `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; which words came the same twice; whether a tap listens, says why or points to Settings |
+| `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; how loud the person speaks, which never costs a word; Android's error codes |
 | `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, and a name that isn't a recording's never reaching a file |
 | `AudioNoteRecorderTest` | pure JVM + `kotlinx-coroutines-test` | the ways to make a note on each kind of phone; a recording's time and words and the note saved with them; words that stop while the recording goes on; Discard, a problem, a recording too short and a note that can't be saved leaving no file; text only listening again after each pause; whether a note is being made; and the recordings no note keeps deleted before anything records |
 | `AudioNoteViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the choice on older phones, remembered; recording the chosen way; the time each second while recording; a note saved with no page open not shown again, a recording still going shown by a new page; what each problem says |
@@ -1696,11 +1711,10 @@ screens, receivers and the widget all go through a repository.
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; Notes from the menu, as it was left; the menu reaching every section with no tab lit, a deleted note opening over the Trash, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's, also after Back from a note that was typed in; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, with which tab lit, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; a note that sync changes while it's open; and the notes list's ⋯ menu staying open when the notes come late |
 | `TabBarTest` | instrumented, on an Android 15 emulator in CI | the tabs and the + in the web's order, places and sizes, the current one bold in the accent, and the bar growing with the phone's text |
-| `VoiceCommandsTest` | instrumented, on an Android 15 emulator in CI | Home's spoken requests (#744): what is heard goes to AI Multi's assistant and opens no editor; one that comes back says why and opens its editor; without an assistant the editor opens at once; and one that comes back unclear asks what to make |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
-| `VoiceCommandHomeTest` | instrumented, on an Android 15 emulator in CI | a request said on Home opens the new-task sheet or the event sheet filled in and saves nothing, one that doesn't say what to make asks first, a guessed date's note goes once the event repeats on weekdays, and a Spanish phone understands Spanish |
+| `AiBarMicrophoneTest` | instrumented, on an Android 15 emulator in CI | with a scripted recognizer: the round button being the microphone until there is text, on every page and in the open bar; the words showing as they are said, then waiting in the bar until they are sent and saved; Stop, Cancel and Back; why nothing was heard, over the page and in the open bar; what TalkBack says; a refused permission; the gray arrow on a phone that can't turn speech into text; what was said kept, once, when Android makes the activity again; and an event said in English and in Spanish, edited in its sheet, where a guessed date's note goes once the event repeats on weekdays |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; and the bar stepping aside for the page's keyboard |
-| `AssistantTest` | instrumented, on an Android 15 emulator in CI | with a fake assistant: the bar asking it only on Send, with the chat there when it opens again; the AI page without the bar, where a proposal changes nothing before Apply; without a connection, the text staying and the phone adding it by itself; the page opening again with half a sentence, and nothing asked; and Chat history opening a past chat |
+| `AssistantTest` | instrumented, on an Android 15 emulator in CI | with a fake assistant: the bar asking it only on Send, with the chat there when it opens again; a spoken question waiting in the box until Send, in the bar and on the AI page; the AI page without the bar, where a proposal changes nothing before Apply; without a connection, the text staying and the phone adding it by itself; the page opening again with half a sentence, and nothing asked; and Chat history opening a past chat |
 | `ChatsTest` | instrumented, on an Android 15 emulator in CI | with fake chats: a chat read from the menu and a message sent; a notification's link opening its chat, where the next message comes by itself; what is typed there again after the app is closed; a message edited and deleted by holding it; older ones while scrolling up; a photo picked, there again after the app is closed, sent, opened and deleted; photos, a video and a PDF from others coming once and opening; and a chat from Projects, gone after signing out |
 | `TypingFastTest` | instrumented, on an Android 15 emulator in CI | typing faster than the app draws losing no letter in the AI bar, on Home's quick add line and in a note's title and text; there the keyboard types small letters, sentences start with a capital, and the cursor stays where the person types, also in the middle of the text |
 | `HomeTest` | instrumented, on an Android 15 emulator in CI | a task added on the quick add line shows in Focus and checks off there with Undo, as Done this week counts it; the Overdue number lists only the overdue tasks, with Back going to the task list and then Home; the next event today opens on the Calendar tab, with Back going Home; what is typed on the quick add line there again after the app is closed |

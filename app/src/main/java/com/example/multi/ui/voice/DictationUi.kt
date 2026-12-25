@@ -55,15 +55,14 @@ import kotlinx.coroutines.delay
  * The microphone button: a tap starts listening, and while it listens it is a
  * filled `accent` circle that a tap stops. The first time, it says in a line
  * why Multi wants the microphone before Android asks; once Android won't ask
- * any more, it says how to allow it in Settings. TalkBack reads [label],
- * "Speak to type" in the editors, then "Stop listening" while it listens.
+ * any more, it says how to allow it in Settings. TalkBack reads "Speak to
+ * type", then "Stop listening" while it listens.
  */
 @Composable
 fun MicrophoneButton(
     dictation: Dictation,
     modifier: Modifier = Modifier,
     tint: Color = MultiTheme.colors.muted,
-    label: String = "Speak to type",
 ) {
     val colors = MultiTheme.colors
     val state by dictation.state.collectAsStateWithLifecycle()
@@ -84,7 +83,7 @@ fun MicrophoneButton(
                 Icon(Icons.Filled.Mic, contentDescription = "Stop listening", tint = colors.accentInk, modifier = Modifier.size(20.dp))
             }
         } else {
-            Icon(Icons.Outlined.Mic, contentDescription = label, tint = tint)
+            Icon(Icons.Outlined.Mic, contentDescription = "Speak to type", tint = tint)
         }
     }
 }
@@ -96,8 +95,8 @@ fun MicrophoneButton(
  */
 data class MicrophoneReason(val title: String, val text: String, val note: String? = null, val settings: String)
 
-/** Why the microphone button wants the microphone (#736). */
-private val DICTATION_REASON = MicrophoneReason(
+/** Why the microphone button wants the microphone (#736), the AI bar's too (#899). */
+internal val DICTATION_REASON = MicrophoneReason(
     title = "Speak to type",
     text = "AI Multi listens only while the microphone button is on, and types what you say.",
     note = "If this phone can't recognize your language by itself, Android's speech service " +

@@ -174,8 +174,8 @@ work", the client's package name or SHA-1 isn't your build's:
 this: they have stand-ins for AI Multi and for Google.
 
 Sync starts as soon as the phone is signed in
-(SamuelPinoP/AI-Multi-Task-Management#688), and the AI bar, the AI page and
-Home's microphone talk to AI Multi's assistant (#715, #744). With
+(SamuelPinoP/AI-Multi-Task-Management#688), and the AI bar and the AI page talk
+to AI Multi's assistant (#715). With
 `AI_PROVIDER="fake"` in AI Multi's `.env`, its assistant answers without a
 key and without asking a real model.
 

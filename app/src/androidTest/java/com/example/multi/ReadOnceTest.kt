@@ -631,6 +631,7 @@ class ReadOnceTest {
                 chatActions = ChatActions({ _, _ -> }, {}, {}, {}, {}, {}),
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 snackbarHostState = remember { SnackbarHostState() },
+                microphone = null,
                 canMinimize = true,
                 onType = {},
                 onSend = {},

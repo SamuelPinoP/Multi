@@ -8,14 +8,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -30,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.multi.R
 import com.example.multi.data.assistant.Availability
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.theme.MultiTheme
@@ -86,6 +87,8 @@ fun AiBarPlace.space(): Dp = when (this) {
 /**
  * The AI bar where it rests above the tabs (#759): the bar with what is typed
  * in it, or the ✦ button, as the person put it. A tap opens it.
+ *
+ * @param microphone what the round button of an empty bar is (#899), or null on a phone that can't turn speech into text.
  */
 @Composable
 fun AiBarDock(
@@ -94,46 +97,58 @@ fun AiBarDock(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     words: AiBarWords = AiBarWords.PHONE,
+    microphone: AiBarMicrophone? = null,
 ) {
     when (place) {
-        AiBarPlace.BAR -> RestingBar(text, words, onOpen, modifier.fillMaxWidth())
+        AiBarPlace.BAR -> RestingBar(text, words, microphone, onOpen, modifier.fillMaxWidth())
         AiBarPlace.BUTTON ->
             Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) { SparkButton(words.label, onOpen) }
         AiBarPlace.HIDDEN -> Unit
     }
 }
 
-/** The bar: ✦, the text kept in it on one line or the placeholder, and Send, which lights up once there is text. */
+/**
+ * The bar: ✦, the text kept in it on one line or the placeholder, and the
+ * round button: the [microphone] while it's empty, and Send, lit up, once
+ * there is text.
+ */
 @Composable
-private fun RestingBar(text: String, words: AiBarWords, onOpen: () -> Unit, modifier: Modifier) {
+private fun RestingBar(text: String, words: AiBarWords, microphone: AiBarMicrophone?, onOpen: () -> Unit, modifier: Modifier) {
     val colors = MultiTheme.colors
     val shape = RoundedCornerShape(28.dp)
     val shown = text.replace(LINE_BREAK, ' ').trim()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = modifier
-            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
-            .height(56.dp)
-            .shadow(6.dp, shape)
-            .clip(shape)
-            .background(colors.raised)
-            .border(1.dp, colors.line, shape)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = if (shown.isEmpty()) words.label else "${words.label}: $shown" }
-            .padding(start = 17.dp, end = 6.dp)
-            .clearAndSetSemantics {},
-    ) {
-        Spark(22.dp)
-        Text(
-            text = shown.ifEmpty { words.placeholder },
-            style = MultiTheme.typography.body,
-            color = if (shown.isEmpty()) colors.muted else colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        SendCircle(ready = shown.isNotEmpty())
+    val speaks = microphone != null && shown.isEmpty()
+    val place = remember { PlaceOnScreen() }
+    Box(contentAlignment = Alignment.CenterEnd, modifier = modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .keepsPlace(place)
+                .shadow(6.dp, shape)
+                .clip(shape)
+                .background(colors.raised)
+                .border(1.dp, colors.line, shape)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .semantics { contentDescription = if (shown.isEmpty()) words.label else "${words.label}: $shown" }
+                .padding(start = 17.dp, end = 6.dp)
+                .clearAndSetSemantics {},
+        ) {
+            Spark(22.dp)
+            Text(
+                text = shown.ifEmpty { words.placeholder },
+                style = MultiTheme.typography.body,
+                color = if (shown.isEmpty()) colors.muted else colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (speaks) Spacer(Modifier.size(44.dp)) else SendCircle(ready = shown.isNotEmpty())
+        }
+        // Over the bar rather than in it: it's a button of its own, for a finger and for TalkBack.
+        if (microphone != null && speaks) MicrophoneCircle(onClick = { microphone.speakInto(place) }, Modifier.padding(end = 4.dp))
     }
 }
 
@@ -170,24 +185,23 @@ internal fun SendCircle(ready: Boolean, modifier: Modifier = Modifier, label: St
     } else {
         Modifier.background(colors.sunken, CircleShape)
     }
-    val button = if (onClick == null) {
-        Modifier
-    } else {
-        Modifier
-            .minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .clickable(enabled = ready, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label }
-    }
+    val button = if (onClick == null) Modifier else Modifier.roundButton(label, enabled = ready, onClick = onClick)
     Box(contentAlignment = Alignment.Center, modifier = modifier.then(button).size(44.dp).then(fill)) {
         Icon(
-            Icons.Default.ArrowUpward,
+            painterResource(R.drawable.ic_arrow_up),
             contentDescription = null,
             tint = if (ready) colors.accentInk else colors.muted,
             modifier = Modifier.size(20.dp),
         )
     }
 }
+
+/** A round button that TalkBack calls [label], at least 48 dp for a finger. */
+internal fun Modifier.roundButton(label: String, enabled: Boolean = true, onClick: () -> Unit): Modifier =
+    minimumInteractiveComponentSize()
+        .clip(CircleShape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .semantics { contentDescription = label }
 
 /** AI Multi's spark, ✦: a large four-pointed star in `accent` and a small one in `aiSpark`. It says nothing to TalkBack. */
 @Composable
@@ -216,7 +230,7 @@ private fun AiBarDockPreview() {
     MultiTheme {
         Column {
             AiBarDock(AiBarPlace.BAR, "", onOpen = {})
-            AiBarDock(AiBarPlace.BAR, "", onOpen = {}, words = AiBarWords.ASSISTANT)
+            AiBarDock(AiBarPlace.BAR, "", onOpen = {}, words = AiBarWords.ASSISTANT, microphone = AiBarMicrophone {})
             AiBarDock(AiBarPlace.BAR, "Buy flowers for Lisa's birthday", onOpen = {})
             AiBarDock(AiBarPlace.BUTTON, "", onOpen = {})
         }

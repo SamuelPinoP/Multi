@@ -6,6 +6,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **The microphone is in the AI bar, on every page** (#899). While the bar is
+  empty, its round button is a microphone, and as soon as you type, it's the
+  arrow that sends. Tap it and speak: the page dims, and your words show over the
+  bar as you say them. Stop, or a pause, puts them in the box, where you can
+  correct them before you send. Nothing is sent or saved by itself, and Cancel
+  drops what you said. It's in the open bar and on the AI page too, with AI Multi
+  or without. It replaces the microphone on Home, which did what you said right
+  away. A phone that can't turn speech into text shows the gray arrow instead.
 * **The app next to AI Multi's web app, page by page** (#896).
   `node scripts/side-by-side/run.mjs` starts both on your PC with the same made-up
   data, opens the same pages at the same size, date and theme, and makes a picture

@@ -35,7 +35,7 @@ svg { display: block; flex-shrink: 0; }
   --ink: #101a19; --muted: #5d6b67; --line: #dee5e2;
   --accent: #0a6f68; --accent-ink: #ffffff; --accent-soft: #dcefeb;
   --ai-from: #26a198; --ai-to: #027e76; --ai-spark: #3fc2b4;
-  --danger: #b3361f; --danger-soft: #f7e0d9; --warning: #9c5300; --warning-soft: #f8e7cf;
+  --danger: #b3361f; --danger-soft: #f7e0d9; --danger-ink: #ffffff; --warning: #9c5300; --warning-soft: #f8e7cf;
   --success: #26733f; --success-soft: #d9eddf; --success-ink: #ffffff;
   --shadow-card: 0 1px 2px rgb(16 26 25 / .05), 0 1px 3px rgb(16 26 25 / .04);
   --shadow-raised: 0 4px 12px -2px rgb(16 26 25 / .08), 0 20px 40px -16px rgb(16 26 25 / .24);
@@ -47,7 +47,7 @@ svg { display: block; flex-shrink: 0; }
   --ink: #e3ebe9; --muted: #8fa09b; --line: #2a3634;
   --accent: #3fc2b4; --accent-ink: #06201d; --accent-soft: #143532;
   --ai-from: #5fd3c6; --ai-to: #3fc2b4; --ai-spark: #5fd3c6;
-  --danger: #f08b75; --danger-soft: #3b1f19; --warning: #f0ab5b; --warning-soft: #3a2a15;
+  --danger: #f08b75; --danger-soft: #3b1f19; --danger-ink: #2b0f09; --warning: #f0ab5b; --warning-soft: #3a2a15;
   --success: #74cf90; --success-soft: #163020; --success-ink: #0b2414;
   --shadow-card: inset 0 1px 0 rgb(255 255 255 / .04);
   --shadow-raised: inset 0 1px 0 rgb(255 255 255 / .06), 0 16px 40px -12px rgb(0 0 0 / .65);
@@ -202,10 +202,12 @@ svg { display: block; flex-shrink: 0; }
 .aibar .ph-text.typed { color: var(--ink); }
 .send { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--sunken); color: var(--muted); flex-shrink: 0; }
 .send.ready { background: linear-gradient(135deg, var(--ai-from), var(--ai-to)); color: var(--accent-ink); box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--ai-to) 55%, transparent); }
+.send.mic { background: var(--accent-soft); color: var(--accent); }
 .aifab { position: absolute; right: 12px; bottom: 97px; z-index: 19; width: 56px; height: 56px; border-radius: 50%; border: 1px solid var(--line); background: var(--raised); box-shadow: var(--shadow-raised); display: grid; place-items: center; }
 
 /* ---------- Sheets (the AI bar open, the task and event editors) ---------- */
 .scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 30; }
+.scrim.light { opacity: .55; }
 .aisheet, .fsheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 31; background: var(--raised); border-radius: 24px 24px 0 0; box-shadow: var(--shadow-raised); display: flex; flex-direction: column; }
 .aisheet { top: 72px; padding-bottom: 26px; }
 .aisheet.kb { bottom: 296px; padding-bottom: 0; }
@@ -237,6 +239,17 @@ svg { display: block; flex-shrink: 0; }
 .chathead + .thread { padding-top: 16px; }
 .answer .more { margin-top: 10px; }
 .pagecomposer { position: absolute; left: 0; right: 0; bottom: 97px; z-index: 19; }
+.listening { position: absolute; left: 12px; right: 12px; bottom: 93px; z-index: 31; padding: 14px 14px 12px 18px; border-radius: 28px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--raised); box-shadow: var(--bar-shadow); }
+.listening .top { display: flex; align-items: center; gap: 10px; color: var(--accent); font-size: 13px; font-weight: 600; }
+.listening .top span { flex: 1; }
+.listening .wave { display: flex; align-items: center; gap: 3px; height: 26px; }
+.listening .wave i { width: 3px; border-radius: 1.5px; background: currentColor; }
+.listening .words { margin: 8px 4px 12px 0; font-size: 17px; line-height: 25px; color: var(--ink); }
+.listening .words span { color: var(--muted); }
+.listening .acts { display: flex; justify-content: space-between; }
+.listening .btn { height: 44px; }
+.stop { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--danger); color: var(--danger-ink); }
+.stop svg { fill: currentColor; }
 
 .fsheet .ftitle { padding: 6px 16px 0; font-size: 22px; line-height: 30px; font-weight: 650; letter-spacing: -.015em; }
 .fsheet .fdesc { padding: 6px 16px 0; font-size: 15px; line-height: 22px; color: var(--muted); }
