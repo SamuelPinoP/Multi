@@ -150,7 +150,7 @@ class TopBarTest {
         assertEquals("Open Home", home.label)
     }
 
-    /** The narrowest phone has 320 dp, and Android's largest text is twice as large. Home adds its microphone until #899. */
+    /** The narrowest phone has 320 dp, and Android's largest text is twice as large. A page can add a button of its own. */
     @Test
     fun onAnyPhone_nothingOverlaps_everyTargetIs48dp_andTheWordsAreWhole() {
         show(Case(ana))

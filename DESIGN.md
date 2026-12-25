@@ -113,7 +113,7 @@ These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/
 | `line` | `#dee5e2` | `#2a3634` | Hairlines and card borders, never the only edge of a control |
 | `accent` | `#0a6f68` | `#3fc2b4` | Links, the selected tab and view, primary buttons, the + and toggles |
 | `accent-ink` | `#ffffff` | `#06201d` | Text and icons on `accent` |
-| `accent-soft` | `#dcefeb` | `#143532` | The selected menu item, the linked-event chip, the AI bar's microphone and your messages in a project's chat |
+| `accent-soft` | `#dcefeb` | `#143532` | The selected menu item, the linked-event chip, Sign in in the top bar, the AI bar's microphone and your messages in a project's chat |
 | `ai-from` → `ai-to` | `#26a198` → `#027e76` | `#5fd3c6` → `#3fc2b4` | The send button's gradient, once there's text |
 | `ai-spark` | `#3fc2b4` | `#5fd3c6` | The spark's small star (the big one is `accent`) |
 | `danger`, `danger-soft` | `#b3361f`, `#f7e0d9` | `#f08b75`, `#3b1f19` | Overdue, High, a missed day, Empty trash, the button that stops listening |
@@ -336,7 +336,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `accent` on `surface` | The selected tab, links on cards, the words found by Search | 6.02:1 | 7.43:1 | 4.5:1 |
 | `accent` on `raised` | Links in sheets, such as "Open in Maps", and "Listening" | 6.02:1 | 6.66:1 | 4.5:1 |
 | `accent` on `sunken` | The quote mark on a mindset | 5.29:1 | 8.15:1 | 3:1 |
-| `accent` on `accent-soft` | The selected menu item, the linked-event chip, the AI bar's microphone | 5.04:1 | 6.05:1 | 4.5:1 |
+| `accent` on `accent-soft` | The selected menu item, the linked-event chip, Sign in in the top bar, the AI bar's microphone | 5.04:1 | 6.05:1 | 4.5:1 |
 | `ink` on `accent-soft` | A selected note's title, your message in a project's chat | 14.86:1 | 10.93:1 | 4.5:1 |
 | `muted` on `accent-soft` | A selected note's text and when it was edited, when you sent a message | 4.67:1 | 4.84:1 | 4.5:1 |
 | `accent-ink` on `accent` | Primary buttons, the +, the selected day, the unread badge | 6.02:1 | 7.78:1 | 4.5:1 |
