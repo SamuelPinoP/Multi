@@ -1,7 +1,6 @@
 package com.example.multi.ui.components
 
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.Window
@@ -14,6 +13,7 @@ import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -58,7 +58,7 @@ private fun Window.coverScreen(page: Window?) {
     if (page == null) {
         setWindowAnimations(android.R.style.Animation_Dialog)
     } else {
-        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         setWindowAnimations(0) // Android's grows from the middle, and the edges of what's over the page would show.
     }
     WindowCompat.setDecorFitsSystemWindows(this, false)

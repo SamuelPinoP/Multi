@@ -207,7 +207,7 @@ private fun OverThePage(box: Rect?, content: @Composable (Modifier) -> Unit) {
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp
         val place = if (box == null) {
             val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            Modifier.padding(start = 12.dp, top = top, end = 12.dp, bottom = bottom + 65.dp)
+            Modifier.padding(start = 12.dp, top = top, end = 12.dp, bottom = bottom + 69.dp) // 8 dp above the tabs.
         } else {
             with(LocalDensity.current) {
                 Modifier.absolutePadding(

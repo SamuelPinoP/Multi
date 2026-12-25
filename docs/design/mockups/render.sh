@@ -17,8 +17,8 @@ out="$here/../screens"
 mkdir -p "$out"
 edge="${EDGE:-/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe}"
 profile=$(mktemp -d)
-# sheet:file:width. A sheet of four phones is 1888 px wide, one of five 2340.
-for spec in tabs:1-tabs:1888 editors:2-editors:2340 menu:3-menu:1888 ai:4-ai-bar:2340; do
+# sheet:file:width. A sheet of four phones is 1888 px wide, one of five 2340, one of six 2792.
+for spec in tabs:1-tabs:1888 editors:2-editors:2340 menu:3-menu:1888 ai:4-ai-bar:2792; do
   sheet=${spec%%:*}
   rest=${spec#*:}
   name=${rest%%:*}
