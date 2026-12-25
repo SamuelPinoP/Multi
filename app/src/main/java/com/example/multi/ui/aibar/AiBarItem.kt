@@ -15,9 +15,9 @@ import java.time.LocalTime
 import java.time.format.DateTimeParseException
 
 /**
- * What Send makes of the AI bar's text (#759): a task, an event or a note,
- * understood on the phone, as a spoken request is (#738). Nothing is saved
- * until the person taps Save, and its card shows exactly what will be.
+ * What Send makes of the AI bar's text (#759), typed or spoken: a task, an
+ * event or a note, understood on the phone (#738). Nothing is saved until the
+ * person taps Save, and its card shows exactly what will be.
  *
  * @property title the task's or event's title, or the note's header.
  * @property description the task's or event's description, or the note's text.
@@ -39,7 +39,7 @@ data class AiBarItem(
     val canSave: Boolean
         get() = title.isNotBlank() || (target == VoiceTarget.NOTE && description.isNotBlank())
 
-    /** The editor that Edit opens, filled in, as for a spoken request: New task, the event sheet or a new note. */
+    /** The editor that Edit opens, filled in: New task, the event sheet or a new note. */
     fun editor(): Screen = when (target) {
         VoiceTarget.TASK -> Screen.Tasks(
             newTask = TaskDraft(title = title, description = description, priority = priority, dueDate = date, dateNote = dateNote),

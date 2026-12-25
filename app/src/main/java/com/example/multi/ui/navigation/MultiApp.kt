@@ -76,11 +76,14 @@ import com.example.multi.TrashDestination
 import com.example.multi.WeeklyGoalsDestination
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarDock
+import com.example.multi.ui.aibar.AiBarListening
+import com.example.multi.ui.aibar.AiBarMicrophone
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarSheetHost
 import com.example.multi.ui.aibar.AiBarViewModel
 import com.example.multi.ui.aibar.AiBarWords
 import com.example.multi.ui.aibar.LocalAiBarSpace
+import com.example.multi.ui.aibar.rememberAiBarMicrophone
 import com.example.multi.ui.aibar.space
 import com.example.multi.ui.assistant.AssistantViewModel
 import com.example.multi.ui.attachments.AttachmentsViewModel
@@ -145,8 +148,17 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         key = "taskSheet",
         factory = DictationViewModel.factory(ServiceLocator.provideSpeechToText(context)),
     )
+    // The AI bar's own microphone (#899), whose words go into the bar's text.
+    val barDictation: DictationViewModel = viewModel(
+        key = "aiBar",
+        factory = DictationViewModel.factory(ServiceLocator.provideSpeechToText(context)),
+    )
+    val microphone = rememberAiBarMicrophone(barDictation)
     // What was said before leaving goes in when the app is back.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { dictation.stop() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        dictation.stop()
+        barDictation.stop()
+    }
     // The files on the task in the sheet.
     val taskFiles: AttachmentsViewModel = viewModel(
         factory = AttachmentsViewModel.factory(ServiceLocator.provideAttachmentsRepository(context)),
@@ -178,6 +190,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             tasks = tasks,
             aiBar = aiBar,
             assistant = assistant,
+            microphone = microphone,
             shell = shell,
             openMenu = { scope.launch { drawerState.open() } },
             snackbars = snackbarHostState,
@@ -309,6 +322,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                     place = dockPlace,
                     text = aiBarState.shownText,
                     words = AiBarWords.of(chat.assistant.availability),
+                    microphone = microphone,
                     onOpen = { aiBar.open() },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
@@ -324,12 +338,16 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     AiBarSheetHost(
         viewModel = aiBar,
         chat = assistant,
+        microphone = microphone,
         place = aiBarPlace,
         snackbarHostState = snackbarHostState,
         onPlace = { shell.placeAiBar(it) },
         onEdit = { shellActions.show(it.editor()) },
         onOpenPage = { shellActions.show(Screen.Assistant) },
     )
+    if (microphone != null) {
+        AiBarListening(microphone, barDictation, onHeard = { aiBar.hear(it) }, onProblem = { aiBar.notHeard(it) })
+    }
     // After the NavHost, so that Back closes the menu before it goes back a screen.
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
 }
@@ -341,6 +359,7 @@ private class ShellActions(
     val tasks: TasksViewModel,
     val aiBar: AiBarViewModel,
     val assistant: AssistantViewModel,
+    val microphone: AiBarMicrophone?,
     val shell: ShellViewModel,
     val openMenu: () -> Unit,
     val snackbars: SnackbarHostState,
@@ -355,8 +374,8 @@ private class ShellActions(
     }
 
     /**
-     * Shows [screen] in its own section, as a link does. A new task, such as a
-     * spoken one, opens in the task sheet over the screen in front instead.
+     * Shows [screen] in its own section, as a link does. A new task, such as
+     * the AI bar's, opens in the task sheet over the screen in front instead.
      */
     fun show(screen: Screen) {
         val newTask = (screen as? Screen.Tasks)?.newTask
@@ -366,7 +385,7 @@ private class ShellActions(
 
 private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.home, shell) { _, navigator ->
-        HomeDestination(navigator, shell.tasks, shell.snackbars, spoken = shell.aiBar, say = shell.say)
+        HomeDestination(navigator, shell.tasks, shell.snackbars)
     }
     screen(ScreenTypes.search, shell) { _, navigator -> SearchDestination(navigator, shell.tasks, shell.snackbars, shell.say) }
 
@@ -398,6 +417,7 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
             navigator = navigator,
             bar = shell.aiBar,
             chat = shell.assistant,
+            microphone = shell.microphone,
             onEdit = { shell.show(it.editor()) },
             snackbars = shell.snackbars,
             say = shell.say,

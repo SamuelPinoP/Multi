@@ -52,9 +52,9 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 | **Tabs** | Home, Tasks, +, Calendar and Notes, at the bottom of every screen. Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
 | **The menu** | ☰ slides it in from the left over a scrim. It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)) comes before Weekly Goals, and AI ([#766](https://github.com/SamuelPinoP/Multi/issues/766)) before Projects, in a build that connects to AI Multi. Chats ([#858](https://github.com/SamuelPinoP/Multi/issues/858)) comes after Projects while the app is signed in to AI Multi, with how many chats have new messages on an unread badge. The light and dark switch is in its header, next to ×. On a page from the menu, no tab is lit. |
-| **The AI bar** | One line above the tabs on every screen except the AI page ([#759](https://github.com/SamuelPinoP/Multi/issues/759)). Its states are below. |
+| **The AI bar** | One line above the tabs on every screen except the AI page ([#759](https://github.com/SamuelPinoP/Multi/issues/759)). Its round button is the microphone while the bar is empty, and the arrow that sends once there's text ([#899](https://github.com/SamuelPinoP/Multi/issues/899)). Its states are below. |
 | **Sheets and pages** | Tasks, events and goals open in a sheet over the page they came from. A note opens as its own page, because notes are long. |
-| **The AI page** | The chat with AI Multi's assistant ([#766](https://github.com/SamuelPinoP/Multi/issues/766)), the same one that the AI bar shows. It opens from the menu, and from "Open on the AI page" in the bar's ⋯ menu. The page has its own box above the tabs, so the AI bar hides there. Its header holds the chat history, the chat's title, New chat and ⋯ (Rename, Delete chat), as on AI Multi. The keyboard stays away until the person taps the box. Signed out, the page offers to sign in. |
+| **The AI page** | The chat with AI Multi's assistant ([#766](https://github.com/SamuelPinoP/Multi/issues/766)), the same one that the AI bar shows. It opens from the menu, and from "Open on the AI page" in the bar's ⋯ menu. The page has its own box above the tabs, with the same round button, so the AI bar hides there. Its header holds the chat history, the chat's title, New chat and ⋯ (Rename, Delete chat), as on AI Multi. The keyboard stays away until the person taps the box. Signed out, the page offers to sign in. |
 | **Chats, and a project's chat** | The chats of the person's projects on AI Multi ([#858](https://github.com/SamuelPinoP/Multi/issues/858)), from the menu. A chat opens from there, from the project's row on Projects and from a notification, with the project's name in its top bar. It has a box of its own above the tabs, so the AI bar hides there, and the keyboard stays away until the person taps the box. A message's files ([#859](https://github.com/SamuelPinoP/Multi/issues/859)) are under its text, over its time: photos and videos as square pictures, two beside each other or a big single one, and any other file on a line with its name, kind and size. The box has a paperclip at its start, and what is picked with it waits over the box, on one line that scrolls sideways, each with a ×. |
 
 ### The AI bar's states
@@ -63,8 +63,9 @@ On its own, the phone adds tasks, and the bar's placeholder says so: "Add a task
 
 | State | What it looks like | How you get there |
 |---|---|---|
-| **Resting** | A 56 dp pill, 8 dp above the tabs. It shows the spark, then the placeholder or the text kept from before, then the send button. The send button turns teal when there's text. | The default on every screen. |
+| **Resting** | A 56 dp pill, 8 dp above the tabs. It shows the spark, then the placeholder or the text kept from before, then the round button: the microphone while there's no text, and the teal arrow once there is. | The default on every screen. |
 | **Open, typing** | The bar opens as a sheet over the page, up to the status bar, with the keyboard below it. The header shows "Add a task", ⋯ (Minimize to a button, Hide from pages) and ⌄ (close). Before anything is typed, it says what the bar does. | Tap the bar or the ✦ button. |
+| **Listening** | The page dims a little, and a panel covers the bar, or the box of the open bar or of the AI page ([#899](https://github.com/SamuelPinoP/Multi/issues/899)). It shows the words as they are said, how loud the person speaks, Cancel and a round stop button. Stop, or a pause, puts the words in the box, with the arrow beside them; nothing is sent or saved without a tap. Cancel and Back drop them, and a tap beside the panel does nothing. When nothing was heard, a snackbar says why. | Tap the microphone, while there's no text. The first time, the app says why before Android asks for it. |
 | **Sent** | Send shows the text in a bubble and, on a card, what it makes, with Edit and Save task: a task with the text as its title, or, when the sentence says so, an event or a note, understood on the phone ([#738](https://github.com/SamuelPinoP/Multi/issues/738)) with its date. A task's date and priority, and an event's date, can be set on the card. Nothing is saved until Save; Edit opens it in its editor filled in (New task, the event sheet or a new note), and the bar is empty again. | Send, with text in the box. Empty text can't be sent. |
 | **Minimized** | A 56 dp ✦ button at the bottom right, above the tabs. | ⋯ › Minimize to a button, or Settings › AI bar › Button. |
 | **Hidden** | Gone from every page, with "AI bar hidden · Undo" in a snackbar. The + still adds tasks. | ⋯ › Hide from pages, or Settings › AI bar › Hidden. Settings brings it back. |
@@ -97,7 +98,7 @@ On its own, the phone adds tasks, and the bar's placeholder says so: "Add a task
 
 ## Color
 
-These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/app/globals.css), unchanged. The logo has [its own](#logo). In code they are named colors in `Color.kt`, read as `MultiTheme.colors.accent`; a name loses its dash, so `accent-soft` is `accentSoft`.
+These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/AI-Multi-Task-Management/blob/main/src/app/globals.css), unchanged; `danger-ink` joins them there with the web's own microphone (SamuelPinoP/AI-Multi-Task-Management#781). The logo has [its own](#logo). In code they are named colors in `Color.kt`, read as `MultiTheme.colors.accent`; a name loses its dash, so `accent-soft` is `accentSoft`.
 
 | Token | Light | Dark | Used for |
 |---|---|---|---|
@@ -111,10 +112,11 @@ These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/
 | `line` | `#dee5e2` | `#2a3634` | Hairlines and card borders, never the only edge of a control |
 | `accent` | `#0a6f68` | `#3fc2b4` | Links, the selected tab and view, primary buttons, the + and toggles |
 | `accent-ink` | `#ffffff` | `#06201d` | Text and icons on `accent` |
-| `accent-soft` | `#dcefeb` | `#143532` | The selected menu item, the linked-event chip and your messages in a project's chat |
+| `accent-soft` | `#dcefeb` | `#143532` | The selected menu item, the linked-event chip, the AI bar's microphone and your messages in a project's chat |
 | `ai-from` → `ai-to` | `#26a198` → `#027e76` | `#5fd3c6` → `#3fc2b4` | The send button's gradient, once there's text |
 | `ai-spark` | `#3fc2b4` | `#5fd3c6` | The spark's small star (the big one is `accent`) |
-| `danger`, `danger-soft` | `#b3361f`, `#f7e0d9` | `#f08b75`, `#3b1f19` | Overdue, High, a missed day, Empty trash |
+| `danger`, `danger-soft` | `#b3361f`, `#f7e0d9` | `#f08b75`, `#3b1f19` | Overdue, High, a missed day, Empty trash, the button that stops listening |
+| `danger-ink` | `#ffffff` | `#2b0f09` | Icons on `danger` |
 | `warning`, `warning-soft` | `#9c5300`, `#f8e7cf` | `#f0ab5b`, `#3a2a15` | Due soon, Medium, items about to leave the trash |
 | `success`, `success-soft` | `#26733f`, `#d9eddf` | `#74cf90`, `#163020` | Due today, Saved, a day or goal done |
 | `success-ink` | `#ffffff` | `#0b2414` | Text on `success` |
@@ -222,7 +224,7 @@ Motion uses the tokens in `Motion.kt`.
 | **Search result** | A row of at least 56 dp: its kind's 20 dp icon in `muted` (for a task, a box that is checked once it's done), the title on up to two lines, then its details in `muted`: a task's due date and project as on Tasks, an event's day and place, when a note was edited, or a goal's days done. When the words aren't in what shows, up to two lines of the text that has them follow. The words are bold in `accent` wherever they show. |
 | **Tab bar** | `surface`, with a `line` hairline on top. Five equal slots, each a 22 dp icon over an 11.5 sp label. The selected tab is `accent` with a bold label and a heavier icon stroke; the others are `muted`. |
 | **The +** | A 48 dp `accent` square with 12 dp corners and a 24 dp `accent-ink` plus. |
-| **AI bar** | A `raised` pill with a `line` border and full corners. It holds a 22 dp spark, 15 sp text and a 44 dp send button inside a 48 dp target. The send button is `sunken` and `muted` while the box is empty, and the AI gradient with an `accent-ink` arrow once there's text. The whole bar is one button that opens the sheet. |
+| **AI bar** | A `raised` pill with a `line` border and full corners. It holds a 22 dp spark, 15 sp text and a 44 dp round button inside a 48 dp target: while the bar is empty, a 21 dp microphone in `accent` on `accent-soft` ([#899](https://github.com/SamuelPinoP/Multi/issues/899)), and once there's text, a 20 dp `accent-ink` arrow on the AI gradient. A phone that can't turn speech into text has the arrow in `muted` on `sunken` in place of the microphone. The rest of the bar is one button that opens the sheet. |
 | **✦ button** | A 56 dp `raised` circle with a 26 dp spark. |
 | **Chat** (`ChatThread`) | A question is a `sunken` bubble on the right, up to 80% as wide as the chat, with 18 dp corners and a 6 dp one at the bottom right. Its answer is plain text after a 22 dp spark: what the assistant looked at in `muted`, then its words in the body style, with their paragraphs, lists and bold, and "Used to answer" with the names of the items it used. A notice, such as why the planner answered, is a `surface` box with a `line` border and 12 dp corners; what went wrong is `danger` text. While it arrives, the end of the answer stays in view until the person scrolls. |
 | **Proposal card** (`ProposalCard`) | A card: "Choose what to apply" with how many are selected, or "To confirm" for one. Each change is a row of at least 48 dp with an 18 dp box to check, unless it's the only one, a 28 dp square with its kind's icon, then what it does in `muted`, its name in `ink` and its details. What goes inside another is 20 dp further in. The square is `sunken` for something new, `warning-soft` for a change to what exists, `success-soft` for a task to mark as done and `danger-soft` for one to move to the Trash. A text longer than three lines ends with "Show all". At the bottom right, Cancel and Apply. |
@@ -252,7 +254,8 @@ Motion uses the tokens in `Motion.kt`.
 | **Empty state** (`EmptyState`) | Centered: a 44 dp icon or the spark in `accent`, a 17.5 sp title, one line in `muted`, and at most one button. The AI sheet before anything is typed is one. |
 | **Snackbar** | Offers Undo after a task is checked off, an item goes to the trash, a draft is discarded or the AI bar is hidden. In Trash it only says what was done: "Note restored.", "Deleted forever." or "Trash emptied." In a task's sheet it also says why a file wasn't attached or doesn't come. |
 | **Microphone button** (`MicrophoneButton`) | Speech to text ([#736](https://github.com/SamuelPinoP/Multi/issues/736)), in the note editor's top bar and the task sheet's header: a 48 dp icon button with a `muted` microphone. While it listens, the microphone is `accent-ink` on a 36 dp `accent` circle, and a tap stops it. It's hidden on phones that can't turn speech into text and for notes in the trash. The first tap says why in a dialog before Android asks for the microphone: "Multi listens only while the microphone button is on, and types what you say", with a note in `muted` that Android's speech service may send the audio to Google when the phone can't recognize its language by itself. Once Android won't ask again, a tap says how to allow it in Settings. |
-| **Listening panel** (`ListeningPanel`) | A `raised` box with a `line` border and 16 dp corners, at least 56 dp tall and 12 dp from the sides: above the keyboard in the note editor, and above the footer in a sheet. A 28 dp `accent` circle with the microphone, then "Listening…" in `muted` until words come, then the words in `ink`, the latest ones when there are many. After a problem, a `sunken` circle with a crossed-out microphone and what went wrong, for 5 seconds. |
+| **Listening over the AI bar** (`AiBarListening`) | What the AI bar's microphone opens ([#899](https://github.com/SamuelPinoP/Multi/issues/899)): a panel over the bar or the box that was tapped, as wide as it and ending where it ends, with the scrim at 55% of its strength over everything else. It's `raised`, with a border of 45% `accent` over `line`, 28 dp corners and a soft shadow. On top, an 18 dp microphone, "Listening" at 13 sp and 14 bars that grow with the voice, all in `accent`, or "Starting…" in `muted` until the microphone is on. Then the words at 17 / 25 on up to six lines, the latest ones when there are more: `ink` once they came the same twice, and `muted` with "…" while they may still change, or "Your words show here as you speak." in `muted` until some come. At the bottom, Cancel, a button with a `line` border, and Stop, a 44 dp `danger` circle with a `danger-ink` square. |
+| **Listening panel** (`ListeningPanel`) | In the note editor and a sheet, a `raised` box with a `line` border and 16 dp corners, at least 56 dp tall and 12 dp from the sides: above the keyboard in the note editor, and above the footer in a sheet. A 28 dp `accent` circle with the microphone, then "Listening…" in `muted` until words come, then the words in `ink`, the latest ones when there are many. After a problem, a `sunken` circle with a crossed-out microphone and what went wrong, for 5 seconds. |
 | **Notes header** | The Notes tab's title, "Notes", in the page title style, then ⋯ (Import a file, Trash), the new audio note button and "+ Note", a 36 dp small button with a `line` border on `surface` and 12 dp corners. Under them, "12 notes" in `muted`. While notes are selected, the buttons step aside for the selection bar. |
 | **Note card** (`NoteCard`) | A note in the Notes list: a card with the title in the card title style at 16 / 22 on up to two lines, up to two lines of its text in 14 / 20 `muted`, then a `muted` line in the `small` style with when it was last edited and its words, "Edited today · 214 words". When reads "just now", "today", "yesterday" or the day, such as "Dec 3", with the year when it isn't this one. Chips sit at the end of that line: "Audio" with a microphone, "2 files" with a paperclip for the files on it, "File" for an imported file that stays where it is, which a tap opens there, and the linked event as "Event · Dentist" in `accent-soft`, which opens it in Calendar. A long press selects the note; while notes are selected, each card has a box to check at its start, and a selected one is `accent-soft` with an `accent` border. |
 | **Selection bar** | While notes are selected, a `raised` pill with a `line` border and a 6 dp shadow floats at the bottom of the list: × to stop selecting, "3 selected", Share (Word, plain text or PDF) and Delete in `danger`, which moves them to the trash. Back stops selecting too. |
@@ -309,13 +312,13 @@ Each of today's screens, and the piece of #754 that moves it.
 | `ink` on `sunken` | Text in segmented controls and chat bubbles | 15.58:1 | 14.73:1 | 4.5:1 |
 | `muted` on `canvas` | Secondary text on the page | 5.23:1 | 7.05:1 | 4.5:1 |
 | `muted` on `surface` | Secondary text, unselected tabs, check rings | 5.58:1 | 5.95:1 | 4.5:1 |
-| `muted` on `raised` | Placeholders in the AI bar and sheets | 5.58:1 | 5.32:1 | 4.5:1 |
+| `muted` on `raised` | Placeholders in the AI bar and sheets, words that may still change | 5.58:1 | 5.32:1 | 4.5:1 |
 | `muted` on `sunken` | Unselected segments, empty day chips | 4.90:1 | 6.52:1 | 4.5:1 |
 | `accent` on `canvas` | Links and the selected view on the page | 5.65:1 | 8.82:1 | 4.5:1 |
 | `accent` on `surface` | The selected tab, links on cards, the words found by Search | 6.02:1 | 7.43:1 | 4.5:1 |
-| `accent` on `raised` | Links in sheets, such as "Open in Maps" | 6.02:1 | 6.66:1 | 4.5:1 |
+| `accent` on `raised` | Links in sheets, such as "Open in Maps", and "Listening" | 6.02:1 | 6.66:1 | 4.5:1 |
 | `accent` on `sunken` | The quote mark on a mindset | 5.29:1 | 8.15:1 | 3:1 |
-| `accent` on `accent-soft` | The selected menu item, the linked-event chip | 5.04:1 | 6.05:1 | 4.5:1 |
+| `accent` on `accent-soft` | The selected menu item, the linked-event chip, the AI bar's microphone | 5.04:1 | 6.05:1 | 4.5:1 |
 | `ink` on `accent-soft` | A selected note's title, your message in a project's chat | 14.86:1 | 10.93:1 | 4.5:1 |
 | `muted` on `accent-soft` | A selected note's text and when it was edited, when you sent a message | 4.67:1 | 4.84:1 | 4.5:1 |
 | `accent-ink` on `accent` | Primary buttons, the +, the selected day, the unread badge | 6.02:1 | 7.78:1 | 4.5:1 |
@@ -325,6 +328,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `danger` on `surface` | Overdue dates, High | 6.06:1 | 6.71:1 | 4.5:1 |
 | `danger` on `raised` | Delete forever, in sheets and dialogs; Delete in the notes' selection bar | 6.06:1 | 6.01:1 | 4.5:1 |
 | `danger` on `danger-soft` | A missed day | 4.80:1 | 6.20:1 | 4.5:1 |
+| `danger-ink` on `danger` | The square that stops listening | 6.06:1 | 7.37:1 | 3:1 |
 | `warning` on `surface` | Due soon, Medium, days left in the trash | 5.75:1 | 8.28:1 | 4.5:1 |
 | `warning` on `warning-soft` | The warning chip | 4.74:1 | 7.02:1 | 4.5:1 |
 | `success` on `surface` | Due today | 5.82:1 | 8.58:1 | 4.5:1 |
@@ -345,7 +349,8 @@ Each of today's screens, and the piece of #754 that moves it.
 | A question and its answer | "You: Plan my garden", then "AI Multi" and the answer's words. TalkBack says the answer once it has all arrived, and then what became of its changes. |
 | A change to confirm | One checkbox with what it does: "New task, Buy milk, Personal · Due tomorrow", and whether it's checked. The only change of a proposal says the same without a box. "Show all of Buy milk" is a button of its own. |
 | The chat's buttons | "Chat history", "New chat" and "Chat options". The chat's title is a heading. |
-| Send | "Send". It's disabled until there's text. |
+| Send | "Send". On a phone that can't turn speech into text, it's there, disabled, until there's text. |
+| The AI bar's microphone | "Speak". TalkBack says "Listening" once the microphone is on, then starts at "Stop", so a double tap stops, and says "Stopped" once it's off. It doesn't say the words, so it doesn't talk over the person. The panel's other button is "Cancel". |
 | The ✦ button | "Add a task" |
 | The bar's ⋯ and ⌄ | "More options", "Close" |
 | ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
@@ -417,7 +422,7 @@ Each of today's screens, and the piece of #754 that moves it.
   2. Put the fonts in `docs/design/mockups/fonts/`. They aren't in the repository, and `render.sh` says where to get them.
   3. Run `sh docs/design/mockups/render.sh` in Git Bash. It uses headless Microsoft Edge, then shrinks the images with Pillow if it's installed.
 - **To look without rendering:** open `docs/design/mockups/index.html` in a browser, which shows all four sheets. Add `?sheet=tabs`, `editors`, `menu` or `ai` to show one.
-- The icons are Lucide's (ISC license), as on AI Multi. `icons.js` holds the ones the mockups use.
+- The icons are Lucide's (ISC license), as on AI Multi. `icons.js` holds the ones the mockups use. The app's own are the files in `res/drawable/` with Lucide's names, such as `ic_mic.xml`.
 
 ## Files
 

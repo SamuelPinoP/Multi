@@ -104,7 +104,8 @@ import java.util.Locale
  * assistant (#766). Otherwise, before Send, it says what the bar does. After
  * it, it shows what was sent, and the card of the task, event or note it
  * makes, which Save saves and Edit opens in its editor. [snackbarHostState] is
- * the sheet's own, for what went wrong while it was saved.
+ * the sheet's own, for what went wrong while it was saved, or while the
+ * [microphone] listened.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,6 +115,7 @@ internal fun AiBarSheet(
     chatActions: ChatActions,
     sheetState: SheetState,
     snackbarHostState: SnackbarHostState,
+    microphone: AiBarMicrophone?,
     canMinimize: Boolean,
     onType: (String) -> Unit,
     onSend: () -> Unit,
@@ -147,13 +149,13 @@ internal fun AiBarSheet(
                     bar = state,
                     chat = chat,
                     actions = chatActions,
-                    // A chat with something to read or to confirm comes up without the keyboard over it,
-                    // and so does a spoken request (#744), whose question is on its way.
-                    focusesBox = chat.assistant.chat.turns.isEmpty() && !state.isSpoken,
+                    // A chat with something to read or to confirm comes up without the keyboard over it.
+                    focusesBox = chat.assistant.chat.turns.isEmpty(),
                     onType = onType,
                     onSend = onSend,
                     onAddOnPhone = onAddOnPhone,
                     phoneCard = item?.let { { PhoneCard(state, it, card) } },
+                    microphone = microphone,
                     aboveBox = { SnackbarHost(snackbarHostState) },
                 )
                 return@Column
@@ -179,6 +181,7 @@ internal fun AiBarSheet(
                 focusesOnOpen = true,
                 onType = onType,
                 onSend = onSend,
+                microphone = microphone,
             )
             Foot(sent = item != null)
         }
@@ -434,6 +437,7 @@ private fun Detail(icon: ImageVector, text: String) {
  * [breaksLines], as a message in a project's chat does (#858).
  *
  * @param focusesOnOpen whether it comes up with the keyboard, once the sheet is on screen.
+ * @param microphone what the round button is while there's nothing to send (#899), or null where it's always Send.
  * @param start a button before the text, if there is one.
  */
 @Composable
@@ -448,6 +452,7 @@ internal fun Composer(
     onSend: () -> Unit,
     breaksLines: Boolean = false,
     sendLabel: String = "Send",
+    microphone: AiBarMicrophone? = null,
     start: (@Composable () -> Unit)? = null,
 ) {
     val colors = MultiTheme.colors
@@ -459,6 +464,7 @@ internal fun Composer(
         delay(OPEN_DELAY_MS)
         runCatching { focus.requestFocus() }
     }
+    val place = remember { PlaceOnScreen() }
     val shape = RoundedCornerShape(16.dp)
     val textStyle = MultiTheme.typography.body.copy(fontSize = 16.sp, lineHeight = 24.sp, color = colors.ink)
     Row(
@@ -470,6 +476,7 @@ internal fun Composer(
             // The focus ring, 3 dp around the box.
             .border(3.dp, if (focused) colors.accent.copy(alpha = 0.15f) else Color.Transparent, RoundedCornerShape(19.dp))
             .padding(3.dp)
+            .keepsPlace(place)
             .background(colors.surface, shape)
             .border(1.dp, if (focused) colors.accent.copy(alpha = 0.45f) else colors.line, shape)
             .padding(start = if (start == null) 16.dp else 0.dp, top = 6.dp, end = 6.dp, bottom = 6.dp),
@@ -510,7 +517,11 @@ internal fun Composer(
                 .onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = label },
         )
-        SendCircle(ready = canSend, label = sendLabel, onClick = onSend)
+        if (microphone != null && enabled && !canSend) {
+            MicrophoneCircle(onClick = { microphone.speakInto(place) })
+        } else {
+            SendCircle(ready = canSend, label = sendLabel, onClick = onSend)
+        }
     }
 }
 

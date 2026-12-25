@@ -14,10 +14,10 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 /**
- * Speech to text for the note editor and the task editor: the microphone
- * button starts and stops listening, the words show while the person speaks,
- * and what was said waits as [DictationState.Result] until the editor puts it
- * in at the cursor.
+ * Speech to text for the note editor, the task editor and the AI bar: the
+ * microphone button starts and stops listening, the words show while the
+ * person speaks, and what was said waits as [DictationState.Result] until the
+ * editor puts it in at the cursor, or the bar in its text.
  *
  * Listening stops on its own when the person pauses, or when the button is
  * tapped again, and what was heard is kept. A tap before the microphone is on,
@@ -25,11 +25,16 @@ import kotlinx.coroutines.launch
  */
 class DictationViewModel(private val speech: SpeechToText) : ViewModel(), Dictation {
 
-    /** Whether the phone can turn speech into text: without it, the editors show no microphone button. */
+    /** Whether the phone can turn speech into text: without it, there's no microphone button. */
     val available: Boolean = speech.isAvailable()
 
     private val _state = MutableStateFlow<DictationState>(DictationState.Idle)
     override val state: StateFlow<DictationState> = _state.asStateFlow()
+
+    private val _level = MutableStateFlow(0f)
+
+    /** How loud the person speaks now, from 0 to 1. Always 0 while it isn't listening. */
+    val level: StateFlow<Float> = _level.asStateFlow()
 
     private var listening: Job? = null
 
@@ -47,6 +52,7 @@ class DictationViewModel(private val speech: SpeechToText) : ViewModel(), Dictat
         listening?.cancel()
         listening = null
         _state.value = DictationState.Idle
+        _level.value = 0f
     }
 
     override fun consumeResult() {
@@ -65,18 +71,24 @@ class DictationViewModel(private val speech: SpeechToText) : ViewModel(), Dictat
     private fun listen() {
         listening?.cancel()
         _state.value = DictationState.Listening()
+        _level.value = 0f
         listening = viewModelScope.launch {
             speech.listen()
                 .catch { emit(SpeechEvent.Failed(SpeechError.OTHER)) }
                 .collect { event -> _state.value = after(event) }
             // The recognizer closed without a result: there's nothing to show.
             if (_state.value is DictationState.Listening) _state.value = DictationState.Idle
+            _level.value = 0f
         }
     }
 
     private fun after(event: SpeechEvent): DictationState = when (event) {
         SpeechEvent.Ready -> (_state.value as? DictationState.Listening ?: DictationState.Listening()).copy(ready = true)
-        is SpeechEvent.Partial -> DictationState.Listening(words = event.words, ready = true)
+        is SpeechEvent.Level -> _state.value.also { _level.value = event.level }
+        is SpeechEvent.Partial -> {
+            val before = (_state.value as? DictationState.Listening)?.words.orEmpty()
+            DictationState.Listening(words = event.words, ready = true, settled = settled(before, event.words))
+        }
         is SpeechEvent.Final ->
             if (event.text.isBlank()) {
                 DictationState.Error(dictationMessage(SpeechError.NOTHING_HEARD))

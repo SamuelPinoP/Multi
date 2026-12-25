@@ -68,7 +68,30 @@ class DictationViewModelTest {
         assertEquals(DictationState.Listening(words = "buy", ready = true), state)
 
         speech.hear(SpeechEvent.Partial("buy milk and"))
-        assertEquals(DictationState.Listening(words = "buy milk and", ready = true), state)
+        // "buy" came twice: it's settled, and the rest may still change.
+        assertEquals(DictationState.Listening(words = "buy milk and", ready = true, settled = 3), state)
+    }
+
+    @Test
+    fun theSoundLevel_followsThePerson_andGoesWithTheMicrophone() {
+        viewModel.toggle()
+        speech.hear(SpeechEvent.Level(0.2f))
+        assertEquals("A sound doesn't say the microphone is on", DictationState.Listening(ready = false), state)
+        speech.hear(SpeechEvent.Ready)
+        speech.hear(SpeechEvent.Partial("buy"))
+
+        speech.hear(SpeechEvent.Level(0.6f))
+
+        assertEquals(0.6f, viewModel.level.value, 0f)
+        assertEquals(DictationState.Listening(words = "buy", ready = true), state)
+
+        speech.hear(SpeechEvent.Final("Buy milk"))
+        assertEquals(0f, viewModel.level.value, 0f)
+
+        viewModel.toggle()
+        speech.hear(SpeechEvent.Level(1f))
+        viewModel.cancel()
+        assertEquals(0f, viewModel.level.value, 0f)
     }
 
     @Test
