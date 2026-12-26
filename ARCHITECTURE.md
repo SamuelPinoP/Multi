@@ -63,6 +63,11 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   stack: they outlive a covered screen and are cleared when it closes. A
   covered screen leaves the composition, so what must be there on the way back
   goes in the ViewModel or `rememberSaveable`, an open dialog included.
+* **What opens over a page** is a `MultiSheet`, or one of the dialogs in
+  `ui/components/MultiDialogs.kt`, in place of Material's own: they blur and
+  shade what is behind them as the web does (#972). Each one is a window of its
+  own, and Android can't blur behind a window on every phone, so the windows
+  below blur and shade themselves (`ui/theme/PageBehind.kt`).
 * **`Navigator`** is how a screen opens another or goes back. It only acts
   while its screen is the one in front, so a double tap opens one screen.
 * **Sections.** `Section` names the parts of the app: the four tabs (Home,
@@ -1835,4 +1840,4 @@ screens, receivers and the widget all go through a repository.
 | `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, those that share or delete the notes selected, and those that add files and open a file's menu, have their name and their click for TalkBack |
 | `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, Trash and Chats in the menu, the rows of Trash and its filter, a chat in the list and a message with what can be done with it, a label in "Edit labels", the quick add line and Now, Next and Suggested next on Home, the text fields of the label picker and the AI bar, a change of the assistant's to confirm, and the files on a task, with their section's title; and that each still has its click, its heading, and whether it's selected or folded |
 
-All of the above run in CI on every push and pull request (`.github/workflows/ci.yml`).
+All of the above run in CI on every pull request (`.github/workflows/ci.yml`).

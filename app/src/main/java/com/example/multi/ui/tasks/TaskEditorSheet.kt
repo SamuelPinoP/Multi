@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,6 +76,7 @@ import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
+import com.example.multi.ui.components.MultiDatePickerDialog
 import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.PropertyChip
 import com.example.multi.ui.components.labelColor
@@ -499,7 +499,7 @@ internal fun DueDateDialog(due: LocalDate?, today: LocalDate, onPick: (LocalDate
     val pickerState = rememberDatePickerState(
         initialSelectedDateMillis = (due ?: today).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
     )
-    DatePickerDialog(
+    MultiDatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = {

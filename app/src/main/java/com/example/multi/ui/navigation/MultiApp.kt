@@ -99,6 +99,7 @@ import com.example.multi.ui.tasks.TaskSheetHost
 import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.theme.behindMenu
 import com.example.multi.ui.voice.DictationViewModel
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.Flow
@@ -323,6 +324,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         },
     ) {
         Scaffold(
+            modifier = Modifier.behindMenu(drawerState, context),
             contentWindowInsets = WindowInsets(0),
             containerColor = colors.canvas,
             // Above the AI bar, which is above the tabs. A page with its own box shows them above that, and the task sheet in itself.

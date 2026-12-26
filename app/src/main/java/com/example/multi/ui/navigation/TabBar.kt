@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.multi.R
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.theme.blurRadius
 import kotlin.math.ceil
 
 /** The icon that AI Multi's tab for the same page has. */
@@ -201,8 +202,8 @@ private fun Modifier.smallShadow(corners: Dp): Modifier = drawWithCache {
 private fun Canvas.drawShadow(size: Size, corners: Float, blur: Float, down: Float, inset: Float) {
     val paint = Paint().apply {
         color = Color.Black.copy(alpha = 0.1f)
-        // CSS spreads a blur by half of it, and Android by 0.57735 of its radius and half a pixel.
-        asFrameworkPaint().maskFilter = BlurMaskFilter((blur / 2 - 0.5f) / 0.57735f, BlurMaskFilter.Blur.NORMAL)
+        // CSS spreads a shadow's blur by half of it.
+        asFrameworkPaint().maskFilter = BlurMaskFilter(blurRadius(blur / 2), BlurMaskFilter.Blur.NORMAL)
     }
     drawRoundRect(inset, inset + down, size.width - inset, size.height - inset + down, corners - inset, corners - inset, paint)
 }

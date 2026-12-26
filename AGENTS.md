@@ -113,7 +113,7 @@ Every issue is a ticket someone else could pick up without asking questions.
 
 - JDK 21 and Android SDK 35 (see [CONTRIBUTING.md](CONTRIBUTING.md)). Nothing needs Android Studio: use a JDK 21 such as Temurin 21, with `JAVA_HOME` pointing at it.
 - On Windows the wrapper is `.\gradlew.bat`; elsewhere `./gradlew`.
-- CI runs `testDebugUnitTest`, `lintDebug`, `assembleDebug` and the emulator tests on every push and pull request ([CONTRIBUTING.md](CONTRIBUTING.md#continuous-integration)). Run the first three before you open or update a PR. On an emulator, run only the tests your change can affect, new ones included: CI runs all of them. Run the emulator tests you add or change twice, once with the app's background work late and once without ([how](CONTRIBUTING.md#building--testing-from-the-command-line)). CI repeats them five more times on the PR, so one that fails now and then fails there, before it can fail other people's PRs: find what came late and fix that, never just rerun.
+- CI runs `testDebugUnitTest`, `lintDebug`, `assembleDebug` and the emulator tests on every pull request, and after a merge when its code hasn't passed yet ([CONTRIBUTING.md](CONTRIBUTING.md#continuous-integration)). Run the first three before you open or update a PR. On an emulator, run only the tests your change can affect, new ones included: CI runs all of them. Run the emulator tests you add or change twice, once with the app's background work late and once without ([how](CONTRIBUTING.md#building--testing-from-the-command-line)). CI repeats them five more times on the PR, so one that fails now and then fails there, before it can fail other people's PRs: find what came late and fix that, never just rerun.
 
 ## End of a session
 

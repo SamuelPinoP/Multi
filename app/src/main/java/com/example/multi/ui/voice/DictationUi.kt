@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.findActivity
 import kotlinx.coroutines.delay
@@ -247,9 +247,8 @@ private fun MicrophoneDialog(
     note: String? = null,
 ) {
     val colors = MultiTheme.colors
-    AlertDialog(
+    MultiAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.raised,
         icon = { Icon(Icons.Outlined.Mic, contentDescription = null, tint = colors.accent) },
         title = { Text(title) },
         text = {
