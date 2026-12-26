@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -277,7 +278,7 @@ private val BarsHeight = 20.dp
 private fun QuickAddCard(text: String, quickAdd: QuickAddUiState, today: LocalDate, actions: HomeActions, focus: FocusRequester) {
     val colors = MultiTheme.colors
     var value by rememberTyped(text)
-    var pickingDate by remember { mutableStateOf(false) }
+    var pickingDate by rememberSaveable { mutableStateOf(false) }
     var pickingPriority by remember { mutableStateOf(false) }
     val textStyle = MultiTheme.typography.rowTitle.copy(color = colors.ink)
     val dateName = quickAdd.dueDate?.let { DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.getDefault()).format(it) } ?: "none"

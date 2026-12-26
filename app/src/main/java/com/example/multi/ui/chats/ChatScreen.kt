@@ -118,14 +118,15 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
             EmptyState(Icons.Outlined.Forum, "You can’t open this chat any more", subtitle = ChatProblem.Gone.words())
         }
     }
-    var deleting by remember { mutableStateOf<ChatMessage?>(null) }
+    // The ID of the message that the question is about.
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     val files = fileActions(state.files, messages.orEmpty(), actions)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             when {
                 // The phone looks what it has.
                 messages == null -> Unit
-                messages.isNotEmpty() -> Messages(state, messages, actions, files, onDelete = { deleting = it })
+                messages.isNotEmpty() -> Messages(state, messages, actions, files, onDelete = { deleting = it.id })
                 state.problem != null -> Centered {
                     EmptyState(
                         icon = Icons.Outlined.CloudOff,
@@ -161,7 +162,7 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
             )
         }
     }
-    deleting?.let { message ->
+    messages?.find { it.id == deleting }?.let { message ->
         DeleteForeverDialog(
             title = "Delete message?",
             detail = "It goes for everyone in the project.",
