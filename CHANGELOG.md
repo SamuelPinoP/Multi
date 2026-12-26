@@ -321,6 +321,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **A tab shows its page at once** (#959), as on the web. A tap on a tab, or on a
+  page in the menu, goes straight from one whole page to the next: nothing fades,
+  and no page comes without its list first. The page before stays for the moment
+  that the new one needs to read its list, a second at most. The tapped tab
+  doesn't flash gray any more. Inside a section, screens still slide over each
+  other.
 * **The top bar shows who is signed in** (#895), as on the web. At its end is
   your picture, your initial on the same color as there, or a Sign in button.
   Either one opens the AI Multi page over the page you're on. The logo and "AI
