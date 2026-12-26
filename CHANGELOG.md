@@ -330,6 +330,18 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **A tab shows its page at once** (#959), as on the web. A tap on a tab, or on a
+  page in the menu, goes straight from one whole page to the next: nothing fades,
+  and no page comes without its list first. The page before stays for the moment
+  that the new one needs to read its list, a second at most. The tapped tab
+  doesn't flash gray any more. Inside a section, screens still slide over each
+  other.
+* **Behind a sheet, a dialog or the menu, the page looks as on the web** (#972):
+  a little blurred, and shaded in the web's color, also under Android's bars at
+  the top and the bottom. A dialog over a sheet does the same to the sheet. A
+  sheet now reaches the bottom edge of the screen, behind the gesture bar. While
+  "Reduce blur effects" is on in Android's settings, and before Android 12, the
+  page is only shaded.
 * **The top bar shows who is signed in** (#895), as on the web. At its end is
   your picture, your initial on the same color as there, or a Sign in button.
   Either one opens the AI Multi page over the page you're on. The logo and "AI
@@ -428,6 +440,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   covers navigation, the AI bar's states, the rules, color, type, shapes,
   motion, components, where today's 13 screens go, and accessibility, with
   mockups of every screen in light and dark in `docs/design/screens/`.
+* **A merge reaches the phone in about 4 minutes, not 11 to 27** (#973). CI
+  doesn't test it a second time when exactly its code has just passed on the
+  pull request, as for 61 of the last 69 merges. When it hasn't, every check
+  still runs and has to pass before the merge is published. The emulator tests
+  run in six parts at once instead of four, so a pull request that changes many
+  of them waits less. When GitHub's machine for a job stops answering, CI gives
+  up on it sooner: for Android Lint after 15 minutes, not 25.
 * **Pull requests wait far less for the emulator tests** (#832). They run in
   four parts at once, each on its own emulator, and a pull request repeats only
   the tests it adds or changes, not every test of their classes, unless it
@@ -573,6 +592,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   task. And a task moved to a project that AI Multi has deleted is in no project
   on both sides, with its subtasks. `SyncConvergenceTest`'s first 800 random
   stories now all pass.
+* **The test of a sign-in that AI Multi ended no longer fails at random** (#973).
+  It changed the sign-in from its own thread, while the app draws on the main
+  one, and Compose now and then lost one of two changes that came at once: the
+  person's picture stayed where the Sign in button belongs. The test now makes
+  its changes on the main thread, as the app does. Nothing changes in the app.
 * **The test of typing in a note's title no longer fails at random** (#882). A
   note puts the cursor in its text just after it shows. Now and then
   `TypingFastTest` tapped the title before that, and the text took the cursor

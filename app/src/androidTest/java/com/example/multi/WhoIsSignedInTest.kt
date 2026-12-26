@@ -80,12 +80,12 @@ class WhoIsSignedInTest {
         override val status = MutableStateFlow<AccountStatus?>(AccountStatus.SignedOut)
         override val endToTell = MutableStateFlow(false)
 
-        fun signIn() {
+        fun signIn() = onMain {
             status.value = AccountStatus.Connected(canWrite = true, email = "ana@example.com", name = "Ana Ruiz")
         }
 
         /** What AI Multi does to it when the person disconnects the phone there. */
-        fun end() {
+        fun end() = onMain {
             status.value = AccountStatus.Disconnected
             endToTell.value = true
         }
@@ -228,7 +228,7 @@ class WhoIsSignedInTest {
             composeRule.onAllNodes(signIn).assertCountEquals(0)
 
             // The sheet has forgotten what went wrong before.
-            account.status.value = AccountStatus.SignedOut
+            onMain { account.status.value = AccountStatus.SignedOut }
             tap(signIn)
             waitFor(waysToSignIn)
             composeRule.onAllNodes(hasText("Couldn't reach ai-multi.example.", substring = true)).assertCountEquals(0)
@@ -273,7 +273,7 @@ class WhoIsSignedInTest {
             pressBack()
             waitFor(picture)
 
-            syncStatus.value = SyncStatus(syncedAt = 5_000L, refused = listOf(RefusedItem("A book", "It's too long to sync.")))
+            onMain { syncStatus.value = SyncStatus(syncedAt = 5_000L, refused = listOf(RefusedItem("A book", "It's too long to sync."))) }
             tap(picture)
             tap(hasText("1 change wasn't accepted") and isButton)
             waitFor(hasText("It's too long to sync."))
@@ -351,3 +351,9 @@ class WhoIsSignedInTest {
         }
     }
 }
+
+/**
+ * Changes what the app shows on the main thread, as the app does. Two changes at once from the test's own thread meet in
+ * Compose, and now and then only one of them reached the screen (#973).
+ */
+private fun onMain(change: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(change)

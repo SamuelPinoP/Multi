@@ -108,6 +108,7 @@ fun SearchDestination(navigator: Navigator, tasks: TasksViewModel, snackbars: Sn
                 modifier = Modifier.padding(end = 12.dp),
             )
         },
+        isLoading = state.isLoading,
     ) {
         SearchScreen(state = state, onOpen = { open(it) }, onShowAll = { viewModel.showAll(it) })
     }

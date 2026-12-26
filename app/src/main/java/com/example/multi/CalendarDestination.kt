@@ -116,13 +116,19 @@ fun CalendarDestination(
         }
     }
 
-    SegmentPage(title = "Calendar", onBack = navigator::back, showsTitle = false) {
+    val goals = if (state.view == CalendarView.GOALS) goalsDone() else null
+    SegmentPage(
+        title = "Calendar",
+        onBack = navigator::back,
+        showsTitle = false,
+        isLoading = state.isLoading || goals?.isLoading == true,
+    ) {
         CalendarScreen(
             state = state,
             range = viewModel.range,
             actions = actions,
             listState = listState,
-            goals = if (state.view == CalendarView.GOALS) goalsDone() else GoalsCalendarUiState(),
+            goals = goals ?: GoalsCalendarUiState(),
             showsTitle = LocalPageChrome.current.isTopLevel,
         )
     }

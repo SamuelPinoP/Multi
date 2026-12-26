@@ -86,6 +86,7 @@ import com.example.multi.ui.notes.NoteEditorArgs
 import com.example.multi.ui.notes.NoteEditorViewModel
 import com.example.multi.ui.notes.NotePlayerViewModel
 import com.example.multi.ui.notes.NoteTextField
+import com.example.multi.ui.notes.PlayerState
 import com.example.multi.ui.notes.VoiceNoteButton
 import com.example.multi.ui.notes.VoiceNoteSound
 import com.example.multi.ui.notes.editedLabel
@@ -179,6 +180,9 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
             ),
         )
     }
+    val soundState = sound?.state?.collectAsStateWithLifecycle()
+    // It changes all the time while the sound plays, and the page only needs to know this about it.
+    val soundOpens by remember(soundState) { derivedStateOf { soundState?.value == PlayerState.Loading } }
     val pageScope = rememberCoroutineScope()
     val addVoiceNote = rememberVoiceNoteStart(voiceNotes.modes) {
         // What was dictated goes in when the editor is back. The recording needs the microphone now.
@@ -243,6 +247,8 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         onBack = navigator::back,
         // The note's title is the page's heading.
         titleInBar = false,
+        // Its files and its recording come after its text.
+        isLoading = !ready || (savedId != 0L && (filesOf == null || attachmentsState.item != filesOf)) || soundOpens,
         actions = {
             if (ready) {
                 if (!readOnly) SaveState(saved = savedId != 0L, failed = saveFailed)

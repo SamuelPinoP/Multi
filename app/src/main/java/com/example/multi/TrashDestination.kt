@@ -60,7 +60,7 @@ fun TrashDestination(screen: Screen.Trash, navigator: Navigator, say: (String) -
             onOpenMaps = { openAddressInMaps(context, it) },
         )
     }
-    SegmentPage(title = "Trash", onBack = navigator::back, showsTitle = false) {
+    SegmentPage(title = "Trash", onBack = navigator::back, showsTitle = false, isLoading = state.isLoading) {
         TrashScreen(
             state = state,
             actions = actions,

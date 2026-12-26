@@ -20,7 +20,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +58,7 @@ import com.example.multi.ThemeChoice
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.ui.components.AccountPicture
+import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.NobodysPicture
 import com.example.multi.ui.components.PicturePlace
@@ -387,9 +387,8 @@ private fun LegalLinks(origin: String) {
 /** Asks before the phone logs out with the files [onlyHere] that no other device has (#864). The sheet stays under it. */
 @Composable
 private fun LogOutDialog(onlyHere: List<String>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    MultiAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MultiTheme.colors.raised,
         title = { Text("Log out of AI Multi?") },
         text = {
             Text(

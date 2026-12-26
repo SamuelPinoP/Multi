@@ -1,6 +1,5 @@
 package com.example.multi.ui.components
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,9 +19,8 @@ internal fun DeleteForeverDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    MultiAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MultiTheme.colors.raised,
         title = { Text(title) },
         text = { Text(detail) },
         confirmButton = {

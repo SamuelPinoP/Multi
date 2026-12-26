@@ -2,7 +2,9 @@ package com.example.multi.ui.navigation
 
 import android.graphics.BlurMaskFilter
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material.ripple.createRippleModifierNode
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,6 +37,7 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
@@ -47,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.multi.R
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.theme.blurRadius
 import kotlin.math.ceil
 
 /** The icon that AI Multi's tab for the same page has. */
@@ -119,7 +125,13 @@ private fun Tab(section: Section, index: Int, selected: Boolean, onClick: () -> 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .selectable(
+                selected = selected,
+                interactionSource = null,
+                indication = TabIndication(colors.ink),
+                role = Role.Tab,
+                onClick = onClick,
+            )
             .semantics {
                 collectionItemInfo = CollectionItemInfo(rowIndex = 0, rowSpan = 1, columnIndex = index, columnSpan = 1)
             }
@@ -136,6 +148,17 @@ private fun Tab(section: Section, index: Int, selected: Boolean, onClick: () -> 
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/**
+ * What a tab shows of a tap: nothing, as on the web, since its page is there at once (#959). A keyboard's focus and a
+ * mouse over it still show, as strong as on Material3's own buttons.
+ */
+private data class TabIndication(private val color: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        createRippleModifierNode(interactionSource, bounded = true, radius = Dp.Unspecified, color = { color }) {
+            RippleAlpha(draggedAlpha = 0f, focusedAlpha = 0.12f, hoveredAlpha = 0.08f, pressedAlpha = 0f)
+        }
 }
 
 /**
@@ -179,8 +202,8 @@ private fun Modifier.smallShadow(corners: Dp): Modifier = drawWithCache {
 private fun Canvas.drawShadow(size: Size, corners: Float, blur: Float, down: Float, inset: Float) {
     val paint = Paint().apply {
         color = Color.Black.copy(alpha = 0.1f)
-        // CSS spreads a blur by half of it, and Android by 0.57735 of its radius and half a pixel.
-        asFrameworkPaint().maskFilter = BlurMaskFilter((blur / 2 - 0.5f) / 0.57735f, BlurMaskFilter.Blur.NORMAL)
+        // CSS spreads a shadow's blur by half of it.
+        asFrameworkPaint().maskFilter = BlurMaskFilter(blurRadius(blur / 2), BlurMaskFilter.Blur.NORMAL)
     }
     drawRoundRect(inset, inset + down, size.width - inset, size.height - inset + down, corners - inset, corners - inset, paint)
 }

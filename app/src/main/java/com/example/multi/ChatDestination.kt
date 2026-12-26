@@ -56,7 +56,7 @@ fun ChatDestination(screen: Screen.Chat, navigator: Navigator, snackbars: Snackb
     if (uiState.chats.availability == ChatAvailability.ON) AskForNotifications()
     val clipboard = LocalClipboardManager.current
     val pickers = rememberFilePickers(most = MAX_MESSAGE_FILES) { viewModel.addFiles(it) }
-    SegmentPage(title = uiState.chat?.title.orEmpty(), onBack = navigator::back) {
+    SegmentPage(title = uiState.chat?.title.orEmpty(), onBack = navigator::back, isLoading = !uiState.isWhole) {
         ChatScreen(
             state = uiState,
             box = box,

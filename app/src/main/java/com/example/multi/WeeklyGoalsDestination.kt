@@ -103,7 +103,7 @@ fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator, sna
         )
     }
 
-    SegmentPage(title = "Weekly Goals", onBack = navigator::back, showsTitle = false) {
+    SegmentPage(title = "Weekly Goals", onBack = navigator::back, showsTitle = false, isLoading = state.isLoading) {
         Box(Modifier.fillMaxSize()) {
             if (state.weekCelebrated) WeekDoneEdges(Modifier.matchParentSize())
             WeeklyGoalsScreen(state, actions, showsTitle = LocalPageChrome.current.isTopLevel)

@@ -60,7 +60,7 @@ fun RecordDestination(navigator: Navigator, snackbars: SnackbarHostState) {
             scope.launch { snackbars.showSnackbar(message) }
         }
     }
-    SegmentPage(title = "Past weeks", onBack = navigator::back) {
+    SegmentPage(title = "Past weeks", onBack = navigator::back, isLoading = state.isLoading) {
         PastWeeks(state, today = LocalDate.now(), onDelete = { viewModel.delete(it) })
     }
 }

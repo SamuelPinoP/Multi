@@ -63,7 +63,7 @@ private fun Screen.isFirstOf(section: Section): Boolean =
 private fun Screen?.shows(asked: Screen): Boolean = this == asked || (this is Screen.AudioNote && asked is Screen.AudioNote)
 
 /** Whether [entry] is Home. */
-private fun isHome(entry: NavBackStackEntry?): Boolean = entry?.destination?.route == Section.HOME.pattern
+internal fun isHome(entry: NavBackStackEntry?): Boolean = entry?.destination?.route == Section.HOME.pattern
 
 /**
  * Whether [entry] is Search or the AI Multi page, which the top bar opens over

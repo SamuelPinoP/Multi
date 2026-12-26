@@ -32,7 +32,7 @@ import com.example.multi.ui.navigation.Navigator
 fun AccountDestination(navigator: Navigator) {
     val viewModel = accountViewModel(checksConnection = true) ?: return
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    SegmentPage(title = "AI Multi", onBack = navigator::back) {
+    SegmentPage(title = "AI Multi", onBack = navigator::back, isLoading = uiState.status == null) {
         AccountScreen(state = uiState, onSignIn = LocalPageChrome.current.openAccount, onUpload = viewModel::upload)
     }
 }

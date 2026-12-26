@@ -20,7 +20,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.example.multi.data.assistant.Chat
 import com.example.multi.data.assistant.ChatSummary
 import com.example.multi.ui.components.DeleteForeverDialog
+import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.PickerDialog
 import com.example.multi.ui.theme.MultiTheme
@@ -151,9 +151,8 @@ private fun RenameDialog(title: String, onRename: (String) -> Unit, onDismiss: (
         onDismiss()
         onRename(name)
     }
-    AlertDialog(
+    MultiAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MultiTheme.colors.raised,
         title = { Text("Rename chat") },
         text = {
             OutlinedTextField(
