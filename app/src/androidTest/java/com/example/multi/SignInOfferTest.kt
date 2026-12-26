@@ -268,26 +268,38 @@ class SignInOfferTest {
 
             tap("Sign in with email")
             waitFor(hasText("Couldn't reach ai-multi.example. Check your connection and try again."))
-            tap("Create account")
+            tap("Create an account")
             composeRule.waitUntil(TIMEOUT_MS) { account.pages.size == 2 }
             waitFor(offer and isEnabled())
         }
-        assertEquals("Create account opens AI Multi's page on signing up", listOf(false, true), account.pages)
+        assertEquals("Create an account opens AI Multi's page on signing up", listOf(false, true), account.pages)
         assertTrue(synced.isEmpty())
     }
 
     @Test
-    fun settings_keepsTheSameChoices() {
+    fun theAccountSheet_keepsTheSameChoices_fromSettingsToo_andSignsIn() {
         openApp {
+            tap("Continue with Google")
+            google.answers.trySend(GoogleAnswer.Closed)
+            waitFor(hasText("Not signed in: you closed Google's sign-in."))
             tap("Not now")
             waitFor(home)
             composeRule.onNodeWithContentDescription("Open the menu").tap()
             tap("Settings")
             tap("AI Multi")
-            listOf("Continue with Google", "Sign in with email", "Create account").forEach {
+            tap("Sign in")
+            listOf("Continue with Google", "Sign in with email", "Create an account").forEach {
                 waitFor(hasText(it) and hasClickAction() and isEnabled())
             }
+            // What went wrong on the offer isn't news here.
+            composeRule.onAllNodes(hasText("Not signed in: ", substring = true)).assertCountEquals(0)
+
+            tap("Continue with Google")
+            google.answers.trySend(GoogleAnswer.Picked("the.id.token"))
+            waitFor(hasText("Log out") and hasClickAction())
         }
+        assertEquals(listOf("the.id.token"), account.idTokens)
+        assertEquals(listOf("signed in"), synced)
     }
 
     @Test

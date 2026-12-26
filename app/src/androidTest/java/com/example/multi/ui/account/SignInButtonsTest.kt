@@ -36,7 +36,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The ways to sign in to AI Multi, on the first launch's offer and on the AI Multi page (#850). */
+/** The ways to sign in to AI Multi, on the first launch's offer and on the account sheet (#850, #900). */
 @RunWith(AndroidJUnit4::class)
 class SignInButtonsTest {
 
@@ -48,7 +48,7 @@ class SignInButtonsTest {
     private val actions = SignInActions({ tapped += "Google" }, { tapped += "email" }, { tapped += "new account" })
 
     private val google = "Continue with Google"
-    private val ways = listOf(google, "Sign in with email", "Create account")
+    private val ways = listOf(google, "Sign in with email", "Create an account")
 
     private fun show(content: @Composable () -> Unit) = composeRule.setContent { MultiTheme(content = content) }
 
@@ -64,17 +64,18 @@ class SignInButtonsTest {
     @Test
     fun googlesPlace_isKeptUntilAiMultiHasAnswered_soNoButtonMoves() {
         state = state.copy(offersGoogle = null)
-        show { AccountScreen(state, actions, onSignOut = {}, onUpload = {}) }
+        show { SheetSignInButtons(state, actions) }
         composeRule.onAllNodesWithText(google).assertCountEquals(0)
         val email = top("Sign in with email")
 
         change(state.copy(offersGoogle = true))
         composeRule.onNodeWithText(google).assertIsEnabled()
+        composeRule.onNodeWithText("By continuing with Google, you agree", substring = true).assertIsDisplayed()
         assertEquals(email, top("Sign in with email"))
 
         change(state.copy(offersGoogle = false))
         composeRule.onAllNodesWithText(google).assertCountEquals(0)
-        composeRule.onAllNodesWithText("Terms of Service").assertCountEquals(0)
+        composeRule.onAllNodesWithText("By continuing with Google, you agree", substring = true).assertCountEquals(0)
     }
 
     @Test

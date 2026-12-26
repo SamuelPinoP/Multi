@@ -71,7 +71,8 @@ fun SignInOffer(state: AccountUiState, actions: SignInActions, onNotNow: () -> U
                         color = colors.ink,
                     )
                     Text(
-                        "The app works without an account too: everything stays on this phone, and you can sign in later in Settings.",
+                        "The app works without an account too: everything stays on this phone, and you can sign in later with " +
+                            "Sign in at the top of the screen.",
                         style = MultiTheme.typography.body,
                         color = colors.muted,
                     )

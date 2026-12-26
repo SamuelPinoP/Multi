@@ -25,14 +25,14 @@
     "name": "Your account, from your picture in the top bar",
     "states": ["full"],
     "web": { "path": "/", "steps": [{ "tap": "Account: Maya Chen" }] },
-    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/900" }
+    "app": { "screen": "home", "steps": [{ "tap": "Account, Maya Chen" }] }
   },
   {
     "id": "guest",
     "name": "Your account, not signed in",
     "states": ["signed-out"],
     "web": { "path": "/", "steps": [{ "tap": "Open navigation" }, { "tap": "Settings and theme" }] },
-    "app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/900" }
+    "app": { "screen": "home", "steps": [{ "tap": "Open the menu" }, { "tap": "Not signed in" }] }
   },
   {
     "id": "notifications",
@@ -227,7 +227,7 @@
     "id": "settings",
     "name": "Settings, which only the app has",
     "states": ["full"],
-    "web": { "missing": "https://github.com/SamuelPinoP/Multi/issues/900" },
+    "web": { "missing": "https://github.com/SamuelPinoP/Multi/issues/945" },
     "app": { "screen": "settings" }
   },
   {

@@ -157,7 +157,7 @@ class MainViewModelTest {
             isOfferAnswered = false
             account.status.value = it
             assertEquals("$it", FirstScreen(Screen.Home), open(lastRoute = null).firstScreen.value)
-            assertTrue("Not after signing out in Settings either", isOfferAnswered)
+            assertTrue("Not after logging out either", isOfferAnswered)
         }
     }
 
