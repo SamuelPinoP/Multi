@@ -56,8 +56,12 @@ internal fun ComposeTestRule.assertOneMoreOverlay(before: Bitmap, part: Rect, is
     assertTrue("In $part, a color is $furthest of 255 away from the web's", furthest <= SAME_COLOR)
 }
 
-/** Whether [part] has the same colors here and in the [other] picture. */
-internal fun Bitmap.sameIn(part: Rect, other: Bitmap): Boolean = pixels(part).contentEquals(other.pixels(part))
+/**
+ * Whether [part] has the same colors here and in the [other] picture. Where it [isBlurred] in both, a few may be rounded the
+ * other way: without a graphics card, as on CI's emulator, a blur that's drawn once more isn't the same to the last digit.
+ */
+internal fun Bitmap.sameIn(part: Rect, other: Bitmap, isBlurred: Boolean = false): Boolean =
+    channels(part).zip(other.channels(part), ::furthestApart).max() <= if (isBlurred) ROUNDED else 0
 
 /** Runs [block] with Android's "Reduce blur effects" on. It's the same setting as the older developer option "Allow window-level blurs". */
 internal fun withReduceBlurEffects(block: () -> Unit) {
@@ -120,3 +124,6 @@ private const val STILL_MS = 500L
 
 /** A phone's blur is a little off from the exact one, and its colors are whole numbers. */
 private const val SAME_COLOR = 6
+
+/** A blur drawn twice was 1 apart at most on CI's kind of emulator. One more leaves room for others. */
+private const val ROUNDED = 2

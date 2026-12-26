@@ -92,6 +92,13 @@ draws only its rows on screen. So scroll to a row before you look for it
 1080x2300` leaves a Pixel 6 emulator as little room as CI's has, and `adb shell
 wm size reset` undoes it.
 
+CI's emulator has no graphics card, and Android's three buttons at the bottom
+instead of the gesture bar. A test that looks at the colors on the screen can
+pass on yours and fail there (#972). Start yours with `-gpu
+swiftshader_indirect`, and give it the buttons with `adb shell cmd overlay
+enable-exclusive --category com.android.internal.systemui.navbar.threebutton`;
+`gestural` in place of `threebutton` undoes it.
+
 Before you open a pull request, run new and changed tests twice: once with
 [`SlowBackgroundWork`](app/src/androidTest/java/com/example/multi/SlowBackgroundWork.kt),
 which makes the database and the files late, so a test that doesn't wait for

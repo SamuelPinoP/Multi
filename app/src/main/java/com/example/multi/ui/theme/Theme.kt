@@ -1,6 +1,7 @@
 package com.example.multi.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -103,6 +104,9 @@ fun MultiTheme(
             }
             @Suppress("DEPRECATION")
             window.navigationBarColor = Color.Transparent.toArgb()
+            // Behind its three buttons, Android would add a strip of its own, which
+            // stays as it is while the menu blurs and shades the page (#972).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         }
     }
 

@@ -94,8 +94,8 @@ class PageBehindTest {
         return composeRule.stillScreenshot(onThePage)
     }
 
-    private fun waitUntilBackAsItWas(before: Bitmap, part: Rect) =
-        composeRule.waitUntil("$part is back as it was", TIMEOUT_MS) { screenshot().sameIn(part, before) }
+    private fun waitUntilBackAsItWas(before: Bitmap, part: Rect, isBlurred: Boolean = false) =
+        composeRule.waitUntil("$part is back as it was", TIMEOUT_MS) { screenshot().sameIn(part, before, isBlurred) }
 
     @Test
     fun behindASheet_thePageIsBlurredAndShaded_andComesBackWithoutIt() = opensASheet(isDark = false)
@@ -149,7 +149,7 @@ class PageBehindTest {
 
         composeRule.runOnIdle { dialog = null }
         waitUntilBackAsItWas(sheet, onTheSheet)
-        waitUntilBackAsItWas(sheet, onThePage)
+        waitUntilBackAsItWas(sheet, onThePage, isBlurred = true) // The sheet is still over it.
     }
 
     @Test

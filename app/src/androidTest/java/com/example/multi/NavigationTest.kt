@@ -658,7 +658,8 @@ class NavigationTest {
     fun behindTheMenu_thePageIsBlurredAndShaded_andComesBackWithoutIt() {
         openApp()
         val (width, height) = screenshot().run { width to height }
-        // To the right of the menu, the end of the AI bar and the tab Projects, which stay the same meanwhile.
+        // To the right of the menu, the end of the AI bar and the tab Projects, which stay the same meanwhile. With Android's
+        // three buttons, as on CI's emulator, the page goes on behind their bar.
         val part = with(composeRule.density) {
             Rect(width - 76.dp.roundToPx(), height - 140.dp.roundToPx(), width - 16.dp.roundToPx(), height - 32.dp.roundToPx())
         }
