@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -53,8 +54,12 @@ class PageBehindTest {
 
     private var isSheetOpen by mutableStateOf(false)
     private var dialog by mutableStateOf<(@Composable () -> Unit)?>(null)
+    private var isAsking by mutableStateOf(false)
 
     private val question = @Composable { DeleteForeverDialog("Delete forever?", "It can't come back.", "Delete", onConfirm = {}, onDismiss = {}) }
+    private val picker = @Composable {
+        ProjectPickerDialog(projects = emptyList(), selected = null, onPick = {}, onCreate = { error("") }, onDismiss = {})
+    }
     private val wordsOfTheSheet = hasText("Water the tomatoes.", substring = true)
 
     /** Letters of the page, whose edges a blur makes soft: below the status bar and above whatever opens. */
@@ -68,15 +73,34 @@ class PageBehindTest {
             return Rect(words.left.roundToInt(), words.center.y.roundToInt(), words.center.x.roundToInt(), words.bottom.roundToInt())
         }
 
+    /** The sheet at the edge of the screen. It's all one color there, which a blur leaves as it is. */
+    private val atTheEdgeOfTheSheet get() = onTheSheet.run { Rect(0, top, 20, bottom) }
+
     /**
-     * Shows a page full of letters, and gives back how that looks. A sheet can open over it, and a dialog that is called
-     * beside the sheet, not in it, as some of the app's are.
+     * The top corners of the one dialog that's open, each with as much around it as its blur reaches. A picker has a shadow,
+     * which ends at its edges while it's blurred, and that shows further down.
      */
-    private fun showPage(isDark: Boolean = false): Bitmap {
+    private val topCorners: List<Rect>
+        get() {
+            val dialog = composeRule.onNode(isDialog()).fetchSemanticsNode()
+            val (inside, around) = with(composeRule.density) { 12.dp.roundToPx() to 6.dp.roundToPx() }
+            val (left, top) = dialog.positionOnScreen.run { x.roundToInt() to y.roundToInt() }
+            val right = left + dialog.size.width
+            return listOf(
+                Rect(left - around, top - around, left + inside, top + inside),
+                Rect(right - inside, top - around, right + around, top + inside),
+            )
+        }
+
+    /**
+     * Shows a page full of letters, or with some at its top, and gives back how that looks. A sheet can open over it, and a
+     * dialog that is called beside the sheet, not in it, as some of the app's are. A question can open over that one.
+     */
+    private fun showPage(isDark: Boolean = false, isFull: Boolean = true): Bitmap {
         composeRule.setContent {
             MultiTheme(darkTheme = isDark) {
                 Text(
-                    text = "Buy stamps and paper. ".repeat(80),
+                    text = "Buy stamps and paper. ".repeat(if (isFull) 80 else 20),
                     color = MultiTheme.colors.ink,
                     modifier = Modifier
                         .fillMaxSize()
@@ -89,6 +113,7 @@ class PageBehindTest {
                     }
                 }
                 dialog?.invoke()
+                if (isAsking) question()
             }
         }
         return composeRule.stillScreenshot(onThePage)
@@ -124,7 +149,7 @@ class PageBehindTest {
         val dialogs = listOf<@Composable () -> Unit>(
             question,
             { DueDateDialog(due = null, today = today, onPick = {}, onDismiss = {}) },
-            { ProjectPickerDialog(projects = emptyList(), selected = null, onPick = {}, onCreate = { error("") }, onDismiss = {}) },
+            picker,
         )
         val page = showPage(isDark)
         for (one in dialogs) {
@@ -145,11 +170,33 @@ class PageBehindTest {
 
         composeRule.runOnIdle { dialog = question }
         composeRule.assertOneMoreOverlay(sheet, onTheSheet)
+        composeRule.assertOneMoreOverlay(sheet, atTheEdgeOfTheSheet, isBlurred = false)
         composeRule.assertOneMoreOverlay(sheet, onThePage)
 
         composeRule.runOnIdle { dialog = null }
         waitUntilBackAsItWas(sheet, onTheSheet)
         waitUntilBackAsItWas(sheet, onThePage, isBlurred = true) // The sheet is still over it.
+    }
+
+    @Test
+    fun behindAnotherDialog_aDialogKeepsItsRoundCorners() = opensADialogOverAnother(isDark = false)
+
+    @Test
+    fun behindAnotherDialog_inDark_aDialogKeepsItsRoundCorners() = opensADialogOverAnother(isDark = true)
+
+    /** As the question over "Edit labels" does: the first dialog's mirror image was around it, so its corners were square (#982). */
+    private fun opensADialogOverAnother(isDark: Boolean) {
+        val page = showPage(isDark, isFull = false) // The page blurs by itself, not with the dialog, which letters at its edge would show.
+        composeRule.runOnIdle { dialog = picker }
+        composeRule.assertOneMoreOverlay(page, onThePage, isDark)
+        val first = composeRule.stillScreenshot(onThePage)
+        val corners = topCorners
+
+        composeRule.runOnIdle { isAsking = true }
+        for (corner in corners) composeRule.assertOneMoreOverlay(first, corner, isDark)
+
+        composeRule.runOnIdle { isAsking = false }
+        for (corner in corners) waitUntilBackAsItWas(first, corner, isBlurred = true) // The page around it still is.
     }
 
     @Test
