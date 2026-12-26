@@ -428,6 +428,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   covers navigation, the AI bar's states, the rules, color, type, shapes,
   motion, components, where today's 13 screens go, and accessibility, with
   mockups of every screen in light and dark in `docs/design/screens/`.
+* **A merge reaches the phone in about 4 minutes, not 11 to 27** (#973). CI
+  doesn't test it a second time when exactly its code has just passed on the
+  pull request, as for 61 of the last 69 merges. When it hasn't, every check
+  still runs and has to pass before the merge is published. The emulator tests
+  run in six parts at once instead of four, so a pull request that changes many
+  of them waits less. When GitHub's machine for a job stops answering, CI gives
+  up on it sooner: for Android Lint after 15 minutes, not 25.
 * **Pull requests wait far less for the emulator tests** (#832). They run in
   four parts at once, each on its own emulator, and a pull request repeats only
   the tests it adds or changes, not every test of their classes, unless it
@@ -567,6 +574,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   task. And a task moved to a project that AI Multi has deleted is in no project
   on both sides, with its subtasks. `SyncConvergenceTest`'s first 800 random
   stories now all pass.
+* **The test of a sign-in that AI Multi ended no longer fails at random** (#973).
+  It changed the sign-in from its own thread, while the app draws on the main
+  one, and Compose now and then lost one of two changes that came at once: the
+  person's picture stayed where the Sign in button belongs. The test now makes
+  its changes on the main thread, as the app does. Nothing changes in the app.
 * **The test of typing in a note's title no longer fails at random** (#882). A
   note puts the cursor in its text just after it shows. Now and then
   `TypingFastTest` tapped the title before that, and the text took the cursor

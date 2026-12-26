@@ -32,7 +32,7 @@ On Windows, run `.\gradlew.bat` in place of `./gradlew`.
 ./gradlew connectedDebugAndroidTest
 ```
 
-CI runs all of these on every push and pull request: see
+CI runs all of these on every pull request: see
 [Continuous integration](#continuous-integration).
 
 `connectedDebugAndroidTest` installs the app on every connected emulator and
@@ -101,7 +101,7 @@ fails there, before it reaches `master`. Repeating them is CI's job, as in
 larger projects: on a PC it took about 45 minutes of one session (#814). CI
 repeats only the `@Test` functions that the pull request adds or changes, or
 their whole class when it changes something they share, such as a helper or
-`@Before`, and splits the work over four emulators at once (#832).
+`@Before`, and splits the work over six emulators at once (#832, #973).
 
 ```bash
 ./gradlew connectedDebugAndroidTest \
@@ -232,16 +232,16 @@ with `--es type chat --es projectId <the project's ID>` instead.
 
 ## Continuous integration
 
-[`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request and
-every push to `master`. Each one shows up on its own on the pull request, and
-the emulator tests also show their four parts:
+[`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request, and
+again after a merge [when its code is new](#after-a-merge). Each one shows up on
+its own on the pull request, and the emulator tests also show their six parts:
 
 | Check | What it runs | It fails when |
 | --- | --- | --- |
 | **Unit tests** | `testDebugUnitTest`, and the tests of the CI scripts in `.github/scripts` and of the [side-by-side check](#side-by-side-with-the-web) | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was; or a CI script's test fails |
 | **Android Lint** | `lintDebug` | lint finds an error that isn't in the baseline |
 | **Build debug APK** | `assembleDebug` | the app doesn't build, or the database changed without its exported schema in `app/schemas/` (see [Room schema changes](#room-schema-changes)) |
-| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` in four parts at once, each on a fresh emulator ([`ci_emulator_tests.sh`](.github/scripts/ci_emulator_tests.sh)). Each part runs a quarter of all the tests once. On a pull request, it first runs its share of the tests that the pull request adds or changes, once with the app's background work late and then five times. Those are the changed `@Test` functions, or every test of their class when the pull request changes something they share: a helper, `@Before` or `@After`, a rule, a field, or an import that other code uses ([`ci_changed_tests.py`](.github/scripts/ci_changed_tests.py)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs, or a part is cancelled or runs out of time |
+| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` in six parts at once, each on a fresh emulator ([`ci_emulator_tests.sh`](.github/scripts/ci_emulator_tests.sh)). Each part runs a sixth of all the tests once. On a pull request, it first runs its share of the tests that the pull request adds or changes, once with the app's background work late and then five times. Those are the changed `@Test` functions, or every test of their class when the pull request changes something they share: a helper, `@Before` or `@After`, a rule, a field, or an import that other code uses ([`ci_changed_tests.py`](.github/scripts/ci_changed_tests.py)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs, or a part is cancelled or runs out of time |
 
 Each run's summary page lists the test results, those of each part of the
 emulator tests on their own, and any new lint findings, and
@@ -265,6 +265,28 @@ otherwise pull requests wait for a check that never reports. The emulator
 tests' parts aren't in the ruleset: the job named "Emulator tests (Android 15)"
 passes only when all of them do, so adding or removing a part needs no change
 there.
+
+### After a merge
+
+A pull request's run tests its code merged into `master`. Unless `master` has
+moved on since, the merge puts exactly those files there, and CI doesn't test
+them a second time (#973):
+
+1. When the emulator tests pass on a pull request, the run writes down the git
+   tree that it tested, in the name of an artifact. The tree is a fingerprint of
+   the whole repository: it changes with any byte of any file, CI's own included.
+2. After the merge, the **Already tested?** job looks for a pull request's run
+   that passed all four checks with the same tree
+   ([`ci_tested_code.py`](.github/scripts/ci_tested_code.py)). If there is one,
+   the merge is published at once.
+3. If there isn't, every check runs and has to pass before that. This is so when
+   another pull request was merged in between, since the two then come together
+   for the first time, when the run was over 14 days ago, and whenever the job
+   can't tell.
+
+To run every check on `master` anyway, start CI by hand: **Actions › CI › Run
+workflow**. It also fills Gradle's caches, which pull requests only read. GitHub
+deletes them after a week without use, and pull requests are slower until then.
 
 ## Side by side with the web
 
@@ -387,12 +409,13 @@ have.
 
 Every merge to `master` reaches the owner's phone by itself (#822):
 
-1. Once the four checks pass on a push to `master`, the **Publish to the
-   owner's phone** job in [`ci.yml`](.github/workflows/ci.yml) builds the debug
-   APK, signed with the owner's debug keystore from the `DEBUG_KEYSTORE_BASE64`
-   secret, as version `1.0.<run number>`. It publishes it as a
+1. Once the merged code has passed the four checks, most often already
+   [on its pull request](#after-a-merge), the **Publish to the owner's phone**
+   job in [`ci.yml`](.github/workflows/ci.yml) builds the debug APK, signed with
+   the owner's debug keystore from the `DEBUG_KEYSTORE_BASE64` secret, as version
+   `1.0.<run number>`. It publishes it as a
    [GitHub Release](https://github.com/SamuelPinoP/Multi/releases). That takes
-   about 15 minutes after the merge.
+   about 4 minutes after the merge, and about 12 when the checks run again.
 2. [Obtainium](https://github.com/ImranR98/Obtainium), a free and open-source
    app on the phone, checks the releases and installs the new one. On Android
    12 and later it does that in the background, with no tap, once it has
