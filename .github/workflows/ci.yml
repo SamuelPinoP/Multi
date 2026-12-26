@@ -9,14 +9,14 @@ name: CI
 # uses Vercel or touches AI Multi.
 on:
   push:
-    branches: [master]
+    branches: [master, chore/973-trial]
   pull_request:
   workflow_dispatch:
 
 # A new push to a pull request cancels its older run. Runs on master always
 # finish, so every merge gets a result.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: trial-${{ github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -50,6 +50,7 @@ jobs:
       run: ${{ steps.look.outputs.run }}
     steps:
       - uses: actions/checkout@v7
+      - run: test "$(cat trial-fail)" != "tested"
       - name: Look for a pull request's run that passed with this code
         id: look
         env:
@@ -80,53 +81,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      # Caches Gradle between runs and checks that gradle-wrapper.jar is
-      # genuine. Stays on v5: v6 moved the caching into a closed-source part
-      # with its own terms of use.
-      - uses: gradle/actions/setup-gradle@v5
-      # The tests take under 2 minutes. One that hangs fails this step at 10,
-      # instead of holding the job until its limit, and at 9 the step writes
-      # down where each thread of the tests is, for the next step to show.
-      - name: Run the unit tests
-        timeout-minutes: 10
-        run: |
-          (sleep 540; for pid in $(jps -l | awk '/GradleWorkerMain/ {print $1}'); do jstack "$pid"; done > unit-test-threads.txt) > /dev/null 2>&1 &
-          ./gradlew testDebugUnitTest
-      - name: Show where a stuck test was
-        if: ${{ failure() && hashFiles('unit-test-threads.txt') != '' }}
-        run: cat unit-test-threads.txt
-      - name: Summarize the results
-        if: ${{ !cancelled() }}
-        run: python3 .github/scripts/ci_report.py tests --title "Unit tests" app/build/test-results/testDebugUnitTest
-      - name: Upload the test report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest
-          if-no-files-found: ignore
-          retention-days: 14
-      # ci_changed_tests.py picks the instrumented tests that a pull request
-      # repeats: a mistake there would let a test that fails now and then
-      # through without anything going red.
-      - name: Test the CI scripts
-        if: ${{ !cancelled() }}
-        run: python3 -m unittest discover -s .github/scripts -v
-      # The check that compares the app's pages with the web's (#896) runs on
-      # demand, in side-by-side.yml. Its own rules are tested here, and that
-      # each page has a number to stay within. The one test that needs a
-      # browser runs there.
-      - uses: actions/setup-node@v7
-        if: ${{ !cancelled() }}
-        with:
-          node-version: 24
-      - name: Test the side-by-side check
-        if: ${{ !cancelled() }}
-        run: node --test scripts/side-by-side/side-by-side.test.mjs
+      - run: test "$(cat trial-fail)" != "unit-tests"
 
   lint:
     name: Android Lint
@@ -136,25 +91,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v5
-      # Fails only on findings that aren't in app/lint-baseline.xml.
-      - name: Run Android Lint
-        run: ./gradlew lintDebug
-      - name: Summarize the findings
-        if: ${{ !cancelled() }}
-        run: python3 .github/scripts/ci_report.py lint app/build/reports/lint-results-debug.xml
-      - name: Upload the lint report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: lint-report
-          path: app/build/reports/lint-results-debug.html
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: test "$(cat trial-fail)" != "lint"
 
   build:
     name: Build debug APK
@@ -164,44 +101,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v5
-      - name: Build the debug APK
-        run: ./gradlew assembleDebug
-      - name: Upload the APK
-        id: apk
-        uses: actions/upload-artifact@v7
-        with:
-          name: ai-multi-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
-      - name: Link the APK from the run summary
-        env:
-          APK_URL: ${{ steps.apk.outputs.artifact-url }}
-        run: |
-          size=$(du -ch app/build/outputs/apk/debug/*.apk | tail -n 1 | cut -f1)
-          {
-            echo "### 📦 Debug APK ($size)"
-            echo ""
-            echo "[Download it]($APK_URL) to install this build on a phone. GitHub keeps it 14 days and asks you to sign in."
-          } >> "$GITHUB_STEP_SUMMARY"
-      # The build exports each database version's schema to app/schemas/, and
-      # the migration tests check against the committed files. A changed or new
-      # file there means the database changed without its exported schema.
-      - name: Check that the Room schema is committed
-        run: |
-          changes=$(git status --porcelain -- app/schemas)
-          if [ -n "$changes" ]; then
-            echo "$changes"
-            git --no-pager diff -- app/schemas | head -n 60
-            echo "::error title=Room schema not committed::The build changed or added files in app/schemas/: the database changed without its exported schema. Follow 'Room schema changes' in CONTRIBUTING.md: bump the version, add a migration and commit the new schema file."
-            exit 1
-          fi
-          echo "The exported Room schema matches the committed files."
+      - run: test "$(cat trial-fail)" != "build"
 
   # The instrumented tests, in six parts at the same time, each on its own
   # emulator, so the slowest part sets the wait instead of all of them in a
@@ -221,58 +121,10 @@ jobs:
       # Every part runs to its end, so a red run shows all that failed.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2]
     steps:
-      # With the base branch, so the script below sees which tests changed.
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v5
-      # Lets the emulator use the runner's hardware virtualization.
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      # Built before the emulator starts, so it doesn't sit idle waiting on Gradle.
-      - name: Build the app and its instrumented tests
-        run: ./gradlew assembleDebug assembleDebugAndroidTest
-      # A fresh Android 15 emulator (the app's target SDK) for every run, sized
-      # like a phone. The tests in app/src/androidTest install the app and
-      # open it, the way a person would. The ones that a pull request adds or
-      # changes run six times more, to catch a test that fails now and then.
-      - name: Run the instrumented tests on an emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          PART: ${{ matrix.part }}
-          PARTS: ${{ strategy.job-total }}
-        with:
-          api-level: 35
-          target: default
-          arch: x86_64
-          profile: pixel_6
-          cores: 4
-          ram-size: 2048M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/ci_emulator_tests.sh
-      - name: Summarize the results
-        if: ${{ !cancelled() }}
-        run: python3 .github/scripts/ci_report.py tests --title "Emulator tests (Android 15), part ${{ matrix.part }} of ${{ strategy.job-total }}" app/build/outputs/androidTest-results/connected
-      # The results folder also holds the device log (logcat) of each test.
-      - name: Upload the test report and device logs
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: emulator-test-report-part-${{ matrix.part }}
-          path: |
-            app/build/reports/androidTests/connected
-            app/build/outputs/androidTest-results/connected
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: test "$(cat trial-fail)-${{ matrix.part }}" != "emulator-parts-2"
 
   # The check that the ruleset requires, under the emulator job's old name: it
   # passes only when every part passed. It runs even when a part failed, was
@@ -300,7 +152,7 @@ jobs:
       # runs every check again.
       - name: Write down which code passed
         id: code
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'push' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -331,124 +183,14 @@ jobs:
     name: Publish to the owner's phone
     needs: [tested, unit-tests, lint, build, emulator-parts]
     if: >-
-      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/chore/973-trial'
       && (needs.tested.outputs.run
       || (needs.unit-tests.result == 'success' && needs.lint.result == 'success'
       && needs.build.result == 'success' && needs.emulator-parts.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
-      # The keystore's password and key name are Android's public debug
-      # defaults, so the keystore file is the only secret. The build gets its
-      # path through -PmultiDebugKeystore: on the runner it wouldn't look in
-      # ~/.android if ANDROID_USER_HOME is set.
-      - name: Put the owner's debug keystore in place
-        id: key
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "::warning title=Not published to the phone::The DEBUG_KEYSTORE_BASE64 secret isn't set, so this merge wasn't published. The owner adds it once: see \"The owner's phone\" in CONTRIBUTING.md."
-            echo "### 📵 Not published to the phone" >> "$GITHUB_STEP_SUMMARY"
-            echo "The \`DEBUG_KEYSTORE_BASE64\` secret isn't set. See \"The owner's phone\" in CONTRIBUTING.md." >> "$GITHUB_STEP_SUMMARY"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/debug.keystore"
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        if: ${{ steps.key.outputs.ready == 'true' }}
-      # With Firebase's settings, AI Multi's push messages reach the phone
-      # (#856). Without them the build is the same, but for the messages.
-      - name: Put Firebase's settings in place
-        if: ${{ steps.key.outputs.ready == 'true' }}
-        env:
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: |
-          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "::notice title=No push messages::The GOOGLE_SERVICES_JSON_BASE64 secret isn't set, so AI Multi can't tell the phone when something changes there. The owner adds it once: see \"The owner's phone\" in CONTRIBUTING.md."
-            exit 0
-          fi
-          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > app/google-services.json || true
-          if ! grep -q '"package_name" *: *"com\.example\.multi"' app/google-services.json; then
-            echo "::error title=Not Firebase's settings for this app::GOOGLE_SERVICES_JSON_BASE64 isn't a google-services.json with the app com.example.multi in it. Set it again as \"The owner's phone\" in CONTRIBUTING.md says."
-            exit 1
-          fi
-      - uses: actions/setup-java@v6
-        if: ${{ steps.key.outputs.ready == 'true' }}
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v5
-        if: ${{ steps.key.outputs.ready == 'true' }}
-      # The run number rises with every run of this workflow, so each merge
-      # gets a higher version than the one before. This is the only build that
-      # signs in to the real AI Multi (#854): every other one, in this workflow
-      # too, uses a local AI Multi.
-      - name: Build the signed debug APK
-        if: ${{ steps.key.outputs.ready == 'true' }}
-        env:
-          # Exactly the issuer in AI Multi's /.well-known/oauth-authorization-server,
-          # which AI Multi binds the app's tokens to and the app checks.
-          AI_MULTI_URL: https://ai-multi-task-management-vercel.vercel.app
-        run: |
-          version="1.0.$GITHUB_RUN_NUMBER"
-          # The phone takes only an APK signed with the same key as the app on it.
-          expected=$(keytool -list -keystore "$RUNNER_TEMP/debug.keystore" -storepass android | grep -o 'SHA-256): .*' | cut -d' ' -f2 | tr -d ':' | tr 'A-F' 'a-f') || true
-          if [ -z "$expected" ]; then
-            echo "::error title=Not a debug keystore::DEBUG_KEYSTORE_BASE64 isn't a keystore with Android's default debug password. Set it again as \"The owner's phone\" in CONTRIBUTING.md says."
-            exit 1
-          fi
-          ./gradlew assembleDebug -PmultiDebugKeystore="$RUNNER_TEMP/debug.keystore" -PmultiVersionCode="$GITHUB_RUN_NUMBER" -PmultiVersionName="$version" -PmultiAiMultiUrl="$AI_MULTI_URL"
-          cp app/build/outputs/apk/debug/app-debug.apk "ai-multi-$version.apk"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          actual=$("$apksigner" verify --print-certs "ai-multi-$version.apk" | grep -m 1 'certificate SHA-256 digest' | awk '{print $NF}') || true
-          echo "Signed with the certificate $actual"
-          if [ "$actual" != "$expected" ]; then
-            echo "::error title=Wrong signing key::The APK isn't signed with the keystore from DEBUG_KEYSTORE_BASE64, so the phone wouldn't install it."
-            exit 1
-          fi
-          # The phone signs in only to the AI Multi that the APK names: AI_MULTI_URL in its BuildConfig.
-          unzip -q -o "ai-multi-$version.apk" 'classes*.dex' -d "$RUNNER_TEMP/dex"
-          dexdump=$(ls "$ANDROID_HOME"/build-tools/*/dexdump | sort -V | tail -n 1)
-          address=$(grep -l -a -F 'Lcom/example/multi/BuildConfig;' "$RUNNER_TEMP"/dex/*.dex | xargs "$dexdump" | grep -A 3 "name *: 'AI_MULTI_URL'" | grep -m 1 'value' | cut -d '"' -f 2) || true
-          echo "Signs in to AI Multi at $address"
-          if [ "$address" != "$AI_MULTI_URL" ]; then
-            echo "::error title=Wrong AI Multi address::The APK signs in to AI Multi at \"$address\", not at $AI_MULTI_URL, so the phone couldn't connect."
-            exit 1
-          fi
-          # Gradle also builds without Firebase's settings, so the APK has to show that it has them.
-          if [ -f app/google-services.json ]; then
-            aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)
-            if ! "$aapt2" dump resources "ai-multi-$version.apk" | grep 'string/google_app_id' > /dev/null; then
-              echo "::error title=No push messages::Firebase's settings were in place, but the APK doesn't have them, so AI Multi's push messages wouldn't reach the phone."
-              exit 1
-            fi
-            echo "Gets AI Multi's push messages"
-          fi
-      # A rerun of the same run uploads the APK again instead of failing.
-      - name: Publish it as a GitHub Release
-        if: ${{ steps.key.outputs.ready == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          tag="v$VERSION"
-          {
-            echo "$COMMIT_MESSAGE"
-            echo ""
-            echo "Built from $GITHUB_SHA by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). A debug build that signs in to the real AI Multi, signed with the owner's debug key: Obtainium installs it on the owner's phone."
-          } > notes.md
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" "ai-multi-$VERSION.apk" --clobber
-          else
-            gh release create "$tag" "ai-multi-$VERSION.apk" --title "AI Multi $VERSION" --notes-file notes.md --target "$GITHUB_SHA" --latest
-          fi
-          {
-            echo "### 📲 Published AI Multi $VERSION"
-            echo ""
-            echo "[Release $tag]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag). Obtainium installs it on the owner's phone at its next check."
-          } >> "$GITHUB_STEP_SUMMARY"
+      - run: echo "It would publish here."
+
