@@ -11,6 +11,9 @@ object MultiMotion {
     /** 120 ms: presses, checking a task off, toggles, and the cross-fade between tabs. */
     const val DurationFast = 120
 
+    /** 150 ms: the page behind a sheet or a dialog getting its blur and its shade, and losing them. */
+    const val DurationScrim = 150
+
     /**
      * 240 ms: sheets, the menu, and the AI bar opening into its sheet. They
      * come in with [EasingEmphasized] and leave a little faster.

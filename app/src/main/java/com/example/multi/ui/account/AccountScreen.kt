@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -39,6 +38,7 @@ import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.RefusedItem
 import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
+import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.theme.MultiTheme
 
@@ -128,9 +128,8 @@ fun AccountScreen(
 /** Asks before the phone signs out with the files [onlyHere] that no other device has (#864). */
 @Composable
 private fun SignOutDialog(onlyHere: List<String>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    MultiAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MultiTheme.colors.raised,
         title = { Text("Sign out of AI Multi?") },
         text = {
             Text(

@@ -28,8 +28,8 @@ import androidx.core.view.WindowCompat
  *  - `surfaceTint` is `surface`, so tonal elevation adds no tint: borders set
  *    cards apart, and things that float are `raised`.
  *  - `scrim` is the scrim's color without its opacity, because Material adds
- *    its own. Sheets and the menu built for the redesign use
- *    `MultiTheme.colors.scrim` as it is.
+ *    its own. What is behind a sheet, a dialog or the menu has
+ *    `MultiTheme.colors.scrim` as it is (`PageBehind.kt`).
  */
 internal fun MultiColors.toColorScheme(dark: Boolean): ColorScheme {
     val otherTheme = if (dark) LightMultiColors else DarkMultiColors
@@ -82,7 +82,8 @@ val LocalMultiColors = staticCompositionLocalOf { LightMultiColors }
 /**
  * Applies Multi's look, AI Multi's teal colors and Geist type as DESIGN.md
  * describes them, to [content]: Material 3's colors, type and shapes, and
- * Multi's own named colors, type styles and spacing.
+ * Multi's own named colors, type styles and spacing. What [content] opens
+ * over itself, a sheet or a dialog, blurs and shades it ([PageWindow]).
  *
  * The colors never come from the wallpaper (Android's dynamic color), so Multi
  * looks the same on every phone.
@@ -114,8 +115,7 @@ fun MultiTheme(
             colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
             typography = Typography,
             shapes = Shapes,
-            content = content,
-        )
+        ) { PageWindow(content) }
     }
 }
 

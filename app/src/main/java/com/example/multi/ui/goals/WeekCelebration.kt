@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.theme.MultiColors
 import com.example.multi.ui.theme.MultiTheme
 import nl.dionsegijn.konfetti.compose.KonfettiView
@@ -98,9 +98,8 @@ internal fun WeekDoneEdges(modifier: Modifier = Modifier) {
 /** Says that every goal of the week is done, once it is. */
 @Composable
 internal fun WeekCompletedDialog(onDismiss: () -> Unit, onOpenPastWeeks: () -> Unit) {
-    AlertDialog(
+    MultiAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MultiTheme.colors.raised,
         icon = { Text("🏆", fontSize = 40.sp, modifier = Modifier.clearAndSetSemantics {}) },
         title = { Text("Week Completed!") },
         text = {

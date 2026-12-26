@@ -108,7 +108,7 @@ internal val LightMultiColors = MultiColors(
     success = Color(0xFF26733F),
     successSoft = Color(0xFFD9EDDF),
     successInk = Color(0xFFFFFFFF),
-    scrim = Color(0xFF101A19).copy(alpha = 0.42f),
+    scrim = Color(0xFF0E1413).copy(alpha = 0.45f),
     labelTones = mapOf(
         LabelColor.TEAL to Color(0xFF0F9488),
         LabelColor.BLUE to Color(0xFF2563EB),

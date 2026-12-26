@@ -63,6 +63,11 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   stack: they outlive a covered screen and are cleared when it closes. A
   covered screen leaves the composition, so what must be there on the way back
   goes in the ViewModel or `rememberSaveable`, an open dialog included.
+* **What opens over a page** is a `MultiSheet`, or one of the dialogs in
+  `ui/components/MultiDialogs.kt`, in place of Material's own: they blur and
+  shade what is behind them as the web does (#972). Each one is a window of its
+  own, and Android can't blur behind a window on every phone, so the windows
+  below blur and shade themselves (`ui/theme/PageBehind.kt`).
 * **`Navigator`** is how a screen opens another or goes back. It only acts
   while its screen is the one in front, so a double tap opens one screen.
 * **Sections.** `Section` names the parts of the app: the four tabs (Home,

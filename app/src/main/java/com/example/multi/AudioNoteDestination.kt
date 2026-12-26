@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MicOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -57,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.data.AudioNoteState
 import com.example.multi.data.RecordingMode
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.components.SegmentedControl
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
@@ -233,9 +233,8 @@ internal fun AudioNotePage(
     }
 
     if (confirmDiscard && recording != null) {
-        AlertDialog(
+        MultiAlertDialog(
             onDismissRequest = { confirmDiscard = false },
-            containerColor = colors.raised,
             title = { Text("Discard this recording?") },
             text = {
                 Text(

@@ -14,9 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +35,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
+import com.example.multi.ui.components.MultiAlertDialog
+import com.example.multi.ui.components.MultiDatePickerDialog
 import com.example.multi.ui.components.SegmentedControl
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.EventDate
@@ -72,7 +72,7 @@ internal fun EventDateDialog(form: EventForm, today: LocalDate, onPick: (EventFo
     fun pickedDay(): LocalDate =
         pickerState.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() } ?: opensOn
 
-    DatePickerDialog(
+    MultiDatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = {
@@ -212,7 +212,7 @@ internal fun ReminderTimeDialog(time: LocalTime, is24Hour: Boolean, onPick: (Loc
 @Composable
 private fun TimeDialog(title: String, time: LocalTime, is24Hour: Boolean, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
     val state = rememberTimePickerState(initialHour = time.hour, initialMinute = time.minute, is24Hour = is24Hour)
-    AlertDialog(
+    MultiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

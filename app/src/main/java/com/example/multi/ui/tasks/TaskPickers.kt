@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -64,7 +63,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.example.multi.LABELS_PER_TASK_MAX
 import com.example.multi.LABEL_NAME_MAX
 import com.example.multi.Label
@@ -75,6 +73,8 @@ import com.example.multi.ProjectStatus
 import com.example.multi.cleanLabelName
 import com.example.multi.cleanProjectName
 import com.example.multi.labelNameKey
+import com.example.multi.ui.components.MultiAlertDialog
+import com.example.multi.ui.components.MultiDialog
 import com.example.multi.ui.components.labelColor
 import com.example.multi.ui.theme.MultiTheme
 import kotlinx.coroutines.launch
@@ -242,9 +242,8 @@ internal fun LabelManagerDialog(
         }
     }
     deleting?.let { label ->
-        AlertDialog(
+        MultiAlertDialog(
             onDismissRequest = { deleting = null },
-            containerColor = MultiTheme.colors.raised,
             title = { Text("Delete “${label.name}”?") },
             text = { Text("Every task with this label loses it. The tasks themselves stay.") },
             confirmButton = {
@@ -571,7 +570,7 @@ internal fun PickerDialog(
     rows: LazyListScope.() -> Unit,
 ) {
     val colors = MultiTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
+    MultiDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             color = colors.raised,
