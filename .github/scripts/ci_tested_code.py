@@ -31,7 +31,7 @@ import sys
 from typing import Any, Callable
 
 WORKFLOW = ".github/workflows/ci.yml"
-EVENT = "push"
+EVENT = "pull_request"
 # The names of the jobs in ci.yml that have to pass, the four that the "Protect
 # master" ruleset requires. A run counts as passed when it skips one of them, so
 # each is looked up by itself.

@@ -42,7 +42,7 @@ class GitHub:
 
     @staticmethod
     def passed_jobs():
-        parts = [{"name": f"Emulator tests (Android 15), part {n} of 6", "conclusion": "success"} for n in range(1, 7)]
+        parts = [{"name": f"Emulator tests (Android 15), part ({n})", "conclusion": "success"} for n in range(1, 7)]
         skipped = [{"name": name, "conclusion": "skipped"} for name in ("Already tested?", "Publish to the owner's phone")]
         return [{"name": name, "conclusion": "success"} for name in CHECKS] + parts + skipped
 

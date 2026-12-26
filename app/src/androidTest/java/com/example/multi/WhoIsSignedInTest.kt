@@ -73,15 +73,18 @@ class WhoIsSignedInTest {
         override val status = MutableStateFlow<AccountStatus?>(AccountStatus.SignedOut)
         override val endToTell = MutableStateFlow(false)
 
-        fun signIn() {
+        fun signIn() = onMain {
             status.value = AccountStatus.Connected(canWrite = true, email = "ana@example.com", name = "Ana Ruiz")
         }
 
         /** What AI Multi does to it when the person disconnects the phone there. */
-        fun end() {
+        fun end() = onMain {
             status.value = AccountStatus.Disconnected
             endToTell.value = true
         }
+
+        /** Where the app shows both changes. From the test's own thread, now and then only the second one reached the screen (#974). */
+        private fun onMain(change: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(change)
 
         override fun endTold() {
             endToTell.value = false

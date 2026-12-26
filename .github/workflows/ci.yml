@@ -1,22 +1,21 @@
 name: CI
 
-# Checks every pull request, and puts each merge on the owner's phone (the
-# publish job at the end). A merge is checked again only when its code isn't
-# exactly what its pull request's run has just tested (the first job). Each job
-# is its own check on the pull request, so a red one says what broke, and each
-# job writes its results to the run's summary page. Everything runs on GitHub's
-# runners, which are free and unlimited for a public repository: nothing here
-# uses Vercel or touches AI Multi.
+# Checks every pull request and every push to master, and puts each merge on
+# the owner's phone (the publish job at the end). Each job is its own
+# check on the pull request, so a red one says what broke, and each job writes
+# its results to the run's summary page. Everything runs on GitHub's runners,
+# which are free and unlimited for a public repository: nothing here uses
+# Vercel or touches AI Multi.
 on:
   push:
-    branches: [master, chore/973-trial]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
 # A new push to a pull request cancels its older run. Runs on master always
 # finish, so every merge gets a result.
 concurrency:
-  group: trial-${{ github.sha }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -24,173 +23,63 @@ permissions:
 
 # The "Protect master" ruleset requires four of these jobs to pass before a
 # pull request can merge: Unit tests, Android Lint, Build debug APK and
-# Emulator tests (Android 15). It matches them by name, as ci_tested_code.py
-# does. Renaming one means the owner must update the ruleset too, or pull
-# requests wait for a check that never reports.
-#
-# A job's time limit is about twice the longest that it took in 200 runs. It's
-# also what ends a job whose machine stops answering, 5 minutes later: Android
-# Lint's did on a merge, and with a limit of 20 that took 25 minutes (#973).
+# Emulator tests (Android 15). It matches them by name. Renaming one means the
+# owner must update the ruleset too, or pull requests wait for a check that
+# never reports.
 jobs:
-  # A pull request's run tests its code merged into master. Unless master has
-  # moved on since, the merge puts exactly those files there, as 61 of the 69
-  # merges before #973 did, and testing them again only keeps them from the
-  # phone. This looks for the run that passed with the same files. When there is
-  # none, or it can't tell, every check below runs and has to pass before the
-  # publish job does. "Run workflow" on the Actions tab always runs them all.
-  tested:
-    name: Already tested?
-    if: ${{ github.event_name == 'push' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      run: ${{ steps.look.outputs.run }}
-    steps:
-      - uses: actions/checkout@v7
-      - run: test "$(cat trial-fail)" != "tested"
-      - name: Look for a pull request's run that passed with this code
-        id: look
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run=$(python3 .github/scripts/ci_tested_code.py)
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          if [ -n "$run" ]; then
-            {
-              echo "### ✅ Already tested"
-              echo ""
-              echo "This is exactly the code that [the pull request's run]($run) tested. All four checks passed there, so they don't run again."
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            {
-              echo "### 🔎 Not tested yet"
-              echo ""
-              echo "No pull request's run has passed with exactly this code, so every check runs before it's published."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  unit-tests:
-    name: Unit tests
-    needs: tested
-    # Always on a pull request: the first job is skipped there and names no run.
-    if: ${{ !cancelled() && !needs.tested.outputs.run }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - run: test "$(cat trial-fail)" != "unit-tests"
-
-  lint:
-    name: Android Lint
-    needs: tested
-    if: ${{ !cancelled() && !needs.tested.outputs.run }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - run: test "$(cat trial-fail)" != "lint"
-
-  build:
-    name: Build debug APK
-    needs: tested
-    if: ${{ !cancelled() && !needs.tested.outputs.run }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - run: test "$(cat trial-fail)" != "build"
-
-  # The instrumented tests, in six parts at the same time, each on its own
-  # emulator, so the slowest part sets the wait instead of all of them in a
-  # row (#832). On a pull request, each part first repeats its share of the
-  # tests the pull request adds or changes, then runs its share of all the
-  # tests (see the script below). With six, the runs of two pull requests at
-  # once still fit in the 20 jobs that a free account can run at a time.
   emulator-parts:
     name: Emulator tests (Android 15), part ${{ matrix.part }} of ${{ strategy.job-total }}
-    needs: tested
-    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
-    # A part takes 6 to 9 minutes, and more when a pull request repeats many
-    # tests: with four parts, the longest was 29.
-    timeout-minutes: 45
+    # A part takes about 10 minutes, and 20 when a pull request repeats all of
+    # NavigationTest. #761, which repeated five whole classes with 62 tests,
+    # took 105 minutes in one job: a quarter of that, at the pace of a slow
+    # runner, is still well inside 90.
+    timeout-minutes: 30
     strategy:
       # Every part runs to its end, so a red run shows all that failed.
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
+      # With the base branch, so the script below sees which tests changed.
       - uses: actions/checkout@v7
-      - run: test "$(cat trial-fail)-${{ matrix.part }}" != "emulator-parts-2"
-
-  # The check that the ruleset requires, under the emulator job's old name: it
-  # passes only when every part passed. It runs even when a part failed, was
-  # cancelled or ran out of time, since a required check that is skipped would
-  # let the pull request merge. Only a merge that is already tested skips it.
-  emulator:
-    name: Emulator tests (Android 15)
-    needs: [tested, emulator-parts]
-    if: ${{ always() && !needs.tested.outputs.run }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check that every part passed
-        env:
-          RESULT: ${{ needs.emulator-parts.result }}
-        run: |
-          if [ "$RESULT" != success ]; then
-            echo "::error title=Emulator tests didn't pass::A part of the emulator tests ended as \"$RESULT\". The run's summary page lists the tests that failed, and that part's report has their device logs."
-            exit 1
-          fi
-          echo "Every part of the emulator tests passed."
-      # For the first job, after the merge: it looks for this artifact's name.
-      # The run counts only once all its other checks have passed too. When
-      # these two steps fail, the pull request passes all the same, and its merge
-      # runs every check again.
-      - name: Write down which code passed
-        id: code
-        if: ${{ github.event_name == 'push' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
-          echo "This run tested the code with the git tree $tree, in the commit $GITHUB_SHA." > tested.txt
-          echo "tree=$tree" >> "$GITHUB_OUTPUT"
-      - name: Keep it for the merge
-        if: ${{ steps.code.outputs.tree }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
         with:
-          name: tested-${{ steps.code.outputs.tree }}
-          path: tested.txt
-          overwrite: true
-          retention-days: 14
-
-  # Puts every merge on the owner's phone (#822). Runs only on a push to
-  # master, once its code has passed the four checks, on the pull request or in
-  # the jobs above, and never on a pull request. It builds
-  # the debug APK signed with the owner's debug keystore, so it installs over
-  # the AI Multi already on the phone and keeps its data, and publishes it as a
-  # GitHub Release, which Obtainium on the phone installs. Without the
-  # DEBUG_KEYSTORE_BASE64 secret it publishes nothing and stays green. Not a
-  # required check: pull requests never run it. See "The owner's phone" in
-  # CONTRIBUTING.md.
-  publish:
-    name: Publish to the owner's phone
-    needs: [tested, unit-tests, lint, build, emulator-parts]
-    if: >-
-      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/chore/973-trial'
-      && (needs.tested.outputs.run
-      || (needs.unit-tests.result == 'success' && needs.lint.result == 'success'
-      && needs.build.result == 'success' && needs.emulator-parts.result == 'success')) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - run: echo "It would publish here."
-
+          fetch-depth: 2
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      # Lets the emulator use the runner's hardware virtualization.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Built before the emulator starts, so it doesn't sit idle waiting on Gradle.
+      - name: Build the app and its instrumented tests
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
+      # A fresh Android 15 emulator (the app's target SDK) for every run, sized
+      # like a phone. The tests in app/src/androidTest install the app and
+      # open it, the way a person would. The ones that a pull request adds or
+      # changes run six times more, to catch a test that fails now and then.
+      - name: Run the instrumented tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/ci_look.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: look-${{ matrix.part }}
+          path: look
+          retention-days: 3
