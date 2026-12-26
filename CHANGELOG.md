@@ -574,6 +574,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   task. And a task moved to a project that AI Multi has deleted is in no project
   on both sides, with its subtasks. `SyncConvergenceTest`'s first 800 random
   stories now all pass.
+* **The test of a sign-in that AI Multi ended no longer fails at random** (#973).
+  It changed the sign-in from its own thread, while the app draws on the main
+  one, and Compose now and then lost one of two changes that came at once: the
+  person's picture stayed where the Sign in button belongs. The test now makes
+  its changes on the main thread, as the app does. Nothing changes in the app.
 * **The test of typing in a note's title no longer fails at random** (#882). A
   note puts the cursor in its text just after it shows. Now and then
   `TypingFastTest` tapped the title before that, and the text took the cursor
