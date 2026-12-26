@@ -419,6 +419,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   covers navigation, the AI bar's states, the rules, color, type, shapes,
   motion, components, where today's 13 screens go, and accessibility, with
   mockups of every screen in light and dark in `docs/design/screens/`.
+* **A merge reaches the phone in about 4 minutes, not 11 to 27** (#973). CI
+  doesn't test it a second time when exactly its code has just passed on the
+  pull request, as for 61 of the last 69 merges. When it hasn't, every check
+  still runs and has to pass before the merge is published. The emulator tests
+  run in six parts at once instead of four, so a pull request that changes many
+  of them waits less, and a machine that stops answering holds CI up for 15
+  minutes instead of 25.
 * **Pull requests wait far less for the emulator tests** (#832). They run in
   four parts at once, each on its own emulator, and a pull request repeats only
   the tests it adds or changes, not every test of their classes, unless it
