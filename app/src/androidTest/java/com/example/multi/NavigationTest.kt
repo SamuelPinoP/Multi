@@ -31,6 +31,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
@@ -804,6 +805,98 @@ class NavigationTest {
         // ☰ is drawn 40 dp wide, as Material's icon buttons are, and takes taps 48 dp around its middle: 22 dp below it opens the menu.
         composeRule.onNodeWithContentDescription("Open the menu").performTouchInput { click(center + Offset(0f, 22.dp.toPx())) }
         waitFor(menuItem("Settings"))
+    }
+
+    /** What opened last hears Back first, and the page closes only once nothing on it or over it wants Back. */
+    @Test
+    fun back_closesTheMenu_thenEndsTheSelectionOfNotes_thenGoesHome() {
+        saveNote()
+        openClosedAppOn(Screen.Notes)
+        waitFor(listed)
+        composeRule.onNode(listed).performTouchInput { longClick() }
+        val selection = hasText("1 selected")
+        waitFor(selection)
+        openMenu()
+        waitFor(menuItem("Settings"))
+
+        pressBack()
+        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(menuItem("Settings")).fetchSemanticsNodes().isEmpty() }
+        composeRule.onNode(selection).assertIsDisplayed()
+        pressBack()
+        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(selection).fetchSemanticsNodes().isEmpty() }
+        composeRule.onNode(listed).assertIsDisplayed()
+        pressBack()
+        waitFor(home)
+    }
+
+    // ---- Back that comes before the app has drawn what was done right before it (#976).
+
+    @Test
+    fun backTwiceFromATab_leavesTheApp() {
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        tapTab("Tasks")
+        waitFor(noTasks)
+        composeRule.inOneFrame { repeat(2) { pressBack() } }
+        composeRule.waitUntil(TIMEOUT_MS) { app.state != Lifecycle.State.RESUMED }
+    }
+
+    @Test
+    fun backTwiceFromAPageOverHome_leavesTheApp() {
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        composeRule.onNodeWithContentDescription("Search").tap()
+        waitFor(search)
+        composeRule.inOneFrame { repeat(2) { pressBack() } }
+        composeRule.waitUntil(TIMEOUT_MS) { app.state != Lifecycle.State.RESUMED }
+    }
+
+    @Test
+    fun backTwiceFromAPageOverAnotherTab_goesHome() {
+        openApp()
+        tapTab("Projects")
+        waitFor(noProjects)
+        composeRule.onNodeWithContentDescription("Search").tap()
+        waitFor(search)
+        composeRule.inOneFrame { repeat(2) { pressBack() } }
+        waitFor(home)
+        assertTabLit("Home")
+    }
+
+    @Test
+    fun backThreeTimesFromAPageOverAnotherTab_leavesTheApp() {
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        tapTab("Projects")
+        waitFor(noProjects)
+        composeRule.onNodeWithContentDescription("Search").tap()
+        waitFor(search)
+        composeRule.inOneFrame { repeat(3) { pressBack() } }
+        composeRule.waitUntil(TIMEOUT_MS) { app.state != Lifecycle.State.RESUMED }
+    }
+
+    @Test
+    fun backRightAfterATapOnHome_leavesTheApp() {
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        tapTab("Tasks")
+        waitFor(noTasks)
+        composeRule.inOneFrame {
+            composeRule.onNode(tab("Home")).tap()
+            pressBack()
+        }
+        composeRule.waitUntil(TIMEOUT_MS) { app.state != Lifecycle.State.RESUMED }
+    }
+
+    @Test
+    fun backRightAfterATapOnAnotherTab_goesHome() {
+        openApp()
+        composeRule.inOneFrame {
+            composeRule.onNode(tab("Tasks")).tap()
+            pressBack()
+        }
+        waitFor(home)
+        assertTabLit("Home")
     }
 
     // ---- Inside the app.

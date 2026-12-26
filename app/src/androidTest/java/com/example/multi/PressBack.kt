@@ -15,3 +15,11 @@ internal fun ComposeTestRule.pressBackIn(node: SemanticsMatcher) {
         window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
     }
 }
+
+/** Does [what] before the app draws another frame, so the screen is still the one from before it, as while the phone is busy (#976). */
+internal fun ComposeTestRule.inOneFrame(what: () -> Unit) {
+    waitForIdle()
+    mainClock.autoAdvance = false
+    what()
+    mainClock.autoAdvance = true
+}
