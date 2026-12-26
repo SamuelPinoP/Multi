@@ -8,7 +8,7 @@ import androidx.compose.animation.core.Easing
  * setting on its own, so with it on everything changes at once.
  */
 object MultiMotion {
-    /** 120 ms: presses, checking a task off, toggles, and the cross-fade between tabs. */
+    /** 120 ms: presses, checking a task off and toggles. */
     const val DurationFast = 120
 
     /** 150 ms: the page behind a sheet or a dialog getting its blur and its shade, and losing them. */
