@@ -424,8 +424,8 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   pull request, as for 61 of the last 69 merges. When it hasn't, every check
   still runs and has to pass before the merge is published. The emulator tests
   run in six parts at once instead of four, so a pull request that changes many
-  of them waits less, and a machine that stops answering holds CI up for 15
-  minutes instead of 25.
+  of them waits less. When GitHub's machine for a job stops answering, CI gives
+  up on it sooner: for Android Lint after 15 minutes, not 25.
 * **Pull requests wait far less for the emulator tests** (#832). They run in
   four parts at once, each on its own emulator, and a pull request repeats only
   the tests it adds or changes, not every test of their classes, unless it
