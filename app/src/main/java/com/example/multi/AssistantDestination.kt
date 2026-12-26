@@ -16,8 +16,8 @@ import com.example.multi.ui.assistant.AssistantViewModel
 import com.example.multi.ui.assistant.ChatsDialog
 import com.example.multi.ui.assistant.rememberChatActions
 import com.example.multi.ui.components.collectTyped
+import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
-import com.example.multi.ui.navigation.Screen
 
 /**
  * The AI page (#766), in the menu: the chat with AI Multi's assistant, and the
@@ -59,7 +59,7 @@ fun AssistantDestination(
             onNewChat = chat::startNewChat,
             onRename = chat::rename,
             onDelete = chat::delete,
-            onSignIn = { navigator.open(Screen.Account) },
+            onSignIn = LocalPageChrome.current.openAccount,
             phoneCard = barState.item?.let { item ->
                 {
                     PhoneCard(

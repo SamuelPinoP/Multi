@@ -12,7 +12,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,7 +30,10 @@ import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.AuthServerException
 import com.example.multi.data.account.GoogleSignInRequest
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.RefusedItem
+import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
+import com.example.multi.data.sync.WaitingItem
 import com.example.multi.di.ServiceLocator
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,13 +41,14 @@ import kotlinx.coroutines.flow.flowOf
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** Who is signed in to AI Multi, in the top bar of the app's own pages, or a way to sign in (#895). */
+/** Who is signed in to AI Multi, in the top bar of the app's own pages, or a way to sign in (#895), and the account sheet that both open (#900). */
 @RunWith(AndroidJUnit4::class)
 class WhoIsSignedInTest {
 
@@ -63,8 +69,9 @@ class WhoIsSignedInTest {
     /** What the app says once AI Multi has ended the sign-in, wherever the person is. */
     private val ended = hasText("AI Multi signed this phone out. ", substring = true)
 
-    /** What only the AI Multi page has, for someone who isn't signed in. */
-    private val signInPage = hasText("Sign in with email") and isEnabled()
+    /** What only the account sheet has, for someone who isn't signed in, and for someone who is. */
+    private val waysToSignIn = hasText("Sign in with email") and isEnabled()
+    private val logOut = hasText("Log out") and isButton
 
     /** The phone's sign-in, as the test sets it. AI Multi's own page can't be reached, so no browser opens. */
     private class Account : AiMultiAccount {
@@ -97,11 +104,15 @@ class WhoIsSignedInTest {
 
         override suspend fun finishSignIn(response: AuthorizationResponse) = Unit
         override suspend fun accessToken(rejected: String?): String? = null
-        override suspend fun signOut() = true
+        override suspend fun signOut(): Boolean {
+            status.value = AccountStatus.SignedOut
+            return true
+        }
     }
 
+    private val syncStatus = MutableStateFlow(SyncStatus(syncedAt = System.currentTimeMillis()))
     private val sync = object : AiMultiSync {
-        override val status = flowOf(SyncStatus())
+        override val status = syncStatus
         override val accountId = flowOf("ana-1")
         override fun onOpen() = Unit
         override fun onLeave() = Unit
@@ -132,6 +143,7 @@ class WhoIsSignedInTest {
 
     @After
     fun tearDown() {
+        ThemePreferences.setChoice(context, ThemeChoice.SYSTEM)
         ServiceLocator.reset() // Drops the assistant too, made with this test's account: the next test's app would get that one.
         LastVisitedPreferences.forget(context) // So the next test's app opens on the home screen.
         database.close()
@@ -162,6 +174,16 @@ class WhoIsSignedInTest {
         instrumentation.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
     }
 
+    /** Opens Settings from the menu, and its AI Multi page. */
+    private fun openAiMultiPage() {
+        tap(hasContentDescription("Open the menu"))
+        tap(hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        val row = hasText("AI Multi") and hasClickAction()
+        waitFor(row)
+        composeRule.onNode(row).performScrollTo()
+        tap(row)
+    }
+
     @Test
     fun signedIn_thePictureIsOnEveryPageWithTheMenu_andOpensTheirAccountOverIt() {
         account.signIn()
@@ -174,31 +196,100 @@ class WhoIsSignedInTest {
                 waitFor(picture)
             }
             tap(picture)
-            waitFor(hasText("Signed in as ana@example.com"))
-            waitFor(hasContentDescription("Back"))
-            pressBack()
+            waitFor(logOut)
+            composeRule.onNode(hasText("ana@example.com")).assertExists()
+            composeRule.pressBackIn(logOut)
+            waitUntilGone(logOut)
             waitFor(picture)
             composeRule.onNode(tab("Projects")).assertIsSelected()
         }
     }
 
     @Test
-    fun notSignedIn_theButtonOpensTheSignInPage_andBackGoesToThePageItWasOn() {
+    fun notSignedIn_theButtonOpensTheWaysToSignIn_overThePageItWasOn_andThenSaysWhoIs() {
         openApp {
             waitFor(home)
+            tap(tab("Tasks"))
             tap(signIn)
-            waitFor(signInPage)
-            pressBack()
-            waitFor(home)
+            waitFor(waysToSignIn)
+            tap(hasContentDescription("Close"))
+            waitUntilGone(waysToSignIn)
+            composeRule.onNode(tab("Tasks")).assertIsSelected()
 
             tap(signIn)
-            waitFor(signInPage)
-            tap(tab("Home")) // Also closes it.
-            waitFor(home)
-
+            tap(waysToSignIn)
+            waitFor(hasText("Couldn't reach ai-multi.example.", substring = true))
             account.signIn()
+            waitFor(logOut)
+            composeRule.onNode(hasText("Up to date")).assertExists()
+            tap(hasContentDescription("Close"))
+            waitUntilGone(logOut)
             waitFor(picture)
             composeRule.onAllNodes(signIn).assertCountEquals(0)
+
+            // The sheet has forgotten what went wrong before.
+            account.status.value = AccountStatus.SignedOut
+            tap(signIn)
+            waitFor(waysToSignIn)
+            composeRule.onAllNodes(hasText("Couldn't reach ai-multi.example.", substring = true)).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun theMenusLastRow_opensTheSameSheet_andItsThemeIsTheApps() {
+        openApp {
+            waitFor(home)
+            tap(hasContentDescription("Open the menu"))
+            tap(hasText("Only on this phone") and isButton)
+            waitFor(waysToSignIn)
+            tap(hasContentDescription("Close"))
+            waitUntilGone(waysToSignIn)
+
+            account.signIn()
+            tap(hasContentDescription("Open the menu"))
+            tap(hasText("Settings and theme") and isButton)
+            waitFor(logOut)
+            val dark = hasText("Dark") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+            tap(dark)
+            waitFor(dark and isSelected())
+            assertEquals(ThemeChoice.DARK, ThemePreferences.choice(context))
+        }
+    }
+
+    @Test
+    fun whatWaitsOrWasntAccepted_opensFromTheSheet_withTheReason() {
+        account.signIn()
+        syncStatus.value = syncStatus.value.copy(
+            problem = SyncProblem.Unreachable,
+            waiting = listOf(WaitingItem("task", "Water the plants", isNew = true)),
+        )
+        openApp {
+            waitFor(home)
+            tap(picture)
+            tap(hasText("Offline: 1 change waiting") and isButton)
+            waitFor(hasText("Water the plants"))
+            waitUntilGone(logOut)
+            composeRule.onNode(hasText("Couldn't reach AI Multi.", substring = true)).assertExists()
+            pressBack()
+            waitFor(picture)
+
+            syncStatus.value = SyncStatus(syncedAt = 5_000L, refused = listOf(RefusedItem("A book", "It's too long to sync.")))
+            tap(picture)
+            tap(hasText("1 change wasn't accepted") and isButton)
+            waitFor(hasText("It's too long to sync."))
+        }
+    }
+
+    @Test
+    fun loggingOut_leavesTheWaysToSignInAgain() {
+        account.signIn()
+        openApp {
+            waitFor(home)
+            tap(picture)
+            tap(logOut)
+            waitFor(waysToSignIn)
+            tap(hasContentDescription("Close"))
+            waitFor(signIn)
         }
     }
 
@@ -224,9 +315,10 @@ class WhoIsSignedInTest {
             waitFor(ended)
             waitFor(signIn)
             tap(hasText("Sign in") and isButton and inMessage)
-            waitFor(signInPage)
+            waitFor(waysToSignIn)
             waitUntilGone(ended)
-            pressBack()
+            composeRule.pressBackIn(waysToSignIn)
+            waitUntilGone(waysToSignIn)
             waitFor(home)
         }
         openApp {
@@ -242,8 +334,12 @@ class WhoIsSignedInTest {
         openApp {
             waitFor(home)
             waitFor(ended)
-            tap(signIn)
-            waitFor(signInPage)
+            tap(hasText("Sign in") and isButton and inMessage)
+            waitFor(waysToSignIn)
+            tap(hasContentDescription("Close"))
+            waitUntilGone(waysToSignIn)
+            openAiMultiPage()
+            waitFor(hasText("Sign in again to use your AI Multi account here.", substring = true))
         }
         // The app opens on the page it was left on, which says why itself.
         account.end()

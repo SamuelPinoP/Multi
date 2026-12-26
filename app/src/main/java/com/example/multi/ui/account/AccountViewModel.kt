@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.openid.appauth.AuthorizationRequest
 
-/** What the AI Multi page tells the person by its buttons. */
+/** What the account sheet and the offer to sign in tell the person by their buttons. */
 enum class AccountNotice {
     Unreachable, Off, Busy, Expired, Failed, NoBrowser, Cancelled,
 
@@ -33,20 +33,22 @@ enum class AccountNotice {
     GoogleClosed, NoGoogleAccount, NoPlayServices, GoogleFailed, GoogleOff, GoogleUnreachable,
     UnknownApp, UnconfirmedEmail, AccountExists, NoNewAccounts,
 
-    /** Signed out here, but AI Multi couldn't be told. */
+    /** Logged out here, but AI Multi couldn't be told. */
     StillListed,
 }
 
-/** What the page can be in the middle of. Its buttons wait for it. */
+/** What the sheet or the offer can be in the middle of. Their buttons wait for it. */
 enum class AccountWork { SigningIn, SigningOut }
 
-/** Immutable snapshot the AI Multi page and the offer to sign in render from. */
+/** Immutable snapshot the account sheet, the AI Multi page and the offer to sign in render from. */
 data class AccountUiState(
     val address: String,
     /** Null until it's known. */
     val status: AccountStatus? = null,
     /** AI Multi's address as its pages' links start. */
     val origin: String = "https://$address",
+    /** AI Multi's ID of the account, which its picture's color comes from. Null before the first sync. */
+    val accountId: String? = null,
     /** Whether AI Multi lets people continue with Google. Null until it's known, for someone signed out. */
     val offersGoogle: Boolean? = null,
     /** What is under way right now, or null. */
@@ -67,31 +69,35 @@ data class AccountUiState(
 }
 
 /**
- * Owns the AI Multi page (#740) and the offer to sign in on the first launch
+ * Owns the account sheet (#900) and the offer to sign in on the first launch
  * (#850): signing in, in three steps (the request, AI Multi's own page in the
  * browser or Google's list of the phone's accounts, and its answer), which
- * starts the first sync (#741), uploading what was on the phone before (#743),
- * and signing out, which asks first if there are files that only this phone
- * has (#864). Opening the page checks that AI Multi hasn't ended the
- * connection.
+ * starts the first sync (#741), and logging out, which asks first if there are
+ * files that only this phone has (#864). Also the AI Multi page (#740), with an
+ * instance of its own, where what was on the phone before goes up (#743).
+ *
+ * @param checksConnection whether to ask AI Multi right away if it has ended
+ *   the connection, as the AI Multi page does when it opens. The sheet shows
+ *   what the phone knows already.
  */
 class AccountViewModel(
     private val account: AiMultiAccount,
     private val sync: AiMultiSync,
     private val files: AiMultiFiles,
     private val googleAccounts: GoogleAccounts,
+    checksConnection: Boolean = false,
 ) : ViewModel() {
 
     private val page = MutableStateFlow(AccountUiState(account.address, origin = account.origin))
 
     val uiState: StateFlow<AccountUiState> =
-        combine(page, account.status, sync.status, files.isPhoneFull) { page, status, sync, isPhoneFull ->
-            page.copy(status = status, sync = sync, isPhoneFull = isPhoneFull)
+        combine(page, account.status, sync.status, sync.accountId, files.isPhoneFull) { page, status, sync, accountId, isPhoneFull ->
+            page.copy(status = status, sync = sync, accountId = accountId, isPhoneFull = isPhoneFull)
         }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, page.value.copy(status = account.status.value))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), page.value)
 
     init {
-        viewModelScope.launch { account.refresh(force = true) }
+        viewModelScope.launch { if (checksConnection) account.refresh(force = true) else account.currentStatus() }
         viewModelScope.launch { account.status.map { it.isSignedOut() }.distinctUntilChanged().collect { lookForGoogle() } }
     }
 
@@ -108,8 +114,11 @@ class AccountViewModel(
         }
     }
 
+    /** Getting ready for AI Multi's own page or Google's list, and waiting for what the person does there. */
+    private var opening: Job? = null
+
     /** Opens AI Multi's own page, which starts with signing up for a [newAccount]. */
-    fun signIn(newAccount: Boolean = false) = work(stayBusy = true) {
+    fun signIn(newAccount: Boolean = false) = open {
         val request = account.startSignIn(newAccount)
         page.update { it.copy(signInRequest = request) }
     }
@@ -133,9 +142,24 @@ class AccountViewModel(
         }
     }
 
-    fun continueWithGoogle() = work(stayBusy = true) {
+    fun continueWithGoogle() = open {
         val request = account.startGoogleSignIn()
         page.update { it.copy(googleRequest = request) }
+    }
+
+    /**
+     * The person closed the sheet, or said Not now to the offer: a sign-in
+     * that waited for them is over, and so is what the sheet had told them. One
+     * that AI Multi has all it takes for goes on, as does logging out, and the
+     * sheet says how that went when it opens again.
+     */
+    fun closed() {
+        if (page.value.busyWith == null || opening != null) {
+            opening?.cancel()
+            opening = null
+            page.update { it.copy(signInRequest = null, googleRequest = null, busyWith = null, notice = null) }
+        }
+        stayConnected()
     }
 
     fun googleAnswered(answer: GoogleAnswer) {
@@ -178,11 +202,17 @@ class AccountViewModel(
         if (!isTold) page.update { it.copy(notice = AccountNotice.StillListed) }
     }
 
+    /** Runs [block], which gets something for the person to open. The buttons go on waiting for that. */
+    private fun open(block: suspend () -> Unit) {
+        work(stayBusy = true, block = block)?.let { opening = it }
+    }
+
     /** Runs [block] unless something is already going on, and says what went wrong. With [stayBusy], it isn't over yet. */
-    private fun work(what: AccountWork = AccountWork.SigningIn, stayBusy: Boolean = false, block: suspend () -> Unit) {
-        if (page.value.isBusy) return
+    private fun work(what: AccountWork = AccountWork.SigningIn, stayBusy: Boolean = false, block: suspend () -> Unit): Job? {
+        if (page.value.isBusy) return null
+        opening = null
         page.update { it.copy(busyWith = what, notice = null) }
-        viewModelScope.launch {
+        return viewModelScope.launch {
             try {
                 block()
                 if (!stayBusy) page.update { it.copy(busyWith = null) }
@@ -212,15 +242,23 @@ class AccountViewModel(
     }
 
     companion object {
+        private const val STOP_TIMEOUT_MS = 5_000L
+
         /** Factory so the screen can hand in what's in the [com.example.multi.di.ServiceLocator]. */
-        fun factory(account: AiMultiAccount, sync: AiMultiSync, files: AiMultiFiles, googleAccounts: GoogleAccounts): ViewModelProvider.Factory =
+        fun factory(
+            account: AiMultiAccount,
+            sync: AiMultiSync,
+            files: AiMultiFiles,
+            googleAccounts: GoogleAccounts,
+            checksConnection: Boolean = false,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(AccountViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return AccountViewModel(account, sync, files, googleAccounts) as T
+                    return AccountViewModel(account, sync, files, googleAccounts, checksConnection) as T
                 }
             }
     }

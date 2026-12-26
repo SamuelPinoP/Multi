@@ -20,6 +20,7 @@ import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.chats.ChatsScreen
 import com.example.multi.ui.chats.ChatsViewModel
+import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
@@ -41,7 +42,7 @@ fun ChatsDestination(navigator: Navigator) {
             state = uiState,
             onOpen = { navigator.open(Screen.Chat(it.projectId)) },
             onRetry = viewModel::refresh,
-            onSignIn = { navigator.open(Screen.Account) },
+            onSignIn = LocalPageChrome.current.openAccount,
             onOpenProjects = { navigator.open(Section.PROJECTS) },
             listState = listState,
         )

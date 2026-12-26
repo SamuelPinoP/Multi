@@ -1,7 +1,9 @@
 {
   "home": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 44.8, "dark": 44.8 }, "empty": { "light": 58.9, "dark": 58.2 }, "signed-out": { "light": 60.7, "dark": 63.9 } },
   "home-end": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 20.7, "dark": 19.7 } },
-  "menu": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 84.3, "dark": 86.4 }, "signed-out": { "light": 73.5, "dark": 89.2 } },
+  "menu": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 83.9, "dark": 85.9 }, "signed-out": { "light": 74, "dark": 89.2 } },
+  "profile": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 47.1, "dark": 47.8 } },
+  "guest": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "signed-out": { "light": 43.6, "dark": 46.9 } },
   "search": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 99.9, "dark": 87.6 } },
   "search-results": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 79.1, "dark": 81.9 } },
   "ai": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 76.7, "dark": 76.8 }, "signed-out": { "light": 99.1, "dark": 61.7 } },
@@ -19,7 +21,7 @@
   "chats": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 34.8, "dark": 33.6 }, "empty": { "light": 17.3, "dark": 16.1 }, "signed-out": { "light": 16.8, "dark": 15.6 } },
   "goals": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 51.9, "dark": 51.7 }, "empty": { "light": 41.8, "dark": 41.3 } },
   "trash": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 51.6, "dark": 50.2 }, "empty": { "light": 44.4, "dark": 42.7 } },
-  "account": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 58.4, "dark": 57.1 }, "signed-out": { "light": 30.7, "dark": 29.6 } },
-  "sign-in": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "signed-out": { "light": 79.7, "dark": 78.9 } },
+  "account": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 64.9, "dark": 63.7 }, "signed-out": { "light": 26.8, "dark": 25.4 } },
+  "sign-in": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "signed-out": { "light": 79.7, "dark": 78.9 } },
   "chat": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 75.4, "dark": 91.8 } }
 }

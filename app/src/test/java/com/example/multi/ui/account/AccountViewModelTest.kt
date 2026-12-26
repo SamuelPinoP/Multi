@@ -12,8 +12,11 @@ import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.testutil.FakeGoogleAccounts
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -46,13 +49,21 @@ class AccountViewModelTest {
     private val files = FakeAiMultiFiles()
     private val googleAccounts = FakeGoogleAccounts()
 
-    private fun newViewModel() = AccountViewModel(account, sync, files, googleAccounts)
+    /** The screens in front, which collect what the view models say. */
+    private val screens = CoroutineScope(UnconfinedTestDispatcher())
+
+    /** The AI Multi page's, or the account sheet's, which doesn't check the connection. */
+    private fun newViewModel(checksConnection: Boolean = true) =
+        AccountViewModel(account, sync, files, googleAccounts, checksConnection).also { screens.launch { it.uiState.collect {} } }
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        screens.cancel()
+        Dispatchers.resetMain()
+    }
 
     @Test
     fun openingThePage_asksAiMultiWhetherThePhoneIsStillConnected() {
@@ -60,6 +71,71 @@ class AccountViewModelTest {
         val viewModel = newViewModel()
         assertEquals(listOf(true), account.refreshes)
         assertEquals(AccountStatus.Disconnected, viewModel.uiState.value.status)
+    }
+
+    @Test
+    fun openingTheSheet_showsWhatThePhoneKnows_andAsksAiMultiNothing() {
+        account.saved = AccountStatus.Connected(canWrite = true, name = "Ana Ruiz", email = "ana@example.com")
+        sync.accountId.value = "ana-1"
+        val viewModel = newViewModel(checksConnection = false)
+        assertEquals(account.saved, viewModel.uiState.value.status)
+        assertEquals("ana-1", viewModel.uiState.value.accountId)
+        assertTrue(account.refreshes.isEmpty())
+        assertEquals(0, account.googleLooks)
+        assertTrue(sync.asked.isEmpty())
+    }
+
+    @Test
+    fun closingTheSheet_endsASignInThatWaitedForThePerson_andForgetsWhatItSaid() {
+        val viewModel = newViewModel(checksConnection = false)
+        account.gate = CompletableDeferred()
+        viewModel.signIn()
+        assertTrue(viewModel.uiState.value.isBusy)
+        viewModel.closed()
+        assertFalse(viewModel.uiState.value.isBusy)
+        account.gate!!.complete(Unit)
+        assertNull("AI Multi's page doesn't open over another one", viewModel.uiState.value.signInRequest)
+
+        viewModel.continueWithGoogle()
+        assertEquals(account.googleRequest, viewModel.uiState.value.googleRequest)
+        viewModel.closed()
+        assertNull(viewModel.uiState.value.googleRequest)
+        assertFalse(viewModel.uiState.value.isBusy)
+
+        viewModel.signIn()
+        viewModel.signInPageClosed(SignInResult.Cancelled)
+        assertEquals(AccountNotice.Cancelled, viewModel.uiState.value.notice)
+        viewModel.closed()
+        assertNull(viewModel.uiState.value.notice)
+    }
+
+    @Test
+    fun closingTheSheet_doesntStopASignInThatIsAlmostOver_andSaysHowItWentTheNextTime() {
+        val viewModel = newViewModel(checksConnection = false)
+        viewModel.signIn()
+        account.finishGate = CompletableDeferred()
+        viewModel.signInPageClosed(allowed)
+        viewModel.closed()
+        assertTrue(viewModel.uiState.value.isBusy)
+        account.finishGate!!.complete(Unit)
+        assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
+        assertEquals(listOf("connect"), sync.asked)
+
+        account.canTellServer = false
+        viewModel.signOut()
+        assertEquals(AccountNotice.StillListed, viewModel.uiState.value.notice)
+    }
+
+    @Test
+    fun closingTheSheet_isANoToLoggingOut() {
+        account.saved = AccountStatus.Connected(canWrite = true)
+        files.onlyHere = listOf("roses.jpg")
+        val viewModel = newViewModel(checksConnection = false)
+        viewModel.signOut()
+        assertEquals(listOf("roses.jpg"), viewModel.uiState.value.onlyHere)
+        viewModel.closed()
+        assertTrue(viewModel.uiState.value.onlyHere.isEmpty())
+        assertEquals(account.saved, viewModel.uiState.value.status)
     }
 
     @Test

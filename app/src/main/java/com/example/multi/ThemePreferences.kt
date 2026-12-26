@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
-/** Light or dark, as the person chose in Settings or with the menu's switch (#758). */
+/** Light or dark, as the person chose on the account sheet (#900), in Settings or with the menu's switch (#758). */
 enum class ThemeChoice(val label: String) {
     /** As the phone is set, until the person picks one. */
     SYSTEM("System"),

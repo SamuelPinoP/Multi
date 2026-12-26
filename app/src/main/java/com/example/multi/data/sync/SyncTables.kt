@@ -80,6 +80,15 @@ data class SyncStateEntity(
 /** An item that AI Multi can't have as it is on the phone, for the person to read: its [title] and the [reason]. */
 data class RefusedItem(val title: String, val reason: String)
 
+/**
+ * What the person made, changed or deleted on the phone and goes to AI Multi with the next sync (#900).
+ *
+ * @property kind a [SyncKind]'s key, such as `note`.
+ * @property title a note without one has its first words. Empty once the item is deleted for good.
+ * @property isNew whether AI Multi has never had it.
+ */
+data class WaitingItem(val kind: String, val title: String, val isNew: Boolean = false, val isDeleted: Boolean = false)
+
 /** How many items there are of each kind that syncs, and how many of them all are [inTrash]. */
 data class ItemCounts(
     val notes: Int = 0,
@@ -103,12 +112,21 @@ private const val MAY_BE_UNSENT = "LEFT JOIN sync_items AS sync ON sync.uuid = i
 private const val IS_UNSENT = "WHERE sync.rowUpdatedAt IS NOT item.updatedAt AND (sync.waiting IS NOT $WAITING OR item.purged = 1)"
 private const val OLDEST_FIRST = "ORDER BY item.updatedAt, item.id"
 
+/** How one of [SyncDao.observeWaiting]'s items waits, after its kind and its title. */
+private const val HOW_IT_WAITS = "sync.version IS NULL AS isNew, item.deletedAt IS NOT NULL AS isDeleted, item.updatedAt AS changedAt"
+
+/** Finds the items of a table that go with the next sync, but for what [PhoneItem.canBeSent] says of the ones in use. */
+private const val GOES_NEXT = "$IS_UNSENT AND COALESCE(sync.waiting, 0) = 0 AND (sync.version IS NOT NULL OR item.deletedAt IS NULL)"
+
 /** The sync rows of tasks that aren't waiting, or of tasks that have none yet. */
 private const val SYNCING_TASKS = "tasks LEFT JOIN sync_items AS sync ON sync.kind = 'task' AND sync.uuid = tasks.uuid " +
     "WHERE sync.waiting IS NOT $WAITING"
 
 /** What a text without any words may have in it. */
 private const val BLANKS = "' ' || char(9, 10, 13, 160)"
+
+/** Whether AI Multi knows the task `item`: one from before subtasks (#855) doesn't have those. */
+private const val KNOWS_TASK = "(parentUuid IS NULL OR EXISTS (SELECT 1 FROM sync_state WHERE knows LIKE '%$SUBTASKS%'))"
 
 /**
  * Finds the items that were on the phone before it was connected, without the
@@ -118,8 +136,7 @@ private const val BLANKS = "' ' || char(9, 10, 13, 160)"
 private const val FIRST_UPLOAD = "FROM sync_items AS sync JOIN (" +
     "SELECT 'project' AS kind, uuid, deletedAt, purged FROM projects UNION ALL " +
     "SELECT 'label', uuid, deletedAt, purged FROM labels UNION ALL " +
-    "SELECT 'task', uuid, deletedAt, purged FROM tasks " +
-    "WHERE parentUuid IS NULL OR EXISTS (SELECT 1 FROM sync_state WHERE knows LIKE '%$SUBTASKS%') UNION ALL " +
+    "SELECT 'task', uuid, deletedAt, purged FROM tasks WHERE $KNOWS_TASK UNION ALL " +
     "SELECT 'event', uuid, deletedAt, purged FROM events WHERE date LIKE '____-__-__' UNION ALL " +
     "SELECT 'note', uuid, deletedAt, purged FROM notes WHERE TRIM(header, $BLANKS) <> '' OR TRIM(content, $BLANKS) <> ''" +
     ") AS item ON item.kind = sync.kind AND item.uuid = sync.uuid WHERE sync.waiting <> 0 AND item.purged = 0"
@@ -225,6 +242,31 @@ interface SyncDao {
             "(item.deletedAt IS NULL OR sync.version IS NOT NULL OR sync.rowUpdatedAt = item.updatedAt) ORDER BY item.title"
     )
     fun observeRefused(): Flow<List<RefusedItem>>
+
+    /**
+     * What goes to AI Multi with the next sync, the latest change first, once the phone has synced a first time: the
+     * same as [RoomAiMultiSync] sends, without what waits for the first upload (#743).
+     */
+    @Query(
+        "SELECT kind, title, isNew, isDeleted FROM (" +
+            "SELECT 'project' AS kind, SUBSTR(item.name, 1, 100) AS title, $HOW_IT_WAITS " +
+            "FROM projects AS item $MAY_BE_UNSENT 'project' $GOES_NEXT " +
+            "AND (item.deletedAt IS NOT NULL OR TRIM(item.name, $BLANKS) <> '') UNION ALL " +
+            "SELECT 'label', SUBSTR(item.name, 1, 100), $HOW_IT_WAITS " +
+            "FROM labels AS item $MAY_BE_UNSENT 'label' $GOES_NEXT " +
+            "AND (item.deletedAt IS NOT NULL OR TRIM(item.name, $BLANKS) <> '') UNION ALL " +
+            "SELECT 'task', SUBSTR(item.title, 1, 100), $HOW_IT_WAITS " +
+            "FROM tasks AS item $MAY_BE_UNSENT 'task' $GOES_NEXT " +
+            "AND (item.deletedAt IS NOT NULL OR ($KNOWS_TASK AND TRIM(item.title, $BLANKS) <> '')) UNION ALL " +
+            "SELECT 'event', SUBSTR(item.title, 1, 100), $HOW_IT_WAITS " +
+            "FROM events AS item $MAY_BE_UNSENT 'event' $GOES_NEXT AND (item.deletedAt IS NOT NULL OR " +
+            "(TRIM(item.title, $BLANKS) <> '' AND (sync.version IS NOT NULL OR item.date LIKE '____-__-__'))) UNION ALL " +
+            "SELECT 'note', SUBSTR(CASE WHEN TRIM(item.header, $BLANKS) = '' THEN item.content ELSE item.header END, 1, 100), $HOW_IT_WAITS " +
+            "FROM notes AS item $MAY_BE_UNSENT 'note' $GOES_NEXT " +
+            "AND (item.deletedAt IS NOT NULL OR TRIM(item.header, $BLANKS) <> '' OR TRIM(item.content, $BLANKS) <> '')" +
+            ") WHERE EXISTS (SELECT 1 FROM sync_state) ORDER BY changedAt DESC"
+    )
+    fun observeWaiting(): Flow<List<WaitingItem>>
 
     /** What changed on the phone since [time] and may have something to send. */
     @Query(

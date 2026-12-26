@@ -98,9 +98,12 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   it, which shows ←.
 * **Who is signed in** (#895) is in that `TopBar`: `ShellViewModel.signedIn` is
   the account's status, with the account's ID from `AiMultiSync.accountId`,
-  which their picture's color comes from. The picture and Sign in open the AI
-  Multi page over the screen in front, in the same section, Home's too, as
-  Search does.
+  which their picture's color comes from. The picture, Sign in and the menu's
+  last row open the [account sheet](#ai-multi-account) over the screen in front
+  (#900), and so does a screen's own Sign in, through
+  `LocalPageChrome.openAccount`. The shell has the sheet
+  (`AccountSheetHost`), and keeps whether it's open over a restart, because
+  Android may end the app while AI Multi's sign-in page is over it.
 * **`LeaveEffect`** runs when the person leaves a screen for another one or
   leaves the app. The editors save there.
 * **The focus goes with its screen.** As soon as another screen comes in front,
@@ -633,13 +636,20 @@ hands other apps the file through the app's `FileProvider`, for that share only.
 
 Signing in to AI Multi (#740) uses its OAuth 2.1 server, so the app gets tokens
 and never sees the password. `AiMultiAccount` (`OAuthAiMultiAccount` in the
-app, `FakeAiMultiAccount` in tests) owns the connection. Two screens sign in,
-each with its own `AccountViewModel` and the same buttons (`SignInButtons`):
-the AI Multi page, `AccountDestination`, which Settings opens (#758), and the
-offer on the [first start](#navigation), `SignInOfferDestination` (#850).
+app, `FakeAiMultiAccount` in tests) owns the connection. Three places show it,
+all with an `AccountViewModel`:
 
-**Sign in with email** opens AI Multi's own page. **Create account** opens the
-same page with `prompt=create`, which starts it on signing up:
+| Place | What it does |
+|---|---|
+| The account sheet, `AccountSheetHost` (#900) | Signs in and logs out, and says who is signed in and how sync is going, in the one line that `syncLine()` picks. It shows what the phone knows, so opening it asks AI Multi for nothing, unless someone who isn't signed in may continue with Google. |
+| The offer on the [first start](#navigation), `SignInOfferDestination` (#850) | Signs in, with the same buttons. It shares the sheet's view model, the activity's. |
+| The AI Multi page, `AccountDestination`, from Settings (#758) and from the sheet's line | Says everything about [sync](#sync-with-ai-multi): what waits, what AI Multi didn't accept and why, and the first upload. Its Sign in opens the sheet. When it opens, it asks AI Multi whether the phone is still connected. |
+
+Closing the sheet ends a sign-in that waited for the person
+(`AccountViewModel.closed()`). One that AI Multi has all it takes for goes on.
+
+**Sign in with email** opens AI Multi's own page. **Create an account** opens
+the same page with `prompt=create`, which starts it on signing up:
 
 ```mermaid
 sequenceDiagram
@@ -698,7 +708,8 @@ sequenceDiagram
   what AI Multi's token answers say (SamuelPinoP/AI-Multi-Task-Management#760),
   or else the address in Google's ID token. The app asks for neither: on a phone
   that signed in before it kept them, they come when its access token is renewed.
-  Without an address, the page says "Signed in to AI Multi".
+  Without an address, the page says "Signed in to AI Multi", and so does the
+  sheet with neither.
 * **`AuthServer`** makes the other requests itself. It takes addresses from AI
   Multi's metadata only if they are at the address the build names, and it
   never sends a request twice. `askAiMulti()` is the plain HTTP under it and
@@ -706,9 +717,10 @@ sequenceDiagram
 * **A refresh token works once.** AI Multi ends the connection when one comes
   back a second time, so `OAuthAiMultiAccount` is one per app, makes one change
   at a time, and finishes it even if its screen closes.
-* **When it talks to AI Multi:** when the person signs in or out or opens one
-  of the two screens, and when the app opens with an expired token. Never on a
-  timer, and never with a token that still works. If AI Multi says the connection has
+* **When it talks to AI Multi:** when the person signs in or out, opens the AI
+  Multi page, or opens the sheet or the offer signed out, and when the app opens
+  with an expired token. Never on a timer, and never with a token that still
+  works, but for that page. If AI Multi says the connection has
   ended, the tokens are deleted and the page says so; any other failure leaves
   the connection as it was. [Sync](#sync-with-ai-multi) has its own moments.
 * **An ending is told once** (#895), on whatever page is in front: `endToTell`
@@ -1102,8 +1114,8 @@ sequenceDiagram
   has the old one until the file has its new name.
 * **Changes to files take turns with the sync,** in one `Mutex`: an answer of
   the sync from before a file was attached would take it away again.
-* **Signing out leaves the files here,** as it does their tasks and notes. The
-  AI Multi page first asks which of them no other device has.
+* **Logging out leaves the files here,** as it does their tasks and notes. The
+  account sheet first asks which of them no other device has.
 
 **On the pages** (#865), `AttachmentsRepository` (`RoomAttachmentsRepository` in
 the app, `FakeAttachmentsRepository` in tests) puts the database, the storage
@@ -1772,19 +1784,21 @@ screens, receivers and the widget all go through a repository.
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, one about a chat goes to the chats and starts none, other messages do nothing, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
 | `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |
+| `SyncLineTest` | pure JVM | what the account sheet says about sync, for every state it can be in, how many changes wait or weren't accepted, and when it opens the AI Multi page |
 | `OAuthAiMultiAccountTest` | Robolectric + a stand-in for AI Multi over real HTTP | signing in with AI Multi's page and with Google's ID token, creating an account, what each refusal means, who is signed in and what AI Multi calls them, also in an app that Android just started, without asking AI Multi, AI Multi's addresses kept for an hour and only at its own address, tokens renewed one at a time and kept over a restart, a connection that AI Multi ended, which is told once, signing out, and no token in the log |
 | `AccountPictureTest` | pure JVM | a person's initial and the color of their picture, against what AI Multi's own code gives. `ShellViewModelTest` covers whom the top bar shows, and that a sign-in ended, until it's told |
 | `CredentialManagerGoogleAccountsTest` | Robolectric + a stand-in for Credential Manager | what Google is asked for, and each way its list can end |
 | `SignInPageTest` | Robolectric + AppAuth's own activities | the way to AI Multi's page and back from the browser: Allow, Cancel, a closed page, an answer to another request and an error, and only the app's own scheme comes back |
-| `AccountViewModelTest`, `AccountNoticeTest` | Robolectric + `kotlinx-coroutines-test`; pure JVM | each way to sign in, what opens for it and the first sync after it, Google offered only once AI Multi says so, what each ending says, with email always left, one thing at a time, uploading and signing out |
-| `SignInOfferTest` | instrumented, on an Android 15 emulator in CI | the first start offers to sign in, with no tabs, until Not now, Back or signing in, also when the phone turns while Google's list is open; a link shows its screen instead; with a note on the phone, the page that asks to upload it opens; Settings has the same choices |
+| `AccountViewModelTest`, `AccountNoticeTest` | Robolectric + `kotlinx-coroutines-test`; pure JVM | each way to sign in, what opens for it and the first sync after it, Google offered only once AI Multi says so, what each ending says, with email always left, one thing at a time, uploading and logging out; the account sheet asking AI Multi for nothing when it opens, and what closing it ends and what goes on |
+| `SignInOfferTest` | instrumented, on an Android 15 emulator in CI | the first start offers to sign in, with no tabs, until Not now, Back or signing in, also when the phone turns while Google's list is open; a link shows its screen instead; with a note on the phone, the page that asks to upload it opens; the account sheet has the same choices, from Settings too |
 | `SignInButtonsTest` | instrumented, on an Android 15 emulator in CI | the buttons stay in place while Google's isn't known yet and when something is said above them, wait while one is at work, and are all within reach with the largest text on a small phone; TalkBack hears how it goes; Google's terms open on AI Multi |
-| `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page says who is signed in or how to sign in, asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look; that files sync too once AI Multi has them, a phone that is almost full, and the files named before signing out that no other device has |
+| `AccountSheetTest` | instrumented, on an Android 15 emulator in CI | the account sheet: who is signed in, or what signing in gives and the three ways to; why a sign-in ended; each thing its line says about sync, which TalkBack hears and which opens the AI Multi page when there is more to say; the theme as one of three; the files named before logging out that no other device has, over the sheet; × and Back; the sign-in buttons staying in place under what is said; Privacy and Terms; and all of it within reach, 48 dp tall, with the largest text on a small phone and a very long name |
+| `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page says who is signed in or opens the sheet to sign in, lists what waits and what happened to it, asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look; that files sync too once AI Multi has them, and a phone that is almost full |
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; Notes from the menu, as it was left; the menu reaching every section with no tab lit, a deleted note opening over the Trash, and the theme from the menu's switch and Settings; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's, also after Back from a note that was typed in; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, with which tab lit, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; a note that sync changes while it's open; and the notes list's ⋯ menu staying open when the notes come late |
 | `TopBarTest` | instrumented, on an Android 15 emulator in CI | the top bar's parts in the web's order, places and sizes, what TalkBack calls each, and from 320 to 412 dp wide, with text up to twice as large and with a page's own button: nothing over anything else, every target at least 48 dp, "AI Multi" and "Sign in" whole |
-| `WhoIsSignedInTest` | instrumented, on an Android 15 emulator in CI | the picture on every page with the menu, or Sign in, opening the AI Multi page over the page in front, Home too; the logo opening Home; a sign-in that AI Multi ended, while the app was open or closed, told once with Sign in |
+| `WhoIsSignedInTest` | instrumented, on an Android 15 emulator in CI | the picture on every page with the menu, or Sign in, opening the account sheet over the page in front, Home too, and so does the menu's last row; the theme picked there; what waits or wasn't accepted, opened from the sheet with the reason; signing in and logging out in it; the logo opening Home; a sign-in that AI Multi ended, while the app was open or closed, told once with Sign in |
 | `TabBarTest` | instrumented, on an Android 15 emulator in CI | the tabs and the + in the web's order, places and sizes, the current one bold in the accent, and the bar growing with the phone's text |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `AiBarMicrophoneTest` | instrumented, on an Android 15 emulator in CI | with a scripted recognizer: the round button being the microphone until there is text, on every page and in the open bar; the words showing as they are said, then waiting in the bar until they are sent and saved; Stop, Cancel and Back; why nothing was heard, over the page and in the open bar; what TalkBack says; a refused permission; the gray arrow on a phone that can't turn speech into text; what was said kept, once, when Android makes the activity again; a voice note that goes on with what was said; and an event said in English and in Spanish, edited in its sheet, where a guessed date's note goes once the event repeats on weekdays |

@@ -1,5 +1,6 @@
 package com.example.multi.ui.account
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -25,8 +27,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.multi.R
 import com.example.multi.ui.theme.MultiTheme
 
@@ -38,23 +42,16 @@ class SignInActions(
 )
 
 /**
- * The ways to sign in to AI Multi, the same on the first launch and in Settings
- * (#850): Continue with Google, where AI Multi offers it, Sign in with email,
- * which is the screen's primary button, and Create account. They wait while
- * one of them is at work.
+ * The ways to sign in to AI Multi on the first launch (#850), the same as on
+ * the account sheet ([SheetSignInButtons]): Continue with Google, where AI Multi
+ * offers it, Sign in with email, which is the screen's primary button, and
+ * Create an account. They wait while one of them is at work.
  */
 @Composable
 internal fun SignInButtons(state: AccountUiState, actions: SignInActions, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Until AI Multi has said whether it offers Google, its place is kept, so no button moves under a finger.
-        if (state.offersGoogle != false) {
-            val isKnown = state.offersGoogle == true
-            GoogleSignIn(
-                origin = state.origin,
-                onClick = actions.onGoogle,
-                enabled = isKnown && !state.isBusy,
-                modifier = if (isKnown) Modifier else Modifier.alpha(0f).clearAndSetSemantics {},
-            )
+        IfGoogleIsOffered(state) { isKnown, keepsPlace ->
+            GoogleSignIn(origin = state.origin, onClick = actions.onGoogle, enabled = isKnown && !state.isBusy, modifier = keepsPlace)
         }
         WideButton("Sign in with email", actions.onEmail, enabled = !state.isBusy)
         OutlinedButton(
@@ -62,33 +59,101 @@ internal fun SignInButtons(state: AccountUiState, actions: SignInActions, modifi
             enabled = !state.isBusy,
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.wide(),
-        ) { Text("Create account", textAlign = TextAlign.Center) }
+        ) { Text("Create an account", textAlign = TextAlign.Center) }
     }
 }
 
-/** Google's button, as its branding rules want it, and what the person agrees to with it. AI Multi's page says it for email. */
+/**
+ * The same ways to sign in, as the account sheet (#900) has them: 10 dp apart,
+ * with Create an account as a text button. What the person agrees to with
+ * Google comes last, over the sheet's own links to the terms.
+ */
+@Composable
+internal fun SheetSignInButtons(state: AccountUiState, actions: SignInActions, modifier: Modifier = Modifier) {
+    val colors = MultiTheme.colors
+    val label = MultiTheme.typography.cardTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp)
+    val tall = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        IfGoogleIsOffered(state) { isKnown, keepsPlace ->
+            GoogleButton(
+                onClick = actions.onGoogle,
+                enabled = isKnown && !state.isBusy,
+                modifier = tall.then(keepsPlace),
+                label = label,
+                border = BorderStroke(1.dp, colors.line),
+            )
+        }
+        Button(onClick = actions.onEmail, enabled = !state.isBusy, shape = MaterialTheme.shapes.small, modifier = tall) {
+            Text("Sign in with email", style = label, textAlign = TextAlign.Center)
+        }
+        TextButton(
+            onClick = actions.onNewAccount,
+            enabled = !state.isBusy,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+        ) { Text("Create an account", style = label, textAlign = TextAlign.Center) }
+        IfGoogleIsOffered(state) { _, keepsPlace ->
+            Text(
+                text = "By continuing with Google, you agree to AI Multi's Terms and Privacy Policy.",
+                style = MultiTheme.typography.small,
+                color = colors.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().then(keepsPlace),
+            )
+        }
+    }
+}
+
+/** Until AI Multi has said whether it offers Google, the place of [content] is kept, so no button moves under a finger. */
+@Composable
+private fun IfGoogleIsOffered(state: AccountUiState, content: @Composable (isKnown: Boolean, keepsPlace: Modifier) -> Unit) {
+    if (state.offersGoogle == false) return
+    val isKnown = state.offersGoogle == true
+    content(isKnown, if (isKnown) Modifier else Modifier.alpha(0f).clearAndSetSemantics {})
+}
+
+/** Google's button, as its branding rules want it: its logo in its own colors and `ink` words on `surface`. */
+@Composable
+private fun GoogleButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    label: TextStyle? = null,
+    border: BorderStroke = ButtonDefaults.outlinedButtonBorder,
+) {
+    val colors = MultiTheme.colors
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
+        border = border,
+        modifier = modifier,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_google),
+            contentDescription = null,
+            modifier = Modifier
+                .size(20.dp)
+                .alpha(if (enabled) 1f else 0.38f),
+        )
+        Text(
+            text = "Continue with Google",
+            style = label ?: LocalTextStyle.current,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(start = 10.dp),
+        )
+    }
+}
+
+/** Google's button, and what the person agrees to with it. AI Multi's page says it for email. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GoogleSignIn(origin: String, onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
     val colors = MultiTheme.colors
     val browser = LocalUriHandler.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        OutlinedButton(
-            onClick = onClick,
-            enabled = enabled,
-            shape = MaterialTheme.shapes.small,
-            colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
-            modifier = Modifier.wide(),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_google),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(20.dp)
-                    .alpha(if (enabled) 1f else 0.38f),
-            )
-            Text("Continue with Google", modifier = Modifier.padding(start = 10.dp), textAlign = TextAlign.Center)
-        }
+        GoogleButton(onClick, enabled, Modifier.wide())
         Text(
             text = "By continuing with Google, you agree to AI Multi's terms:",
             style = MultiTheme.typography.small,
@@ -150,7 +215,7 @@ internal fun AccountNotice.text(address: String) = when (this) {
     AccountNotice.NoNewAccounts ->
         "No account uses that Google address, and this AI Multi doesn't take new accounts. If you have one, sign in with email."
     AccountNotice.StillListed ->
-        "Signed out here, but AI Multi couldn't be told. Also disconnect AI Multi for Android on AI Multi, in Integrations › Connected apps."
+        "Logged out here, but AI Multi couldn't be told. Also disconnect AI Multi for Android on AI Multi, in Integrations › Connected apps."
 }
 
 /** The page's primary button. */
