@@ -789,7 +789,7 @@ class AiMultiSyncTest {
         phone.sync.sync()
         phone.events.insert(Event(title = "Gym", description = "", date = "Every Monday and Wednesday"))
         phone.events.insert(Event(title = "Some day", description = ""))
-        phone.notes.insert(Note(content = "", audioFile = "memo.m4a")) // An audio note without words.
+        phone.notes.insert(Note(content = "", audioFile = "memo.m4a")) // A voice note without words.
         server.put("event", "e1", "title" to "Stand-up", "date" to "2026-12-14", "repeats" to "DAILY")
         server.put("event", "e2", "title" to "Trip", "date" to "2026-12-20", "endDate" to "2026-12-23")
 

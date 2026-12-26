@@ -47,7 +47,7 @@ class FirstUploadTest {
         phone.notes.moveToTrash(listOf(phone.note("Old")))
         phone.notes.insert(Note(header = "Gone", content = ""))
         phone.notes.delete(phone.note("Gone"))
-        phone.notes.insert(Note(header = " ", content = "\n", audioFile = "memo.m4a")) // An audio note without words.
+        phone.notes.insert(Note(header = " ", content = "\n", audioFile = "memo.m4a")) // A voice note without words.
         phone.events.insert(Event(title = "Dentist", description = "", date = "2026-12-20"))
         phone.events.insert(Event(title = "Gym", description = "", date = "Every Monday"))
         phone.events.insert(Event(title = "Some day", description = ""))

@@ -5,5 +5,7 @@
     <files-path name="attachments" path="attachments/" />
     <!-- The files that the person sends in a chat (#859), until AI Multi has them. The others are in the cache. -->
     <files-path name="chat-files" path="chat-files/" />
+    <!-- The recording that the person shares from a voice note (#905). -->
+    <files-path name="audio" path="audio/" />
     <external-path name="external" path="." />
 </paths>

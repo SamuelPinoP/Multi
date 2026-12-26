@@ -261,7 +261,7 @@ internal fun resultDetails(result: SearchResult, today: LocalDate, now: Long, lo
     )
     is NoteResult -> listOfNotNull(
         result.edited.takeIf { it > 0 }?.let { editedLabel(it, now, locale = locale) },
-        "Audio".takeIf { result.isAudio },
+        "Voice note".takeIf { result.isAudio },
         "File".takeIf { result.fileUri != null },
     )
     is GoalResult -> listOf(daysDoneDescription(result.daysDone, result.goal.frequency))
@@ -281,7 +281,7 @@ internal fun resultDescription(result: SearchResult, today: LocalDate, now: Long
         ).joinToString(", ")
         is NoteResult -> listOfNotNull(
             result.title,
-            "audio note".takeIf { result.isAudio },
+            "voice note".takeIf { result.isAudio },
             "file".takeIf { result.fileUri != null },
             result.edited.takeIf { it > 0 }?.let { editedLabel(it, now, locale = locale).replaceFirstChar(Char::lowercase) },
         ).joinToString(", ")

@@ -68,4 +68,27 @@ class PrivateAudioFilesTest {
         }
         assertTrue(outside.exists())
     }
+
+    /** The list asks each time it changes (#905). */
+    @Test
+    fun aRecordingsLength_isReadOnce_andGoesWithIt() {
+        val asked = mutableListOf<String>()
+        val files = PrivateAudioFiles(directory) { file ->
+            asked += file.name
+            36_000L.takeIf { file.length() > 0 }
+        }
+        val whole = files.create().also { files.file(it).writeText("sound") }
+        val broken = files.create()
+        val gone = files.create().also(files::delete)
+
+        files.readLengths(listOf(whole, broken, gone, "../notes.db"))
+        files.readLengths(listOf(whole))
+
+        assertEquals(mapOf(whole to 36_000L), files.lengths.value)
+        assertEquals(listOf(whole, broken), asked)
+
+        files.delete(whole)
+
+        assertEquals(emptyMap<String, Long>(), files.lengths.value)
+    }
 }

@@ -3,12 +3,14 @@ package com.example.multi.data
 import com.example.multi.Note
 import com.example.multi.TrashedNote
 import com.example.multi.testutil.FakeAudioFiles
+import com.example.multi.testutil.FakeAudioNotePreferences
 import com.example.multi.testutil.FakeAudioRecorder
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.testutil.FakeSpeechToText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -23,7 +25,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Making an audio note with a fake recorder and recognizer: what the page
+ * Making a voice note with a fake recorder and recognizer: what the page
  * sees while it records, the note it saves, and that a recording discarded or
  * failed leaves no file and no note.
  */
@@ -34,6 +36,7 @@ class AudioNoteRecorderTest {
     private val speech = FakeSpeechToText()
     private val files = FakeAudioFiles()
     private val notes = FakeNotesRepository()
+    private val preferences = FakeAudioNotePreferences()
     private var foregroundStarts = 0
 
     private fun TestScope.audioNotes(
@@ -45,6 +48,7 @@ class AudioNoteRecorderTest {
         speech = speech,
         files = files,
         notes = notes,
+        preferences = preferences,
         foreground = { foregroundStarts++ },
         // Not the test's background scope, whose work advanceUntilIdle doesn't wait for.
         scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
@@ -124,7 +128,7 @@ class AudioNoteRecorderTest {
         recorder.startMicrophone()
         runCurrent()
         val startedAt = testScheduler.currentTime
-        assertEquals(AudioNoteState.Recording(RecordingMode.AUDIO_AND_TEXT, startedAt = startedAt), audio.state.value)
+        assertEquals(AudioNoteState.Recording(RecordingMode.AUDIO_AND_TEXT, runningSince = startedAt), audio.state.value)
         assertEquals(0L, audio.elapsedMillis())
 
         advanceTimeBy(4_000)
@@ -324,10 +328,11 @@ class AudioNoteRecorderTest {
         assertEquals(1, speech.listens)
         speech.hear(SpeechEvent.Ready)
         speech.hear(SpeechEvent.Partial("buy"))
-        speech.hear(SpeechEvent.Level(0.5f)) // How loud it is changes nothing here.
+        speech.hear(SpeechEvent.Level(0.5f))
         runCurrent()
+        assertEquals(0.5f, audio.level.value)
         val listening = audio.state.value as AudioNoteState.Recording
-        assertEquals(testScheduler.currentTime, listening.startedAt)
+        assertEquals(testScheduler.currentTime, listening.runningSince)
         assertEquals("buy", listening.transcript)
 
         speech.hear(SpeechEvent.Final("buy milk."))
@@ -408,6 +413,374 @@ class AudioNoteRecorderTest {
         assertEquals(AudioNoteState.Idle, audio.state.value)
         assertFalse(speech.listening)
         assertTrue(notes.currentNotes.isEmpty())
+    }
+
+    // The sound comes first, then its last words (#905).
+
+    /** Records "Buy milk" for four seconds and stops: the file isn't finished yet. */
+    private fun TestScope.recordAndStop(audio: AudioNoteRecorder, noteId: Long? = null, before: String = "") {
+        audio.start(audio.modes.first(), before = before, noteId = noteId)
+        runCurrent()
+        recorder.startMicrophone()
+        runCurrent()
+        advanceTimeBy(4_000)
+        recorder.say("buy milk")
+        runCurrent()
+        audio.stop()
+    }
+
+    private suspend fun AudioNoteRecorder.words(name: String = "recording-1.m4a") = wordsOf(name).first()
+
+    @Test
+    fun theSound_isSavedAsSoonAsItsFileIs_andTheLastWordsJoinIt() = runTest {
+        val audio = audioNotes()
+        recordAndStop(audio)
+        assertTrue(notes.currentNotes.isEmpty())
+
+        recorder.finishFile()
+        advanceUntilIdle()
+
+        val saved = (audio.state.value as AudioNoteState.Saved).note
+        assertEquals("recording-1.m4a" to "Buy milk", saved.audioFile to saved.content)
+        assertEquals(listOf(saved), notes.currentNotes)
+        assertFalse(audio.isMakingNote)
+        assertEquals(setOf("recording-1.m4a"), audio.writing.value)
+        assertEquals(RecordingWords.WRITING, audio.words())
+        assertEquals("If the app ends now, some words are missing", setOf("recording-1.m4a"), preferences.withoutWords)
+
+        audio.acknowledge()
+        recorder.say("buy milk. and eggs")
+        recorder.finish()
+        advanceUntilIdle()
+
+        assertEquals("Buy milk. And eggs", notes.currentNotes.single().content)
+        assertEquals("The page that showed the note isn't called back", AudioNoteState.Idle, audio.state.value)
+        assertEquals(RecordingWords.WRITTEN, audio.words())
+        assertTrue(audio.writing.value.isEmpty())
+        assertTrue(preferences.withoutWords.isEmpty())
+    }
+
+    @Test
+    fun whenTheLastWordsFail_theSoundStays_andItsWordsAreMissing() = runTest {
+        val audio = audioNotes()
+        recordAndStop(audio)
+        recorder.finishFile()
+        advanceUntilIdle()
+
+        recorder.fail(RecordingProblem.FILE)
+        advanceUntilIdle()
+
+        assertTrue(audio.state.value is AudioNoteState.Saved)
+        assertEquals("Buy milk", notes.currentNotes.single().content)
+        assertEquals(setOf("recording-1.m4a"), files.names)
+        assertEquals(RecordingWords.MISSING, audio.words())
+    }
+
+    @Test
+    fun lastWordsThatAreCancelled_neverTakeTheSoundWithThem() = runTest {
+        val audio = audioNotes()
+        recordAndStop(audio)
+        recorder.finishFile()
+        advanceUntilIdle()
+
+        recorder.cancel()
+        advanceUntilIdle()
+
+        assertEquals("recording-1.m4a", notes.currentNotes.single().audioFile)
+        assertEquals(setOf("recording-1.m4a"), files.names)
+        assertEquals(RecordingWords.MISSING, audio.words())
+    }
+
+    @Test
+    fun wordsThatStopped_areMissing_alsoAfterTheAppStartsAgain() = runTest {
+        val audio = audioNotes()
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        recorder.startMicrophone()
+        recorder.stopWords(SpeechError.NO_CONNECTION)
+        runCurrent()
+        audio.stop()
+        recorder.finishFile()
+        advanceUntilIdle()
+        assertEquals("Nothing is being written any more", RecordingWords.MISSING, audio.words())
+
+        recorder.finish()
+        advanceUntilIdle()
+
+        assertEquals("", notes.currentNotes.single().content)
+        assertEquals(RecordingWords.MISSING, audio.words())
+        val afterAStart = audioNotes()
+        afterAStart.deleteLeftovers()
+        advanceUntilIdle()
+        assertEquals(RecordingWords.MISSING, afterAStart.words())
+    }
+
+    @Test
+    fun aRecordingDeletedForGood_isForgottenAtTheNextStart() = runTest {
+        preferences.withoutWords = setOf("gone.m4a", "kept.m4a")
+        val notes = FakeNotesRepository(initial = listOf(Note(id = 1, header = "", content = "", audioFile = "kept.m4a")))
+
+        audioNotes(notes = notes).deleteLeftovers()
+        advanceUntilIdle()
+
+        assertEquals(setOf("kept.m4a"), preferences.withoutWords)
+    }
+
+    @Test
+    fun aPhoneThatCantWriteTheWords_saysSo_butNotWhenThePersonChoseOnlyTheSound() = runTest {
+        for ((speech, words) in mapOf(false to RecordingWords.MISSING, true to RecordingWords.WRITTEN)) {
+            val recorder = FakeAudioRecorder(transcribes = false)
+            val audio = audioNotes(recorder = recorder, speech = FakeSpeechToText(available = speech))
+            audio.start(RecordingMode.AUDIO)
+            runCurrent()
+            recorder.finish()
+            advanceUntilIdle()
+
+            val saved = (audio.state.value as AudioNoteState.Saved).note
+            assertEquals("With speech recognition: $speech", words, audio.words(saved.audioFile!!))
+            assertTrue(audio.writing.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun aNewRecording_isntTouchedByTheLastWordsOfTheOneBefore() = runTest {
+        val first = FakeAudioRecorder()
+        val second = FakeAudioRecorder()
+        val audio = audioNotes(recorder = oneAfterTheOther(first, second))
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        first.say("first")
+        first.finishFile()
+        advanceUntilIdle()
+
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        second.startMicrophone()
+        second.say("second")
+        first.say("first note")
+        first.finish()
+        advanceUntilIdle()
+
+        assertEquals("second", (audio.state.value as AudioNoteState.Recording).transcript)
+        assertEquals("First note", notes.currentNotes.single().content)
+        assertEquals(RecordingWords.WRITTEN, audio.words())
+    }
+
+    /** A phone's recorder whose recordings are [recorders], in order. */
+    private fun oneAfterTheOther(vararg recorders: FakeAudioRecorder) = object : AudioRecorder by recorders.first() {
+        private var next = 0
+        override fun record(file: File, transcribe: Boolean) = recorders[next++].record(file, transcribe)
+    }
+
+    @Test
+    fun aMicrophoneThatFailsPartway_keepsWhatWasRecorded() = runTest {
+        val audio = audioNotes()
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        recorder.startMicrophone()
+        recorder.say("buy milk")
+        runCurrent()
+
+        // Android's recorder finishes the file by itself then.
+        recorder.finishFile()
+        runCurrent()
+        audio.discard()
+        recorder.finish()
+        advanceUntilIdle()
+
+        assertEquals("Buy milk", (audio.state.value as AudioNoteState.Saved).note.content)
+        assertEquals(setOf("recording-1.m4a"), files.names)
+    }
+
+    @Test
+    fun whatWasSaidBefore_isTheStartOfTheText() = runTest {
+        val audio = audioNotes()
+        audio.start(RecordingMode.AUDIO_AND_TEXT, before = " create a task ")
+        runCurrent()
+        recorder.startMicrophone()
+        recorder.say("to paint", changing = "the fence")
+        runCurrent()
+
+        val recording = audio.state.value as AudioNoteState.Recording
+        assertEquals("create a task to paint the fence", recording.transcript)
+        assertEquals("create a task" to "to paint", recording.before to recording.said)
+
+        audio.stop()
+        recorder.finishFile()
+        recorder.say("to paint the fence on Saturday")
+        recorder.finish()
+        advanceUntilIdle()
+
+        assertEquals("Create a task to paint the fence on Saturday", notes.currentNotes.single().content)
+    }
+
+    @Test
+    fun whatWasSaidBefore_isSaved_evenWhenNothingMoreIs() = runTest {
+        val older = FakeAudioRecorder(transcribes = false)
+        for (mode in listOf(RecordingMode.AUDIO, RecordingMode.TEXT)) {
+            val audio = audioNotes(recorder = older)
+            audio.start(mode, before = "call Leo")
+            runCurrent()
+            audio.stop()
+            if (mode == RecordingMode.TEXT) speech.hear(SpeechEvent.Failed(SpeechError.NOTHING_HEARD)) else older.finish()
+            advanceUntilIdle()
+
+            assertEquals("$mode", "Call Leo", (audio.state.value as AudioNoteState.Saved).note.content)
+        }
+    }
+
+    // Pausing, and a call or another app that takes the microphone (#905).
+
+    @Test
+    fun aPause_stopsTheTime_untilThePersonGoesOn() = runTest {
+        val audio = audioNotes()
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        recorder.startMicrophone()
+        recorder.hear(0.6f)
+        runCurrent()
+        assertEquals(0.6f, audio.level.value)
+        advanceTimeBy(3_000)
+
+        audio.pause()
+        advanceTimeBy(60_000)
+
+        assertTrue(recorder.paused)
+        assertEquals(RecordingPause.PERSON, (audio.state.value as AudioNoteState.Recording).pause)
+        assertEquals(3_000L, audio.elapsedMillis())
+        assertEquals(0f, audio.level.value)
+
+        audio.resume()
+        advanceTimeBy(2_000)
+
+        assertFalse(recorder.paused)
+        assertNull((audio.state.value as AudioNoteState.Recording).pause)
+        assertEquals(5_000L, audio.elapsedMillis())
+
+        audio.pause()
+        audio.stop()
+        assertEquals(5_000L, (audio.state.value as AudioNoteState.Saving).duration)
+        recorder.finish()
+        advanceUntilIdle()
+        assertTrue(audio.state.value is AudioNoteState.Saved)
+    }
+
+    @Test
+    fun aMicrophoneTakenByACall_pausesTheRecording_whichGoesOnByItself() = runTest {
+        val audio = audioNotes()
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        recorder.startMicrophone()
+        runCurrent()
+        advanceTimeBy(3_000)
+
+        recorder.takeMicrophone(true)
+        runCurrent()
+        advanceTimeBy(60_000)
+        assertEquals(RecordingPause.MICROPHONE_TAKEN, (audio.state.value as AudioNoteState.Recording).pause)
+        assertEquals(3_000L, audio.elapsedMillis())
+
+        recorder.takeMicrophone(false)
+        runCurrent()
+        advanceTimeBy(1_000)
+        assertNull((audio.state.value as AudioNoteState.Recording).pause)
+        assertEquals(4_000L, audio.elapsedMillis())
+    }
+
+    @Test
+    fun thePersonsPause_staysWhenTheMicrophoneIsBack() = runTest {
+        val audio = audioNotes()
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        recorder.startMicrophone()
+        recorder.takeMicrophone(true)
+        runCurrent()
+
+        audio.pause()
+        recorder.takeMicrophone(false)
+        runCurrent()
+        assertTrue(recorder.paused)
+        assertEquals(RecordingPause.PERSON, (audio.state.value as AudioNoteState.Recording).pause)
+
+        // It's told of late: the time that went on meanwhile stays.
+        audio.resume()
+        advanceTimeBy(1_000)
+        recorder.takeMicrophone(false)
+        runCurrent()
+        assertEquals(1_000L, audio.elapsedMillis())
+    }
+
+    @Test
+    fun textOnly_paused_listensAgainOnceThePersonGoesOn() = runTest {
+        val audio = audioNotes(recorder = FakeAudioRecorder(transcribes = false))
+        audio.start(RecordingMode.TEXT)
+        runCurrent()
+        speech.hear(SpeechEvent.Ready)
+        speech.hear(SpeechEvent.Partial("buy milk"))
+        runCurrent()
+        advanceTimeBy(2_000)
+
+        audio.pause()
+        assertEquals(1, speech.stops)
+        speech.hear(SpeechEvent.Final("buy milk."))
+        advanceTimeBy(60_000)
+        assertEquals("Nobody listens while it's paused", 1, speech.listens)
+        assertEquals(2_000L, audio.elapsedMillis())
+
+        audio.resume()
+        runCurrent()
+        assertEquals(2, speech.listens)
+        speech.hear(SpeechEvent.Ready)
+        speech.hear(SpeechEvent.Partial("and eggs"))
+        runCurrent()
+        assertEquals("buy milk. and eggs", (audio.state.value as AudioNoteState.Recording).transcript)
+
+        audio.pause()
+        speech.hear(SpeechEvent.Final("and eggs"))
+        runCurrent()
+        audio.stop()
+        advanceUntilIdle()
+        assertEquals("Buy milk. And eggs", (audio.state.value as AudioNoteState.Saved).note.content)
+        assertEquals(2, speech.listens)
+    }
+
+    // A voice note in a note there is already (#905).
+
+    @Test
+    fun aRecordingForANote_joinsIt_withItsWordsAtTheEndOfTheText() = runTest {
+        val notes = FakeNotesRepository(initial = listOf(Note(id = 7, header = "Trip", content = "Pack the bags.")))
+        val audio = audioNotes(notes = notes)
+        recordAndStop(audio, noteId = 7)
+        recorder.finishFile()
+        advanceUntilIdle()
+
+        val saved = (audio.state.value as AudioNoteState.Saved).note
+        assertEquals(listOf(saved), notes.currentNotes)
+        assertEquals(7L, saved.id)
+        assertEquals("Trip" to "Pack the bags.\n\nBuy milk", saved.header to saved.content)
+        assertEquals("recording-1.m4a", saved.audioFile)
+
+        recorder.say("buy milk and eggs")
+        recorder.finish()
+        advanceUntilIdle()
+
+        assertEquals("Pack the bags.\n\nBuy milk and eggs", notes.currentNotes.single().content)
+    }
+
+    @Test
+    fun aRecordingForANoteThatCantHaveIt_becomesANoteOfItsOwn() = runTest {
+        val notes = FakeNotesRepository(initial = listOf(Note(id = 7, header = "Trip", content = "", audioFile = "first.m4a")))
+        for (noteId in listOf(7L, 99L)) {
+            val audio = audioNotes(notes = notes)
+            recordAndStop(audio, noteId = noteId)
+            recorder.finish()
+            advanceUntilIdle()
+
+            val saved = (audio.state.value as AudioNoteState.Saved).note
+            assertTrue("$noteId", saved.id != noteId && saved in notes.currentNotes)
+            assertEquals("Buy milk", saved.content)
+        }
+        assertEquals("first.m4a", notes.currentNotes.first().audioFile)
     }
 
     private companion object {

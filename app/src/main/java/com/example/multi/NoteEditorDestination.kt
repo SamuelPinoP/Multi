@@ -5,6 +5,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -69,6 +71,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.RecordingWords
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.attachments.AddFilesButton
 import com.example.multi.ui.attachments.AttachmentsStrip
@@ -79,12 +82,15 @@ import com.example.multi.ui.attachments.titleOf
 import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
-import com.example.multi.ui.notes.AudioPlayerCard
 import com.example.multi.ui.notes.NoteEditorArgs
 import com.example.multi.ui.notes.NoteEditorViewModel
 import com.example.multi.ui.notes.NotePlayerViewModel
 import com.example.multi.ui.notes.NoteTextField
+import com.example.multi.ui.notes.VoiceNoteButton
+import com.example.multi.ui.notes.VoiceNoteSound
 import com.example.multi.ui.notes.editedLabel
+import com.example.multi.ui.notes.noteTitle
+import com.example.multi.ui.notes.soundName
 import com.example.multi.ui.notes.wordsLabel
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.trash.DaysLeftChip
@@ -126,11 +132,11 @@ private val HEIGHT_WITH_FILES = 360.dp
  * The note editor, with the note that [screen] names: a saved one, a new one or one in the trash.
  *
  * A page over the notes list (#762), as DESIGN.md draws it: Back, then whether the note is saved, the microphone, the
- * text size, Share and ⋯ (Delete) in the top bar; the title, when it was edited and its words, with a paperclip that
- * adds files, then its files (#865) and its text. For a note in the trash, ⋯ has Restore and Delete forever (#764),
- * and [say] tells the person which one it did.
+ * text size, Share and ⋯ (Delete) in the top bar; the title, when it was edited and its words, with "Voice note" to add a
+ * recording (#905) and a paperclip that adds files, then its files (#865), its recording and its text. For a note in the
+ * trash, ⋯ has Restore and Delete forever (#764), and [say] tells the person which one it did.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) -> Unit = {}) {
     val context = LocalContext.current
@@ -159,6 +165,31 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
     val filesOf by viewModel.filesOf.collectAsStateWithLifecycle()
     LaunchedEffect(filesOf) { attachments.show(filesOf) }
     val files = attachmentsState.filesOn(filesOf)
+    // The note's recording, with a player of its own: another one can take its place.
+    val audioFile by viewModel.audioFile.collectAsStateWithLifecycle()
+    val voiceNotes = remember { ServiceLocator.provideAudioNoteRecorder(context) }
+    val sound: NotePlayerViewModel? = audioFile?.let { name ->
+        viewModel(
+            key = name,
+            factory = NotePlayerViewModel.factory(
+                audioFile = name,
+                files = ServiceLocator.provideAudioFiles(context),
+                words = voiceNotes.wordsOf(name),
+                newPlayer = { ServiceLocator.provideAudioPlayer() },
+            ),
+        )
+    }
+    val pageScope = rememberCoroutineScope()
+    val addVoiceNote = rememberVoiceNoteStart(voiceNotes.modes) {
+        // What was dictated goes in when the editor is back. The recording needs the microphone now.
+        dictation.stop()
+        pageScope.launch {
+            val id = viewModel.saveForRecording() ?: return@launch
+            navigator.becomes(Screen.Note(id))
+            voiceNotes.startAtOnce(noteId = id)
+            navigator.open(Screen.AudioNote(noteId = id))
+        }
+    }
     // Whether the person is in one of Android's pickers. They come back with the files, so they haven't left the note.
     var picking by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -262,10 +293,13 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
 
         LaunchedEffect(scrollState.value) { viewModel.onScroll(scrollState.value) }
         LaunchedEffect(Unit) {
-            if (!readOnly) {
+            // A voice note opens to be heard and read: the keyboard comes when the person taps its text.
+            if (!readOnly && audioFile == null) {
                 textFocusRequester.requestFocus()
             }
         }
+        // The last words of its recording go into the text, which can be changed once they're in.
+        val isWriting = sound != null && sound.words.collectAsStateWithLifecycle().value == RecordingWords.WRITING
 
         // Sync changed the note and that isn't drawn yet: a letter typed into the old text would bring all of it back.
         fun isOld() = revision != viewModel.revision.value
@@ -325,24 +359,6 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                         .imePadding(),
                 ) {
                     Spacer(Modifier.height(14.dp))
-                    viewModel.audioFile?.let { audioFile ->
-                        val player: NotePlayerViewModel = viewModel(
-                            factory = NotePlayerViewModel.factory(
-                                audioFile = audioFile,
-                                files = ServiceLocator.provideAudioFiles(context),
-                                newPlayer = { ServiceLocator.provideAudioPlayer() },
-                            ),
-                        )
-                        LeaveEffect { player.pause() }
-                        val playerState by player.state.collectAsStateWithLifecycle()
-                        AudioPlayerCard(
-                            state = playerState,
-                            onToggle = { player.toggle() },
-                            onSeek = { player.seekTo(it) },
-                            modifier = margins,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                    }
                     val titleStyle = typography.noteTitle.copy(
                         color = colors.ink,
                         fontSize = (textSize + 6).sp,
@@ -377,22 +393,38 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                     val words by produceState(initialValue = remember { TextMetrics.wordCount(text) }, text) {
                         value = offMainThread(Dispatchers.Default) { TextMetrics.wordCount(text) }
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        // The paperclip, which is smaller than its button, ends at the margin.
-                        modifier = if (readOnly) margins.padding(top = 8.dp) else Modifier.padding(start = PAGE_MARGIN, end = 6.dp),
-                    ) {
+                    val meta: @Composable (Modifier) -> Unit = { modifier ->
                         Text(
                             text = editorMeta(readOnly = readOnly, edited = edited, words = words),
                             style = typography.secondary,
                             color = colors.muted,
-                            modifier = Modifier.weight(1f, fill = !readOnly),
+                            modifier = modifier,
                         )
-                        if (readOnly) {
+                    }
+                    if (readOnly) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = margins.padding(top = 8.dp),
+                        ) {
+                            meta(Modifier.weight(1f, fill = false))
                             DaysLeftChip(deleted = viewModel.deleted, now = System.currentTimeMillis())
-                        } else {
-                            AddFilesButton(pickers)
+                        }
+                    } else {
+                        // On a narrow screen, or with a big font, the buttons go on a line of their own.
+                        FlowRow(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            // The paperclip, which is smaller than its button, ends at the margin.
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = PAGE_MARGIN, end = 6.dp),
+                        ) {
+                            meta(Modifier.align(Alignment.CenterVertically).padding(end = 8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // A note has one recording, so the button shows only while it has none. Its place until #906.
+                                if (audioFile == null && voiceNotes.modes.isNotEmpty()) VoiceNoteButton(onClick = addVoiceNote)
+                                AddFilesButton(pickers)
+                            }
                         }
                     }
                     Spacer(Modifier.height(if (readOnly) 18.dp else 4.dp))
@@ -405,6 +437,15 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                             modifier = Modifier.padding(bottom = 16.dp),
                         )
                     }
+                    sound?.let { player ->
+                        VoiceNoteSound(
+                            player = player,
+                            soundName = soundName(noteTitle(headerState.value.text, text, isAudio = true)),
+                            hasText = text.isNotBlank(),
+                            onDelete = if (readOnly) null else ({ viewModel.deleteRecording() }),
+                            modifier = margins.padding(top = 4.dp, bottom = 16.dp),
+                        )
+                    }
 
                     val textStyle = typography.body.copy(
                         color = colors.ink,
@@ -412,13 +453,13 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                         lineHeight = (textSize * 1.55f).sp,
                     )
                     Box(modifier = margins.weight(1f)) {
-                        if (text.isEmpty()) {
+                        if (text.isEmpty() && !isWriting) {
                             Text(text = "Start writing…", style = textStyle.copy(color = colors.muted))
                         }
                         NoteTextField(
                             value = textState.value,
                             onValueChange = { onTextTyped(it) },
-                            readOnly = readOnly,
+                            readOnly = readOnly || isWriting,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRequester(textFocusRequester)

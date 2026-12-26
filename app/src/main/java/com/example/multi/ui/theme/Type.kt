@@ -28,18 +28,26 @@ import com.example.multi.R
 private val Weights = listOf(400, 500, 550, 600, 650, 700)
 
 @OptIn(ExperimentalTextApi::class)
-private fun variableFamily(resId: Int) = FontFamily(
+private fun variableFamily(resId: Int, vararg others: FontVariation.Setting) = FontFamily(
     Weights.map { weight ->
         Font(
             resId,
             weight = FontWeight(weight),
-            variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight), *others),
         )
     },
 )
 
 val Geist = variableFamily(R.font.geist)
-val GeistMono = variableFamily(R.font.geist_mono)
+
+/**
+ * Compose sets every font's weight on the same Paint, and Android skips settings
+ * that the Paint has already: of Geist and Geist Mono in the same weight, the one
+ * loaded right after the other stayed at 400 (#905). So their settings differ, by
+ * an axis that neither has, which Android leaves out.
+ */
+@OptIn(ExperimentalTextApi::class)
+val GeistMono = variableFamily(R.font.geist_mono, FontVariation.Setting("MONO", 1f))
 
 /** Text sits in the middle of its line height, as in CSS, and keeps the space above and below. */
 private val CenteredLines = LineHeightStyle(

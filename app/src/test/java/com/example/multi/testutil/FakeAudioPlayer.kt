@@ -17,6 +17,9 @@ class FakeAudioPlayer(private val duration: Long = 65_000L) : AudioPlayer {
     var playing = false
         private set
 
+    var speed = 1f
+        private set
+
     var released = false
         private set
 
@@ -39,6 +42,10 @@ class FakeAudioPlayer(private val duration: Long = 65_000L) : AudioPlayer {
 
     override fun seekTo(millis: Long) {
         position = millis
+    }
+
+    override fun setSpeed(speed: Float) {
+        this.speed = speed
     }
 
     override fun position(): Long = position

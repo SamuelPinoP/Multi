@@ -26,7 +26,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -55,6 +57,7 @@ class AudioNoteViewModelTest {
         speech = speech,
         files = files,
         notes = notes,
+        preferences = preferences,
         foreground = {},
         // Not the test's background scope, whose work advanceUntilIdle doesn't wait for.
         scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
@@ -168,7 +171,7 @@ class AudioNoteViewModelTest {
     }
 
     @Test
-    fun aNoteSavedWithNoPageOpen_isNotShownByTheNextPage() = runTest {
+    fun aNoteSavedWithNoPageOpen_isNotShownByTheNextButton_whichStartsANewOne() = runTest {
         val audio = audioNotes()
         audio.start(RecordingMode.AUDIO_AND_TEXT)
         runCurrent()
@@ -176,10 +179,49 @@ class AudioNoteViewModelTest {
         recorder.finish()
         advanceUntilIdle()
 
-        val viewModel = AudioNoteViewModel(audio, preferences)
+        audio.startAtOnce()
+        runCurrent()
 
-        assertEquals(AudioNoteState.Idle, viewModel.state.value)
+        assertEquals(AudioNoteState.Recording(RecordingMode.AUDIO_AND_TEXT), AudioNoteViewModel(audio, preferences).state.value)
         assertEquals(1, notes.currentNotes.size)
+    }
+
+    @Test
+    fun onAPhoneWithAChoice_theButtonStartsNothing_beforeRecordIsTapped() = runTest {
+        val audio = audioNotes(FakeAudioRecorder(transcribes = false))
+
+        audio.startAtOnce(before = "Ask Leo", noteId = 4)
+        advanceUntilIdle()
+
+        val viewModel = AudioNoteViewModel(audio, preferences, before = "Ask Leo", noteId = 4)
+        assertEquals(AudioNoteState.Idle, viewModel.state.value)
+
+        viewModel.record()
+        runCurrent()
+        assertEquals(AudioNoteState.Recording(RecordingMode.AUDIO, noteId = 4, before = "Ask Leo"), viewModel.state.value)
+    }
+
+    @Test
+    fun whilePaused_theTimeStandsStill_andGoesOnFromThere() = runTest {
+        val viewModel = AudioNoteViewModel(audioNotes(), preferences)
+        backgroundScope.launch { viewModel.elapsed.collect { } }
+        viewModel.record()
+        runCurrent()
+        recorder.startMicrophone()
+        advanceTimeBy(2_500)
+        runCurrent()
+
+        viewModel.pause()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertTrue(recorder.paused)
+        assertEquals(2_500L, viewModel.elapsed.value)
+
+        viewModel.resume()
+        advanceTimeBy(1_600)
+        runCurrent()
+        assertFalse(recorder.paused)
+        assertEquals(4L, viewModel.elapsed.value / 1_000)
     }
 
     @Test
@@ -215,7 +257,7 @@ class AudioNoteViewModelTest {
             "Speech to text needs a connection on this phone. Try again online.",
             audioNoteProblem(AudioNoteState.Failed(speechError = SpeechError.NO_CONNECTION)),
         )
-        assertEquals("The audio note couldn't be saved. Try again.", audioNoteProblem(AudioNoteState.Failed()))
+        assertEquals("The voice note couldn't be saved. Try again.", audioNoteProblem(AudioNoteState.Failed()))
         assertEquals(
             "The words stopped: they need a connection on this phone. The recording goes on.",
             wordsStoppedMessage(SpeechError.NO_CONNECTION),

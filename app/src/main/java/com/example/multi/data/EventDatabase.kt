@@ -198,7 +198,7 @@ data class NoteEntity(
     val updatedAt: Long,
     val deletedAt: Long? = null,
     @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
-    /** An audio note's recording: its name among [AudioFiles], or null for other notes (#737). */
+    /** A voice note's recording: its name among [AudioFiles], or null for other notes (#737). */
     val audioFile: String? = null,
 )
 
@@ -733,7 +733,7 @@ abstract class EventDatabase : RoomDatabase() {
 
         /**
          * Version 21 gives notes a recording (#737): `audioFile`, the name of
-         * an audio note's file, none for every note so far. It changes nothing
+         * a voice note's file, none for every note so far. It changes nothing
          * else.
          */
         internal val MIGRATION_20_21 = object : Migration(20, 21) {

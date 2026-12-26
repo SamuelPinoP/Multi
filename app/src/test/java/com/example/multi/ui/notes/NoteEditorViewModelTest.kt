@@ -55,7 +55,7 @@ class NoteEditorViewModelTest {
     /** What a screen passes when it opens [note]: its ID. */
     private fun argsFor(note: Note) = NoteEditorArgs(noteId = note.id)
 
-    /** An audio note (#737), as the recorder saves one: its transcript, with no title. */
+    /** A voice note (#737), as the recorder saves one: its transcript, with no title. */
     private val memo = Note(id = 11, content = "Call the plumber on Monday.", created = 500, lastOpened = 600, audioFile = "memo.m4a")
 
     /** What the notes list's new-note button passes: nothing. */
@@ -134,7 +134,7 @@ class NoteEditorViewModelTest {
         assertEquals("Gone", viewModel.content)
         assertEquals(100L, viewModel.created)
         assertEquals(50L, viewModel.deleted)
-        assertEquals("old.m4a", viewModel.audioFile)
+        assertEquals("old.m4a", viewModel.audioFile.value)
         assertTrue(repository.opened.isEmpty())
         assertTrue(repository.currentNotes.isEmpty())
         assertEquals(listOf(old), repository.currentTrash)
@@ -312,7 +312,7 @@ class NoteEditorViewModelTest {
     }
 
     @Test
-    fun emptyingAnAudioNotesTitleAndText_keepsTheNote_withItsRecording() = runTest(dispatcher) {
+    fun emptyingAVoiceNotesTitleAndText_keepsTheNote_withItsRecording() = runTest(dispatcher) {
         val repository = repositoryWith(memo)
         val viewModel = openEditor(repository, argsFor(memo))
 
@@ -322,17 +322,17 @@ class NoteEditorViewModelTest {
 
         assertEquals(listOf(memo.copy(content = "", cursor = 0, lastOpened = openedAt)), repository.currentNotes)
         assertEquals(11L, viewModel.noteId)
-        assertEquals("memo.m4a", viewModel.audioFile)
+        assertEquals("memo.m4a", viewModel.audioFile.value)
     }
 
     @Test
-    fun anAudioNoteBroughtBackAfterTheProcessEnds_stillHasItsRecording() = runTest(dispatcher) {
+    fun aVoiceNoteBroughtBackAfterTheProcessEnds_stillHasItsRecording() = runTest(dispatcher) {
         val repository = repositoryWith(memo)
         val before = openEditor(repository, argsFor(memo))
 
         val after = bringBack(repository, before)
 
-        assertEquals("memo.m4a", after.audioFile)
+        assertEquals("memo.m4a", after.audioFile.value)
         assertEquals("memo.m4a", after.currentNote().audioFile)
     }
 
@@ -1138,5 +1138,138 @@ class NoteEditorViewModelTest {
         assertEquals("disk full", viewModel.errorMessage.value)
         assertTrue(viewModel.saveFailed.value)
         assertTrue(repository.currentNotes.isEmpty())
+    }
+
+    // Adding a recording to a note (#905): the recording page opens over the editor, and the recorder puts it on the saved note.
+
+    @Test
+    fun aRecordingMadeForTheNote_isThereWhenThePersonIsBack_withItsWordsAtTheEnd() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+        viewModel.onContentChange("Milk. Eggs. Bread", 17)
+
+        val id = saveForRecording(viewModel)
+        assertEquals(7L, id)
+        assertEquals("Milk. Eggs. Bread", repository.currentNotes.single().content)
+        viewModel.cover()
+        repository.addVoiceNote(7, "And two lemons.", "memo.m4a")
+        viewModel.onReturn()
+        advanceUntilIdle()
+
+        assertEquals("memo.m4a", viewModel.audioFile.value)
+        assertEquals("Milk. Eggs. Bread\n\nAnd two lemons.", viewModel.content)
+        assertEquals(17, viewModel.cursor)
+        assertTrue(viewModel.ready.value)
+
+        // It stays on the note as the person goes on.
+        viewModel.onContentChange("Milk\n\nAnd two lemons.", 4)
+        advanceUntilIdle()
+        assertEquals("memo.m4a", repository.currentNotes.single().audioFile)
+    }
+
+    @Test
+    fun aNewNoteWithNothingTyped_isSavedForItsRecording_andKeepsIt() = runTest(dispatcher) {
+        val repository = repositoryWith()
+        val viewModel = openEditor(repository, newNote)
+
+        val id = checkNotNull(saveForRecording(viewModel))
+        viewModel.saveOnLeave(title = "photo.jpg")
+        viewModel.onCovered()
+        advanceUntilIdle()
+        assertEquals("", repository.currentNotes.single().header)
+
+        repository.addVoiceNote(id, "", "memo.m4a")
+        viewModel.onReturn()
+        advanceUntilIdle()
+
+        assertEquals(id, viewModel.noteId)
+        assertEquals("memo.m4a", viewModel.audioFile.value)
+        assertEquals(1, repository.currentNotes.size)
+    }
+
+    @Test
+    fun aNewNoteWithNothingTyped_goesAway_whenNothingWasRecorded() = runTest(dispatcher) {
+        val repository = repositoryWith()
+        val viewModel = openEditor(repository, newNote)
+        saveForRecording(viewModel)
+        viewModel.cover()
+        advanceUntilIdle()
+        assertEquals(1, repository.currentNotes.size)
+
+        viewModel.onReturn()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Note>(), repository.currentNotes)
+        assertEquals(0L, viewModel.noteId)
+        assertTrue(viewModel.ready.value)
+        assertFalse(viewModel.closed.value)
+    }
+
+    /** The recording page can be closed while it records, and its notification stops it. */
+    @Test
+    fun aRecordingThatEndsWhileTheNoteIsOpen_showsAtOnce_andSoDoItsLastWords() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+
+        repository.addVoiceNote(7, "Two", "memo.m4a")
+        advanceUntilIdle()
+        assertEquals("memo.m4a", viewModel.audioFile.value)
+        assertEquals("Milk. Eggs\n\nTwo", viewModel.content)
+
+        repository.finishWords(7, from = "Two", to = "Two lemons.")
+        advanceUntilIdle()
+        assertEquals("Milk. Eggs\n\nTwo lemons.", viewModel.content)
+    }
+
+    @Test
+    fun aRecordingWithoutWords_showsAsWell() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+        val revision = viewModel.revision.value
+
+        repository.addVoiceNote(7, "", "memo.m4a")
+        advanceUntilIdle()
+
+        assertEquals("memo.m4a", viewModel.audioFile.value)
+        // The text is as it was, so the cursor stays where the person has it.
+        assertEquals(revision, viewModel.revision.value)
+    }
+
+    @Test
+    fun deletingTheSound_leavesTheWords() = runTest(dispatcher) {
+        val repository = repositoryWith(memo)
+        val viewModel = openEditor(repository, argsFor(memo))
+
+        viewModel.deleteRecording()
+        advanceUntilIdle()
+
+        assertNull(viewModel.audioFile.value)
+        val left = repository.currentNotes.single()
+        assertNull(left.audioFile)
+        assertEquals(memo.content, left.content)
+
+        // Another recording can take its place.
+        repository.addVoiceNote(11, "", "second.m4a")
+        advanceUntilIdle()
+        assertEquals("second.m4a", viewModel.audioFile.value)
+    }
+
+    @Test
+    fun deletingTheSoundOfANoteWithNothingElse_leavesNoEmptyNote() = runTest(dispatcher) {
+        val repository = repositoryWith(memo.copy(content = ""))
+        val viewModel = openEditor(repository, argsFor(memo))
+
+        viewModel.deleteRecording()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Note>(), repository.currentNotes)
+        assertEquals(0L, viewModel.noteId)
+        assertFalse(viewModel.closed.value)
+    }
+
+    private suspend fun TestScope.saveForRecording(viewModel: NoteEditorViewModel): Long? {
+        val id = viewModel.saveForRecording()
+        advanceUntilIdle()
+        return id
     }
 }

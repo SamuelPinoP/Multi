@@ -33,18 +33,31 @@ data class NoteItem(
     val isFile: Boolean,
     /** How many files are on the note (#865). */
     val files: Int = 0,
+    /** How long its recording is, in milliseconds, or null when it has none or that isn't known (#905). */
+    val length: Long? = null,
+    /** Whether the last words of its recording are still coming in (#905). */
+    val isWriting: Boolean = false,
 ) {
     val id: Long get() = note.id
 
-    /** Whether the note has a recording (#737). */
+    /** Whether the note has a recording: it's a voice note (#737). */
     val isAudio: Boolean get() = note.audioFile != null
 
     /** When the note's title or text last changed. */
     val edited: Long get() = note.updatedAt
 }
 
-/** [note] as the list shows it, with its event's title from [eventTitles], by event ID, and how many [files] it has. */
-fun noteItem(note: Note, eventTitles: Map<Long, String> = emptyMap(), files: Int = 0): NoteItem {
+/**
+ * [note] as the list shows it, with its event's title from [eventTitles], by event ID, how many [files] it has, and how
+ * long its recording is from [lengths], by the recording's name; [writing] has the recordings whose words are coming in.
+ */
+fun noteItem(
+    note: Note,
+    eventTitles: Map<Long, String> = emptyMap(),
+    files: Int = 0,
+    lengths: Map<String, Long> = emptyMap(),
+    writing: Set<String> = emptySet(),
+): NoteItem {
     val lines = note.content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
     val eventId = note.attachmentUri?.let(::eventIdOf)
     return NoteItem(
@@ -55,14 +68,16 @@ fun noteItem(note: Note, eventTitles: Map<Long, String> = emptyMap(), files: Int
         event = eventId?.let { LinkedEvent(it, eventTitles[it]) },
         isFile = note.attachmentUri != null && eventId == null,
         files = files,
+        length = note.audioFile?.let(lengths::get),
+        isWriting = note.audioFile in writing,
     )
 }
 
-/** What a list calls a note: its title, the [header], or else its first line, or "Audio note" or "Untitled note". */
+/** What a list calls a note: its title, the [header], or else its first line, or "Voice note" or "Untitled note". */
 fun noteTitle(header: String, content: String, isAudio: Boolean): String =
     header.trim()
         .ifEmpty { content.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty() }
-        .ifEmpty { if (isAudio) "Audio note" else "Untitled note" }
+        .ifEmpty { if (isAudio) "Voice note" else "Untitled note" }
 
 /** [lines] on one line, up to [PREVIEW_LENGTH] characters: only as many lines are read as that takes. */
 private fun preview(lines: Sequence<String>): String {

@@ -65,11 +65,30 @@ interface NotesRepository {
      * now, and [from] is how the editor last read or saved it. If sync changed
      * the note meanwhile, what the person left alone stays as sync saved it,
      * and a text that both changed isn't lost: it becomes a note of its own.
-     * An audio note keeps its recording whatever [note] says.
+     * A voice note keeps its recording whatever [note] says.
      *
      * @return the note as it is saved now, or null if it is gone.
      */
     suspend fun update(note: Note, from: Note): Note?
+
+    /**
+     * Adds a voice note to note [id] (#905): its [words] go at the end of the
+     * text, as a paragraph of their own, and [audioFile], when it has one,
+     * becomes the note's recording.
+     *
+     * @return the note as it is saved now, or null if it is gone or in the trash, or has a recording already. Nothing changes then.
+     */
+    suspend fun addVoiceNote(id: Long, words: String, audioFile: String?): Note?
+
+    /**
+     * The last words of note [id]'s recording are in (#905): in its text, [to]
+     * takes the place of [from], the words it was saved with. What the person
+     * wrote stays. Nothing changes if the note is gone or in the trash.
+     */
+    suspend fun finishWords(id: Long, from: String, to: String)
+
+    /** Deletes the recording of note [id] for good (#905). Its words stay, as the note's text. */
+    suspend fun deleteRecording(id: Long)
 
     /** Saves that note [id] was opened at [time], which puts it first in the list. */
     suspend fun markOpened(id: Long, time: Long)
@@ -127,12 +146,13 @@ private const val NOTES_PER_READ = 500
  * uuid, every write sets `updatedAt` from [now], and a deleted note stays in
  * `notes`, in the trash and then as a tombstone, so it keeps its ID and uuid.
  *
- * An audio note's recording is set when the note is made, and the note keeps
+ * A note gets its recording when it is made, or from [addVoiceNote], and keeps
  * it, whatever a later write says, through edits and the trash, so a copy of
- * the note that lacks it can't lose it. When the note becomes a tombstone,
- * the repository deletes the file from [audioFiles], and the files attached
- * to the note (#864) from [attachedFiles], once the database has committed,
- * so a write that fails never leaves a note without them.
+ * the note that lacks it can't lose it: only [deleteRecording] takes it away.
+ * Then, or when the note becomes a tombstone, the repository deletes the file
+ * from [audioFiles], and a tombstone's attached files (#864) from
+ * [attachedFiles], once the database has committed, so a write that fails
+ * never leaves a note without them.
  *
  * @param audioFiles where the recordings are, to delete them with their notes.
  * @param attachedFiles where the attached files are. AI Multi says when the ones that it has can go.
@@ -205,6 +225,41 @@ class RoomNotesRepository(
             edit.lostText?.let { noteDao.insert(edit.note.conflictCopy(it, time).toEntity(uuid = newUuid(), updatedAt = time)) }
             entity.toModel()
         }
+    }
+
+    override suspend fun addVoiceNote(id: Long, words: String, audioFile: String?): Note? = withContext(ioDispatcher) {
+        database.withTransaction {
+            val saved = noteDao.getNote(id) ?: return@withTransaction null
+            if (audioFile != null && saved.audioFile != null) return@withTransaction null
+            saveText(saved, saved.content.withParagraph(words), audioFile = audioFile ?: saved.audioFile)
+        }
+    }
+
+    override suspend fun finishWords(id: Long, from: String, to: String): Unit = withContext(ioDispatcher) {
+        database.withTransaction {
+            noteDao.getNote(id)?.let { saveText(it, it.content.withLastWords(from, to), it.audioFile) }
+        }
+    }
+
+    override suspend fun deleteRecording(id: Long): Unit = withContext(ioDispatcher) {
+        val recording = database.withTransaction {
+            val saved = noteDao.getNote(id) ?: return@withTransaction null
+            // It never left the phone, so nothing changes for sync.
+            noteDao.update(saved.copy(audioFile = null))
+            saved.audioFile
+        }
+        recording?.let(audioFiles::delete)
+    }
+
+    /** Saves [saved] with [text] and the recording [audioFile]. Only a new text is a change for sync. */
+    private suspend fun saveText(saved: NoteEntity, text: String, audioFile: String?): Note {
+        val note = saved.copy(
+            content = text,
+            audioFile = audioFile,
+            updatedAt = if (text == saved.content) saved.updatedAt else now(),
+        )
+        if (note != saved) noteDao.update(note)
+        return note.toModel()
     }
 
     override suspend fun markOpened(id: Long, time: Long): Unit = withContext(ioDispatcher) {

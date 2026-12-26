@@ -263,12 +263,13 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val current = sections.current
     // Whether a field of the page in front has the focus: then the keyboard, if it's up, is the page's own.
     var pageHasFocus by remember { mutableStateOf(false) }
+    val inFront by controller.currentBackStackEntryAsState()
     // While the page's keyboard is up, the tabs and the AI bar step aside (DESIGN.md, rule 3). A sheet or a dialog
     // covers them with its own, and Android can leave a keyboard up with no field to type in, as after it made the
-    // activity again while the task sheet's was up (#818): that one leaves them be.
-    val stepAside = WindowInsets.isImeVisible && pageHasFocus
+    // activity again while the task sheet's was up (#818): that one leaves them be. The recording page has the
+    // screen to itself (#905): its own buttons are at the bottom, and its microphone is on.
+    val stepAside = WindowInsets.isImeVisible && pageHasFocus || inFront?.destination?.route == ScreenTypes.audioNote.pattern
     // The AI page and a project's chat have a box of their own.
-    val inFront by controller.currentBackStackEntryAsState()
     val hasOwnBox = inFront?.destination?.route in setOf(ScreenTypes.assistant.pattern, ScreenTypes.chat.pattern)
     val dockPlace = if (stepAside || hasOwnBox) AiBarPlace.HIDDEN else aiBarPlace
 
@@ -368,7 +369,25 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         onOpenPage = { shellActions.show(Screen.Assistant) },
     )
     if (microphone != null) {
-        AiBarListening(microphone, barDictation, onHeard = { aiBar.hear(it) }, onProblem = { aiBar.notHeard(it) })
+        AiBarListening(
+            microphone = microphone,
+            dictation = barDictation,
+            onHeard = { aiBar.hear(it) },
+            onProblem = { aiBar.notHeard(it) },
+            // What was said goes on as a voice note (#905), unless one records already.
+            voiceNote = {
+                val recorder = ServiceLocator.provideAudioNoteRecorder(context)
+                if (recorder.isMakingNote || recorder.modes.isEmpty()) {
+                    null
+                } else {
+                    { said ->
+                        aiBar.close()
+                        recorder.startAtOnce(before = said)
+                        shellActions.show(Screen.AudioNote(said))
+                    }
+                }
+            },
+        )
     }
     // After the NavHost, so that Back closes the menu before it goes back a screen.
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
@@ -424,7 +443,7 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.note, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
     screen(ScreenTypes.newNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
     screen(ScreenTypes.trashedNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator, shell.say) }
-    screen(ScreenTypes.audioNote, shell) { _, navigator -> AudioNoteDestination(navigator) }
+    screen(ScreenTypes.audioNote, shell) { screen, navigator -> AudioNoteDestination(screen as Screen.AudioNote, navigator) }
 
     screen(ScreenTypes.tasks, shell) { screen, navigator -> TasksDestination(screen as Screen.Tasks, navigator, shell.tasks) }
     screen(ScreenTypes.projects, shell) { _, navigator -> ProjectsDestination(navigator) }

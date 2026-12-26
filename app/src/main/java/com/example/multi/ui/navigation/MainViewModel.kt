@@ -51,7 +51,7 @@ data class FirstScreen(
  * @param link the screen that the widget or a notification asks for ([linkIntent]).
  * @param lastRoute the route of the screen that the person left, or null if there is none.
  * @param lastSection the section that screen was in, or null when none was kept.
- * @param isMakingAudioNote whether an audio note records or saves now, which
+ * @param isMakingAudioNote whether a voice note records or saves now, which
  *   goes on while the app is closed.
  * @param account the person's AI Multi account, or null in a build without
  *   the AI Multi page, the AI page and the project chats.
@@ -148,7 +148,7 @@ class MainViewModel(
                 is Screen.TrashedNote ->
                     if (notesRepository.observeTrash().first().any { it.id == last.id }) last else Screen.Trash()
                 is Screen.NewNote -> Screen.Notes
-                Screen.AudioNote -> if (isMakingAudioNote()) last else Screen.Notes
+                is Screen.AudioNote -> if (isMakingAudioNote()) last else Screen.Notes
                 Screen.Account -> if (account != null) last else Screen.Settings
                 Screen.Assistant, Screen.Chats, is Screen.Chat -> if (account != null) last else Screen.Home
                 else -> last

@@ -1,7 +1,7 @@
 package com.example.multi
 
 /**
- * Simple model representing a note entry. An audio note (#737) also has a
+ * Simple model representing a note entry. A voice note (#737) also has a
  * recording: [audioFile] is its name among the app's recordings
  * ([com.example.multi.data.AudioFiles]), and the text is its transcript.
  *

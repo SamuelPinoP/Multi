@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -23,10 +25,15 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.Closeable
@@ -56,15 +63,22 @@ private const val BYTES_PER_SECOND = SAMPLE_RATE * 2
  * asked to transcribe, the same audio also goes to Android's speech recognizer
  * ([PipedTranscriber]), which reads Multi's audio instead of opening the
  * microphone itself, so one recording gives both the file and the text.
+ *
+ * While the person pauses it, the microphone is off. While a call or another
+ * app has the microphone, the silence that Android gives instead is left out,
+ * and the recording goes on by itself afterward (#905).
  */
 class AndroidAudioRecorder(
     private val context: Context,
     private val language: () -> Locale = Locale::getDefault,
 ) : AudioRecorder {
 
-    /** Set by [stop] for the recording in progress. */
+    /** What the recording in progress should do. */
+    private enum class Wish { RECORD, PAUSE, STOP }
+
+    /** Set by [pause], [resume] and [stop] for the recording in progress. */
     @Volatile
-    private var stopping: AtomicBoolean? = null
+    private var wish: MutableStateFlow<Wish>? = null
 
     override fun isAvailable(): Boolean =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
@@ -73,42 +87,56 @@ class AndroidAudioRecorder(
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && availableRecognizers(context).isNotEmpty()
 
     override fun record(file: File, transcribe: Boolean): Flow<RecordingEvent> = channelFlow {
-        val stop = AtomicBoolean(false)
-        stopping = stop
+        val wish = MutableStateFlow(Wish.RECORD)
+        this@AndroidAudioRecorder.wish = wish
         val transcriber: Transcriber? =
             if (transcribe && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && transcribesWhileRecording()) {
                 PipedTranscriber(
                     context = context,
                     language = language(),
-                    onWords = { trySend(RecordingEvent.Words(it)) },
+                    onWords = { said, changing -> trySend(RecordingEvent.Words(said, changing)) },
                     onStopped = { trySend(RecordingEvent.WordsStopped(it)) },
                 )
             } else {
                 null
             }
         try {
-            withContext(Dispatchers.IO) {
-                capture(file, stop, transcriber) { trySend(RecordingEvent.Started) }
-            }
+            withContext(Dispatchers.IO) { capture(file, wish, transcriber) { trySend(it) } }
             if (transcriber != null) send(RecordingEvent.Words(transcriber.finish()))
         } finally {
             // Recognizers work only on the main thread, and must go even when recording was cancelled.
             if (transcriber != null) withContext(NonCancellable + Dispatchers.Main) { transcriber.release() }
-            if (stopping === stop) stopping = null
         }
+    }.buffer(Channel.UNLIMITED) // The sound level comes often: no other event may be lost to it.
+
+    override fun pause() {
+        wish?.compareAndSet(Wish.RECORD, Wish.PAUSE)
+    }
+
+    override fun resume() {
+        wish?.compareAndSet(Wish.PAUSE, Wish.RECORD)
     }
 
     override fun stop() {
-        stopping?.set(true)
+        wish?.value = Wish.STOP
     }
 
     /**
-     * Records into [file] until [stop] is set: reads the microphone, encodes
-     * what it hears, and hands it to the [transcriber]. Blocks, so it runs on
-     * an IO thread; cancelling stops it within a frame.
+     * Records into [file] until the person's [wish] is to stop: reads the
+     * microphone, encodes what it hears, and hands it to the [transcriber].
+     * [report] gets [RecordingEvent.Finished] once the file is safe. Blocks, so
+     * it runs on an IO thread; cancelling stops it within a frame.
+     *
+     * A microphone or a file that fails partway ends the recording there: what
+     * was recorded until then is kept (#905).
      */
     @SuppressLint("MissingPermission") // The recording page asks for the microphone before anything records.
-    private suspend fun capture(file: File, stop: AtomicBoolean, transcriber: Transcriber?, started: () -> Unit) {
+    private suspend fun capture(
+        file: File,
+        wish: StateFlow<Wish>,
+        transcriber: Transcriber?,
+        report: (RecordingEvent) -> Unit,
+    ) {
         val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minimum <= 0) throw RecordingException(RecordingProblem.MICROPHONE)
         val microphone = try {
@@ -124,31 +152,110 @@ class AndroidAudioRecorder(
         }
         try {
             if (microphone.state != AudioRecord.STATE_INITIALIZED) throw RecordingException(RecordingProblem.MICROPHONE)
-            AacFileEncoder(file).use { encoder ->
-                try {
-                    microphone.startRecording()
-                } catch (e: IllegalStateException) {
-                    throw RecordingException(RecordingProblem.MICROPHONE, e)
+            SilenceWatch(microphone).use { silence ->
+                val recorded = AacFileEncoder(file).use { encoder ->
+                    try {
+                        listen(microphone, encoder, wish, transcriber, silence, report)
+                    } catch (e: RecordingException) {
+                        if (encoder.duration == 0L) throw e
+                    }
+                    encoder.finish()
+                    encoder.duration
                 }
-                if (microphone.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                    throw RecordingException(RecordingProblem.MICROPHONE)
-                }
-                started()
-                transcriber?.start()
-                val frame = ByteArray(FRAME_BYTES)
-                while (!stop.get()) {
-                    currentCoroutineContext().ensureActive()
-                    val read = microphone.read(frame, 0, frame.size)
-                    if (read < 0) throw RecordingException(RecordingProblem.MICROPHONE)
-                    if (read == 0) continue
-                    encoder.write(frame, read)
-                    transcriber?.write(frame, read)
-                }
-                microphone.stop()
-                encoder.finish()
+                // Before the microphone goes, which can take a moment: the sound is saved first.
+                report(RecordingEvent.Finished(recorded))
             }
         } finally {
             microphone.release()
+        }
+    }
+
+    /** Hands what the [microphone] hears to the [encoder] and the [transcriber], until the person's [wish] is to stop. */
+    private suspend fun listen(
+        microphone: AudioRecord,
+        encoder: AacFileEncoder,
+        wish: StateFlow<Wish>,
+        transcriber: Transcriber?,
+        silence: SilenceWatch,
+        report: (RecordingEvent) -> Unit,
+    ) {
+        microphone.turnOn()
+        report(RecordingEvent.Started)
+        transcriber?.start()
+        val frame = ByteArray(FRAME_BYTES)
+        var taken = false
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            when (wish.value) {
+                Wish.STOP -> return
+                Wish.PAUSE -> {
+                    microphone.stop()
+                    transcriber?.pause()
+                    if (wish.first { it != Wish.PAUSE } == Wish.STOP) return
+                    // If another app still has it, it's told again.
+                    taken = false
+                    microphone.turnOn()
+                    transcriber?.resume()
+                }
+                Wish.RECORD -> {
+                    val read = microphone.read(frame, 0, frame.size)
+                    if (read < 0) throw RecordingException(RecordingProblem.MICROPHONE)
+                    // An app that is just letting the microphone go can still have it as a recording starts.
+                    val takenNow = silence.silenced && encoder.duration >= STARTING_MS
+                    if (takenNow != taken) {
+                        taken = takenNow
+                        if (taken) transcriber?.pause() else transcriber?.resume()
+                        report(RecordingEvent.MicrophoneTaken(taken))
+                    }
+                    if (read == 0 || taken) continue
+                    encoder.write(frame, read)
+                    transcriber?.write(frame, read)
+                    report(RecordingEvent.Level(soundLevel(frame, read)))
+                }
+            }
+        }
+    }
+
+    private fun AudioRecord.turnOn() {
+        try {
+            startRecording()
+        } catch (e: IllegalStateException) {
+            throw RecordingException(RecordingProblem.MICROPHONE, e)
+        }
+        if (recordingState != AudioRecord.RECORDSTATE_RECORDING) throw RecordingException(RecordingProblem.MICROPHONE)
+    }
+
+    private companion object {
+        /** How long a recording that starts keeps silence too, before it takes it for another app's doing. */
+        const val STARTING_MS = 1_000L
+    }
+}
+
+/**
+ * Whether Android gives Multi silence instead of what the [microphone] hears,
+ * as it does while a call or another app has it: from Android 10, which lets
+ * two apps record at once (#905).
+ */
+private class SilenceWatch(private val microphone: AudioRecord) : Closeable {
+
+    @Volatile
+    var silenced = false
+        private set
+
+    private val callback: AudioManager.AudioRecordingCallback? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            object : AudioManager.AudioRecordingCallback() {
+                override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                    silenced = configs.any { it.isClientSilenced }
+                }
+            }.also { microphone.registerAudioRecordingCallback({ it.run() }, it) }
+        } else {
+            null
+        }
+
+    override fun close() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && callback != null) {
+            microphone.unregisterAudioRecordingCallback(callback)
         }
     }
 }
@@ -173,6 +280,9 @@ internal class AacFileEncoder(file: File) : Closeable {
 
     /** AAC frames written to the file. */
     private var frames = 0
+
+    /** How much sound it was given so far, in milliseconds. */
+    val duration: Long get() = samples * 1_000L / SAMPLE_RATE
 
     init {
         codec = try {
@@ -302,6 +412,12 @@ internal interface Transcriber {
     /** Hands it the first [length] bytes of [pcm], the next piece of the recording. From the recording's thread. */
     fun write(pcm: ByteArray, length: Int)
 
+    /** The recording pauses: what was said until now is still recognized. From the recording's thread. */
+    fun pause()
+
+    /** The recording goes on after [pause]. From the recording's thread. */
+    fun resume()
+
     /** The recording ended: waits a few seconds at most for the last words, and returns the transcript. */
     suspend fun finish(): String
 
@@ -323,8 +439,13 @@ internal interface Transcriber {
  * again, and so does one that goes quiet without ending it, as Google's
  * online recognizer does after a pause: its session is cancelled, and it
  * listens again once it reports that session's end, so the report isn't
- * taken for the new session's. Any other problem stops the words, while the
- * recording goes on.
+ * taken for the new session's. One that is still busy, as with the last words
+ * of the recording before this one, is asked again. Any other problem stops
+ * the words, while the recording goes on.
+ *
+ * While the recording is paused it doesn't listen (#905): the audio's end ends
+ * the session, and another one starts once the recording goes on. What was
+ * said while no session listened is kept for the next one.
  *
  * Its recognizer work runs on the main thread, as [SpeechRecognizer] needs,
  * and only [write] comes from the recording's thread.
@@ -333,7 +454,7 @@ internal interface Transcriber {
 internal class PipedTranscriber(
     private val context: Context,
     private val language: Locale,
-    private val onWords: (String) -> Unit,
+    private val onWords: (said: String, changing: String) -> Unit,
     private val onStopped: (SpeechError) -> Unit,
     private val newPipe: () -> AudioPipe = ::ThreadedAudioPipe,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
@@ -345,8 +466,15 @@ internal class PipedTranscriber(
     // Shared with the recording's thread, under lock.
     private val lock = Any()
     private var pipe: AudioPipe? = null
-    private var replay: ArrayDeque<ByteArray>? = ArrayDeque()
-    private var replayBytes = 0
+
+    /** Whether [pipe] still takes audio. */
+    private var open = false
+
+    /** The audio from the start, until the first words: for the next recognizer, if this one can't serve. */
+    private val replay = KeptAudio(MAX_KEPT_BYTES)
+
+    /** What was said while no session listened, for the next one. */
+    private val missed = KeptAudio(MAX_KEPT_BYTES)
 
     // On the main thread only.
     private var kind = 0
@@ -358,7 +486,15 @@ internal class PipedTranscriber(
     private var heardThisSession = false
     private var sessionStartedAt = 0L
     private var quickEmptySessions = 0
+    private var busySessions = 0
     private var audioEnded = false
+    private var paused = false
+
+    /** Whether the session that listens now was ended by a pause, which says nothing about its recognizer. */
+    private var cutShort = false
+
+    /** The session that waits for the recording to go on. */
+    private var waiting: (() -> Unit)? = null
     private var done = false
     private val finished = CompletableDeferred<Unit>()
 
@@ -380,17 +516,20 @@ internal class PipedTranscriber(
         }
     }
 
-    /** Whether a cancelled session's recognizer may still report its end, which [resume] waits for. */
+    /** Whether a cancelled session's recognizer may still report its end, which [listenAgain] waits for. */
     private var cancelling = false
 
     /** Listens again after a cancelled session. */
-    private val resume = Runnable {
+    private val listenAgain = Runnable {
         cancelling = false
         listen(fresh = false)
     }
 
-    /** What was said, then the words still being recognized. */
-    private val transcript: String get() = (segments + partial).filter { it.isNotBlank() }.joinToString(" ")
+    /** Asks a recognizer that was busy again. */
+    private val askAgain = Runnable { listen(fresh = !heardWords) }
+
+    /** What was said. */
+    private val said: String get() = segments.joinToString(" ")
 
     override fun start() {
         main.post { if (kinds.isEmpty()) stopWords(SpeechError.OTHER) else listen(fresh = true) }
@@ -399,26 +538,40 @@ internal class PipedTranscriber(
     override fun write(pcm: ByteArray, length: Int) {
         val chunk = pcm.copyOf(length)
         synchronized(lock) {
-            replay?.let { kept ->
-                if (replayBytes + chunk.size > MAX_REPLAY_BYTES) {
-                    replay = null
-                } else {
-                    kept.addLast(chunk)
-                    replayBytes += chunk.size
-                }
-            }
-            pipe?.offer(chunk)
+            replay.add(chunk)
+            if (open) pipe?.offer(chunk) else missed.add(chunk)
+        }
+    }
+
+    override fun pause() {
+        main.post {
+            paused = true
+            cutShort = true
+        }
+        endAudio()
+    }
+
+    override fun resume() {
+        main.post {
+            paused = false
+            listenIfWaiting()
         }
     }
 
     override suspend fun finish(): String {
         withContext(Dispatchers.Main) {
             audioEnded = true
-            // With a session listening, the end of its audio ends it; otherwise there's nothing to wait for.
-            synchronized(lock) { pipe }?.end() ?: end()
+            paused = false
+            // A session that listens now ends with its audio. One that is still to come hears what the others missed.
+            endAudio()
+            listenIfWaiting()
         }
-        withTimeoutOrNull(FINISH_TIMEOUT_MS) { finished.await() }
-        return withContext(Dispatchers.Main) { transcript }
+        val ended = withTimeoutOrNull(FINISH_TIMEOUT_MS) { finished.await() } != null
+        return withContext(Dispatchers.Main) {
+            // The last words never came.
+            if (!ended && (partial.isNotBlank() || !heardWords)) stopWords(SpeechError.OTHER)
+            joinWords(said, partial)
+        }
     }
 
     override fun release() {
@@ -426,7 +579,6 @@ internal class PipedTranscriber(
         synchronized(lock) {
             pipe?.close()
             pipe = null
-            replay = null
         }
         // Destroyed only now: destroying one while the next connects to the same service can disconnect it too.
         tried.forEach { it.destroy() }
@@ -434,18 +586,39 @@ internal class PipedTranscriber(
         recognizer = null
     }
 
+    /** The session gets no more audio. It still says what it heard. */
+    private fun endAudio() = synchronized(lock) {
+        if (open) pipe?.end()
+        open = false
+    }
+
+    private fun listenIfWaiting() {
+        val next = waiting ?: return
+        waiting = null
+        next()
+    }
+
     /** Starts a session: with a new recognizer when [fresh], else again with the one that just ended. */
     private fun listen(fresh: Boolean) {
-        if (audioEnded || done) {
-            end()
+        if (done) return
+        if (paused) {
+            waiting = { listen(fresh) }
+            return
+        }
+        if (audioEnded && synchronized(lock) { keptFor(fresh).isEmpty }) {
+            // Nothing is left to hear. A recognizer that never heard the recording has no words of it.
+            if (fresh && !heardWords) stopWords(SpeechError.OTHER) else end()
             return
         }
         val audio = newPipe()
         synchronized(lock) {
             pipe = audio
-            // What a new recognizer missed: the audio from the start, until the first words.
-            if (fresh) replay?.forEach(audio::offer)
+            open = true
+            keptFor(fresh).forEach(audio::offer)
+            missed.clear()
         }
+        // The recording ended meanwhile: this session is for what the others missed.
+        if (audioEnded) endAudio()
         val listening = recognizer?.takeUnless { fresh } ?: createRecognizer(context, kinds[kind]).also { created ->
             tried += created
             recognizer = created
@@ -454,11 +627,15 @@ internal class PipedTranscriber(
         sessionStartedAt = clock()
         lastReportAt = sessionStartedAt
         inSession = true
+        cutShort = false
         main.removeCallbacks(watchdog)
         main.postDelayed(watchdog, WATCH_MS)
         heardThisSession = false
         listening.startListening(intentFor(kinds[kind], audio.readSide))
     }
+
+    /** The audio for the next session: a [fresh] recognizer gets it from the start, until the first words. Under [lock]. */
+    private fun keptFor(fresh: Boolean): KeptAudio = if (fresh && replay.isWhole) replay else missed
 
     private fun intentFor(kind: Recognizer, audio: ParcelFileDescriptor) =
         recognizerIntent(context, kind, language).apply {
@@ -481,8 +658,8 @@ internal class PipedTranscriber(
         /** Whether a session's end is [current]. The end of a cancelled one means listening again can start. */
         private fun ending(): Boolean {
             if (recognizer === owner && cancelling) {
-                main.removeCallbacks(resume)
-                main.post(resume)
+                main.removeCallbacks(listenAgain)
+                main.post(listenAgain)
             }
             return current
         }
@@ -495,7 +672,7 @@ internal class PipedTranscriber(
             if (!reporting() || words.isEmpty()) return
             heard()
             partial = words
-            onWords(transcript)
+            onWords(said, partial)
         }
 
         override fun onSegmentResults(segmentResults: Bundle) {
@@ -534,18 +711,16 @@ internal class PipedTranscriber(
             heard()
             segments += words
         }
-        onWords(transcript)
+        onWords(said, partial)
     }
 
     private fun heard() {
         heardThisSession = true
+        busySessions = 0
         if (heardWords) return
         heardWords = true
         // Words were heard, so no other recognizer will need the audio from the start.
-        synchronized(lock) {
-            replay = null
-            replayBytes = 0
-        }
+        synchronized(lock) { replay.drop() }
     }
 
     /**
@@ -555,34 +730,40 @@ internal class PipedTranscriber(
     private fun sessionEnded(error: Int?, cancelled: Boolean = false) {
         inSession = false
         main.removeCallbacks(watchdog)
-        val nothingSaid = error == null || error in NOTHING_SAID
-        val quick = !heardThisSession && clock() - sessionStartedAt < QUICK_SESSION_MS
-        quickEmptySessions = if (quick) quickEmptySessions + 1 else 0
-        synchronized(lock) {
+        // A pause can leave a session with next to no audio, which some recognizers call an error.
+        val nothingSaid = error == null || error in NOTHING_SAID || cutShort && error !in CANT_SERVE
+        val quick = !cutShort && !heardThisSession && clock() - sessionStartedAt < QUICK_SESSION_MS
+        val busy = error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && busySessions < MAX_BUSY_SESSIONS
+        quickEmptySessions = if (quick && !busy) quickEmptySessions + 1 else 0
+        val nothingMissed = synchronized(lock) {
             pipe?.close()
             pipe = null
+            open = false
             // A recognizer that listened to its audio can serve: no other one will need the audio from the start.
-            if (nothingSaid && !quick) {
-                replay = null
-                replayBytes = 0
-            }
+            if (nothingSaid && !quick && !cutShort && !busy) replay.drop()
+            missed.isEmpty
         }
         // Before any words, a recognizer that can't serve, or that ends at once again and again, passes to the next.
         val refused = !heardWords &&
             (error != null && error in CANT_SERVE || nothingSaid && quickEmptySessions >= MAX_QUICK_EMPTY_SESSIONS)
         when {
-            audioEnded -> end()
+            busy -> {
+                busySessions++
+                main.postDelayed(askAgain, BUSY_WAIT_MS)
+            }
             refused && kind + 1 < kinds.size -> {
                 kind++
                 quickEmptySessions = 0
                 main.post { listen(fresh = true) }
             }
+            // The recording ended too. With every word kept, an error at the very end took none.
+            audioEnded && nothingMissed && (nothingSaid || heardWords && partial.isBlank()) -> end()
             nothingSaid -> when {
                 // A recognizer that won't take the audio ends at once, again and again: stop asking it.
                 quickEmptySessions >= MAX_QUICK_EMPTY_SESSIONS -> stopWords(SpeechError.OTHER)
                 cancelled -> {
                     cancelling = true
-                    main.postDelayed(resume, CANCEL_WAIT_MS)
+                    main.postDelayed(listenAgain, CANCEL_WAIT_MS)
                 }
                 else -> main.post { listen(fresh = false) }
             }
@@ -600,14 +781,20 @@ internal class PipedTranscriber(
         done = true
         inSession = false
         cancelling = false
+        waiting = null
         main.removeCallbacks(watchdog)
-        main.removeCallbacks(resume)
+        main.removeCallbacks(listenAgain)
+        main.removeCallbacks(askAgain)
+        synchronized(lock) {
+            replay.drop()
+            missed.drop()
+        }
         finished.complete(Unit)
     }
 
     private companion object {
-        /** The audio kept for the next recognizer until the first words: 30 seconds. */
-        const val MAX_REPLAY_BYTES = 30 * BYTES_PER_SECOND
+        /** The most audio that is kept for a recognizer: 30 seconds. */
+        const val MAX_KEPT_BYTES = 30 * BYTES_PER_SECOND
 
         /** How long the last words may take once the recording ends. */
         const val FINISH_TIMEOUT_MS = 5_000L
@@ -620,6 +807,10 @@ internal class PipedTranscriber(
         /** How long a recognizer may say nothing at all before its session is ended. */
         const val QUIET_SESSION_MS = 5_000L
 
+        /** How long to wait for a recognizer that is busy, and how often. */
+        const val BUSY_WAIT_MS = 1_000L
+        const val MAX_BUSY_SESSIONS = 10
+
         /** How often a session is checked for that. */
         const val WATCH_MS = 1_000L
 
@@ -628,6 +819,41 @@ internal class PipedTranscriber(
 
         /** The errors that mean the person said nothing, so listening goes on. */
         val NOTHING_SAID = setOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+    }
+}
+
+/** Audio kept for a recognizer, [most] bytes of it at most: with more, the start would be missing. */
+private class KeptAudio(private val most: Int) {
+    private val chunks = ArrayDeque<ByteArray>()
+    private var bytes = 0
+
+    /** Whether it has all that was added to it. */
+    var isWhole = true
+        private set
+
+    val isEmpty: Boolean get() = chunks.isEmpty()
+
+    fun add(chunk: ByteArray) {
+        if (!isWhole) return
+        if (bytes + chunk.size > most) {
+            drop()
+        } else {
+            chunks.addLast(chunk)
+            bytes += chunk.size
+        }
+    }
+
+    fun forEach(hand: (ByteArray) -> Unit) = chunks.forEach(hand)
+
+    fun clear() {
+        chunks.clear()
+        bytes = 0
+    }
+
+    /** Lets all of it go, and takes no more. */
+    fun drop() {
+        clear()
+        isWhole = false
     }
 }
 

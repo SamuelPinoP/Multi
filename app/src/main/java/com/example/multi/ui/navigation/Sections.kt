@@ -44,7 +44,7 @@ fun Screen.section(): Section = when (this) {
     Screen.Assistant -> Section.AI
     Screen.Projects -> Section.PROJECTS
     Screen.Chats, is Screen.Chat -> Section.CHATS
-    Screen.Notes, is Screen.Note, is Screen.NewNote, Screen.AudioNote -> Section.NOTES
+    Screen.Notes, is Screen.Note, is Screen.NewNote, is Screen.AudioNote -> Section.NOTES
     is Screen.Trash, is Screen.TrashedNote -> Section.TRASH
     is Screen.Calendar -> Section.CALENDAR
     is Screen.WeeklyGoals, Screen.Record -> Section.WEEKLY_GOALS
@@ -58,6 +58,9 @@ fun Screen.section(): Section = when (this) {
  */
 private fun Screen.isFirstOf(section: Section): Boolean =
     this == section.root || (section == Section.CALENDAR && this is Screen.Calendar)
+
+/** Whether [this] screen in front shows what [asked] would: there's only one recording, whatever its page opened with (#905). */
+private fun Screen?.shows(asked: Screen): Boolean = this == asked || (this is Screen.AudioNote && asked is Screen.AudioNote)
 
 /** Whether [entry] is Home. */
 private fun isHome(entry: NavBackStackEntry?): Boolean = entry?.destination?.route == Section.HOME.pattern
@@ -130,7 +133,7 @@ class Sections(
             popToFirst()
         } else if (screen.isFirstOf(section)) {
             controller.navigate(screen.route) { popUpTo(Section.HOME.pattern) }
-        } else if (controller.currentBackStackEntry?.screen() != screen) {
+        } else if (!controller.currentBackStackEntry?.screen().shows(screen)) {
             controller.navigate(screen.route)
         }
     }
