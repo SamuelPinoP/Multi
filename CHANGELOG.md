@@ -547,6 +547,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **A dialog keeps its round corners while another one is open over it** (#982).
+  Behind the question before a label is deleted, "Edit labels" had square corners,
+  each with a dark notch in it, and was a little larger on every side. Now it's
+  blurred and shaded with its round corners, as on the web.
 * **While the app listens, the page is darker down to the bottom edge** (#980). On
   a phone with Android's three buttons there, the strip behind them stayed white
   while you spoke to the AI bar.

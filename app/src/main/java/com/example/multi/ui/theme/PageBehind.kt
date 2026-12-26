@@ -71,6 +71,7 @@ internal class OpenWindows {
 /** One of the [OpenWindows]. A sheet's is there before the sheet comes in, and until it has left: it [isOpen] in between. */
 internal class OpenWindow(var isOpen: Boolean) {
     private var root: View? = null
+    private var isDialog = false
     private var scrim = Color.Transparent
     private var shown = 0f
 
@@ -101,8 +102,9 @@ internal class OpenWindow(var isOpen: Boolean) {
         }
 
     /** Its content is there, in the window that [root] is all of. */
-    fun isIn(root: View, scrim: Color) {
+    fun isIn(root: View, isDialog: Boolean, scrim: Color) {
         this.root = root
+        this.isDialog = isDialog
         this.scrim = scrim
         draw()
     }
@@ -111,7 +113,7 @@ internal class OpenWindow(var isOpen: Boolean) {
     private fun draw() {
         val root = root ?: return
         val shade = scrim.copy(alpha = 1 - (1 - scrim.alpha).pow(shown))
-        root.shade(shade, blur = OverlayBlur.value * root.resources.displayMetrics.density * sqrt(shown))
+        root.shade(shade, blur = OverlayBlur.value * root.resources.displayMetrics.density * sqrt(shown), isDialog)
     }
 
     private companion object {
@@ -146,10 +148,10 @@ internal fun rememberOpenWindow(isOpen: Boolean): OpenWindow {
 
 /** Goes in the [window]: while others are open over it, it looks as on the web. */
 @Composable
-internal fun ShadedWindow(window: OpenWindow) {
+internal fun ShadedWindow(window: OpenWindow, isDialog: Boolean = false) {
     val view = LocalView.current
     val scrim = MultiTheme.colors.scrim
-    SideEffect { window.isIn(view.rootView, scrim) }
+    SideEffect { window.isIn(view.rootView, isDialog, scrim) }
 }
 
 /** Goes in a dialog's [window], for which Android would dim those behind it. */
@@ -157,11 +159,16 @@ internal fun ShadedWindow(window: OpenWindow) {
 internal fun ShadedDialog(window: OpenWindow) {
     val dialog = (LocalView.current.parent as? DialogWindowProvider)?.window
     SideEffect { dialog?.setDimAmount(0f) }
-    ShadedWindow(window)
+    ShadedWindow(window, isDialog = true)
 }
 
-/** Blurs all of the window that this is the root of, with a standard deviation of [blur] pixels, and lays [shade] over it. */
-private fun View.shade(shade: Color, blur: Float) {
+/**
+ * Blurs all of the window that this is the root of, with a standard deviation of [blur] pixels, and lays [shade] over it.
+ *
+ * The page and a sheet end where the screen does. Past that, the blur takes their mirror image, as the web's does. A dialog
+ * ends within the screen, and its mirror image would show around it (#982), so the blur takes nothing past its edges.
+ */
+private fun View.shade(shade: Color, blur: Float, isDialog: Boolean) {
     if (shade.alpha == 0f) {
         setLayerType(View.LAYER_TYPE_NONE, null)
     } else {
@@ -172,7 +179,8 @@ private fun View.shade(shade: Color, blur: Float) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val radius = blurRadius(blur)
         val canBlur = radius > 0 && context.canBlur()
-        setRenderEffect(if (canBlur) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.MIRROR) else null)
+        val pastTheEdges = if (isDialog) Shader.TileMode.DECAL else Shader.TileMode.MIRROR
+        setRenderEffect(if (canBlur) RenderEffect.createBlurEffect(radius, radius, pastTheEdges) else null)
     }
 }
 
