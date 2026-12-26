@@ -528,6 +528,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Back pressed twice quickly no longer leaves an empty page** (#976). When Back
+  came in the same moment as another Back, or as a tap on Home, it took Home away
+  too: the page stayed empty, and every tab opened with ← instead of ☰. Now each
+  Back goes back one page, and from Home it leaves the app, however quickly they
+  come. Back also closes the menu over every page. It did so only over Home: over
+  any other page, that page closed and the menu stayed open.
 * **Words and numbers are as heavy as on the web** (#905). On some pages, medium
   text was drawn in the regular weight, such as the tasks and the days on
   Calendar, and so were some times and counts. It happened when Android loaded

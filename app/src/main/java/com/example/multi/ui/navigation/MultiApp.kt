@@ -1,6 +1,9 @@
 package com.example.multi.ui.navigation
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -46,7 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -180,6 +185,9 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     // Saved with the controller's screens, as false: only an app that has none yet opens the first one.
     val isNew = rememberSaveable(saver = Saver<Boolean, Boolean>(save = { false }, restore = { it })) { true }
     val viewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val back = checkNotNull(LocalOnBackPressedDispatcherOwner.current)
+    val noBack = remember(lifecycleOwner) { NoBack(lifecycleOwner) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -193,6 +201,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val shellActions = remember(controller, sections) {
         ShellActions(
             controller = controller,
+            back = back,
             sections = sections,
             tasks = tasks,
             aiBar = aiBar,
@@ -340,7 +349,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                     .consumeWindowInsets(padding),
             ) {
                 // Each page ends above the AI bar, so the bar never covers its last row or a field.
-                CompositionLocalProvider(LocalAiBarSpace provides dockPlace.space()) {
+                CompositionLocalProvider(LocalAiBarSpace provides dockPlace.space(), LocalOnBackPressedDispatcherOwner provides noBack) {
                     NavHost(
                         navController = controller,
                         graph = graph,
@@ -407,13 +416,33 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         onOpenPage = { shellActions.openAccountPage() },
         onClose = { isAccountOpen.value = false },
     )
-    // After the NavHost, so that Back closes the menu before it goes back a screen.
-    BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+    // Whoever listens for Back last hears it first. So the controller, which goes back a page, listens before anything on a
+    // page does, and the menu only once it opens, since a page can want Back for itself too.
+    DisposableEffect(controller) {
+        controller.setLifecycleOwner(lifecycleOwner)
+        controller.setOnBackPressedDispatcher(back.onBackPressedDispatcher)
+        onDispose { controller.enableOnBackPressed(false) }
+    }
+    if (drawerState.targetValue == DrawerValue.Open) BackHandler { scope.launch { drawerState.close() } }
+}
+
+/**
+ * A Back that never comes, for NavHost, which goes back a page as well. But NavHost only learns in the next frame that
+ * Home is the last page: a second Back before that took Home away, and left the app on an empty page (#976). The
+ * controller always knows, so it hears Back instead.
+ */
+private class NoBack(lifecycleOwner: LifecycleOwner) : OnBackPressedDispatcherOwner, LifecycleOwner by lifecycleOwner {
+    override val onBackPressedDispatcher = OnBackPressedDispatcher()
 }
 
 /** What the screens can ask of the shell: to move between sections, the menu, the task sheet, and the account sheet. */
 private class ShellActions(
     val controller: NavHostController,
+    /**
+     * The phone's Back, for the pages in NavHost, which has [NoBack] itself. In a page's dialog, a BackHandler would
+     * hear this one too, not the dialog's own.
+     */
+    val back: OnBackPressedDispatcherOwner,
     val sections: Sections,
     val tasks: TasksViewModel,
     val aiBar: AiBarViewModel,
@@ -530,7 +559,7 @@ private fun NavGraphBuilder.screen(
                 scrollToTop = if (isTopLevel) shell.scrollToTop else emptyFlow(),
             )
         }
-        CompositionLocalProvider(LocalPageChrome provides chrome) {
+        CompositionLocalProvider(LocalPageChrome provides chrome, LocalOnBackPressedDispatcherOwner provides shell.back) {
             content(remember(entry) { entry.screen() }, navigator)
         }
     }
