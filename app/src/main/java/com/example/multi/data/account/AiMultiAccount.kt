@@ -276,7 +276,7 @@ class OAuthAiMultiAccount(
         } catch (e: AuthServerException) {
             false
         }
-        // Last, so the page says "Signing out…" until it's over.
+        // Last, so the sheet says "Logging out…" until it's over.
         show(AccountStatus.SignedOut)
         told
     }

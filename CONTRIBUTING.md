@@ -142,7 +142,8 @@ sign in with a debug build, and leave release builds to the owner.
    committing it. Otherwise its pages open on the emulator without their
    scripts.
 3. Run `npm run dev`, then tap Sign in with email in Multi: on the screen that
-   a new install opens with, or in the menu (☰), Settings, AI Multi.
+   a new install opens with, or on the one that Sign in opens at the top of
+   Home.
 
 Logging in there ends on "This site can't be reached", because the development
 server sends the browser to `localhost`. The login worked: go back to Multi and
@@ -460,8 +461,8 @@ publishes nothing, says so in the run's summary, and stays green.
 A build from a PC has version 1, lower than the phone's, so `adb install`
 needs `-r -d` to put it on the phone, and only the owner's PC has the key that
 the phone accepts. It connects to the local AI Multi, which the phone can't
-reach, so disconnect the phone in Settings › AI Multi first. The next release
-brings the real AI Multi back.
+reach, so tap your picture and log out first. The next release brings the real
+AI Multi back.
 
 ### One-time setup (owner)
 
