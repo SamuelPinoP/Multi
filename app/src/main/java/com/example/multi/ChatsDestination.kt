@@ -36,7 +36,7 @@ fun ChatsDestination(navigator: Navigator) {
     ScrollsToTopOnReselect(listState)
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refresh() }
     if (uiState.availability == ChatAvailability.ON) AskForNotifications()
-    SegmentPage(title = "Chats", onBack = navigator::back) {
+    SegmentPage(title = "Chats", onBack = navigator::back, isLoading = !uiState.isWhole) {
         ChatsScreen(
             state = uiState,
             onOpen = { navigator.open(Screen.Chat(it.projectId)) },

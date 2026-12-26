@@ -34,7 +34,7 @@ fun TasksDestination(screen: Screen.Tasks, navigator: Navigator, viewModel: Task
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     ScrollsToTopOnReselect(listState)
-    SegmentPage(title = screen.stat?.title ?: "Tasks", onBack = navigator::back) {
+    SegmentPage(title = screen.stat?.title ?: "Tasks", onBack = navigator::back, isLoading = uiState.isLoading) {
         TasksScreen(
             state = uiState,
             onNewTask = { viewModel.newTask() },

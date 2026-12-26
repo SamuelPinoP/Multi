@@ -100,7 +100,7 @@ fun HomeDestination(
         )
     }
 
-    SegmentPage(title = "Home", onBack = navigator::back, showsTitle = false) {
+    SegmentPage(title = "Home", onBack = navigator::back, showsTitle = false, isLoading = uiState.isLoading) {
         HomeScreen(state = uiState, quickAddText = quickAddText, actions = actions, scrollState = scrollState)
     }
 }

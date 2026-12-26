@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,10 @@ import com.example.multi.ui.theme.MultiTheme
  *
  * The page ends above the AI bar ([LocalAiBarSpace]), so the bar never
  * covers its last row, a field or a button at its bottom.
+ *
+ * @param isLoading whether the page doesn't have what it shows yet, such as
+ *   its list. When a tab or the menu opened it, the page before stays on the
+ *   screen until it does (#959).
  */
 @Composable
 fun SegmentPage(
@@ -71,8 +76,11 @@ fun SegmentPage(
     titleInBar: Boolean = true,
     titleAtStart: Boolean = false,
     field: (@Composable () -> Unit)? = null,
+    isLoading: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val chrome = LocalPageChrome.current
+    SideEffect { if (!isLoading) chrome.isWhole() }
     SegmentScreen(
         title = title,
         onBack = onBack,

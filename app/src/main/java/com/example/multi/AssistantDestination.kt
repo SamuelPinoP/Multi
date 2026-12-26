@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.data.assistant.Availability
 import com.example.multi.ui.aibar.AiBarItem
 import com.example.multi.ui.aibar.AiBarMicrophone
 import com.example.multi.ui.aibar.AiBarViewModel
@@ -46,7 +47,12 @@ fun AssistantDestination(
             say(message)
         }
     }
-    SegmentPage(title = "AI", onBack = navigator::back, showsTitle = false) {
+    SegmentPage(
+        title = "AI",
+        onBack = navigator::back,
+        showsTitle = false,
+        isLoading = chatState.assistant.availability == Availability.UNKNOWN,
+    ) {
         AssistantScreen(
             bar = barState,
             chat = chatState,

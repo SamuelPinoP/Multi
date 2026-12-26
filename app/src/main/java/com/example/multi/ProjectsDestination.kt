@@ -33,7 +33,7 @@ fun ProjectsDestination(navigator: Navigator) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     ScrollsToTopOnReselect(listState)
-    SegmentPage(title = "Projects", onBack = navigator::back) {
+    SegmentPage(title = "Projects", onBack = navigator::back, isLoading = uiState.isLoading) {
         ProjectsScreen(
             state = uiState,
             onNewProject = viewModel::newProject,

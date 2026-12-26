@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.emptyFlow
  * @property openAccount opens the AI Multi page over the screen, to sign in or out.
  * @property scrollToTop says when the person taps the tab that's lit while
  *   this screen is in front, to go back to its top.
+ * @property isWhole tells the shell that the screen has all that it shows,
+ *   such as its list. Until then, the page before stays on the screen (#959).
  */
 @Immutable
 class PageChrome(
@@ -35,6 +37,7 @@ class PageChrome(
     val signedIn: StateFlow<WhoIsSignedIn>? = null,
     val openAccount: () -> Unit = {},
     val scrollToTop: Flow<Unit> = emptyFlow(),
+    val isWhole: () -> Unit = {},
 )
 
 /** The [PageChrome] of the screen being drawn. Outside the shell, as in a test of one screen, it's a page with Back. */
