@@ -330,6 +330,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **Behind a sheet, a dialog or the menu, the page looks as on the web** (#972):
+  a little blurred, and shaded in the web's color, also under Android's bars at
+  the top and the bottom. A dialog over a sheet does the same to the sheet. A
+  sheet now reaches the bottom edge of the screen, behind the gesture bar. While
+  "Reduce blur effects" is on in Android's settings, and before Android 12, the
+  page is only shaded.
 * **The top bar shows who is signed in** (#895), as on the web. At its end is
   your picture, your initial on the same color as there, or a Sign in button.
   Either one opens the AI Multi page over the page you're on. The logo and "AI

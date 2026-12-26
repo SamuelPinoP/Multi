@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MicOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -74,6 +73,7 @@ import com.example.multi.data.RecordingMode
 import com.example.multi.data.RecordingPause
 import com.example.multi.data.joinWords
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.notes.AudioNoteViewModel
@@ -527,13 +527,11 @@ private fun Problem(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun DiscardDialog(keepsSound: Boolean, onDiscard: () -> Unit, onKeep: () -> Unit) {
-    val colors = MultiTheme.colors
-    AlertDialog(
+    MultiAlertDialog(
         onDismissRequest = onKeep,
-        containerColor = colors.raised,
         title = { Text("Discard this recording?") },
         text = { Text(if (keepsSound) "The sound and its words are deleted." else "The words are deleted.") },
-        confirmButton = { TextButton(onClick = onDiscard) { Text("Discard", color = colors.danger) } },
+        confirmButton = { TextButton(onClick = onDiscard) { Text("Discard", color = MultiTheme.colors.danger) } },
         dismissButton = { TextButton(onClick = onKeep) { Text("Keep recording") } },
     )
 }

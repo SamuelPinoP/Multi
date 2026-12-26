@@ -4,17 +4,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -23,12 +29,15 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.example.multi.ui.theme.MultiTheme
+import com.example.multi.ui.theme.ShadedWindow
+import com.example.multi.ui.theme.rememberOpenWindow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
  * DESIGN.md's sheet, which everything that opens over a page is in: `raised`,
- * with rounded top corners and a handle, and a scrim behind it.
+ * with rounded top corners and a handle. What is behind it blurs and shades
+ * itself ([rememberOpenWindow]).
  *
  * Only a finger pulls it down, by the handle or by [content] that is at its
  * top. Material's own sheet goes along with anything that scrolls past the top
@@ -45,6 +54,7 @@ internal fun MultiSheet(
 ) {
     val colors = MultiTheme.colors
     val scrolls = remember { SheetScrolls() }
+    val window = rememberOpenWindow(isOpen = sheetState.targetValue != SheetValue.Hidden)
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = Modifier.nestedScroll(scrolls.aroundTheSheet),
@@ -53,14 +63,19 @@ internal fun MultiSheet(
         containerColor = colors.raised,
         contentColor = colors.ink,
         tonalElevation = 0.dp,
-        scrimColor = colors.scrim,
+        // A tap on it closes the sheet. Material's shade would leave out Android's bars, so what is behind shades itself.
+        scrimColor = Color.Transparent,
         dragHandle = { SheetDragHandle() },
+        windowInsets = BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Top),
     ) {
+        ShadedWindow(window)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(scrolls) { scrolls.watchFingers(this) }
-                .nestedScroll(scrolls.inTheSheet),
+                .nestedScroll(scrolls.inTheSheet)
+                // The sheet goes on behind the gesture bar, and what's in it ends above.
+                .windowInsetsPadding(BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Bottom)),
             content = content,
         )
     }

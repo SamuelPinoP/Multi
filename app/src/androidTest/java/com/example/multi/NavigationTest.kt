@@ -3,6 +3,7 @@ package com.example.multi
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -650,6 +651,25 @@ class NavigationTest {
         composeRule.onNode(hasText("System") and hasClickAction()).tap()
         composeRule.onNode(hasText("System") and hasClickAction()).assertIsSelected()
         assertEquals(ThemeChoice.SYSTEM, ThemePreferences.choice(context))
+    }
+
+    /** Beside the menu, as behind a sheet: `PageBehindTest` has those (#972). */
+    @Test
+    fun behindTheMenu_thePageIsBlurredAndShaded_andComesBackWithoutIt() {
+        openApp()
+        val (width, height) = screenshot().run { width to height }
+        // To the right of the menu, the end of the AI bar and the tab Projects, which stay the same meanwhile. With Android's
+        // three buttons, as on CI's emulator, the page goes on behind their bar.
+        val part = with(composeRule.density) {
+            Rect(width - 76.dp.roundToPx(), height - 140.dp.roundToPx(), width - 16.dp.roundToPx(), height - 32.dp.roundToPx())
+        }
+        val page = composeRule.stillScreenshot(part)
+        openMenu()
+        waitFor(menuItem("Settings"))
+        composeRule.assertOneMoreOverlay(page, part)
+
+        pressBack()
+        composeRule.waitUntil("the page is back as it was", TIMEOUT_MS) { screenshot().sameIn(part, page) }
     }
 
     @Test
