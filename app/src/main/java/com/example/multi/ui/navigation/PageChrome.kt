@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.emptyFlow
  * @property openSearch opens Search over the screen (#765).
  * @property signedIn whom the bar shows as signed in to AI Multi (#895), or
  *   null in a build without its address.
- * @property openAccount opens the AI Multi page over the screen, to sign in or out.
+ * @property openAccount opens the account sheet over the screen (#900), to sign in or out.
  * @property scrollToTop says when the person taps the tab that's lit while
  *   this screen is in front, to go back to its top.
  * @property isWhole tells the shell that the screen has all that it shows,

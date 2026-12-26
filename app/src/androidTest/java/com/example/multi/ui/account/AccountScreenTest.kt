@@ -9,9 +9,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +21,7 @@ import com.example.multi.data.sync.ItemCounts
 import com.example.multi.data.sync.RefusedItem
 import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
+import com.example.multi.data.sync.WaitingItem
 import com.example.multi.ui.theme.MultiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -31,7 +29,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The AI Multi page says who is signed in (#850), asks before it uploads what was on the phone, and says how that goes (#743). */
+/**
+ * The AI Multi page says who is signed in (#850), asks before it uploads what was on the phone and says how that goes
+ * (#743), and lists what is waiting to go to AI Multi, and why (#900).
+ */
 @RunWith(AndroidJUnit4::class)
 class AccountScreenTest {
 
@@ -41,22 +42,16 @@ class AccountScreenTest {
     private var status: AccountStatus by mutableStateOf(AccountStatus.Connected(canWrite = true))
     private var sync by mutableStateOf(SyncStatus())
     private var isPhoneFull by mutableStateOf(false)
-    private var onlyHere by mutableStateOf(emptyList<String>())
     private var uploads = 0
-    private val answers = mutableListOf<String>()
+    private var signIns = 0
 
     @Before
     fun setUp() = composeRule.setContent {
         MultiTheme {
             AccountScreen(
-                state = AccountUiState(
-                    "ai-multi.example", status, offersGoogle = true, sync = sync, isPhoneFull = isPhoneFull, onlyHere = onlyHere,
-                ),
-                signIn = SignInActions({}, {}, {}),
-                onSignOut = {},
+                state = AccountUiState("ai-multi.example", status, sync = sync, isPhoneFull = isPhoneFull),
+                onSignIn = { signIns++ },
                 onUpload = { uploads++ },
-                onSignOutAnyway = { answers += "sign out" },
-                onStayConnected = { answers += "stay" },
             )
         }
     }
@@ -80,22 +75,51 @@ class AccountScreenTest {
         .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)!!
 
     @Test
-    fun itSaysWhoIsSignedIn_orHowToSignIn() {
+    fun itSaysWhoIsSignedIn_orOpensTheSheetToSignIn() {
         assertShown("Signed in to AI Multi") // An AI Multi that doesn't say who.
-        assertAbsent("Create account")
+        assertAbsent("Sign in")
 
         show(AccountStatus.Connected(canWrite = true, email = "ana@example.com"))
         assertShown("Signed in as ana@example.com")
 
         listOf(
-            AccountStatus.SignedOut to "Sign in to AI Multi",
+            AccountStatus.SignedOut to "You're not signed in",
             AccountStatus.Disconnected to "AI Multi signed this phone out",
         ).forEach { (signedOut, title) ->
             show(signedOut)
             assertShown(title)
-            listOf("Continue with Google", "Sign in with email", "Create account").forEach { assertShown(it) }
-            assertAbsent("Signed in")
+            signIns = 0
+            tap("Sign in")
+            assertEquals(1, signIns)
         }
+    }
+
+    @Test
+    fun itListsWhatWaits_andWhy() {
+        val offline = SyncStatus(syncedAt = 1_800_000_000_000L, problem = SyncProblem.Unreachable)
+        show(offline)
+        assertAbsent("Waiting to go")
+
+        val changes = listOf(
+            WaitingItem("task", "Water the plants", isNew = true),
+            WaitingItem("note", ""),
+            WaitingItem("event", "Dentist", isDeleted = true),
+            WaitingItem("task", "", isDeleted = true),
+        )
+        show(offline.copy(waiting = changes))
+        assertShown("Couldn't reach AI Multi.")
+        assertShown("Waiting to go to AI Multi")
+        assertShown("These changes are safe on this phone until then.")
+        listOf("Water the plants", "New task", "Untitled", "Changed note", "Dentist", "Deleted event", "Deleted for good", "Deleted task")
+            .forEach { assertShown(it) }
+
+        show(offline.copy(waiting = List(53) { WaitingItem("task", "Task number $it.") }))
+        assertShown("Task number 49.")
+        assertAbsent("Task number 50.")
+        assertShown("And 3 more.")
+
+        show(AccountStatus.Connected(canWrite = false))
+        assertAbsent("Waiting to go")
     }
 
     @Test
@@ -186,19 +210,5 @@ class AccountScreenTest {
         isPhoneFull = true
         composeRule.waitForIdle()
         assertShown("This phone is almost full, so new files on your tasks and notes don't come to it.")
-    }
-
-    @Test
-    fun beforeSigningOut_itNamesTheFilesThatNoOtherDeviceHas() {
-        onlyHere = listOf("roses.jpg")
-        composeRule.onNodeWithText("Sign out of AI Multi?").assertIsDisplayed()
-        composeRule.onNodeWithText("No other device has “roses.jpg” yet. It stays on this phone", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Cancel").performClick()
-        assertEquals(listOf("stay"), answers)
-
-        onlyHere = listOf("a.jpg", "b.pdf", "c.zip", "d.png", "e.txt")
-        composeRule.onNodeWithText("No other device has “a.jpg”, “b.pdf”, “c.zip” and 2 more yet. They stay", substring = true).assertIsDisplayed()
-        composeRule.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
-        assertEquals(listOf("stay", "sign out"), answers)
     }
 }

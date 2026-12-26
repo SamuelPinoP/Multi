@@ -6,6 +6,15 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Your picture opens your account** (#900). Tap it at the top, or tap your name
+  at the bottom of the menu: a sheet shows your name and email address, how sync
+  is going, the theme, Log out, and AI Multi's Privacy and Terms, as on the web.
+  The line about sync says "Up to date", "Syncing…", "Offline: 3 changes waiting"
+  or "2 changes weren't accepted", and a tap on the last two lists the changes and
+  why they are still here. Not signed in, the same sheet says what signing in
+  gives, with Continue with Google, Sign in with email and Create an account. The
+  AI Multi page in Settings keeps the details of sync; signing in and out moved to
+  the sheet, where Sign out is now called Log out.
 * **A voice note keeps its sound, with its words under it** (#905). Tap Voice
   note while you speak to the AI bar, in the Notes header or inside a note: the
   recording starts, your words show as you say them, and Pause, Stop and save and
@@ -92,13 +101,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   passes on a file that another device of yours or your team's still needs. A
   file deleted on AI Multi goes from the phone too, and a phone that's almost
   full says so and gets no more files. The files stay out of Google Drive
-  backups, and before you sign out, the app names the ones that no other device
+  backups, and before you log out, the app names the ones that no other device
   has. AI Multi's half is SamuelPinoP/AI-Multi-Task-Management#748.
 * **Sign in to AI Multi the first time you open the app** (#850). A new phone
   first offers Continue with Google, one tap in Android's own list of your
   accounts, Sign in with email, which opens AI Multi's page as before, and
-  Create account. Not now closes it for good: the app works on its own, and
-  Settings › AI Multi keeps the same choices. The first sync starts right after
+  Create an account. Not now closes it for good: the app works on its own, and
+  Sign in at the top keeps the same choices. The first sync starts right after
   signing in, and the app still asks before it uploads what was on the phone.
   "Connect to AI Multi" is now "Sign in", and the page says "Signed in as" with
   your address once AI Multi tells the app who you are, at once with Google. If

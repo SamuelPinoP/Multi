@@ -154,7 +154,7 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
             MessageBox(box, actions)
         } else {
             Text(
-                text = "This app may only see your work on AI Multi. To write here, sign out in Settings, then sign in again.",
+                text = "This app may only see your work on AI Multi. To write here, log out, then sign in again.",
                 style = MultiTheme.typography.secondary,
                 color = MultiTheme.colors.muted,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),

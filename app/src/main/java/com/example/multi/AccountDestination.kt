@@ -3,10 +3,14 @@ package com.example.multi
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -14,31 +18,61 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.account.AccountScreen
+import com.example.multi.ui.account.AccountSheet
+import com.example.multi.ui.account.AccountSheetActions
 import com.example.multi.ui.account.AccountViewModel
 import com.example.multi.ui.account.SignInActions
 import com.example.multi.ui.account.SignInOffer
 import com.example.multi.ui.account.SignInPage
+import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
 
-/**
- * Signing in to AI Multi and out (#740), and how sync is going (#741), opened
- * from Settings. It only renders, and opens what signing in needs
- * ([signInViewModel]).
- */
+/** What syncs with AI Multi and how that is going (#741), opened from Settings and the account sheet. */
 @Composable
 fun AccountDestination(navigator: Navigator) {
-    val viewModel = signInViewModel() ?: return
+    val viewModel = accountViewModel(checksConnection = true) ?: return
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     SegmentPage(title = "AI Multi", onBack = navigator::back, isLoading = uiState.status == null) {
-        AccountScreen(
-            state = uiState,
-            signIn = viewModel.signInActions(),
-            onSignOut = viewModel::signOut,
-            onUpload = viewModel::upload,
-            onSignOutAnyway = viewModel::signOutAnyway,
-            onStayConnected = viewModel::stayConnected,
-        )
+        AccountScreen(state = uiState, onSignIn = LocalPageChrome.current.openAccount, onUpload = viewModel::upload)
     }
+}
+
+/**
+ * The account sheet (#900), over whatever page is in front while it's [isOpen]:
+ * signing in to AI Multi and out (#740), how sync is going, and the [theme].
+ *
+ * @param onOpenPage opens the AI Multi page, with what is waiting and why.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountSheetHost(isOpen: Boolean, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, onOpenPage: () -> Unit, onClose: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isStillOpen by rememberUpdatedState(isOpen)
+    // Still drawn while it slides away.
+    if (!isOpen && !sheetState.isVisible) return
+    // Around the sheet and not in it, whose window is made again with each activity: what the sign-in page answers finds it.
+    val viewModel = signInViewModel() ?: return
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // Not when the phone turns, which leaves the sheet open.
+    DisposableEffect(viewModel) { onDispose { if (!isStillOpen) viewModel.closed() } }
+    // Until the phone knows who is signed in, there's nothing to show.
+    if (uiState.status == null) return
+    AccountSheet(
+        state = uiState,
+        theme = theme,
+        actions = AccountSheetActions(
+            signIn = viewModel.signInActions(),
+            onLogOut = viewModel::signOut,
+            onLogOutAnyway = viewModel::signOutAnyway,
+            onStayLoggedIn = viewModel::stayConnected,
+            onOpenPage = onOpenPage,
+            onTheme = onTheme,
+            onClose = onClose,
+        ),
+        sheetState = sheetState,
+    )
+    // Slides in when it opens, and away when it closes, whatever closed it.
+    LaunchedEffect(isOpen) { if (isOpen) sheetState.show() else sheetState.hide() }
 }
 
 /**
@@ -50,7 +84,15 @@ fun AccountDestination(navigator: Navigator) {
 fun SignInOfferDestination(onNotNow: () -> Unit) {
     val viewModel = signInViewModel() ?: return
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    SignInOffer(state = uiState, actions = viewModel.signInActions(), onNotNow = onNotNow)
+    SignInOffer(
+        state = uiState,
+        actions = viewModel.signInActions(),
+        onNotNow = {
+            // The account sheet has the same view model, and doesn't start with what went wrong here.
+            viewModel.closed()
+            onNotNow()
+        },
+    )
 }
 
 @Composable
@@ -58,21 +100,26 @@ private fun AccountViewModel.signInActions() = remember(this) {
     SignInActions(onGoogle = ::continueWithGoogle, onEmail = { signIn() }, onNewAccount = { signIn(newAccount = true) })
 }
 
-/**
- * The [AccountViewModel] of the screen in front, which gets what it asks for
- * while it signs in: AI Multi's sign-in page, and Google's list of the phone's
- * accounts. Null in a build without AI Multi's address, where nothing opens
- * those screens.
- */
+/** The [AccountViewModel] of the page in front, or of the app outside its pages. Null in a build without AI Multi's address. */
 @Composable
-private fun signInViewModel(): AccountViewModel? {
+private fun accountViewModel(checksConnection: Boolean = false): AccountViewModel? {
     val context = LocalContext.current
     val account = ServiceLocator.provideAiMultiAccount(context) ?: return null
     val sync = ServiceLocator.provideAiMultiSync(context) ?: return null
     val files = ServiceLocator.provideAiMultiFiles(context) ?: return null
     val googleAccounts = ServiceLocator.provideGoogleAccounts(context)
-    val viewModel: AccountViewModel = viewModel(factory = AccountViewModel.factory(account, sync, files, googleAccounts))
+    return viewModel(factory = AccountViewModel.factory(account, sync, files, googleAccounts, checksConnection))
+}
+
+/**
+ * The app's [AccountViewModel], which gets what it asks for while it signs in:
+ * AI Multi's sign-in page, and Google's list of the phone's accounts.
+ */
+@Composable
+private fun signInViewModel(): AccountViewModel? {
+    val viewModel = accountViewModel() ?: return null
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val googleAccounts = ServiceLocator.provideGoogleAccounts(LocalContext.current)
     val signInPage = rememberLauncherForActivityResult(SignInPage()) { viewModel.signInPageClosed(it) }
 
     uiState.signInRequest?.let { request ->

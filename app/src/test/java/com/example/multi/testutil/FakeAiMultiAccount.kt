@@ -30,6 +30,9 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
     /** Holds [startSignIn] until it completes. */
     var gate: CompletableDeferred<Unit>? = null
 
+    /** Holds [finishSignIn] until it completes. */
+    var finishGate: CompletableDeferred<Unit>? = null
+
     /** Whether AI Multi lets people continue with Google. */
     var offersGoogle = true
 
@@ -73,6 +76,7 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
     }
 
     override suspend fun finishSignIn(response: AuthorizationResponse) {
+        finishGate?.await()
         fail()
         finished += response
         status.value = AccountStatus.Connected(canWrite = true)
