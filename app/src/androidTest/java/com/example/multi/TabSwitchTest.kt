@@ -39,8 +39,8 @@ import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -52,20 +52,25 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.util.concurrent.Executor
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
  * A tap on a tab, or on a page in the menu, goes from one whole page to the next in one step (#959). These tests look
  * at the frames of a switch one by one, and fail when one shows a fade, two pages at once, a page without its list, the
  * AI bar of the other page, or anything on a tab besides that it's lit. The database is held back while a page opens,
- * so what the page reads always comes late.
+ * and then gives one answer per frame, so a page that shows itself before it has them all is always seen.
  */
 @RunWith(AndroidJUnit4::class)
 class TabSwitchTest {
 
-    /** Does what the app asks of its database, but only once it's [open]. */
+    /**
+     * Does the app's work on its data, but while it's closed only when the test says so, one thing at a time. The test's
+     * clock doesn't wait for that work: on CI, the second that the page before stays at most was over before it was done.
+     */
     private class Gate : Executor {
-        private val waiting = ArrayDeque<Runnable>()
+        private val waiting = LinkedBlockingQueue<Runnable>()
         private var isClosed = false
 
         /** Whether the test's own data is in. Until then nothing waits for the threads that [SlowBackgroundWork] makes late. */
@@ -82,9 +87,14 @@ class TabSwitchTest {
 
         fun close() = synchronized(this) { isClosed = true }
 
+        /** Does the first thing that waits. If nothing does, the app gets a moment to ask for something. */
+        fun answerOne() {
+            waiting.poll(MOMENT_MS, TimeUnit.MILLISECONDS)?.run()
+        }
+
         fun open() = synchronized(this) {
             isClosed = false
-            while (waiting.isNotEmpty()) execute(waiting.removeFirst())
+            while (true) execute(waiting.poll() ?: break)
         }
     }
 
@@ -133,18 +143,18 @@ class TabSwitchTest {
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java)
             .setQueryExecutor(gate).setTransactionExecutor(gate).build()
         val files = ServiceLocator.provideAttachedFiles(context)
-        val notes = RoomNotesRepository(database, ServiceLocator.provideAudioFiles(context), files)
-        val events = RoomEventsRepository(database)
-        val goals = RoomWeeklyGoalsRepository(database)
-        val tasks = RoomTasksRepository(database, files)
+        val behindTheGate = gate.asCoroutineDispatcher()
+        val notes = RoomNotesRepository(database, ServiceLocator.provideAudioFiles(context), files, behindTheGate)
+        val events = RoomEventsRepository(database, behindTheGate)
+        val goals = RoomWeeklyGoalsRepository(database, behindTheGate)
+        val tasks = RoomTasksRepository(database, files, behindTheGate)
         runBlocking {
-            // All at the same time, since each has a wait of its own with SlowBackgroundWork.
-            repeat(30) { launch { tasks.insert(Task(title = "Task ${it + 1}")) } }
-            launch { tasks.insertProject(Project(uuid = "", name = "Website redesign", color = null)) }
-            launch { events.insert(Event(title = "Dentist", description = "", date = "${LocalDate.now().plusDays(1)}")) }
-            launch { notes.insert(Note(header = "Groceries", content = "Milk")) }
-            launch { notes.moveToTrash(listOf(checkNotNull(notes.getNote(notes.insert(Note(header = "Old packing list", content = "Socks")))))) }
-            launch { goals.insert(WeeklyGoal(header = "Read a chapter", frequency = 3)) }
+            repeat(30) { tasks.insert(Task(title = "Task ${it + 1}")) }
+            tasks.insertProject(Project(uuid = "", name = "Website redesign", color = null))
+            events.insert(Event(title = "Dentist", description = "", date = "${LocalDate.now().plusDays(1)}"))
+            notes.insert(Note(header = "Groceries", content = "Milk"))
+            notes.moveToTrash(listOf(checkNotNull(notes.getNote(notes.insert(Note(header = "Old packing list", content = "Socks"))))))
+            goals.insert(WeeklyGoal(header = "Read a chapter", frequency = 3))
         }
         gate.isForTheApp = true
         ServiceLocator.setNotesRepository(notes)
@@ -232,8 +242,8 @@ class TabSwitchTest {
 
     /**
      * Opens [page], and checks that each frame from then on shows either the page before or all of the new one. For a
-     * page that [isNew], what it reads comes some frames later. One that was open before has it from the first frame.
-     * The tabs show which one is lit at once or, [withTabs], go or come back in the same frame as the page.
+     * page that [isNew], what it reads comes some frames later, bit by bit. One that was open before has it from the
+     * first frame. The tabs show which one is lit at once or, [withTabs], go or come back in the same frame as the page.
      */
     private fun assertOneStep(page: Page, isNew: Boolean, withTabs: Boolean = false) {
         val before = still
@@ -242,17 +252,22 @@ class TabSwitchTest {
             composeRule.mainClock.advanceTimeByFrame()
             frames += shown()
         }
+        fun nextFrameWithAnAnswer() {
+            gate.answerOne()
+            composeRule.waitForIdle()
+            nextFrame()
+        }
         page.open()
         nextFrame()
         if (page.isTab) composeRule.onNode(tab(page.name)).assertIsSelected()
         repeat(HELD_FRAMES) { nextFrame() }
-        gate.open()
         val end = SystemClock.uptimeMillis() + TIMEOUT_MS
         while (frames.last().page.sameAs(before.page)) {
             assertTrue("${page.name} never came", SystemClock.uptimeMillis() < end)
-            nextFrame()
+            nextFrameWithAnAnswer()
         }
-        repeat(FRAMES_AFTER) { nextFrame() }
+        repeat(FRAMES_AFTER) { nextFrameWithAnAnswer() }
+        gate.open()
         composeRule.mainClock.autoAdvance = true
         waitFor(page.inList)
         still = shownForGood()
@@ -353,6 +368,9 @@ class TabSwitchTest {
 
         /** How many frames to look at once the page has changed: more than the 120 ms that the fade took (#959). */
         const val FRAMES_AFTER = 10
+
+        /** How long the app has to ask its database for something before the next frame. */
+        const val MOMENT_MS = 20L
 
         /** Longer than the app takes to read something, also while [SlowBackgroundWork] slows it. */
         const val STILL_MS = 750L
