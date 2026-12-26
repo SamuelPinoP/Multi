@@ -476,7 +476,7 @@ internal fun DueDateChip(
     name: String = "Due date",
     onPick: (LocalDate?) -> Unit,
 ) {
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     PropertyChip(
         icon = Icons.Outlined.CalendarToday,
         text = due?.let { dueChipLabel(it, today) } ?: unsetText,

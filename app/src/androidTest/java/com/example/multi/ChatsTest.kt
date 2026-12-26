@@ -52,6 +52,7 @@ import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.chats.ShownChat
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -441,6 +442,23 @@ class ChatsTest {
         tap("Delete")
         waitFor(hasText("Delete message?"))
         composeRule.onNode(message("On my way")).assertExists("It asks first")
+        tap("Delete message")
+        waitUntilGone(message("On my way"))
+        composeRule.onNode(message("Copy is ready")).assertExists()
+    }
+
+    /** Android makes the activity again when the phone turns dark or light (#979). */
+    @Test
+    fun theQuestionBeforeAMessageIsDeleted_isStillThere_whenAndroidMakesTheActivityAgain() {
+        runBlocking { chats.send(project, "On my way") }
+        val app = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Chat(project)))
+        waitFor(message("On my way"))
+        composeRule.onNode(message("On my way")).performTouchInput { longClick() }
+        tap("Delete")
+        waitFor(hasText("Delete message?"))
+
+        app.recreate()
+
         tap("Delete message")
         waitUntilGone(message("On my way"))
         composeRule.onNode(message("Copy is ready")).assertExists()

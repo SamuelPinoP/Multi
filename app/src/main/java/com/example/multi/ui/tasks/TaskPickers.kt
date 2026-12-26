@@ -214,8 +214,9 @@ internal fun LabelManagerDialog(
     organizer: TaskOrganizer,
     onDismiss: () -> Unit,
 ) {
+    // The uuids of the label that is open, and of the one that the question is about.
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf<Label?>(null) }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     PickerDialog(
         title = "Edit labels",
         subtitle = scopeDescription(scopeProject) + " Changes apply to every task that has the label.",
@@ -233,7 +234,7 @@ internal fun LabelManagerDialog(
                 LabelEditor(
                     label = label,
                     organizer = organizer,
-                    onDelete = { deleting = label },
+                    onDelete = { deleting = label.uuid },
                     onClose = { editing = null },
                 )
             } else {
@@ -241,7 +242,7 @@ internal fun LabelManagerDialog(
             }
         }
     }
-    deleting?.let { label ->
+    labels.find { it.uuid == deleting }?.let { label ->
         MultiAlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete “${label.name}”?") },

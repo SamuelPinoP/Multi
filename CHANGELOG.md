@@ -557,6 +557,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   text was drawn in the regular weight, such as the tasks and the days on
   Calendar, and so were some times and counts. It happened when Android loaded
   the app's two fonts one right after the other in the same weight.
+* **An open calendar or question stays when the phone turns dark or light** (#979).
+  The calendar of a task's due date, also in the AI bar, the one beside Quick add
+  on Home, and the questions before a label or a chat message is deleted closed by
+  themselves at that moment. Now they stay open, with the day picked in them.
 * **Home shows what is due next, and a week that ends today** (#903), as on the
   web. Focus said "All clear" as soon as nothing was overdue or due today. It now
   lists up to six open tasks: the overdue ones, then today's, the later ones and

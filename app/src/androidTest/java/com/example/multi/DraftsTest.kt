@@ -5,6 +5,8 @@ import android.os.Build
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -365,6 +367,63 @@ class DraftsTest {
         composeRule.waitForIdle()
         composeRule.onNode(titleBox).assertDoesNotExist()
         addTask(typedIn("Buy milk"))
+    }
+
+    /** Android makes the activity again when the phone turns dark or light (#979). */
+    @Test
+    fun aTasksOpenCalendar_andTheDayPickedInIt_areStillThere_whenAndroidMakesTheActivityAgain() {
+        runBlocking { tasks.insert(Task(title = "Buy milk", dueDate = LocalDate.of(2027, 1, 15))) }
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        composeRule.onNode(tab("Tasks")).tap()
+        val row = hasContentDescription("Buy milk, ", substring = true) and hasClickAction()
+        waitFor(row)
+        composeRule.onNode(row).tap()
+        val due = hasContentDescription("Due date: Friday, January 15, 2027")
+        waitFor(due)
+        composeRule.onNode(due).tap()
+        val day = hasText("Wednesday, January 20, 2027") and hasClickAction()
+        waitFor(day)
+        composeRule.onNode(day).tap()
+
+        app.recreate()
+
+        waitFor(hasText("OK"))
+        tap("OK")
+        waitFor(hasContentDescription("Due date: Wednesday, January 20, 2027"))
+    }
+
+    @Test
+    fun theQuestionBeforeALabelIsDeleted_isStillThere_whenAndroidMakesTheActivityAgain() {
+        runBlocking {
+            tasks.insert(Task(title = "Buy milk"))
+            tasks.createLabel("Shopping", projectUuid = null)
+        }
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        composeRule.onNode(tab("Tasks")).tap()
+        val row = hasContentDescription("Buy milk, ", substring = true) and hasClickAction()
+        waitFor(row)
+        composeRule.onNode(row).tap()
+        val labels = hasContentDescription("Labels: none")
+        waitFor(labels)
+        composeRule.onNode(labels).tap()
+        waitFor(hasText("Shopping"))
+        tap("Edit labels")
+        waitFor(hasText("Changes apply to every task that has the label.", substring = true))
+        tap("Shopping")
+        waitFor(hasText("Delete label"))
+        tap("Delete label")
+        val question = hasText("Delete “Shopping”?")
+        waitFor(question)
+
+        app.recreate()
+
+        waitFor(question)
+        // The Delete label that opened the question is still behind it.
+        composeRule.onNode(hasText("Delete label") and hasClickAction() and hasAnyAncestor(hasAnyDescendant(question))).tap()
+        waitFor(hasText("No labels yet. Create one from a task’s Labels."))
+        composeRule.onNode(question).assertDoesNotExist()
     }
 
     private companion object {

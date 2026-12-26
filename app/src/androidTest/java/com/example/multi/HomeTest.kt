@@ -347,6 +347,22 @@ class HomeTest {
         assertEquals(emptyList<Task>(), savedTasks())
     }
 
+    /** Android makes the activity again when the phone turns dark or light (#979). */
+    @Test
+    fun theQuickAddLinesOpenCalendar_isStillThere_whenAndroidMakesTheActivityAgain() {
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        composeRule.onNode(hasContentDescription("Due date for the new task: none")).tap()
+        val ok = hasText("OK") and hasClickAction()
+        waitFor(ok)
+
+        app.recreate()
+
+        waitFor(ok)
+        composeRule.onNode(ok).tap() // The day it opens on is today.
+        waitFor(hasContentDescription("Due date for the new task: ${formatDate(today, today, "EEEE, MMMM d, yyyy")}"))
+    }
+
     private companion object {
         const val DRAFTS_FILE = "home-test"
     }

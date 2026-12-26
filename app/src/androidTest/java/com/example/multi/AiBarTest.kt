@@ -40,6 +40,7 @@ import com.example.multi.ui.aibar.AiBarPreferences
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
+import com.example.multi.util.formatDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -51,6 +52,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.LocalDate
 
 /**
  * The AI bar on every screen (#759): it keeps what is typed in it, one text
@@ -264,6 +266,25 @@ class AiBarTest {
         openApp()
         waitFor(bar())
         composeRule.onNode(box).assertDoesNotExist()
+    }
+
+    /** Android makes the activity again when the phone turns dark or light (#979). */
+    @Test
+    fun theTasksOpenCalendar_isStillThere_whenAndroidMakesTheActivityAgain() {
+        val app = ActivityScenario.launch(MainActivity::class.java)
+        waitFor(home)
+        openBar()
+        composeRule.onNode(box).performTextInput("Pay the rent")
+        composeRule.onNode(send).tap()
+        waitFor(hasContentDescription("Due date: none"))
+        composeRule.onNodeWithContentDescription("Due date: none").tap()
+        waitFor(hasText("OK"))
+
+        app.recreate()
+
+        tap("OK")
+        val today = LocalDate.now() // The day it opens on.
+        waitFor(hasContentDescription("Due date: ${formatDate(today, today, "EEEE, MMMM d, yyyy")}"))
     }
 
     @Test
