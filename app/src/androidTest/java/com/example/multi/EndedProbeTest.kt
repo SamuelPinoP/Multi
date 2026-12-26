@@ -172,28 +172,33 @@ class EndedProbeTest {
         false
     }
 
-    /** Never merged (#974): signs in and ends the sign-in again and again, and counts how often the bar never shows it. */
+    /** Never merged (#973): opens the app signed in and ends the sign-in at once, as WhoIsSignedInTest does, again and again, and counts what never shows. */
     private fun count(name: String, change: (() -> Unit) -> Unit) {
         var rounds = 0
-        var lost = 0
-        var notTold = 0
-        openApp {
-            waitFor(home)
-            waitFor(signIn)
-            val end = System.nanoTime() + 120 * 1_000_000_000L
-            while (System.nanoTime() < end) {
-                instrumentation.runOnMainSync { account.signIn() }
+        var noButton = 0
+        var noMessage = 0
+        val end = System.nanoTime() + 100 * 1_000_000_000L
+        while (System.nanoTime() < end) {
+            instrumentation.runOnMainSync {
+                account.endToTell.value = false
+                account.signIn()
+            }
+            openApp {
+                waitFor(home)
                 waitFor(picture)
                 change { account.end() }
                 rounds++
-                if (!comes { !account.endToTell.value }) notTold++
-                if (!comes { isThere(signIn) }) {
-                    lost++
-                    Log.i("P973", "$name, round $rounds: ${account.status.value}, message: ${isThere(ended)}, picture still there: ${isThere(picture)}")
+                val message = comes { isThere(ended) }
+                val button = comes { isThere(signIn) }
+                if (!message) noMessage++
+                if (!button) noButton++
+                if (!message || !button) {
+                    Log.i("P973", "$name, round $rounds: message $message, button $button, picture still there ${isThere(picture)}, but the account is ${account.status.value} and still to tell ${account.endToTell.value}")
                 }
             }
+            LastVisitedPreferences.forget(context)
         }
-        Log.i("P973", "SUM $name: $rounds rounds, $lost without the button, $notTold without the message")
+        Log.i("P973", "SUM $name: $rounds times, $noButton without the button, $noMessage without the message")
     }
 
     @Test

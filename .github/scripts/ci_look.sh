@@ -16,7 +16,4 @@ run() {
 C=com.example.multi
 run from-the-tests-thread -e class $C.EndedProbeTest#fromTheTestsThread
 run on-the-main-thread -e class $C.EndedProbeTest#onTheMainThread
-run fixed-late -e class $C.WhoIsSignedInTest -e listener $C.SlowBackgroundWork
-run fixed -e class $C.WhoIsSignedInTest
-run all-watched -e numShards "$PARTS" -e shardIndex $((PART - 1)) -e notClass $C.EndedProbeTest -e listener $C.BackgroundWritesProbe
 exit 0
