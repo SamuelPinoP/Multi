@@ -547,6 +547,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **While the app listens, the page is darker down to the bottom edge** (#980). On
+  a phone with Android's three buttons there, the strip behind them stayed white
+  while you spoke to the AI bar.
 * **Back pressed twice quickly no longer leaves an empty page** (#976). When Back
   came in the same moment as another Back, or as a tap on Home, it took Home away
   too: the page stayed empty, and every tab opened with ← instead of ☰. Now each

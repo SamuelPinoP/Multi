@@ -60,6 +60,9 @@ private fun Window.coverScreen(page: Window?) {
     } else {
         setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         setWindowAnimations(0) // Android's grows from the middle, and the edges of what's over the page would show.
+        // Behind its three buttons, Android would add a strip of its own, which stays bright over the darker page (#980).
+        // A photo keeps it: the buttons are white there, and hard to see on a bright one.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isNavigationBarContrastEnforced = false
     }
     WindowCompat.setDecorFitsSystemWindows(this, false)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

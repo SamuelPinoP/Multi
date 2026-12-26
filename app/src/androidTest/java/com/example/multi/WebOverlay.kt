@@ -46,14 +46,26 @@ internal fun ComposeTestRule.stillScreenshot(part: Rect): Bitmap {
  */
 internal fun ComposeTestRule.assertOneMoreOverlay(before: Bitmap, part: Rect, isDark: Boolean = false, isBlurred: Boolean = true) {
     // CSS's blur(2px) is a Gaussian blur with a standard deviation of 2 dp.
-    val expected = (if (isBlurred) before.blurred(part, 2 * density.density) else before.channels(part)).shaded(isDark)
+    val behind = if (isBlurred) before.blurred(part, 2 * density.density) else before.channels(part)
+    assertColors(part, behind.shaded(isDark), SAME_COLOR)
+}
+
+/**
+ * Waits until [part] of the screen is what it was [before] under 55% of that shade, as while the AI bar listens (#899). That
+ * is laid over the page as it is, without drawing it again, so a color may only be rounded the other way.
+ */
+internal fun ComposeTestRule.assertDarkerWhileListening(before: Bitmap, part: Rect, isDark: Boolean) =
+    assertColors(part, before.channels(part).shaded(isDark, strength = 0.55f), ROUNDED)
+
+/** Waits until the channels of [part] are the [expected] ones, or as far from them as is [allowed]. */
+private fun ComposeTestRule.assertColors(part: Rect, expected: List<FloatArray>, allowed: Int) {
     val end = SystemClock.uptimeMillis() + SHOWN_MS
     var furthest: Int
     do {
         waitForIdle()
         furthest = expected.zip(screenshot().channels(part), ::furthestApart).max()
-    } while (furthest > SAME_COLOR && SystemClock.uptimeMillis() < end)
-    assertTrue("In $part, a color is $furthest of 255 away from the web's", furthest <= SAME_COLOR)
+    } while (furthest > allowed && SystemClock.uptimeMillis() < end)
+    assertTrue("In $part, a color is $furthest of 255 away from what it should be", furthest <= allowed)
 }
 
 /**
@@ -111,9 +123,9 @@ private fun Bitmap.blurred(part: Rect, deviation: Float): List<FloatArray> {
 }
 
 /** The channels under the web's shade: `zinc-950` of its teal palette (`globals.css`), or black in dark. */
-private fun List<FloatArray>.shaded(isDark: Boolean): List<FloatArray> {
+private fun List<FloatArray>.shaded(isDark: Boolean, strength: Float = 1f): List<FloatArray> {
     val color = if (isDark) listOf(0, 0, 0) else listOf(0x0e, 0x14, 0x13)
-    val opacity = if (isDark) 0.60f else 0.45f
+    val opacity = strength * if (isDark) 0.60f else 0.45f
     return zip(color) { channel, shade -> FloatArray(channel.size) { channel[it] * (1 - opacity) + shade * opacity } }
 }
 

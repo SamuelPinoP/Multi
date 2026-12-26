@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Build
 import android.text.format.DateFormat
 import android.view.accessibility.AccessibilityEvent
@@ -80,6 +81,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * The AI bar's microphone (#899), with a recognizer the test speaks into: it's
@@ -104,6 +106,7 @@ class AiBarMicrophoneTest {
 
     /** Where the phone has the bar, which the test puts back. */
     private val placeBefore = AiBarPreferences.place(context)
+    private val themeBefore = ThemePreferences.choice(context)
 
     /** The bar resting above the tabs, with [text] in it. */
     private fun bar(text: String = "") =
@@ -147,6 +150,7 @@ class AiBarMicrophoneTest {
         ServiceLocator.setSpeechToText(null)
         ServiceLocator.setDraftStore(null)
         AiBarPreferences.setPlace(context, placeBefore)
+        ThemePreferences.setChoice(context, themeBefore)
         database.close()
         Locale.setDefault(phoneLanguage)
     }
@@ -303,6 +307,30 @@ class AiBarMicrophoneTest {
             composeRule.onNode(microphone).assertIsDisplayed()
         }
         composeRule.onNode(home).assertIsDisplayed()
+    }
+
+    @Test
+    fun whileItListens_thePageIsDarkerDownToTheBottomEdge() = darkensThePage(ThemeChoice.LIGHT)
+
+    @Test
+    fun whileItListens_inDark_thePageIsDarkerDownToTheBottomEdge() = darkensThePage(ThemeChoice.DARK)
+
+    /** Behind Android's three buttons, as CI's emulator has them, was a strip of Android's own that hardly got darker (#980). */
+    private fun darkensThePage(theme: ThemeChoice) {
+        ThemePreferences.setChoice(context, theme)
+        openApp()
+        val projects = hasText("Projects") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        waitFor(projects)
+        // The end of the last tab and all that is under it: below the panel's shadow, and to the right of Android's buttons.
+        val tab = composeRule.onNode(projects).fetchSemanticsNode().boundsInWindow
+        val part = Rect(tab.center.x.roundToInt(), tab.center.y.roundToInt(), tab.right.roundToInt(), screenshot().height)
+        val page = composeRule.stillScreenshot(part)
+
+        startSpeaking()
+        composeRule.assertDarkerWhileListening(page, part, isDark = theme == ThemeChoice.DARK)
+
+        tap("Cancel")
+        composeRule.waitUntil("the page is back as it was", TIMEOUT_MS) { screenshot().sameIn(part, page) }
     }
 
     /** From the bar's Voice note (#905): the recording starts with the tap, and what was said before is in its note. */
