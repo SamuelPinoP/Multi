@@ -207,7 +207,7 @@ fun NotesDestination(navigator: Navigator) {
     BackHandler(enabled = selectionMode) { exitSelection() }
 
     val showsTitle = LocalPageChrome.current.isTopLevel
-    SegmentPage(title = "Notes", onBack = navigator::back, showsTitle = false) {
+    SegmentPage(title = "Notes", onBack = navigator::back, showsTitle = false, isLoading = uiState.isLoading) {
         val header = @Composable {
             NotesHeader(
                 showsTitle = showsTitle,

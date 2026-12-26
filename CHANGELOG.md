@@ -330,6 +330,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **A tab shows its page at once** (#959), as on the web. A tap on a tab, or on a
+  page in the menu, goes straight from one whole page to the next: nothing fades,
+  and no page comes without its list first. The page before stays for the moment
+  that the new one needs to read its list, a second at most. The tapped tab
+  doesn't flash gray any more. Inside a section, screens still slide over each
+  other.
 * **Behind a sheet, a dialog or the menu, the page looks as on the web** (#972):
   a little blurred, and shaded in the web's color, also under Android's bars at
   the top and the bottom. A dialog over a sheet does the same to the sheet. A

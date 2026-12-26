@@ -41,7 +41,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -178,6 +180,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val taskSheetOpen = tasks.uiState.collectAsStateWithLifecycle().value.sheet != null
 
     val controller = rememberNavController()
+    val pages = rememberPageSwitch(controller)
     // Saved with the controller's screens, as false: only an app that has none yet opens the first one.
     val isNew = rememberSaveable(saver = Saver<Boolean, Boolean>(save = { false }, restore = { it })) { true }
     val viewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
@@ -195,6 +198,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         ShellActions(
             controller = controller,
             sections = sections,
+            pages = pages,
             tasks = tasks,
             aiBar = aiBar,
             assistant = assistant,
@@ -273,12 +277,13 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val inFront by controller.currentBackStackEntryAsState()
     // While the page's keyboard is up, the tabs and the AI bar step aside (DESIGN.md, rule 3). A sheet or a dialog
     // covers them with its own, and Android can leave a keyboard up with no field to type in, as after it made the
-    // activity again while the task sheet's was up (#818): that one leaves them be. The recording page has the
-    // screen to itself (#905): its own buttons are at the bottom, and its microphone is on.
-    val stepAside = WindowInsets.isImeVisible && pageHasFocus || inFront?.destination?.route == ScreenTypes.audioNote.pattern
-    // The AI page and a project's chat have a box of their own.
-    val hasOwnBox = inFront?.destination?.route in setOf(ScreenTypes.assistant.pattern, ScreenTypes.chat.pattern)
-    val dockPlace = if (stepAside || hasOwnBox) AiBarPlace.HIDDEN else aiBarPlace
+    // activity again while the task sheet's was up (#818): that one leaves them be.
+    val stepAside = WindowInsets.isImeVisible && pageHasFocus
+    val barPlace = if (stepAside) AiBarPlace.HIDDEN else aiBarPlace
+    // The tabs and the AI bar come and go in the same frame as the page they're on. So they're there for the page in
+    // front and for the one that's still on the screen, and show with that one.
+    val hasTabs = inFront?.hasTabs != false || pages.shown?.hasTabs == true
+    val hasAiBar = inFront?.hasAiBar != false || pages.shown?.hasAiBar == true
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -324,14 +329,17 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             containerColor = colors.canvas,
             // Above the AI bar, which is above the tabs. A page with its own box shows them above that, and the task sheet in itself.
             snackbarHost = {
-                if (!hasOwnBox && !taskSheetOpen) SnackbarHost(snackbarHostState, Modifier.padding(bottom = dockPlace.space()))
+                if (inFront?.hasOwnBox != true && !taskSheetOpen) {
+                    SnackbarHost(snackbarHostState, Modifier.padding(bottom = if (inFront?.hasAiBar != false) barPlace.space() else 0.dp))
+                }
             },
             bottomBar = {
-                if (!stepAside) {
+                if (!stepAside && hasTabs) {
                     TabBar(
                         current = current,
                         onOpen = { shellActions.open(it) },
                         onNewTask = { tasks.newTask() },
+                        modifier = Modifier.takesRoomWhile { pages.shown?.hasTabs != false },
                     )
                 }
             },
@@ -342,24 +350,26 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                     .consumeWindowInsets(padding),
             ) {
                 // Each page ends above the AI bar, so the bar never covers its last row or a field.
-                CompositionLocalProvider(LocalAiBarSpace provides dockPlace.space()) {
+                CompositionLocalProvider(LocalAiBarSpace provides barPlace.space()) {
                     NavHost(
                         navController = controller,
                         graph = graph,
-                        modifier = Modifier.onFocusChanged { pageHasFocus = it.hasFocus },
-                        enterTransition = { if (isPush(controller)) comeIn(from = 1) else appear() },
-                        exitTransition = { if (isPush(controller)) stayBelow(to = -1) else disappear() },
-                        popEnterTransition = { if (isToHome()) appear() else comeBack(from = -1) },
-                        popExitTransition = { if (isToHome()) disappear() else goOut(to = 1) },
+                        modifier = Modifier.onFocusChanged { pageHasFocus = it.hasFocus }.then(pages.holdsPages),
+                        enterTransition = { if (pages.slides(initialState, targetState)) comeIn(from = 1) else EnterTransition.None },
+                        exitTransition = { if (pages.slides(initialState, targetState)) stayBelow(to = -1) else ExitTransition.None },
+                        popEnterTransition = { if (pages.slides(initialState, targetState)) comeBack(from = -1) else EnterTransition.None },
+                        popExitTransition = { if (pages.slides(initialState, targetState)) goOut(to = 1) else ExitTransition.None },
                     )
                 }
                 AiBarDock(
-                    place = dockPlace,
+                    place = if (hasAiBar) barPlace else AiBarPlace.HIDDEN,
                     text = aiBarState.shownText,
                     words = AiBarWords.of(chat.assistant.availability),
                     microphone = microphone,
                     onOpen = { aiBar.open() },
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .drawWithContent { if (pages.shown?.hasAiBar != false) drawContent() },
                 )
             }
         }
@@ -417,6 +427,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
 private class ShellActions(
     val controller: NavHostController,
     val sections: Sections,
+    val pages: PageSwitch,
     val tasks: TasksViewModel,
     val aiBar: AiBarViewModel,
     val assistant: AssistantViewModel,
@@ -530,33 +541,48 @@ private fun NavGraphBuilder.screen(
                 signedIn = shell.shell.signedIn,
                 openAccount = { shell.openAccount() },
                 scrollToTop = if (isTopLevel) shell.scrollToTop else emptyFlow(),
+                isWhole = { shell.pages.isWhole(entry) },
             )
         }
-        CompositionLocalProvider(LocalPageChrome provides chrome) {
-            content(remember(entry) { entry.screen() }, navigator)
+        DisposableEffect(entry.id) {
+            shell.pages.comes(entry)
+            onDispose { shell.pages.goes(entry) }
+        }
+        CompositionLocalProvider(
+            LocalPageChrome provides chrome,
+            LocalAiBarSpace provides if (entry.hasAiBar) LocalAiBarSpace.current else 0.dp,
+        ) {
+            Box(Modifier.drawWithContent { if (shell.pages.draws(entry)) drawContent() }, propagateMinConstraints = true) {
+                content(remember(entry) { entry.screen() }, navigator)
+            }
         }
     }
 }
 
+/** Whether the page has a box of its own instead of the AI bar, as the AI page and a project's chat do. */
+private val NavBackStackEntry.hasOwnBox: Boolean
+    get() = destination.route == ScreenTypes.assistant.pattern || destination.route == ScreenTypes.chat.pattern
+
+/** Whether the tabs are under the page. The recording page has the screen to itself (#905): its own buttons are there, and its microphone is on. */
+private val NavBackStackEntry.hasTabs: Boolean
+    get() = destination.route != ScreenTypes.audioNote.pattern
+
+private val NavBackStackEntry.hasAiBar: Boolean
+    get() = hasTabs && !hasOwnBox
+
+/** Takes no room, and isn't there, unless [isThere]. It's asked as the screen is laid out, so in the same frame as what it depends on changes. */
+private fun Modifier.takesRoomWhile(isThere: () -> Boolean): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    if (isThere()) layout(placeable.width, placeable.height) { placeable.place(0, 0) } else layout(0, 0) {}
+}
+
 // Inside a section, screens move as Android's own activities do: the new one slides in a little from the side while
-// it appears, over the old one, and Back takes it away the same way. Between sections, as from tab to tab, the new
-// one fades in place of the old.
+// it appears, over the old one, and Back takes it away the same way. Between sections, as from tab to tab, nothing
+// moves: the new one takes the old one's place from one frame to the next, once it's whole (PageSwitch).
 
 private typealias ScreenChange = AnimatedContentTransitionScope<NavBackStackEntry>
 
 private const val SLIDE_FRACTION = 10
-
-/** Whether the screen that's leaving stays right below the new one, in the same section. */
-private fun ScreenChange.isPush(controller: NavHostController): Boolean =
-    controller.previousBackStackEntry?.id == initialState.id
-
-/** Whether Back, or the Home tab, goes to Home from another section, and not from a screen that was open over Home itself. */
-private fun ScreenChange.isToHome(): Boolean =
-    targetState.destination.route == ScreenTypes.home.pattern && !opensOverHome(initialState)
-
-private fun appear(): EnterTransition = fadeIn(tween(MultiMotion.DurationFast))
-
-private fun disappear(): ExitTransition = fadeOut(tween(MultiMotion.DurationFast))
 
 private fun ScreenChange.comeIn(from: Int): EnterTransition =
     slideInHorizontally(tween(MultiMotion.DurationMedium, easing = MultiMotion.EasingEmphasized)) { from * it / SLIDE_FRACTION } +

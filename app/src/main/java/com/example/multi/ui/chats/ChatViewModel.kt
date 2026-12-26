@@ -48,6 +48,14 @@ data class ChatUiState(
 ) {
     /** Whether the person can't open this chat any more. */
     val isGone: Boolean get() = problem == ChatProblem.Gone
+
+    /** Whether the page has something to show, and not only that it's loading. */
+    val isWhole: Boolean
+        get() = when (chats.availability) {
+            ChatAvailability.UNKNOWN -> false
+            ChatAvailability.ON -> messages != null && (messages.isNotEmpty() || problem != null || chat?.isOnPhone == true)
+            else -> true
+        }
 }
 
 /**

@@ -27,7 +27,15 @@ data class ChatsUiState(
     val isLoading: Boolean = true,
     /** Why the list isn't up to date, or null when it is. */
     val problem: ChatProblem? = null,
-)
+) {
+    /** Whether the page has something to show, and not only that it's loading. */
+    val isWhole: Boolean
+        get() = when (availability) {
+            ChatAvailability.UNKNOWN -> false
+            ChatAvailability.ON -> chats != null && (chats.isNotEmpty() || !isLoading)
+            else -> true
+        }
+}
 
 /**
  * The Chats page (#858): the chats of the person's projects, as the phone
