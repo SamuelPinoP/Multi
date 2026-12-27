@@ -213,6 +213,14 @@ class NavigationTest {
         composeRule.onNode(tab(name)).tap()
     }
 
+    /** Shows the calendar by month, with the switch at the top of its page. */
+    private fun showMonth() {
+        val switch = hasText("Month") and hasClickAction()
+        waitFor(switch)
+        composeRule.onNode(switch).tap()
+        waitFor(month)
+    }
+
     private fun openMenu() {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Open the menu").tap()
@@ -551,8 +559,7 @@ class NavigationTest {
         waitFor(search)
         tapTab("Calendar")
         waitFor(calendar)
-        tapTab("Month")
-        waitFor(month)
+        showMonth()
 
         tapTab("Projects")
         waitFor(search)
@@ -985,8 +992,7 @@ class NavigationTest {
         openApp()
         tapTab("Calendar")
         waitFor(calendar)
-        tapTab("Month")
-        waitFor(month)
+        showMonth()
         closeApp()
 
         reopenApp()
