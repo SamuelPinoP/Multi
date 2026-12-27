@@ -172,9 +172,10 @@ class ShellViewModelTest {
         val shell = shell(account = account, sync = sync)
         shell.leftOut.launchIn(backgroundScope)
         fun leftOut() = advanceUntilIdle().let { shell.leftOut.value }
-        assertNull(leftOut())
 
         account.status.value = AccountStatus.Connected(canWrite = true)
+        shell.signedInOnSheet()
+        assertNull("Nothing was", leftOut())
         sync.status.value = SyncStatus(running = true, firstUpload = offered)
         assertNull("AI Multi may turn out to have some of it already", leftOut())
         sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = offered)
@@ -188,7 +189,10 @@ class ShellViewModelTest {
         account.status.value = AccountStatus.SignedOut
         advanceUntilIdle()
         account.status.value = AccountStatus.Connected(canWrite = true)
+        shell.signedInOnSheet()
         assertEquals("They signed in again", ItemCounts(notes = 1), leftOut())
+        account.status.value = AccountStatus.SignedOut
+        assertNull(leftOut())
     }
 
     @Test
@@ -199,15 +203,11 @@ class ShellViewModelTest {
         shell.leftOut.launchIn(backgroundScope)
         fun leftOut() = advanceUntilIdle().let { shell.leftOut.value }
         assertNull("Not read yet", leftOut())
-
         account.status.value = AccountStatus.Connected(canWrite = true)
         assertNull("Since before the app opened", leftOut())
-        account.status.value = AccountStatus.Connected(canWrite = true, name = "Ana Ruiz")
-        assertNull(leftOut())
 
-        account.status.value = AccountStatus.Disconnected
-        assertNull(leftOut())
         account.status.value = AccountStatus.Connected(canWrite = false)
+        shell.signedInOnSheet()
         assertNull("This app may only see their work there", leftOut())
         assertNull("A build without AI Multi's address", shell().leftOut.value)
     }

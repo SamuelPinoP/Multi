@@ -2,6 +2,7 @@ package com.example.multi
 
 import android.Manifest
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -49,6 +50,8 @@ import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -270,8 +273,7 @@ class WhoIsSignedInTest {
     fun notSignedIn_homeSaysThatTheWorkIsOnlyHere_untilThePersonSignsInFromThere() {
         SignInOfferPreferences.setCardPutAway(context, false) // SignInOfferAnswered did.
         openApp {
-            waitFor(home)
-            composeRule.onNode(notNow).assertExists()
+            waitFor(notNow)
             openTheSheetFromThere()
             composeRule.pressBackIn(waysToSignIn)
             waitUntilTheSheetIsGone()
@@ -281,9 +283,9 @@ class WhoIsSignedInTest {
             account.signIn()
             waitUntilTheSheetIsGone()
             waitFor(picture)
+            waitUntilGone(onlyHere)
             composeRule.onNode(home).assertExists()
             composeRule.onNode(tab("Home")).assertIsSelected()
-            composeRule.onAllNodes(onlyHere).assertCountEquals(0)
         }
     }
 
@@ -291,19 +293,38 @@ class WhoIsSignedInTest {
     fun notNow_putsHomesCardAwayForGood_andTheTopBarAndTheMenuStillSayIt() {
         SignInOfferPreferences.setCardPutAway(context, false)
         openApp {
-            waitFor(home)
+            waitFor(notNow)
             tap(notNow)
             waitUntilGone(onlyHere)
             composeRule.onAllNodes(notNow).assertCountEquals(0)
         }
         openApp {
-            waitFor(home)
+            waitFor(hasText("Welcome to AI Multi")) // Home has read what there is, which is nothing.
             waitFor(signIn) // The top bar's: the phone knows by now that nobody is signed in.
-            composeRule.waitForIdle()
             composeRule.onAllNodes(onlyHere).assertCountEquals(0)
             composeRule.onAllNodes(waysToSignIn or notNow).assertCountEquals(0) // Nothing opened by itself.
             tap(hasContentDescription("Open the menu"))
             waitFor(hasText("Only on this phone") and isButton)
+        }
+    }
+
+    /** Their account would show for a moment, and the sheet would jump to its height. */
+    @Test
+    fun theSheet_staysAsItIs_whileItClosesAfterSigningIn() {
+        openApp {
+            waitFor(home)
+            tap(signIn)
+            waitFor(waysToSignIn)
+            composeRule.mainClock.autoAdvance = false
+            account.signIn()
+            val end = SystemClock.uptimeMillis() + TIMEOUT_MS
+            while (isThere(waysToSignIn)) {
+                composeRule.mainClock.advanceTimeByFrame()
+                assertFalse("The sheet shows their account", isThere(logOut))
+                assertTrue("The sheet never closed", SystemClock.uptimeMillis() < end)
+            }
+            composeRule.mainClock.autoAdvance = true
+            waitFor(picture)
         }
     }
 

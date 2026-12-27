@@ -669,10 +669,11 @@ all with an `AccountViewModel`:
 Closing the sheet ends a sign-in that waited for the person
 (`AccountViewModel.closed()`). One that AI Multi has all it takes for goes on.
 
-Signing in closes the sheet too (#902). What was on the phone before stays only
-there until the person says yes on the AI Multi page, so once the first sync has
-found it, `ShellViewModel.leftOut` has the shell tell them, once, with a button
-to that page.
+Signing in on the sheet closes it (#902), also when Android ended the app while
+AI Multi's page was open. What was on the phone before stays only there until
+the person says yes on the AI Multi page, so once the first sync has found it,
+`ShellViewModel.leftOut` has the shell tell them, once, with a button to that
+page.
 
 **A page that needs an account** shows `NeedsAccount` to someone without one
 (#902): Chats, a project's chat and the AI page say what they have, and then the

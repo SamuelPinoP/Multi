@@ -47,10 +47,18 @@ fun AccountDestination(navigator: Navigator) {
  * and the [theme].
  *
  * @param onOpenPage opens the AI Multi page, with what is waiting and why.
+ * @param onSignedIn closes it once they've signed in on it, so that they're back on the page it's over (#902).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountSheetHost(isOpen: Boolean, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, onOpenPage: () -> Unit, onClose: () -> Unit) {
+fun AccountSheetHost(
+    isOpen: Boolean,
+    theme: ThemeChoice,
+    onTheme: (ThemeChoice) -> Unit,
+    onOpenPage: () -> Unit,
+    onSignedIn: () -> Unit,
+    onClose: () -> Unit,
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isStillOpen by rememberUpdatedState(isOpen)
     // Still drawn while it slides away.
@@ -62,18 +70,18 @@ fun AccountSheetHost(isOpen: Boolean, theme: ThemeChoice, onTheme: (ThemeChoice)
     DisposableEffect(viewModel) { onDispose { if (!isStillOpen) viewModel.closed() } }
     // Until the phone knows who is signed in, there's nothing to show.
     val status = uiState.status ?: return
-    // Once they're signed in, they're back on the page that the sheet is over (#902). Saved, as whether it's open is.
+    // Saved, as whether it's open is.
     var wasSignedOut by rememberSaveable { mutableStateOf(false) }
+    val hasSignedIn = wasSignedOut && status is AccountStatus.Connected
     LaunchedEffect(status) {
-        if (status !is AccountStatus.Connected) {
-            wasSignedOut = true
-        } else if (wasSignedOut) {
-            wasSignedOut = false
-            onClose()
-        }
+        wasSignedOut = status !is AccountStatus.Connected
+        if (hasSignedIn) onSignedIn()
     }
+    // It stays as it is while it slides away: their account would show for a moment, at another height.
+    val shown = remember { arrayOf(uiState) }
+    if (isOpen && !hasSignedIn) shown[0] = uiState
     AccountSheet(
-        state = uiState,
+        state = shown[0],
         theme = theme,
         actions = AccountSheetActions(
             signIn = viewModel.signInActions(),

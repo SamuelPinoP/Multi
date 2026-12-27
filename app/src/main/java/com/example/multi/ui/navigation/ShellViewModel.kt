@@ -27,11 +27,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 /**
  * Owns what the app's shell shows around every screen (#758): the theme,
@@ -119,25 +117,12 @@ class ShellViewModel(
         account?.endTold()
     }
 
-    /** Whether the person signed in while the app was open, and hasn't been told yet of what is [leftOut]. */
+    /** Whether the person has [signedInOnSheet], and hasn't been told yet of what is [leftOut]. */
     private val hasJustSignedIn = MutableStateFlow(false)
 
-    init {
-        if (account != null) {
-            viewModelScope.launch {
-                var wasSignedIn = true
-                account.status.filterNotNull().collect { status ->
-                    val isSignedIn = status is AccountStatus.Connected
-                    hasJustSignedIn.value = isSignedIn && (hasJustSignedIn.value || !wasSignedIn)
-                    wasSignedIn = isSignedIn
-                }
-            }
-        }
-    }
-
     /**
-     * What was on the phone before the person signed in, which stays only there until they say yes on the AI Multi page
-     * (#743), for the app to tell them now, until [leftOutTold]. The first sync finds it: AI Multi may have some already.
+     * What was on the phone before the person [signedInOnSheet], which stays only there until they say yes on the AI Multi
+     * page (#743), for the app to tell them, until [leftOutTold]. The first sync finds it: AI Multi may have some already.
      */
     val leftOut: StateFlow<ItemCounts?> =
         combine(hasJustSignedIn, account?.status ?: flowOf(null), sync?.status ?: flowOf(SyncStatus())) { hasJustSignedIn, status, sync ->
@@ -148,6 +133,11 @@ class ShellViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = null,
         )
+
+    /** The person signed in on the account sheet, which closes then (#902): its line about sync can't tell them. */
+    fun signedInOnSheet() {
+        hasJustSignedIn.value = true
+    }
 
     fun leftOutTold() {
         hasJustSignedIn.value = false

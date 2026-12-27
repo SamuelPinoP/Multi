@@ -42,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -113,7 +112,6 @@ import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -278,17 +276,13 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             }
         }
     }
-    // Signing in leaves out what was on the phone before (#743), and closes the sheet, whose line would say so (#902). The
-    // phone may know of it first.
+    // Signing in leaves out what was on the phone before (#743). The same two say it, but signing in closes the sheet (#902).
     val leftOut by shell.leftOut.collectAsStateWithLifecycle()
     leftOut?.let { items ->
         LaunchedEffect(Unit) {
             shell.leftOutTold()
-            scope.launch {
-                snapshotFlow { isAccountOpen.value }.first { isOpen -> !isOpen }
-                if (!shellActions.isOnAccountPage) {
-                    snackbarHostState.tell(items.leftOutInWords(), "Upload") { shellActions.openAccountPage() }
-                }
+            if (!isAccountOpen.value && !shellActions.isOnAccountPage) scope.launch {
+                snackbarHostState.tell(items.leftOutInWords(), "Upload") { shellActions.openAccountPage() }
             }
         }
     }
@@ -438,6 +432,10 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         theme = theme,
         onTheme = { shell.choose(it) },
         onOpenPage = { shellActions.openAccountPage() },
+        onSignedIn = {
+            isAccountOpen.value = false
+            shell.signedInOnSheet()
+        },
         onClose = { isAccountOpen.value = false },
     )
     // Whoever listens for Back last hears it first. So the controller, which goes back a page, listens before anything on a
