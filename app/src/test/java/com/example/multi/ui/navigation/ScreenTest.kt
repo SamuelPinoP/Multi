@@ -124,6 +124,11 @@ class ScreenTest {
     }
 
     @Test
+    fun aProjectsTasks_openInTheirOwnList() {
+        assertOpens(Screen.Tasks(projectUuid = "3f2b8c1e-7a55-4d0e-9c1b-2f6f0f9d8a11"))
+    }
+
+    @Test
     fun aNewItemWithNothingFilledIn_stillOpensItsForm() {
         assertOpens(Screen.Calendar(newEvent = EventPrefill()))
         assertOpens(Screen.Tasks(newTask = TaskDraft()))

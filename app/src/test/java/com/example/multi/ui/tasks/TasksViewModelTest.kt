@@ -576,6 +576,32 @@ class TasksViewModelTest {
         assertEquals(TaskDraft(), viewModel.state.editor)
     }
 
+    /** The page that the menu opens for a project (#901). */
+    @Test
+    fun aProjectsPage_hasAllItsTasks_whateverTheListsFiltersShow_andANewOneStartsInIt() = runTest(dispatcher) {
+        val viewModel = subscribedViewModel(organizedRepository())
+        viewModel.setProjectFilter(setOf("trip"))
+        viewModel.setLabelFilter(setOf("errands"))
+        advanceUntilIdle()
+
+        val page = viewModel.state.ofProject("home")
+        assertEquals(listOf(2L), page.tasks.map { it.id })
+        assertEquals(listOf(2L), page.sections.flatMap { section -> section.tasks.map { it.id } })
+        assertEquals(1, page.openCount)
+        assertFalse(page.filter.isActive)
+        assertTrue("A project without tasks", viewModel.state.ofProject("new").isEmpty)
+
+        viewModel.newTaskIn("home")
+        advanceUntilIdle()
+        assertEquals(TaskDraft(projectUuid = "home"), viewModel.state.editor)
+        assertEquals("The list's own filters stay", setOf("trip"), viewModel.state.filter.projects)
+        viewModel.discardEditor()
+
+        viewModel.newTaskIn("gone")
+        advanceUntilIdle()
+        assertEquals("One that sync took away meanwhile", TaskDraft(), viewModel.state.editor)
+    }
+
     @Test
     fun inProject_keepsOnlyTheLabelsOfTheTasksNewScope() {
         val labels = listOf(bills, errands, tools)

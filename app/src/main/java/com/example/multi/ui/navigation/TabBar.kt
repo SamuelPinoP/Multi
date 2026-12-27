@@ -1,6 +1,5 @@
 package com.example.multi.ui.navigation
 
-import android.graphics.BlurMaskFilter
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
@@ -30,13 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CollectionInfo
@@ -51,9 +44,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.multi.R
+import com.example.multi.ui.components.smallShadow
 import com.example.multi.ui.theme.MultiTheme
-import com.example.multi.ui.theme.blurRadius
-import kotlin.math.ceil
 
 /** The icon that AI Multi's tab for the same page has. */
 private val Section.tabIcon: Int
@@ -181,31 +173,6 @@ private fun NewTaskButton(onClick: () -> Unit, modifier: Modifier) {
             Icon(painterResource(R.drawable.ic_plus), contentDescription = "New task", modifier = Modifier.size(20.dp))
         }
     }
-}
-
-/**
- * The web's `shadow-sm`: two soft shadows, 1 dp down, in black at 10%. They're drawn into a picture first, which is
- * how every version of Android can blur.
- */
-private fun Modifier.smallShadow(corners: Dp): Modifier = drawWithCache {
-    val around = ceil(6.dp.toPx())
-    val picture = ImageBitmap(ceil(size.width + 2 * around).toInt(), ceil(size.height + 2 * around).toInt())
-    Canvas(picture).apply {
-        translate(around, around)
-        drawShadow(size, corners.toPx(), blur = 3.dp.toPx(), down = 1.dp.toPx(), inset = 0f)
-        drawShadow(size, corners.toPx(), blur = 2.dp.toPx(), down = 1.dp.toPx(), inset = 1.dp.toPx())
-    }
-    onDrawBehind { drawImage(picture, Offset(-around, -around)) }
-}
-
-/** Draws one shadow of a shape of this [size] as CSS does: [inset] on each side, [down] and blurred by [blur], in pixels. */
-private fun Canvas.drawShadow(size: Size, corners: Float, blur: Float, down: Float, inset: Float) {
-    val paint = Paint().apply {
-        color = Color.Black.copy(alpha = 0.1f)
-        // CSS spreads a shadow's blur by half of it.
-        asFrameworkPaint().maskFilter = BlurMaskFilter(blurRadius(blur / 2), BlurMaskFilter.Blur.NORMAL)
-    }
-    drawRoundRect(inset, inset + down, size.width - inset, size.height - inset + down, corners - inset, corners - inset, paint)
 }
 
 @Preview(showBackground = true, widthDp = 412)

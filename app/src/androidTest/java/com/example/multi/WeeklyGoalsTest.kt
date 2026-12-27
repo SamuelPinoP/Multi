@@ -132,9 +132,8 @@ class WeeklyGoalsTest {
         ActivityScenario.launch(MainActivity::class.java)
         waitFor(home)
         composeRule.onNodeWithContentDescription("Open the menu").tap()
-        val item = hasText("Weekly Goals") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
-        waitFor(item)
-        composeRule.onNode(item).tap()
+        waitFor(menuRow("Goals"))
+        composeRule.onNode(menuRow("Goals")).tap()
         waitFor(what)
     }
 

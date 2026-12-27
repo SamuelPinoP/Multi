@@ -45,7 +45,14 @@ fun AccountDestination(navigator: Navigator) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountSheetHost(isOpen: Boolean, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, onOpenPage: () -> Unit, onClose: () -> Unit) {
+fun AccountSheetHost(
+    isOpen: Boolean,
+    theme: ThemeChoice,
+    onTheme: (ThemeChoice) -> Unit,
+    onOpenPage: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onClose: () -> Unit,
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isStillOpen by rememberUpdatedState(isOpen)
     // Still drawn while it slides away.
@@ -67,6 +74,7 @@ fun AccountSheetHost(isOpen: Boolean, theme: ThemeChoice, onTheme: (ThemeChoice)
             onStayLoggedIn = viewModel::stayConnected,
             onOpenPage = onOpenPage,
             onTheme = onTheme,
+            onOpenSettings = onOpenSettings,
             onClose = onClose,
         ),
         sheetState = sheetState,

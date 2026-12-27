@@ -176,8 +176,7 @@ class WhoIsSignedInTest {
 
     /** Opens Settings from the menu, and its AI Multi page. */
     private fun openAiMultiPage() {
-        tap(hasContentDescription("Open the menu"))
-        tap(hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        composeRule.openSettings()
         val row = hasText("AI Multi") and hasClickAction()
         waitFor(row)
         composeRule.onNode(row).performScrollTo()

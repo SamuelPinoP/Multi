@@ -25,6 +25,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -102,7 +104,6 @@ class NavigationTest {
     private val noProjects = hasText("No projects yet")
     private val noNotes = hasText("No notes yet")
     private val recordingPage = hasText("Record")
-    private val settings = hasText("Theme")
 
     /** The notes list, with notes (its + button) or without them (the button in the middle). */
     private val notesList = hasContentDescription("New note") or hasText("New note")
@@ -190,8 +191,9 @@ class NavigationTest {
     /** The phone's own theme, which the test puts back. */
     private val themeBefore = ThemePreferences.choice(context)
 
-    /** One of the tabs at the bottom. */
-    private fun tab(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+    /** One of the tabs at the bottom, beside the +. TalkBack calls the parts of a filter tabs too, such as Trash's. */
+    private fun tab(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and
+        hasAnySibling(hasContentDescription("New task"))
 
     /**
      * Closes the keyboard, as Back does while it's up. The editors open with it, but it comes a moment after them, so
@@ -211,9 +213,6 @@ class NavigationTest {
         composeRule.onNode(tab(name)).tap()
     }
 
-    /** One of the sections in the menu, which a tab can have the same name as. */
-    private fun menuItem(section: String) = hasText(section) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and !tab(section)
-
     private fun openMenu() {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Open the menu").tap()
@@ -222,8 +221,8 @@ class NavigationTest {
     /** Opens the menu with ☰, and one of its sections. */
     private fun openFromMenu(section: String) {
         openMenu()
-        waitFor(menuItem(section))
-        composeRule.onNode(menuItem(section)).tap()
+        waitFor(menuRow(section))
+        composeRule.onNode(menuRow(section)).tap()
     }
 
     /** Taps a card on Home, or a button of the screen in front, that has [text]. */
@@ -320,7 +319,7 @@ class NavigationTest {
     fun theWidgetsNote_opensOverTheNotesList_andTheSectionThatWasOpenKeepsItsScreens() {
         val note = saveNote()
         openApp()
-        openFromMenu("Weekly Goals")
+        openFromMenu("Goals")
         waitFor(goals)
         tap("Past weeks")
         waitFor(hasText("No past weeks yet"))
@@ -332,7 +331,7 @@ class NavigationTest {
         pressBack()
         waitFor(listed)
 
-        openFromMenu("Weekly Goals")
+        openFromMenu("Goals")
         waitFor(hasText("No past weeks yet"))
         pressBack()
         waitFor(goals)
@@ -359,7 +358,7 @@ class NavigationTest {
     @Test
     fun aReminder_closesTheScreensThatWereOpen_andBackGoesHome() {
         openApp()
-        openFromMenu("Weekly Goals")
+        openFromMenu("Goals")
         waitFor(goals)
 
         context.startActivity(linkIntent(context, eventsDay, startOver = true))
@@ -581,7 +580,7 @@ class NavigationTest {
         waitFor(listed)
         assertTabLit(null)
         openMenu()
-        waitFor(menuItem("Notes") and isSelected())
+        waitFor(menuRow("Notes") and isSelected())
         composeRule.onNodeWithContentDescription("Close the menu").tap()
         composeRule.onNode(listed).tap()
         waitFor(editor)
@@ -600,13 +599,15 @@ class NavigationTest {
 
     @Test
     fun theMenu_reachesEverySection_andThoseNotInTheTabs_lightNone() {
+        saveNote()
+        runBlocking { notes.moveToTrash(notes.getNotes()) } // Trash is in the menu while it holds something.
         openApp()
         listOf(
             "Notes" to noNotes,
             "AI" to hasText("Sign in to AI Multi"),
-            "Weekly Goals" to goals,
+            "Chats" to hasText("Sign in to AI Multi"),
+            "Goals" to goals,
             "Trash" to trash,
-            "Settings" to settings,
         ).forEach { (section, screen) ->
             openFromMenu(section)
             waitFor(screen)
@@ -614,6 +615,10 @@ class NavigationTest {
             pressBack()
             waitFor(home)
         }
+        composeRule.openSettings()
+        assertTabLit(null)
+        pressBack()
+        waitFor(home)
         listOf("Tasks" to noTasks, "Calendar" to calendar, "Projects" to noProjects, "Home" to home).forEach { (section, screen) ->
             openFromMenu(section)
             waitFor(screen)
@@ -637,20 +642,27 @@ class NavigationTest {
         waitFor(listed)
     }
 
+    /** The theme is in the sheet that the menu's last row opens, as on the web (#901), and in Settings, which opens from there. */
     @Test
-    fun theMenusSwitch_changesTheTheme_andSettingsHasIt() {
+    fun theSheetsTheme_isTheApps_andSettingsHasIt() {
+        fun theme(name: String) = hasText(name) and hasClickAction()
         openApp()
-        composeRule.onNodeWithContentDescription("Open the menu").tap()
-        waitFor(hasContentDescription("Dark theme") or hasContentDescription("Light theme"))
-        val toDark = composeRule.onAllNodes(hasContentDescription("Dark theme")).fetchSemanticsNodes().isNotEmpty()
-        composeRule.onNode(hasContentDescription(if (toDark) "Dark theme" else "Light theme")).tap()
-        waitFor(hasContentDescription(if (toDark) "Light theme" else "Dark theme"))
-        composeRule.onNode(hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).tap()
-        waitFor(settings)
-        composeRule.onNode(hasText(if (toDark) "Dark" else "Light") and hasClickAction()).assertIsSelected()
+        openMenu()
+        waitFor(menuAccount)
+        composeRule.onNode(menuAccount).tap()
+        waitFor(theme("Dark"))
+        val other = if (ThemePreferences.choice(context) == ThemeChoice.DARK) "Light" else "Dark"
+        composeRule.onNode(theme(other)).performScrollTo()
+        composeRule.onNode(theme(other)).tap()
+        waitFor(theme(other) and isSelected())
+        composeRule.onNode(hasText("Settings") and hasClickAction()).performScrollTo()
+        composeRule.onNode(hasText("Settings") and hasClickAction()).tap()
+        waitFor(settingsPage)
+        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasText("Settings") and hasClickAction()).fetchSemanticsNodes().isEmpty() }
+        composeRule.onNode(theme(other)).assertIsSelected()
 
-        composeRule.onNode(hasText("System") and hasClickAction()).tap()
-        composeRule.onNode(hasText("System") and hasClickAction()).assertIsSelected()
+        composeRule.onNode(theme("System")).tap()
+        composeRule.onNode(theme("System")).assertIsSelected()
         assertEquals(ThemeChoice.SYSTEM, ThemePreferences.choice(context))
     }
 
@@ -666,7 +678,7 @@ class NavigationTest {
         }
         val page = composeRule.stillScreenshot(part)
         openMenu()
-        waitFor(menuItem("Settings"))
+        waitFor(menuRow("Home"))
         composeRule.assertOneMoreOverlay(page, part)
 
         pressBack()
@@ -690,8 +702,7 @@ class NavigationTest {
             waitFor(screen) // Still on the same tab.
             assertTabLit(name)
         }
-        openFromMenu("Settings")
-        waitFor(settings)
+        composeRule.openSettings()
         tapPlus()
         waitFor(hasText("Call the bank") and hasSetTextAction())
     }
@@ -804,7 +815,7 @@ class NavigationTest {
         closeTaskSheet()
         // ☰ is drawn 40 dp wide, as Material's icon buttons are, and takes taps 48 dp around its middle: 22 dp below it opens the menu.
         composeRule.onNodeWithContentDescription("Open the menu").performTouchInput { click(center + Offset(0f, 22.dp.toPx())) }
-        waitFor(menuItem("Settings"))
+        waitFor(menuRow("Home"))
     }
 
     /** What opened last hears Back first, and the page closes only once nothing on it or over it wants Back. */
@@ -817,10 +828,10 @@ class NavigationTest {
         val selection = hasText("1 selected")
         waitFor(selection)
         openMenu()
-        waitFor(menuItem("Settings"))
+        waitFor(menuRow("Home"))
 
         pressBack()
-        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(menuItem("Settings")).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(menuRow("Home")).fetchSemanticsNodes().isEmpty() }
         composeRule.onNode(selection).assertIsDisplayed()
         pressBack()
         composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(selection).fetchSemanticsNodes().isEmpty() }
@@ -988,12 +999,11 @@ class NavigationTest {
     @Test
     fun aSectionFromTheMenu_opensAgain_withNoTabLit() {
         openApp()
-        openFromMenu("Settings")
-        waitFor(settings)
+        composeRule.openSettings()
         closeApp()
 
         reopenApp()
-        waitFor(settings)
+        waitFor(settingsPage)
         assertTabLit(null)
         pressBack()
         waitFor(home)

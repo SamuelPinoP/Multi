@@ -150,9 +150,8 @@ class TrashTest {
         val app = ActivityScenario.launch(MainActivity::class.java)
         waitFor(home)
         composeRule.onNodeWithContentDescription("Open the menu").performClick()
-        val item = hasText("Trash") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
-        waitFor(item)
-        composeRule.onNode(item).performClick()
+        waitFor(menuRow("Trash"))
+        composeRule.onNode(menuRow("Trash")).performClick()
         waitFor(explanation)
         waitFor(what)
         return app
@@ -332,7 +331,7 @@ class TrashTest {
         ActivityScenario.launch(MainActivity::class.java)
         waitFor(home)
         tap("Open the menu")
-        waitFor("Weekly Goals")
+        waitFor(menuRow("Notes"))
         tap("Notes")
         waitFor("No notes yet")
 

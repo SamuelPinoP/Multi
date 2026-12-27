@@ -193,6 +193,11 @@ class ProjectsViewModel(
     /** Opens the sheet for a new project, with what was typed in it before, or else the next palette color. */
     fun newProject() = newProject(uiState.value.projects)
 
+    /** Opens it from the menu (#901), once the phone knows the colors of the others, which only the Projects page has at hand. */
+    fun startNewProject() {
+        viewModelScope.launch { newProject(repository.observeProjects().orNone("Couldn't load the projects").first()) }
+    }
+
     private fun newProject(others: List<Project>) {
         val kept = kept(NEW_PROJECT_BOX)
         val color = LabelColor.of(kept[START_COLOR]) ?: LabelColor.next(others.map { it.color })

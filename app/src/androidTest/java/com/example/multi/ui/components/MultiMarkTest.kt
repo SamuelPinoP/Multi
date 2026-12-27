@@ -25,7 +25,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.multi.R
 import com.example.multi.SegmentPage
 import com.example.multi.ui.navigation.AppMenu
+import com.example.multi.ui.navigation.AppMenuActions
 import com.example.multi.ui.navigation.LocalPageChrome
+import com.example.multi.ui.navigation.MenuState
 import com.example.multi.ui.navigation.PageChrome
 import com.example.multi.ui.navigation.Section
 import com.example.multi.ui.theme.MultiTheme
@@ -70,27 +72,23 @@ class MultiMarkTest {
 
     private fun showMenu() = show {
         AppMenu(
+            state = MenuState(),
             current = Section.NOTES,
+            openProjects = emptySet(),
             offersAi = true,
-            trashCount = 0,
-            isDark = isDark,
             signedIn = null,
-            onOpen = {},
-            onOpenAccount = {},
-            onSwitchTheme = {},
-            onClose = {},
-            unreadChats = null,
+            actions = AppMenuActions({}, {}, {}, {}, {}, { _, _ -> }, {}, {}),
         )
     }
 
     /**
      * The biggest difference in color between the logo on the screen and its drawing, from 0 to 1: the arrows in
-     * their own colors, and between and round them what is behind the mark. The logo is 28 dp wide, at the
+     * their own colors, and between and round them what is behind the mark. The logo is [logoDp] wide, at the
      * start of the mark. The pixels at the arrows' edges don't count: Compose and Android smooth them a little
      * differently.
      */
-    private fun differenceFromTheDrawing(): Float {
-        val side = (28 * composeRule.density.density).roundToInt()
+    private fun differenceFromTheDrawing(logoDp: Int): Float {
+        val side = (logoDp * composeRule.density.density).roundToInt()
         // A copy of its own: otherwise Android may take the picture it last made of it, in another size, and scale it.
         val logo = ApplicationProvider.getApplicationContext<Context>().getDrawable(R.drawable.logo)!!.mutate()
         val drawing = logo.toBitmap(side, side)
@@ -125,14 +123,14 @@ class MultiMarkTest {
         return difference
     }
 
-    private fun assertTheLogoIsAsDrawnInBothThemes_withAnySizeOfText() {
+    private fun assertTheLogoIsAsDrawnInBothThemes_withAnySizeOfText(logoDp: Int) {
         for (dark in listOf(false, true)) {
             for (scale in listOf(1f, 1.3f, 2f)) {
                 composeRule.runOnIdle {
                     isDark = dark
                     fontScale = scale
                 }
-                assertEquals("Dark: $dark, text at $scale. Different from the drawing by", 0f, differenceFromTheDrawing(), 0.05f)
+                assertEquals("Dark: $dark, text at $scale. Different from the drawing by", 0f, differenceFromTheDrawing(logoDp), 0.05f)
             }
         }
     }
@@ -141,14 +139,14 @@ class MultiMarkTest {
     fun inTheTopBar_theLogoIsAsDrawnInLightAndDark_withAnySizeOfText() {
         showTopBar()
 
-        assertTheLogoIsAsDrawnInBothThemes_withAnySizeOfText()
+        assertTheLogoIsAsDrawnInBothThemes_withAnySizeOfText(logoDp = 28)
     }
 
     @Test
     fun inTheMenu_theLogoIsAsDrawnInLightAndDark_withAnySizeOfText() {
         showMenu()
 
-        assertTheLogoIsAsDrawnInBothThemes_withAnySizeOfText()
+        assertTheLogoIsAsDrawnInBothThemes_withAnySizeOfText(logoDp = 32)
     }
 
     @Test

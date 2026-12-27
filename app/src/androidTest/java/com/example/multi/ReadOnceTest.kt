@@ -73,6 +73,9 @@ import com.example.multi.ui.home.HomeUiState
 import com.example.multi.ui.home.NextEvent
 import com.example.multi.ui.home.NowAndNext
 import com.example.multi.ui.navigation.AppMenu
+import com.example.multi.ui.navigation.AppMenuActions
+import com.example.multi.ui.navigation.MenuProject
+import com.example.multi.ui.navigation.MenuState
 import com.example.multi.ui.navigation.Section
 import com.example.multi.ui.navigation.WhoIsSignedIn
 import com.example.multi.ui.planner.PlannerSuggestion
@@ -422,33 +425,50 @@ class ReadOnceTest {
     }
 
     @Test
-    fun trashInTheMenu_saysHowManyItemsItHas_andWhetherItIsSelected() {
-        showMenu(current = Section.HOME, trashCount = 3)
+    fun thePagesInTheMenu_sayWhatTheirNumbersCount_andWhichOneIsInFront() {
+        showMenu(MenuState(openTasks = 16, unreadChats = 2, trash = 3), current = Section.TASKS)
 
+        assertSaid("Home").assertIsNotSelected()
+        assertSaid("Tasks, 16 open").assertIsSelected()
+        assertSaid("Chats, 2 with new messages").assertIsNotSelected().press()
+        assertSaid("AI").assertIsNotSelected().press()
         assertSaid("Trash, 3 items").assertIsNotSelected().press()
-
-        assertOpened("Trash")
+        assertSaid("Work").assert(isHeading())
+        assertOpened("Chats", "AI", "Trash")
     }
 
     @Test
-    fun anEmptyTrashInTheMenu_saysNoItems_andThatItIsSelected() {
-        showMenu(current = Section.TRASH, trashCount = 0)
+    fun aNumberOfNone_isNotSaid_andOneItemInTheTrash_isOne() {
+        showMenu(MenuState(unreadChats = 0, trash = 1), current = Section.TRASH)
 
-        assertSaid("Trash, no items").assertIsSelected()
+        assertSaid("Tasks")
+        assertSaid("Chats")
+        assertSaid("Trash, 1 item").assertIsSelected()
     }
 
     @Test
-    fun chatsInTheMenu_sayHowManyHaveNews_andOpen() {
-        showMenu(current = Section.HOME, trashCount = 0, unreadChats = 2)
+    fun aProjectInTheMenu_saysItsTasksAndItsNews_andItsArrowWhetherItsPagesShow() {
+        val projects = listOf(
+            MenuProject("site", "Website relaunch", LabelColor.TEAL.value, openTasks = 7, unreadChat = 1),
+            MenuProject("trip", "Trip", null, openTasks = 1, unreadChat = 2),
+        )
+        showMenu(MenuState(projects = projects, activeProjects = 12), openProjects = setOf("trip"))
 
-        assertSaid("Chats, 2 with new messages").press()
-
-        assertOpened("Chats")
+        assertSaid("Website relaunch, 7 open tasks, 1 unread chat message").assert(isButton()).press()
+        assertSaid("Website relaunch pages").assert(isButton()).assert(hasState("Hidden")).press()
+        // With its chat in view, which says it.
+        assertSaid("Trip, 1 open task")
+        assertSaid("Trip pages").assert(hasState("Shown")).press()
+        assertSaid("Chat, 2 unread").assert(isButton()).press()
+        assertSaid("Projects").assert(isHeading()).assert(isButton()).press()
+        assertSaid("Create a project").assert(isButton()).press()
+        assertSaid("All 12 projects").assert(isButton())
+        assertOpened("Project site", "site: true", "trip: false", "Chat trip", "Projects", "New project")
     }
 
     @Test
     fun theAccountInTheMenu_saysWhoseItIs_andOpens() {
-        showMenu(current = Section.HOME, trashCount = 0, signedIn = WhoIsSignedIn.Person("Ana Ruiz", "ana-1"))
+        showMenu(signedIn = WhoIsSignedIn.Person("Ana Ruiz", "ana-1"))
 
         assertSaid("Ana Ruiz, Settings and theme").assert(isButton()).press()
 
@@ -457,25 +477,35 @@ class ReadOnceTest {
 
     @Test
     fun theAccountInTheMenu_saysThatNobodyIsSignedIn_asOneButton() {
-        showMenu(current = Section.HOME, trashCount = 0, signedIn = WhoIsSignedIn.Nobody)
+        showMenu(signedIn = WhoIsSignedIn.Nobody)
 
         assertSaid("Not signed in, Only on this phone, Sign in").assert(isButton()).press()
 
         assertOpened("Account")
     }
 
-    private fun showMenu(current: Section, trashCount: Int, unreadChats: Int? = null, signedIn: WhoIsSignedIn? = null) = show {
+    private fun showMenu(
+        state: MenuState = MenuState(),
+        current: Section = Section.HOME,
+        openProjects: Set<String> = emptySet(),
+        signedIn: WhoIsSignedIn? = null,
+    ) = show {
         AppMenu(
+            state = state,
             current = current,
+            openProjects = openProjects,
             offersAi = true,
-            trashCount = trashCount,
-            isDark = false,
             signedIn = signedIn,
-            onOpen = { opened += it.label },
-            onOpenAccount = { opened += "Account" },
-            onSwitchTheme = {},
-            onClose = {},
-            unreadChats = unreadChats,
+            actions = AppMenuActions(
+                onOpen = { opened += it.label },
+                onNewTask = { opened += "New task" },
+                onNewProject = { opened += "New project" },
+                onOpenProject = { opened += "Project $it" },
+                onOpenChat = { opened += "Chat $it" },
+                onShowPages = { uuid, show -> opened += "$uuid: $show" },
+                onOpenAccount = { opened += "Account" },
+                onClose = {},
+            ),
         )
     }
 

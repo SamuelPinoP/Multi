@@ -101,6 +101,19 @@ class ProjectsViewModelTest {
         assertTrue(viewModel.state.isEmpty)
     }
 
+    /** The menu's + (#901), on a phone that has another page in front, so that nobody has read the projects yet. */
+    @Test
+    fun startNewProject_opensTheSheetInTheNextColor_beforeThePageHasTheProjects() = runTest(dispatcher) {
+        val viewModel = ProjectsViewModel(FakeTasksRepository(projects = listOf(Project("home", "Home", LabelColor.TEAL.value))), drafts)
+
+        viewModel.startNewProject()
+        viewModel.uiState.launchIn(backgroundScope)
+        viewModel.reopen()
+        advanceUntilIdle()
+
+        assertEquals(ProjectDraft(color = LabelColor.next(listOf(LabelColor.TEAL.value)).value), viewModel.state.editor)
+    }
+
     @Test
     fun uiState_whenTheTasksCantBeRead_stillListsTheProjects_andSaysSo() = runTest(dispatcher) {
         val repository = FakeTasksRepository(listOf(Task(1, "Fix the tap", projectUuid = "home")), projects = listOf(home))

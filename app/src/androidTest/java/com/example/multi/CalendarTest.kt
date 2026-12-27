@@ -240,10 +240,7 @@ class CalendarTest {
         composeRule.waitUntil(TIMEOUT_MS) { runBlocking { tasks.getTask(id) }?.isDone == true }
         waitFor(onItsDay) // Still there, struck through.
 
-        composeRule.onNodeWithContentDescription("Open the menu").tap()
-        val settings = hasText("Settings") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
-        waitFor(settings)
-        composeRule.onNode(settings).tap()
+        composeRule.openSettings()
         val showTasks = hasText("Show tasks on the calendar") and isToggleable()
         waitFor(showTasks)
         composeRule.onNode(showTasks).performScrollTo().tap()

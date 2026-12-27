@@ -56,6 +56,9 @@ async function addToTheDemo() {
   });
   // The app takes when the task got its labels from this record, which the database dates today, for its last change.
   await prisma.syncRecord.updateMany({ where: { itemId: announcement.id }, data: { at: hoursAgo(190) } });
+  // The same with who is in a project: from today, it would put the app's projects in another order than the web's.
+  const projectIds = Object.values(DEMO_PROJECTS).map((project) => project.id);
+  await prisma.syncRecord.updateMany({ where: { itemId: { in: projectIds } }, data: { at: hoursAgo(400) } });
   const subtask = { userId: maya.id, projectId: website.id, parentId: announcement.id };
   await prisma.task.createMany({
     data: [
