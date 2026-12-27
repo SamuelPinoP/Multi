@@ -13,7 +13,7 @@
     backspace: "delete", shift: "arrow-big-up", enter: "corner-down-left", history: "history", newChat: "square-pen",
     status: "circle-dot", note: "file-text", linkedNote: "notebook-text", share: "share-2", textSize: "a-large-small",
     restore: "rotate-ccw", external: "external-link", phone: "smartphone", info: "info", quote: "quote", desc: "align-left",
-    theme: "sun-moon", day: "calendar", doneCircle: "circle-check",
+    theme: "sun-moon", day: "calendar", doneCircle: "circle-check", chats: "messages-square",
   };
 
   /** A Lucide icon, drawn as AI Multi draws them: 24-unit grid, round caps, current color. */
@@ -320,17 +320,22 @@
 
   // ---------- The menu and its pages ----------
 
+  /** AI Multi's menu on a phone, with the pages that the app has (#901). */
   function menuOverHome() {
-    const item = (name, label, on, n) => `<div class="nav-item${on ? " on" : ""}">${icon(name, 21)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ""}</div>`;
+    const item = (name, label, end = "", on = "") => `<div class="nav-item ${on}">${icon(name, 16)}<span class="name">${label}</span>${end}</div>`;
+    const count = (n) => `<span class="n">${n}</span>`;
+    const project = (color, name, n, dot = "") => `<div class="nav-item project"><i class="color" style="background:${color}"></i>`
+      + `<span class="name">${name}${dot}</span>${count(n)}<span class="arrow">${icon("chevRight", 14)}</span></div>`;
     return home() + `<div class="scrim"></div><nav class="drawer">`
-      + `<div class="dhead"><span class="brand"><img src="../logo.svg" alt="">AI Multi</span><span class="spacer"></span>`
-      + `<span class="iconbtn">${icon("theme", 20)}</span><span class="iconbtn">${icon("close", 20)}</span></div>`
-      + item("home", "Home", true) + item("tasks", "Tasks") + item("calendar", "Calendar") + item("notes", "Notes")
-      + `<div class="nav-sep"></div>`
-      + item("goals", "Weekly Goals") + item("trash", "Trash", false, 5)
-      + `<div class="nav-sep"></div>`
-      + item("settings", "Settings")
-      + `<div class="dwho"><span class="me">A</span><div><div class="t">Ana Ruiz</div><div class="s">Settings and theme</div></div></div></nav>`;
+      + `<div class="dhead"><img src="../logo.svg" alt=""><span class="name">AI Multi</span><span class="dbtn">${icon("close", 16)}</span></div>`
+      + `<div class="dnew"><span class="new">${icon("plus", 16)}New task</span><span class="tile">${spark(18)}</span></div>`
+      + item("home", "Home", "", "on") + item("chats", "Chats", `<span class="unread">1</span>`) + item("tasks", "Tasks", count(6))
+      + `<div class="nav-label">Work</div>` + item("calendar", "Calendar") + item("notes", "Notes")
+      + `<div class="nav-label">Projects${icon("plus", 14)}</div>`
+      + project("#2563eb", "Ski trip", 2, `<i class="dot"></i>`) + project("#0f9488", "House", 3)
+      + `<div class="nav-label">Tools</div>` + item("goals", "Goals")
+      + `<div class="dwho"><span class="me">A</span><div class="name"><div class="t">Ana Ruiz</div><div class="s">Settings and theme</div></div>`
+      + `<span class="dbtn">${icon("trash", 16)}</span></div></nav>`;
   }
 
   /** A goal's card. `days` has one letter per day from Sunday: C done, M missed, - nothing yet. Today is Monday. */
@@ -463,7 +468,7 @@
     },
     menu: {
       title: "The menu and its pages",
-      desc: "☰ opens the menu, which reaches every section. Notes, Weekly Goals, Trash and Settings live there; on those pages no tab is lit.",
+      desc: "☰ opens the menu, which is AI Multi’s own, with the pages that the app has (#901). Notes, Weekly Goals and Trash live there, and Settings on the sheet that the account opens; on those pages no tab is lit.",
       cells: [
         ["Menu", "over Home", menuOverHome],
         ["Weekly Goals", "this week (#763)", weeklyGoals],

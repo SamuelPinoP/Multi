@@ -146,8 +146,6 @@ internal class RoomProjectChats(
 
     override fun observeChats(): Flow<List<ProjectChat>> = dao.observeChats().map { chats -> chats.map { it.toChat() } }
 
-    override fun observeUnreadChats(): Flow<Int> = dao.observeUnreadChats().distinctUntilChanged()
-
     override fun observeProjectsWithChat(): Flow<Set<String>> =
         combine(state, dao.observeProjectsWithChat()) { state, projects -> if (state.isOn) projects.toSet() else emptySet() }
             .distinctUntilChanged()

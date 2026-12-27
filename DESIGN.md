@@ -52,7 +52,7 @@ Each phone is 412 × 915 dp, drawn at twice that size, light on top and dark bel
 | **Search** | The top bar's search button opens it over the page in front ([#765](https://github.com/SamuelPinoP/Multi/issues/765)), in the same tab, with the keyboard up. Its field is in the top bar, after ←. Back from something it opened returns to the same words and results, where they were scrolled, and a new search starts empty. |
 | **Tabs** | Home, Tasks, +, Calendar and Projects, at the bottom of every screen, as on the web ([#897](https://github.com/SamuelPinoP/Multi/issues/897)). Each tab keeps its own back stack and scroll position, and tapping the current tab goes back to its top. Back on a tab's first screen goes to Home, and Back on Home leaves the app ([#758](https://github.com/SamuelPinoP/Multi/issues/758)). |
 | **The +** | Sits in the middle of the tabs and opens New task ([#734](https://github.com/SamuelPinoP/Multi/issues/734)) from any screen, as on AI Multi. |
-| **The menu** | ☰ slides it in from the left over the page, which is [blurred and shaded](#components). It lists Home, Tasks, Calendar and Notes; then Weekly Goals and Trash, with the number of items in it; then Settings. Projects ([#735](https://github.com/SamuelPinoP/Multi/issues/735)) comes before Weekly Goals, and AI ([#766](https://github.com/SamuelPinoP/Multi/issues/766)) before Projects, in a build that connects to AI Multi. Chats ([#858](https://github.com/SamuelPinoP/Multi/issues/858)) comes after Projects while the app is signed in to AI Multi, with how many chats have new messages on an unread badge. The light and dark switch is in its header, next to ×. Who is signed in is at its bottom, and stays there while the rest scrolls ([#900](https://github.com/SamuelPinoP/Multi/issues/900)): a tap opens the account sheet. On a page that only the menu has, such as Notes, no tab is lit. |
+| **The menu** | ☰ slides it in from the left over the page, which is [blurred and shaded](#components). It has the web's parts in the web's order ([#901](https://github.com/SamuelPinoP/Multi/issues/901)): AI Multi's mark and ×; New task and the AI page's ✦; Home, Chats and Tasks; under Work, Calendar and Notes; under Projects, the eight active ones that changed last; and under Tools, Goals. The web's other pages come in as the app gets them. At the bottom are who is signed in, whose tap opens the account sheet ([#900](https://github.com/SamuelPinoP/Multi/issues/900)), and Trash, while it holds something. The top and the bottom stay in place while the rest scrolls. On a page that only the menu has, such as Notes, no tab is lit. |
 | **The AI bar** | One line above the tabs on every screen except the AI page ([#759](https://github.com/SamuelPinoP/Multi/issues/759)) and the recording page, which has neither the bar nor the tabs ([#905](https://github.com/SamuelPinoP/Multi/issues/905)). Its round button is the microphone while the bar is empty, and the arrow that sends once there's text ([#899](https://github.com/SamuelPinoP/Multi/issues/899)). Its states are below. |
 | **Sheets and pages** | Tasks, events and goals open in a sheet over the page they came from. A note opens as its own page, because notes are long. |
 | **The AI page** | The chat with AI Multi's assistant ([#766](https://github.com/SamuelPinoP/Multi/issues/766)), the same one that the AI bar shows. It opens from the menu, and from "Open on the AI page" in the bar's ⋯ menu. The page has its own box above the tabs, with the same round button, so the AI bar hides there. Its header holds the chat history, the chat's title, New chat and ⋯ (Rename, Delete chat), as on AI Multi. The keyboard stays away until the person taps the box. Signed out, the page offers to sign in. |
@@ -104,16 +104,16 @@ These are AI Multi's tokens from [`globals.css`](https://github.com/SamuelPinoP/
 | Token | Light | Dark | Used for |
 |---|---|---|---|
 | `canvas` | `#f6f8f7` | `#0a0f0e` | The page behind everything, from top to bottom |
-| `surface` | `#ffffff` | `#182221` | Cards, lists and the tab bar |
-| `raised` | `#ffffff` | `#202b2a` | Sheets, the menu, the AI bar and the ✦ button |
-| `sunken` | `#edf1f0` | `#111918` | Segmented tracks, empty day chips and your chat bubbles |
+| `surface` | `#ffffff` | `#182221` | Cards, lists, the tab bar and the menu's selected row |
+| `raised` | `#ffffff` | `#202b2a` | Sheets, the AI bar and the ✦ button |
+| `sunken` | `#edf1f0` | `#111918` | The menu, segmented tracks, empty day chips and your chat bubbles |
 | `hover` | `#e4ebe9` | `#243130` | Pressed rows and buttons |
 | `ink` | `#101a19` | `#e3ebe9` | Text and icons |
 | `muted` | `#5d6b67` | `#8fa09b` | Secondary text and icons, placeholders, unselected tabs and check rings |
 | `line` | `#dee5e2` | `#2a3634` | Hairlines and card borders, never the only edge of a control |
 | `accent` | `#0a6f68` | `#3fc2b4` | Links, the selected tab and view, primary buttons, the + and toggles |
 | `accent-ink` | `#ffffff` | `#06201d` | Text and icons on `accent` |
-| `accent-soft` | `#dcefeb` | `#143532` | The selected menu item, the linked-event chip, Sign in in the top bar, the AI bar's microphone, Voice note in a note and your messages in a project's chat |
+| `accent-soft` | `#dcefeb` | `#143532` | The AI's tile in the menu, the linked-event chip, Sign in in the top bar and the menu, the AI bar's microphone, Voice note in a note and your messages in a project's chat |
 | `ai-from` → `ai-to` | `#26a198` → `#027e76` | `#5fd3c6` → `#3fc2b4` | The send button's gradient, once there's text |
 | `ai-spark` | `#3fc2b4` | `#5fd3c6` | The spark's small star (the big one is `accent`) |
 | `danger`, `danger-soft` | `#b3361f`, `#f7e0d9` | `#f08b75`, `#3b1f19` | Overdue, High, a missed day, Empty trash, the button that stops listening |
@@ -135,7 +135,7 @@ Material 3 components take their roles from these tokens:
 
 The roles not listed follow the same idea, and `Theme.kt` says how. Multi has one accent, so `secondary` and `tertiary` repeat `primary`.
 
-Dynamic color, which takes colors from the wallpaper, stays off, so Multi looks the same on every phone. The theme follows the phone's light or dark setting unless the person picks one on the account sheet, in Settings or with the menu's switch.
+Dynamic color, which takes colors from the wallpaper, stays off, so Multi looks the same on every phone. The theme follows the phone's light or dark setting unless the person picks one on the account sheet or in Settings.
 
 ### Label colors
 
@@ -205,19 +205,19 @@ In code each style below is a named style, such as `MultiTheme.typography.pageTi
 ## Shape, spacing and size
 
 - **Corners:**
-  - 8 dp for chips and priority badges.
-  - 12 dp for buttons, the +, fields, property chips, segmented controls and menu items.
+  - 8 dp for chips, priority badges and the menu's rows and buttons.
+  - 12 dp for buttons, the +, fields, property chips and segmented controls.
   - 16 dp for cards and the AI box.
-  - 24 dp for the top corners of sheets and the right side of the menu.
+  - 24 dp for the top corners of sheets. The menu's are square, as it ends where the screen does.
   - Full (round) for the AI bar, the ✦ and send buttons, toggles and day circles.
 - **Spacing** uses the steps in `Spacing.kt`: 4, 8, 12, 16, 24, 32 and 48 dp. Pages have 16 dp margins, cards are 12 to 14 dp apart, and the content inside a card is inset 14 to 16 dp.
 - **Heights:**
   - Top bar: 56 dp.
   - Tab bar: 61 dp, over the gesture area.
   - AI bar: 56 dp, 12 dp from the sides and 8 dp above the tabs.
-  - List rows: at least 56 dp.
+  - List rows: at least 56 dp. The menu's are the web's 32 dp.
   - Buttons: 40 dp; small ones are 36 dp, inside a 48 dp touch target.
-- **Elevation:** borders, not shadows, set cards apart: a `line` hairline and at most a 1 dp shadow. Things that float (the AI bar, the ✦ button, sheets and the menu) are `raised` with a soft shadow. In dark, where shadows hardly show, `raised` is lighter than the page.
+- **Elevation:** borders, not shadows, set cards apart: a `line` hairline and at most a 1 dp shadow. Things that float (the AI bar, the ✦ button and sheets) are `raised` with a soft shadow. In dark, where shadows hardly show, `raised` is lighter than the page. The menu is `sunken`, with a `line` hairline and the web's `shadow-raised` on its right (`Shadows.kt`).
 
 ## Motion
 
@@ -236,10 +236,11 @@ Motion uses the tokens in `Motion.kt`.
 | Component | Spec |
 |---|---|
 | **Top bar** | 56 dp on `canvas`, with no shadow. 4 dp from each side and 2 dp between its parts. Its icon buttons are 48 dp, with 21 to 22 dp icons in `ink`: ☰ and search are the web's own, from Lucide. Where a narrow screen or big text leaves too little room, "AI Multi" and "Sign in" get smaller together, so both stay whole on one line. |
-| **AI Multi's mark** (`MultiMark`) | In the top bar, the menu's header and the sign-in offer: the logo in color, 28 dp, with nothing behind it, then, after 9 dp, "AI Multi" at 17 sp and 650. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#871](https://github.com/SamuelPinoP/Multi/issues/871)). |
+| **AI Multi's mark** (`MultiMark`) | In the top bar and the sign-in offer: the logo in color, 28 dp, with nothing behind it, then, after 9 dp, "AI Multi" at 17 sp and 650. In the menu, as on the web, 32 dp, 10 dp, and 14 sp and 600. It looks the same in light and dark. The logo is a picture, so with big text only the word grows ([#830](https://github.com/SamuelPinoP/Multi/issues/830), [#871](https://github.com/SamuelPinoP/Multi/issues/871)). |
 | **A person's picture** (`AccountPicture`) | A 32 dp circle in their [picture color](#picture-colors) with the first letter or digit of their name in white, 14 dp and 650, or their email address's while AI Multi hasn't said their name. With neither, a person's outline. It keeps its size with big text. In the top bar it's in a 48 dp button. In the menu its letter is 12.5 dp and 700, and on the account sheet it's 48 dp with a 20 dp letter. Someone who isn't signed in has a `muted` person's outline on `sunken` instead, with a `line` border (`NobodysPicture`). |
-| **Account sheet** (`AccountSheet`) | Who is signed in, how sync is going and how the app looks ([#900](https://github.com/SamuelPinoP/Multi/issues/900)), over any page, at the sizes of AI Multi's own. Its header stays in place while the rest scrolls: the picture, the name at 17 sp and 650, the email address in `muted`, and ×. Its rows are at least 52 dp, with a 20 dp icon in `muted`, 14 dp, and 15 sp text. The first says how sync is going, with a second line in `muted`: a check in `success` with "Up to date"; "Syncing…"; a cloud with "Offline: 3 changes waiting"; or, in `danger`, "2 changes weren't accepted" and "Couldn't sync". Where there's more to say than fits, it has an arrow and opens the AI Multi page. Then Theme, with System, Light and Dark side by side on `sunken`, the picked one on `surface` with a `line` hairline; under the name where they don't fit beside it. Then Log out, and at the end Privacy and Terms, small and in `muted`. `line` hairlines divide the groups. Not signed in: "You're not signed in", "Your work is only on this phone", what signing in gives, and the sign-in buttons, then Theme, Privacy and Terms. Ended from AI Multi, the same with "AI Multi signed this phone out" and why. Log out asks first when no other device has some of the files, in a dialog over the sheet that names up to three of them. |
-| **Account in the menu** | Under a `line` hairline at the menu's bottom ([#900](https://github.com/SamuelPinoP/Multi/issues/900)): the picture, the name at 14 sp and 600 on one line, and "Settings and theme" in `muted`; or "Not signed in", "Only on this phone" and a round Sign in, `accent` on `accent-soft`, as in the top bar. All of it is one button, at least 48 dp tall. |
+| **Account sheet** (`AccountSheet`) | Who is signed in, how sync is going and how the app looks ([#900](https://github.com/SamuelPinoP/Multi/issues/900)), over any page, at the sizes of AI Multi's own. Its header stays in place while the rest scrolls: the picture, the name at 17 sp and 650, the email address in `muted`, and ×. Its rows are at least 52 dp, with a 20 dp icon in `muted`, 14 dp, and 15 sp text. The first says how sync is going, with a second line in `muted`: a check in `success` with "Up to date"; "Syncing…"; a cloud with "Offline: 3 changes waiting"; or, in `danger`, "2 changes weren't accepted" and "Couldn't sync". Where there's more to say than fits, it has an arrow and opens the AI Multi page. Then Theme, with System, Light and Dark side by side on `sunken`, the picked one on `surface` with a `line` hairline; under the name where they don't fit beside it. Under it, Settings opens the page with the rest: the AI bar, the calendar and the AI Multi page ([#901](https://github.com/SamuelPinoP/Multi/issues/901)). Then Log out, and at the end Privacy and Terms, small and in `muted`. `line` hairlines divide the groups. Not signed in: "You're not signed in", "Your work is only on this phone", what signing in gives, and the sign-in buttons, then Theme, Settings, Privacy and Terms. Ended from AI Multi, the same with "AI Multi signed this phone out" and why. Log out asks first when no other device has some of the files, in a dialog over the sheet that names up to three of them. |
+| **Menu** (`AppMenu`) | The web's, at its sizes ([#901](https://github.com/SamuelPinoP/Multi/issues/901)): 288 dp wide, or 85% of a narrower phone, with 10 dp at the sides. New task is a 36 dp `accent` button beside a 50 dp `accent-soft` tile with the spark. A page is a 32 dp row, 2 dp from the next: a 16 dp icon in `muted`, its name at 14 sp, and how much is there at its end, in Geist Mono at 11 sp and `muted`, or on an unread badge for Chats. The page in front is on `surface` with a `line` hairline around it, its icon in `accent` and its name at 600. Work, Projects and Tools are section labels at 600; Projects opens its page, and the + beside it starts a new one. A project has a square in its color, a 6 dp `accent` dot while its chat has new messages, its open tasks, and an arrow that shows its pages under it, along a `line`: Chat, for now. The phone remembers which ones are open. More than eight end with "All 12 projects", and none with "No projects yet. Create one", both in the small style and `muted`. |
+| **The menu's last row** | Under a `line` hairline ([#900](https://github.com/SamuelPinoP/Multi/issues/900)): the picture, the name at 14 sp and 600 on one line, and "Settings and theme" in `muted`; or "Not signed in", "Only on this phone" and a round Sign in, `accent` on `accent-soft`, as in the top bar. All of it is one button, at least 48 dp tall. With big text on a narrow phone, Sign in goes under the words. After it is Trash, a 16 dp icon on 32 dp, while the trash holds something. A build that doesn't connect to AI Multi has Settings there instead of who is signed in. |
 | **Sign in, in the top bar** | Where the picture goes, for someone who isn't signed in: a round `accent-soft` button, 36 dp tall inside a 48 dp touch target and 14 dp of padding on each side, 8 dp before the bar's edge, with "Sign in" in `accent` at 14 sp and 600. |
 | **Search field** (`SearchField`) | In Search's top bar, from ← to the right edge: 48 dp tall with 12 dp corners, on `surface` with a `line` border. A 20 dp search icon in `muted`, then the words in the row title style, or "Search tasks, events, notes, goals" in `muted` while there are none. With words, a `muted` × empties it. |
 | **Search results** (`SearchScreen`) | How many there are, such as "12 results", in `muted`. Then a card for each kind found, always in this order: Tasks, Events, Notes, Goals. Over each card, the kind in the label style and how many it has. A card lists five, the ones with the words in their title first, and ends with "Show all 23 notes" in `accent`. While nothing is typed, and when nothing is found, an empty state says so. |
@@ -275,7 +276,7 @@ Motion uses the tokens in `Motion.kt`.
 | **Toggle** | Material 3's switch, in these colors. |
 | **Chat list** (`ChatsScreen`) | A `surface` card with a row for each chat, at least 64 dp tall, the ones with new messages first and then the latest: a 12 dp dot in the project's color, its name and, on the right, when the last message was written, with who wrote it and its first line below in `muted`. With new messages, the name and that line are semibold in `ink`, the time is `accent`, and an unread badge has their number. |
 | **Project chat** (`ChatScreen`) | Messages in bubbles with 18 dp corners. The person's are `accent-soft`, on the right, with a 6 dp corner at the bottom right; the others' are `surface` with a `line` border, on the left, with that corner at the bottom left and their author above the first one in a row. The time is in each bubble. Each day has its name in the middle, and "New messages" in `accent`, between two lines, comes above the first one that is new. A message that hasn't gone yet says so under its bubble: "Sending…", "Waiting to be sent", or why AI Multi didn't take it, in `danger`, with Try again. Holding a message opens its menu: Copy text, and Edit and Delete for one's own; Edit puts it in the box, with "Editing your message" and × above. Scrolled up, a round `raised` button leads to the newest message and says how many came meanwhile. |
-| **Unread badge** (`UnreadBadge`) | How many are new, in `accent-ink` on an `accent` pill at least 22 dp wide and tall. With none, there's no badge. |
+| **Unread badge** (`UnreadBadge`) | How many are new, in `accent-ink` on an `accent` pill at least 22 dp wide and tall. In the menu it's 18 dp, at 11 sp and 700, as on the web. With none, there's no badge. |
 | **Empty state** (`EmptyState`) | Centered: a 44 dp icon or the spark in `accent`, a 17.5 sp title, one line in `muted`, and at most one button. The AI sheet before anything is typed is one. |
 | **Snackbar** | Offers Undo after a task is checked off, an item goes to the trash, a draft is discarded or the AI bar is hidden. In Trash it only says what was done: "Note restored.", "Deleted forever." or "Trash emptied." In a task's sheet it also says why a file wasn't attached or doesn't come. When AI Multi ended the sign-in, it says so once on whatever page is in front, with what can end one and Sign in. |
 | **Microphone button** (`MicrophoneButton`) | Speech to text ([#736](https://github.com/SamuelPinoP/Multi/issues/736)), in the note editor's top bar and the task sheet's header: a 48 dp icon button with a `muted` microphone. While it listens, the microphone is `accent-ink` on a 36 dp `accent` circle, and a tap stops it. It's hidden on phones that can't turn speech into text and for notes in the trash. The first tap says why in a dialog before Android asks for the microphone: "Multi listens only while the microphone button is on, and types what you say", with a note in `muted` that Android's speech service may send the audio to Google when the phone can't recognize its language by itself. Once Android won't ask again, a tap says how to allow it in Settings. |
@@ -310,19 +311,19 @@ Each of today's screens, and the piece of #754 that moves it.
 | `HomeDestination`, the Home tab since #758 | Home as the screen sheets draw it, with the AI bar | Done in #760; the AI bar done in #759, and Now, Next and Suggested next in [#904](https://github.com/SamuelPinoP/Multi/issues/904) |
 | `TasksDestination`, the Tasks tab since #758, where the + opens New task | The AI bar opens New task too. | Done in #759 |
 | `ProjectsDestination` | The Projects tab since #897 | Done in #758 |
-| `AccountDestination` | Settings › AI Multi, in the menu. Signing in and Log out are on the account sheet. | Done in #758; the sheet in [#900](https://github.com/SamuelPinoP/Multi/issues/900) |
+| `AccountDestination` | Settings › AI Multi. Settings is on the account sheet since #901, and so are signing in and Log out. | Done in #758; the sheet in [#900](https://github.com/SamuelPinoP/Multi/issues/900) |
 | `NotesDestination` | Notes, in the menu since #897. The widget's list button opens it. | Done in #762 |
 | `NoteEditorDestination` | The note editor, a page over the notes list. The widget's note opens it. | Done in #762 |
 | `AudioNoteDestination`, opened by Voice note in the AI bar's listening panel, in the Notes header and in a note | Voice note, a page over the notes list | Done in #737; its button moved to the Notes header in #762, and #905 gave it the page the web will have |
 | `NoteTrashDestination` (deleted notes) | Trash, in the menu, with the events and the tasks. ⋯ on Notes opens it on the notes. | Done in #764 |
-| `EventTrashDestination` (deleted events) | Trash, in the menu | Done in #764 |
+| `EventTrashDestination` (deleted events) | Trash, in the menu while it holds something | Done in #764 |
 | `EventsDestination` | The Calendar tab's Agenda view. An event's reminder opens it on that day. | Done in #761 |
 | `CreateEventDialog` | The event sheet, from Calendar's "+ Event" or from an event | Done in #761 |
 | `CalendarMenuDestination` (choosing a calendar), the Calendar tab's first screen since #758 | Calendar's three views: Agenda, Month and Goals. The tab remembers the last view, as it remembers the last calendar today. | Done in #761 |
 | `KizCalendarDestination` (the events month) | Calendar's Month view | Done in #761 |
 | `WeeklyGoalsCalendarDestination` | Calendar's Goals view | Done in #761 |
 | `CalendarDestination` | The old one is removed. The Calendar tab's page has its name now. | Done in #761 |
-| `WeeklyGoalsDestination`, in the menu since #758 | Weekly Goals, in the menu, with this week's goals also on Home. Its reminders open it. | Done in #763 |
+| `WeeklyGoalsDestination`, in the menu since #758 | Weekly Goals, as Goals in the menu, with this week's goals also on Home. Its reminders open it. | Done in #763 |
 | `RecordDestination` (past weeks) | Weekly Goals › Past weeks, a page | Done in #763 |
 
 ## Accessibility
@@ -333,20 +334,20 @@ Each of today's screens, and the piece of #754 that moves it.
 |---|---|---|---|---|
 | `ink` on `canvas` | Text on the page | 16.63:1 | 15.93:1 | 4.5:1 |
 | `ink` on `surface` | Text on cards and bars | 17.74:1 | 13.44:1 | 4.5:1 |
-| `ink` on `raised` | Text on sheets, the menu and the AI bar | 17.74:1 | 12.03:1 | 4.5:1 |
-| `ink` on `sunken` | Text in segmented controls and chat bubbles | 15.58:1 | 14.73:1 | 4.5:1 |
+| `ink` on `raised` | Text on sheets and the AI bar | 17.74:1 | 12.03:1 | 4.5:1 |
+| `ink` on `sunken` | Text in the menu, segmented controls and chat bubbles | 15.58:1 | 14.73:1 | 4.5:1 |
 | `muted` on `canvas` | Secondary text on the page | 5.23:1 | 7.05:1 | 4.5:1 |
 | `muted` on `surface` | Secondary text, unselected tabs, check rings | 5.58:1 | 5.95:1 | 4.5:1 |
 | `muted` on `raised` | Placeholders in the AI bar and sheets, words that may still change | 5.58:1 | 5.32:1 | 4.5:1 |
-| `muted` on `sunken` | Unselected segments, empty day chips | 4.90:1 | 6.52:1 | 4.5:1 |
+| `muted` on `sunken` | The menu's icons, numbers and section labels, unselected segments, empty day chips | 4.90:1 | 6.52:1 | 4.5:1 |
 | `accent` on `canvas` | Links and the selected view on the page | 5.65:1 | 8.82:1 | 4.5:1 |
-| `accent` on `surface` | The selected tab, links on cards, the words found by Search | 6.02:1 | 7.43:1 | 4.5:1 |
+| `accent` on `surface` | The selected tab, the icon of the menu's selected row, links on cards, the words found by Search | 6.02:1 | 7.43:1 | 4.5:1 |
 | `accent` on `raised` | Links in sheets, such as "Open in Maps", and "Listening" | 6.02:1 | 6.66:1 | 4.5:1 |
-| `accent` on `sunken` | The quote mark on a mindset | 5.29:1 | 8.15:1 | 3:1 |
-| `accent` on `accent-soft` | The selected menu item, the linked-event chip, Sign in in the top bar and the menu, the AI bar's microphone, Voice note in a note | 5.04:1 | 6.05:1 | 4.5:1 |
+| `accent` on `sunken` | The dot of a project with new messages in the menu, the quote mark on a mindset | 5.29:1 | 8.15:1 | 3:1 |
+| `accent` on `accent-soft` | The spark on the AI's tile in the menu, the linked-event chip, Sign in in the top bar and the menu, the AI bar's microphone, Voice note in a note | 5.04:1 | 6.05:1 | 4.5:1 |
 | `ink` on `accent-soft` | A selected note's title, your message in a project's chat | 14.86:1 | 10.93:1 | 4.5:1 |
 | `muted` on `accent-soft` | A selected note's text and when it was edited, when you sent a message | 4.67:1 | 4.84:1 | 4.5:1 |
-| `accent-ink` on `accent` | Primary buttons, the +, the selected day, the unread badge, Stop and save, play | 6.02:1 | 7.78:1 | 4.5:1 |
+| `accent-ink` on `accent` | Primary buttons, New task in the menu, the +, the selected day, the unread badge, Stop and save, play | 6.02:1 | 7.78:1 | 4.5:1 |
 | `accent-ink` on `ai-from` | The send arrow, at the light end of its gradient | 3.17:1 | 9.43:1 | 3:1 |
 | `accent-ink` on `ai-to` | The send arrow, at the dark end of its gradient | 4.94:1 | 7.78:1 | 3:1 |
 | `danger` on `canvas` | Overdue in Home's summary, Empty trash, "Recording" | 5.68:1 | 7.96:1 | 4.5:1 |
@@ -362,7 +363,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `success` on `success-soft` | The check that marks today done | 4.75:1 | 7.49:1 | 3:1 |
 | `success-ink` on `success` | A day done, a goal done | 5.82:1 | 8.67:1 | 4.5:1 |
 
-**Touch targets** are at least 48 × 48 dp, even where the visible part is smaller. The 22 dp check rings, the tappable chips, the 36 dp small buttons, the 44 dp + and send button and the icon buttons all sit in 48 dp targets. The tabs, the ✦ button and the rows are 48 dp or more on their own.
+**Touch targets** are at least 48 × 48 dp, even where the visible part is smaller. The 22 dp check rings, the tappable chips, the 36 dp small buttons, the 44 dp + and send button and the icon buttons all sit in 48 dp targets. The tabs, the ✦ button and the rows are 48 dp or more on their own. Only the menu's rows are less, 32 dp and 2 dp apart, because the web's are ([#901](https://github.com/SamuelPinoP/Multi/issues/901)); New task there is 36 dp, and who is signed in is 48 dp.
 
 **TalkBack:**
 
@@ -379,7 +380,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | The AI bar's microphone | "Speak". TalkBack says "Listening" once the microphone is on, then starts at "Stop", so a double tap stops, and says "Stopped" once it's off. It doesn't say the words, so it doesn't talk over the person. The panel's other buttons are "Cancel" and "Voice note". |
 | The ✦ button | "Add a task" |
 | The bar's ⋯ and ⌄ | "More options", "Close" |
-| ☰, search and the menu's switch | "Open the menu", "Search", "Dark theme" or "Light theme" |
+| ☰, search and the menu's × | "Open the menu", "Search", "Close the menu" |
 | AI Multi's mark | "AI Multi", once. In the top bar it's a button, with "Open Home" for a tap. |
 | Who is signed in, in the top bar | "Account, Ana Ruiz", or "Account" while the phone doesn't know the name. For someone who isn't signed in, "Sign in". |
 | Who is signed in, in the menu | "Ana Ruiz, Settings and theme", or "Not signed in, Only on this phone, Sign in": one button |
@@ -392,7 +393,8 @@ Each of today's screens, and the piece of #754 that moves it.
 | How many results Search has | "12 results for oat milk", or "No results for oat milk", said a second after the last letter |
 | A kind's title in Search | Its name and how many there are, as a heading: "Tasks, 7 results" |
 | A search result | Its title, its details and the text with the words: "Pack the bags, due Friday, December 18, medium priority, to do, in Winter. Two days before the trip: gloves, boots, and the charger.", and "Open" for a tap. The last row is a button: "Show all 7 tasks". |
-| A section in the menu | "Selected" or "Not selected", then its name. Trash says how much is in it too: "Trash, 3 items", or "Trash, no items". So does Chats: "Chats, 2 with new messages", or "Chats, nothing new". |
+| A page in the menu | "Selected" or "Not selected", then its name and how much is there, when there's something: "Tasks, 16 open", "Chats, 2 with new messages", "Trash, 3 items". Work, Projects and Tools are headings, and Projects is a button too. |
+| A project in the menu | "Website relaunch, 7 open tasks, 1 unread chat message, button". Its arrow is "Website relaunch pages", with "Shown" or "Hidden", and "Show pages" or "Hide pages" for a tap. The + is "Create a project". |
 | A chat in the list | One button with the project's name, when the last message was written, that message and how many are new: "Website redesign, 10:40 AM, Ana: Can we launch on Friday?, 2 new", and "Open the chat" for a tap |
 | A message in a project's chat | Who wrote it, when, whether it was edited, its words and how many files it has, in one go: "Ana Ruiz, 10:40 AM, Can we launch on Friday?". What can be done with it is in TalkBack's actions: Copy text, Edit, Delete. |
 | A project's chat | "Go to the newest message", with how many are new; the box is "Message", or "Your message" while one is edited, and its button "Send" or "Save" |

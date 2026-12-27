@@ -37,6 +37,22 @@ fun labelColor(value: String?): Color {
     return LabelColor.of(value)?.let(colors.labelTones::get) ?: colors.muted
 }
 
+/** The colors of the projects that have none, as on AI Multi: `--project-1` to `--project-4` in its globals.css. */
+private val ProjectColors = listOf(LabelColor.TEAL, LabelColor.AMBER, LabelColor.RED, LabelColor.SLATE)
+
+private val HexColor = Regex("#[0-9a-fA-F]{6}")
+
+/**
+ * The color that the project [uuid] has in the menu, the same in light and
+ * dark: its own [color] or, when it has none, one that goes by its ID, as
+ * `projectColor` in AI Multi's project-color.ts does. The sum there over an ID
+ * is also the hash code that Java gives it.
+ */
+internal fun projectColor(uuid: String, color: String?): Color {
+    val shown = color?.takeIf(HexColor::matches) ?: ProjectColors[(uuid.hashCode().toUInt() % ProjectColors.size.toUInt()).toInt()].value
+    return Color(0xFF000000 or shown.drop(1).toLong(16))
+}
+
 /**
  * A label's or project's color as a round dot. It sits on `surface` or
  * `raised`, where every tone meets 3:1, and always next to the name, so color

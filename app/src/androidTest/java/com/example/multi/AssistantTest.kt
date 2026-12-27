@@ -200,7 +200,7 @@ class AssistantTest {
         openApp()
         waitFor(home)
         tap(hasContentDescription("Open the menu"))
-        tap(hasText("AI") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        tap(menuRow("AI"))
         waitFor(box)
     }
 
@@ -254,7 +254,7 @@ class AssistantTest {
         waitUntilGone(box)
 
         tap(hasContentDescription("Open the menu"))
-        tap(hasText("AI") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        tap(menuRow("AI"))
         waitFor(box)
         ask("plan my garden")
         waitFor(box.containing("Plan my garden"))

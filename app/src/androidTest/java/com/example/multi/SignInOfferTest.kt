@@ -12,7 +12,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
@@ -284,8 +283,7 @@ class SignInOfferTest {
             waitFor(hasText("Not signed in: you closed Google's sign-in."))
             tap("Not now")
             waitFor(home)
-            composeRule.onNodeWithContentDescription("Open the menu").tap()
-            tap("Settings")
+            composeRule.openSettings()
             tap("AI Multi")
             tap("Sign in")
             listOf("Continue with Google", "Sign in with email", "Create an account").forEach {

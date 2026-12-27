@@ -37,7 +37,6 @@ internal class RoomProjectChatsTest : ProjectChatsTestBase() {
         assertEquals(LastMessage("Ana Ruiz", isMine = false, text = "Copy is ready", files = 0, at = server.now - 1_000), list[1].last)
         assertEquals(2, list[0].last?.files)
         assertNull(list[2].last)
-        assertEquals(2, chats.observeUnreadChats().first())
         assertTrue(notifications.hasSwitch)
     }
 
@@ -188,13 +187,13 @@ internal class RoomProjectChatsTest : ProjectChatsTestBase() {
 
         assertEquals(mapOf(SITE to "2 in Website redesign"), notifications.shown)
         assertEquals(asked, server.requests.size)
-        assertEquals(1, chats.observeUnreadChats().first())
-        val (first) = chats.observeChats().first()
+        val (first, other) = chats.observeChats().first()
+        assertEquals("One chat with news", listOf(2, 0), listOf(first.unread, other.unread))
         assertEquals("The latest first, with what the phone knows of it", LastMessage("", false, "", 0, server.now), first.last)
 
         chats.open()
         assertEquals(emptyMap<String, String>(), notifications.shown)
-        assertEquals(0, chats.observeUnreadChats().first())
+        assertEquals(listOf(0, 0), chats.observeChats().first().map { it.unread })
         assertEquals("Two", chats.chat()?.last?.text)
     }
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -216,8 +217,8 @@ class TabSwitchTest {
             notes,
             Page("AI", hasText("What do you want to get done?")) { openFromMenu("AI") },
             Page("Trash", hasText("Old packing list")) { openFromMenu("Trash") },
-            Page("Settings", hasText("Theme")) { openFromMenu("Settings") },
-            Page("Weekly Goals", hasText("Read a chapter")) { openFromMenu("Weekly Goals") },
+            Page("Weekly Goals", hasText("Read a chapter")) { openFromMenu("Goals") },
+            Page("Settings", settingsPage) { openSettings() },
         ).forEach { assertOneStep(it, isNew = true) }
         assertOneStep(notes, isNew = false)
     }
@@ -302,15 +303,27 @@ class TabSwitchTest {
         composeRule.openLink(screen)
     }
 
-    /** Opens [section] from the menu, and waits until the menu, which slides away over the page, is gone. */
     private fun openFromMenu(section: String) {
-        val item = hasText(section) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and !tab(section)
         composeRule.onNodeWithContentDescription("Open the menu").tap()
-        waitFor(item)
+        openWith(menuRow(section))
+    }
+
+    /** The account sheet has Settings (#901), and the menu's last row opens it. */
+    private fun openSettings() {
+        composeRule.onNodeWithContentDescription("Open the menu").tap()
+        waitFor(menuAccount)
+        composeRule.waitForIdle()
+        composeRule.onNode(menuAccount).tap()
+        openWith(hasText("Settings") and hasClickAction())
+    }
+
+    /** Taps the [row] of a page, and waits until what it's in, which slides away over that page, is gone. */
+    private fun openWith(row: SemanticsMatcher) {
+        waitFor(row)
         composeRule.waitForIdle()
         hold()
-        composeRule.onNode(item).tap()
-        while (composeRule.onAllNodes(item).fetchSemanticsNodes().isNotEmpty()) composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNode(row).tap()
+        while (composeRule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty()) composeRule.mainClock.advanceTimeByFrame()
     }
 
     private fun pressBack() {

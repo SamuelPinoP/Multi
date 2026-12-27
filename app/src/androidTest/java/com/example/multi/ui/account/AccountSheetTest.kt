@@ -81,6 +81,7 @@ class AccountSheetTest {
         onStayLoggedIn = { pressed += "stay" },
         onOpenPage = { pressed += "page" },
         onTheme = { theme = it },
+        onOpenSettings = { pressed += "settings" },
         onClose = { pressed += "close" },
     )
 
@@ -148,6 +149,18 @@ class AccountSheetTest {
         change(state.copy(busyWith = AccountWork.SigningIn))
         assertShown("Signing in…")
         ways.forEach { composeRule.onNodeWithText(it).assertIsNotEnabled() }
+    }
+
+    /** The menu doesn't list Settings, as the web's doesn't (#901). */
+    @Test
+    fun settings_openFromHere_whoeverIsSignedIn() {
+        showContent()
+        listOf(ana, AccountStatus.SignedOut, AccountStatus.Disconnected).forEach {
+            change(state.copy(status = it))
+            pressed.clear()
+            composeRule.onNode(hasText("Settings") and isButton).performScrollTo().performClick()
+            assertEquals("$it", listOf("settings"), pressed)
+        }
     }
 
     @Test
