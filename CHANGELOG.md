@@ -6,6 +6,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Without an account, Home says that your work is only on this phone** (#902).
+  A card under the date says what signing in gives, with Sign in and Not now,
+  which puts it away for good. Chats and the AI page say the same, with the same
+  button. Signing in now takes you back to the page you were on, and if notes,
+  tasks or events from before are still only on this phone, a message there says
+  so and leads to uploading them.
 * **Your picture opens your account** (#900). Tap it at the top, or tap your name
   at the bottom of the menu: a sheet shows your name and email address, how sync
   is going, the theme, Log out, and AI Multi's Privacy and Terms, as on the web.

@@ -10,8 +10,10 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performScrollTo
@@ -30,12 +32,17 @@ import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.AuthServerException
 import com.example.multi.data.account.GoogleSignInRequest
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.FirstUpload
+import com.example.multi.data.sync.ItemCounts
 import com.example.multi.data.sync.RefusedItem
 import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.data.sync.WaitingItem
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.section
 import com.example.multi.util.LastVisitedPreferences
+import com.example.multi.util.SignInOfferPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import net.openid.appauth.AuthorizationRequest
@@ -48,7 +55,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** Who is signed in to AI Multi, in the top bar of the app's own pages, or a way to sign in (#895), and the account sheet that both open (#900). */
+/**
+ * Who is signed in to AI Multi, in the top bar of the app's own pages, or a way to sign in (#895), and the account sheet
+ * that both open (#900). Without an account, Home and the pages that need one say that the work is only on this phone
+ * (#902), and signing in from any of them comes back to it.
+ */
 @RunWith(AndroidJUnit4::class)
 class WhoIsSignedInTest {
 
@@ -72,6 +83,12 @@ class WhoIsSignedInTest {
     /** What only the account sheet has, for someone who isn't signed in, and for someone who is. */
     private val waysToSignIn = hasText("Sign in with email") and isEnabled()
     private val logOut = hasText("Log out") and isButton
+
+    /** What Home's card and the pages that need an account say, over a Sign in that scrolls with them, not the top bar's. */
+    private val onlyHere = hasText("Your work is only on this phone") and isHeading()
+    private val whySignIn = hasText("Sign in to see the same tasks, notes and events here and on the web.")
+    private val signInUnderIt = signIn and hasAnyAncestor(hasScrollAction())
+    private val notNow = hasText("Not now") and isButton
 
     /** The phone's sign-in, as the test sets it. AI Multi's own page can't be reached, so no browser opens. */
     private class Account : AiMultiAccount {
@@ -160,10 +177,19 @@ class WhoIsSignedInTest {
 
     private fun waitFor(node: SemanticsMatcher) = composeRule.waitUntil(TIMEOUT_MS) { isThere(node) }
     private fun waitUntilGone(node: SemanticsMatcher) = composeRule.waitUntil(TIMEOUT_MS) { !isThere(node) }
+    private fun waitUntilTheSheetIsGone() = waitUntilGone(waysToSignIn or logOut)
 
     private fun tap(node: SemanticsMatcher) {
         waitFor(node)
         composeRule.onNode(node).tap()
+    }
+
+    /** Checks that the page in front says that the work is only on this phone, and taps its Sign in. */
+    private fun openTheSheetFromThere() {
+        waitFor(onlyHere)
+        composeRule.onNode(whySignIn).assertExists()
+        composeRule.onNode(signInUnderIt).performScrollTo().tap()
+        waitFor(waysToSignIn)
     }
 
     private fun tab(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
@@ -220,18 +246,125 @@ class WhoIsSignedInTest {
             tap(waysToSignIn)
             waitFor(hasText("Couldn't reach ai-multi.example.", substring = true))
             account.signIn()
+            waitFor(picture)
+            waitUntilTheSheetIsGone()
+            composeRule.onNode(tab("Tasks")).assertIsSelected()
+            composeRule.onAllNodes(signIn).assertCountEquals(0)
+
+            // Whoever is signed in already can open it, and it stays.
+            tap(picture)
             waitFor(logOut)
             composeRule.onNode(hasText("Up to date")).assertExists()
             tap(hasContentDescription("Close"))
-            waitUntilGone(logOut)
-            waitFor(picture)
-            composeRule.onAllNodes(signIn).assertCountEquals(0)
+            waitUntilTheSheetIsGone()
 
             // The sheet has forgotten what went wrong before.
             onMain { account.status.value = AccountStatus.SignedOut }
             tap(signIn)
             waitFor(waysToSignIn)
             composeRule.onAllNodes(hasText("Couldn't reach ai-multi.example.", substring = true)).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun notSignedIn_homeSaysThatTheWorkIsOnlyHere_untilThePersonSignsInFromThere() {
+        SignInOfferPreferences.setCardPutAway(context, false) // SignInOfferAnswered did.
+        openApp {
+            waitFor(home)
+            composeRule.onNode(notNow).assertExists()
+            openTheSheetFromThere()
+            composeRule.pressBackIn(waysToSignIn)
+            waitUntilTheSheetIsGone()
+            composeRule.onNode(onlyHere).assertExists()
+
+            openTheSheetFromThere()
+            account.signIn()
+            waitUntilTheSheetIsGone()
+            waitFor(picture)
+            composeRule.onNode(home).assertExists()
+            composeRule.onNode(tab("Home")).assertIsSelected()
+            composeRule.onAllNodes(onlyHere).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun notNow_putsHomesCardAwayForGood_andTheTopBarAndTheMenuStillSayIt() {
+        SignInOfferPreferences.setCardPutAway(context, false)
+        openApp {
+            waitFor(home)
+            tap(notNow)
+            waitUntilGone(onlyHere)
+            composeRule.onAllNodes(notNow).assertCountEquals(0)
+        }
+        openApp {
+            waitFor(home)
+            waitFor(signIn) // The top bar's: the phone knows by now that nobody is signed in.
+            composeRule.waitForIdle()
+            composeRule.onAllNodes(onlyHere).assertCountEquals(0)
+            composeRule.onAllNodes(waysToSignIn or notNow).assertCountEquals(0) // Nothing opened by itself.
+            tap(hasContentDescription("Open the menu"))
+            waitFor(hasText("Only on this phone") and isButton)
+        }
+    }
+
+    /** Not now is about Home's card: a page that has nothing to show without an account still says why. */
+    @Test
+    fun thePagesThatNeedAnAccount_sayTheSameAsHome_andSigningInComesBackToThem() {
+        mapOf(
+            Screen.Chats to "Each of your projects on AI Multi has a chat with everyone in it.",
+            Screen.Assistant to "AI Multi’s assistant answers questions about your work, and creates tasks, events and notes once you confirm them.",
+        ).forEach { (page, whatItHas) ->
+            LastVisitedPreferences.setLastVisited(context, page, page.section())
+            openApp {
+                waitFor(hasText(whatItHas))
+                composeRule.onAllNodes(notNow).assertCountEquals(0)
+                openTheSheetFromThere()
+                account.signIn()
+                waitUntilTheSheetIsGone()
+                waitUntilGone(onlyHere)
+                waitFor(picture)
+                assertEquals("The page they came from", page.route, LastVisitedPreferences.getLastRoute(context))
+
+                // Once AI Multi has ended the sign-in, the work isn't only here: it has it too, up to that day.
+                account.end()
+                waitFor(hasText("AI Multi signed this phone out") and isHeading())
+                composeRule.onNode(hasText("Sign in again to see the same tasks, notes and events here and on the web.")).assertExists()
+                composeRule.onAllNodes(onlyHere).assertCountEquals(0)
+                onMain { account.status.value = AccountStatus.SignedOut }
+            }
+        }
+    }
+
+    /** The sheet's line about sync said so, but the sheet closes once the person is signed in. */
+    @Test
+    fun whatWasOnThePhoneBefore_isToldOnThePageTheySignedInFrom_andOpensTheQuestionAboutIt() {
+        val told = hasText("2 notes from before you signed in are only on this phone.")
+        openApp {
+            waitFor(home)
+            tap(tab("Tasks"))
+            tap(signIn)
+            waitFor(waysToSignIn)
+            account.signIn()
+            waitUntilTheSheetIsGone()
+            onMain { syncStatus.value = syncStatus.value.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 2))) }
+            waitFor(told)
+            composeRule.onNode(tab("Tasks")).assertIsSelected()
+            tap(hasText("Upload") and isButton and inMessage)
+            waitFor(hasText("Upload what was on this phone?"))
+            waitUntilGone(told)
+            pressBack()
+            waitFor(picture)
+            composeRule.onNode(tab("Tasks")).assertIsSelected()
+            composeRule.onAllNodes(told).assertCountEquals(0)
+
+            // They didn't answer, and AI Multi ends the sign-in: this time, the phone knows of the notes while the sheet closes.
+            account.end()
+            waitFor(ended)
+            tap(signIn and !inMessage)
+            waitFor(waysToSignIn)
+            account.signIn()
+            waitFor(told)
+            composeRule.onAllNodes(waysToSignIn or logOut).assertCountEquals(0)
         }
     }
 

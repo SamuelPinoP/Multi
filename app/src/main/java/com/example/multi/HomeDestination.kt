@@ -18,12 +18,14 @@ import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeMessage
 import com.example.multi.ui.home.HomeScreen
 import com.example.multi.ui.home.HomeViewModel
+import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.navigation.Section
 import com.example.multi.ui.planner.PlannerSuggestion
 import com.example.multi.ui.tasks.TasksViewModel
+import com.example.multi.util.SignInOfferPreferences
 import kotlinx.coroutines.launch
 
 /**
@@ -49,6 +51,9 @@ fun HomeDestination(
             goals = ServiceLocator.provideWeeklyGoalsRepository(context),
             goalsPreferences = ServiceLocator.provideWeeklyGoalsPreferences(context),
             drafts = ServiceLocator.provideDraftStore(context),
+            account = ServiceLocator.provideAiMultiAccount(context),
+            isCardPutAway = { SignInOfferPreferences.isCardPutAway(context) },
+            keepCardPutAway = { SignInOfferPreferences.setCardPutAway(context) },
         ),
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -76,7 +81,8 @@ fun HomeDestination(
         }
     }
 
-    val actions = remember(viewModel, tasks, navigator) {
+    val openAccount = LocalPageChrome.current.openAccount
+    val actions = remember(viewModel, tasks, navigator, openAccount) {
         HomeActions(
             onType = { viewModel.typeQuickAdd(it) },
             onAdd = { viewModel.addQuickTask() },
@@ -97,6 +103,8 @@ fun HomeDestination(
                     is PlannerSuggestion.OfChat -> navigator.go(Screen.Chat(suggestion.projectId))
                 }
             },
+            onSignIn = openAccount,
+            onNotNow = { viewModel.putCardAway() },
         )
     }
 

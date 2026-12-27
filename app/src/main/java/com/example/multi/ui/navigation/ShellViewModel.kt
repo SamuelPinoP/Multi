@@ -14,6 +14,9 @@ import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.FirstUpload
+import com.example.multi.data.sync.ItemCounts
+import com.example.multi.data.sync.SyncStatus
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
@@ -24,9 +27,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * Owns what the app's shell shows around every screen (#758): the theme,
@@ -97,7 +102,8 @@ class ShellViewModel(
                 when (status) {
                     null -> WhoIsSignedIn.Unknown
                     is AccountStatus.Connected -> WhoIsSignedIn.Person(status.name ?: status.email, accountId)
-                    AccountStatus.SignedOut, AccountStatus.Disconnected -> WhoIsSignedIn.Nobody
+                    AccountStatus.SignedOut -> WhoIsSignedIn.Nobody
+                    AccountStatus.Disconnected -> WhoIsSignedIn.SignedOutByAiMulti
                 }
             }.stateIn(
                 scope = viewModelScope,
@@ -111,6 +117,40 @@ class ShellViewModel(
 
     fun signInEndTold() {
         account?.endTold()
+    }
+
+    /** Whether the person signed in while the app was open, and hasn't been told yet of what is [leftOut]. */
+    private val hasJustSignedIn = MutableStateFlow(false)
+
+    init {
+        if (account != null) {
+            viewModelScope.launch {
+                var wasSignedIn = true
+                account.status.filterNotNull().collect { status ->
+                    val isSignedIn = status is AccountStatus.Connected
+                    hasJustSignedIn.value = isSignedIn && (hasJustSignedIn.value || !wasSignedIn)
+                    wasSignedIn = isSignedIn
+                }
+            }
+        }
+    }
+
+    /**
+     * What was on the phone before the person signed in, which stays only there until they say yes on the AI Multi page
+     * (#743), for the app to tell them now, until [leftOutTold]. The first sync finds it: AI Multi may have some already.
+     */
+    val leftOut: StateFlow<ItemCounts?> =
+        combine(hasJustSignedIn, account?.status ?: flowOf(null), sync?.status ?: flowOf(SyncStatus())) { hasJustSignedIn, status, sync ->
+            val canUpload = (status as? AccountStatus.Connected)?.canWrite == true && sync.syncedAt != null
+            (sync.firstUpload as? FirstUpload.Offered)?.items.takeIf { hasJustSignedIn && canUpload }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = null,
+        )
+
+    fun leftOutTold() {
+        hasJustSignedIn.value = false
     }
 
     fun choose(theme: ThemeChoice) {

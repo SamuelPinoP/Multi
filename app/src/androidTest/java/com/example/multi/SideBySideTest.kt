@@ -100,6 +100,7 @@ class SideBySideTest {
         forgetWhereThePersonWas()
         val route = page.getString("screen")
         SignInOfferPreferences.setAnswered(context, route != OFFER)
+        SignInOfferPreferences.setCardPutAway(context, false) // SignInOfferAnswered did.
         if (route != OFFER) {
             val screen = checkNotNull(screenAt(route)) { "The app has no screen \"$route\"" }
             LastVisitedPreferences.setLastVisited(context, screen, screen.section())

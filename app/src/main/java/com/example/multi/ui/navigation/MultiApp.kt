@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -86,7 +87,9 @@ import com.example.multi.ThemeChoice
 import com.example.multi.TrashDestination
 import com.example.multi.WeeklyGoalsDestination
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.account.SIGNED_OUT_BY_AI_MULTI
 import com.example.multi.ui.account.WHY_SIGN_IN_ENDED
+import com.example.multi.ui.account.leftOutInWords
 import com.example.multi.ui.aibar.AiBarDock
 import com.example.multi.ui.aibar.AiBarListening
 import com.example.multi.ui.aibar.AiBarMicrophone
@@ -110,6 +113,7 @@ import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -270,13 +274,21 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             shell.signInEndTold()
             // Apart from this effect, which is over now that they're told.
             if (!isAccountOpen.value && !shellActions.isOnAccountPage) scope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                val answer = snackbarHostState.showSnackbar(
-                    message = "AI Multi signed this phone out. $WHY_SIGN_IN_ENDED",
-                    actionLabel = "Sign in",
-                    duration = SnackbarDuration.Long,
-                )
-                if (answer == SnackbarResult.ActionPerformed) shellActions.openAccount()
+                snackbarHostState.tell("$SIGNED_OUT_BY_AI_MULTI. $WHY_SIGN_IN_ENDED", "Sign in") { shellActions.openAccount() }
+            }
+        }
+    }
+    // Signing in leaves out what was on the phone before (#743), and closes the sheet, whose line would say so (#902). The
+    // phone may know of it first.
+    val leftOut by shell.leftOut.collectAsStateWithLifecycle()
+    leftOut?.let { items ->
+        LaunchedEffect(Unit) {
+            shell.leftOutTold()
+            scope.launch {
+                snapshotFlow { isAccountOpen.value }.first { isOpen -> !isOpen }
+                if (!shellActions.isOnAccountPage) {
+                    snackbarHostState.tell(items.leftOutInWords(), "Upload") { shellActions.openAccountPage() }
+                }
             }
         }
     }
@@ -436,6 +448,12 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         onDispose { controller.enableOnBackPressed(false) }
     }
     if (drawerState.targetValue == DrawerValue.Open) BackHandler { scope.launch { drawerState.close() } }
+}
+
+/** Says [message] in place of what the snackbar still says, with a button that does [onAction]. */
+private suspend fun SnackbarHostState.tell(message: String, action: String, onAction: () -> Unit) {
+    currentSnackbarData?.dismiss()
+    if (showSnackbar(message, action, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) onAction()
 }
 
 /**

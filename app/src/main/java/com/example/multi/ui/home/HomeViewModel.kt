@@ -16,6 +16,8 @@ import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
+import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.ui.goals.cardOrder
@@ -33,6 +35,7 @@ import com.example.multi.ui.voice.voiceWordsFor
 import com.example.multi.util.EventDays
 import com.example.multi.weekNumber
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,12 +45,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
@@ -100,6 +105,7 @@ sealed interface HomeMessage {
  * @property doneThisWeek the tasks done in the last [STAT_DAYS] days; [doneByDay] counts those done on each.
  * @property focus the open tasks, the most pressing first, [FOCUS_LIMIT] at most: empty only when none is open.
  * @property isNew no task and no goal yet: Home welcomes the person instead.
+ * @property isOnlyHere whether to say that the person's work is only on this phone (#902).
  */
 data class HomeUiState(
     val today: LocalDate,
@@ -116,6 +122,7 @@ data class HomeUiState(
     val projects: List<Project> = emptyList(),
     val goals: List<GoalProgress> = emptyList(),
     val isNew: Boolean = false,
+    val isOnlyHere: Boolean = false,
     val quickAdd: QuickAddUiState = QuickAddUiState(),
     val message: HomeMessage? = null,
     /** Every task in use, for what a row in [focus] says about its subtasks or the task it's part of. */
@@ -168,7 +175,12 @@ internal fun everyMinute(clock: Clock): Flow<Unit> = flow {
  * read (#738); a day or priority picked with its buttons wins. What is typed
  * and picked is kept until the task is added (DESIGN.md's rule 2).
  *
+ * To someone who isn't signed in to AI Multi, Home says that their work is only
+ * on this phone (#902), until they put that away.
+ *
  * @param chats the chats of the person's projects, or null for an app that AI Multi can't be connected to.
+ * @param account the person's AI Multi account, or null in that app too.
+ * @param isCardPutAway whether the person has put away what says that, and [keepCardPutAway] keeps that they have.
  * @param minutes ticks when the minute changes: tests tick it themselves.
  * @param words the words the quick add line reads days with, in the phone's language.
  */
@@ -180,6 +192,9 @@ class HomeViewModel(
     goals: WeeklyGoalsRepository,
     private val goalsPreferences: WeeklyGoalsPreferences,
     private val drafts: DraftStore,
+    account: AiMultiAccount?,
+    isCardPutAway: Boolean,
+    private val keepCardPutAway: () -> Unit,
     private val clock: Clock = Clock.systemDefaultZone(),
     minutes: Flow<Unit> = everyMinute(clock),
     private val words: () -> VoiceWords = { voiceWordsFor(Locale.getDefault()) },
@@ -248,9 +263,25 @@ class HomeViewModel(
         now,
     ) { library, news, goals, now -> homeState(library, news, goals, now) }
 
+    private val isPutAway = MutableStateFlow(isCardPutAway)
+
+    /**
+     * Whether the person isn't signed in, which the phone knows in a moment. Home waits for it, so that the card that says
+     * so comes with the others and doesn't push them down, but it doesn't wait long. When AI Multi ended the sign-in,
+     * their work is there too.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val isSignedOut: Flow<Boolean> = account?.status?.transformLatest { status ->
+        if (status == null) delay(LONGEST_LOOK_MS)
+        emit(status == AccountStatus.SignedOut)
+    } ?: flowOf(false)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val isOnlyHere: Flow<Boolean> = isPutAway.flatMapLatest { if (it) flowOf(false) else isSignedOut }
+
     val uiState: StateFlow<HomeUiState> =
-        combine(glance, combine(text, picks, ::QuickAddInput), message) { glance, input, message ->
-            glance.copy(quickAdd = quickAdd(input.text, input.picks, glance.today), message = message)
+        combine(glance, combine(text, picks, ::QuickAddInput), message, isOnlyHere) { glance, input, message, isOnlyHere ->
+            glance.copy(quickAdd = quickAdd(input.text, input.picks, glance.today), message = message, isOnlyHere = isOnlyHere)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -332,6 +363,12 @@ class HomeViewModel(
         message.value = null
     }
 
+    /** Not now: Home doesn't say again on this phone that the work is only here. The top bar and the menu go on saying it. */
+    fun putCardAway() {
+        isPutAway.value = true
+        keepCardPutAway()
+    }
+
     /** Keeps what is typed and picked in the quick add line, or nothing once it's empty. */
     private fun keep() {
         val picked = picks.value
@@ -403,6 +440,7 @@ class HomeViewModel(
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
+        private const val LONGEST_LOOK_MS = 1_000L
         private const val TEXT = "text"
         private const val DATE = "date"
         private const val PRIORITY = "priority"
@@ -416,6 +454,9 @@ class HomeViewModel(
             goals: WeeklyGoalsRepository,
             goalsPreferences: WeeklyGoalsPreferences,
             drafts: DraftStore,
+            account: AiMultiAccount?,
+            isCardPutAway: () -> Boolean,
+            keepCardPutAway: () -> Unit,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -423,7 +464,9 @@ class HomeViewModel(
                     require(modelClass.isAssignableFrom(HomeViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return HomeViewModel(tasks, events, notes, chats, goals, goalsPreferences, drafts) as T
+                    return HomeViewModel(
+                        tasks, events, notes, chats, goals, goalsPreferences, drafts, account, isCardPutAway(), keepCardPutAway,
+                    ) as T
                 }
             }
     }

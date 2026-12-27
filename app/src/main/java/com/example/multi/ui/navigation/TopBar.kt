@@ -56,8 +56,10 @@ sealed interface WhoIsSignedIn {
     /** The phone hasn't looked yet, which takes a moment when the app starts. */
     data object Unknown : WhoIsSignedIn
 
-    /** Nobody signed in, or AI Multi ended the sign-in. */
     data object Nobody : WhoIsSignedIn
+
+    /** Nobody either, since AI Multi ended the sign-in: it has their work as well, up to that day (#902). */
+    data object SignedOutByAiMulti : WhoIsSignedIn
 
     /**
      * @property name what AI Multi calls them, or null while the phone doesn't know it.
@@ -102,7 +104,7 @@ fun TopBar(chrome: PageChrome, modifier: Modifier = Modifier, actions: @Composab
                     null -> Unit
                     // The room that a picture takes, so that nothing moves when it comes.
                     WhoIsSignedIn.Unknown -> Spacer(Modifier.size(48.dp))
-                    WhoIsSignedIn.Nobody -> SignInButton(chrome.openAccount)
+                    WhoIsSignedIn.Nobody, WhoIsSignedIn.SignedOutByAiMulti -> SignInButton(chrome.openAccount)
                     is WhoIsSignedIn.Person -> AccountButton(who, chrome.openAccount)
                 }
             },

@@ -46,10 +46,9 @@ internal fun UploadCard(upload: FirstUpload, isSyncing: Boolean, hasRefused: Boo
             )
             when (upload) {
                 is FirstUpload.Offered -> {
-                    val (are, them) = if (upload.items.total == 1) "is" to "it" else "are" to "them"
+                    val them = if (upload.items.total == 1) "it" else "them"
                     Text(
-                        "${upload.items.inWords()} from before you signed in $are only on this phone. " +
-                            "Upload $them to have $them on AI Multi too. What's there already stays as it is.",
+                        "${upload.items.leftOutInWords()} Upload $them to have $them on AI Multi too. What's there already stays as it is.",
                         style = MultiTheme.typography.body,
                     )
                     upload.items.trashInWords()?.let { Hint(it) }
@@ -96,6 +95,10 @@ internal fun ItemCounts.inWords(): String {
         .map { (count, name) -> if (count == 1) "1 $name" else "$count ${name}s" }
     return if (kinds.size < 2) kinds.joinToString() else "${kinds.dropLast(1).joinToString()} and ${kinds.last()}"
 }
+
+/** That they were on the phone before the person signed in, and that they're still only there. */
+internal fun ItemCounts.leftOutInWords(): String =
+    "${inWords()} from before you signed in ${if (total == 1) "is" else "are"} only on this phone."
 
 /** How many of them are in the trash, and what becomes of those, or null when none is. */
 internal fun ItemCounts.trashInWords(): String? = when {

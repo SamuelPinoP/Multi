@@ -51,6 +51,7 @@ import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.chats.ShownChat
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.account.ONLY_ON_THIS_PHONE
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastVisitedPreferences
@@ -490,7 +491,7 @@ class ChatsTest {
 
         onMain { chats.state.value = ChatsState(ChatAvailability.NOT_CONNECTED) }
 
-        waitFor(hasText("Sign in to AI Multi"))
+        waitFor(hasText(ONLY_ON_THIS_PHONE))
         composeRule.onNode(box).assertDoesNotExist()
         tap(hasContentDescription("Back"))
         waitFor(hasText("Website redesign"))

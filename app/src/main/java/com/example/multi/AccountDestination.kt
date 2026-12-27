@@ -9,13 +9,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.multi.data.account.AccountStatus
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.account.AccountScreen
 import com.example.multi.ui.account.AccountSheet
@@ -39,7 +43,8 @@ fun AccountDestination(navigator: Navigator) {
 
 /**
  * The account sheet (#900), over whatever page is in front while it's [isOpen]:
- * signing in to AI Multi and out (#740), how sync is going, and the [theme].
+ * signing in to AI Multi, which closes it, and out (#740), how sync is going,
+ * and the [theme].
  *
  * @param onOpenPage opens the AI Multi page, with what is waiting and why.
  */
@@ -56,7 +61,17 @@ fun AccountSheetHost(isOpen: Boolean, theme: ThemeChoice, onTheme: (ThemeChoice)
     // Not when the phone turns, which leaves the sheet open.
     DisposableEffect(viewModel) { onDispose { if (!isStillOpen) viewModel.closed() } }
     // Until the phone knows who is signed in, there's nothing to show.
-    if (uiState.status == null) return
+    val status = uiState.status ?: return
+    // Once they're signed in, they're back on the page that the sheet is over (#902). Saved, as whether it's open is.
+    var wasSignedOut by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(status) {
+        if (status !is AccountStatus.Connected) {
+            wasSignedOut = true
+        } else if (wasSignedOut) {
+            wasSignedOut = false
+            onClose()
+        }
+    }
     AccountSheet(
         state = uiState,
         theme = theme,

@@ -57,7 +57,7 @@ class HomeDayTest {
                 HomeScreen(
                     state = state,
                     quickAddText = "",
-                    actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
+                    actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
                     modifier = Modifier.width(width.dp),
                 )
             }

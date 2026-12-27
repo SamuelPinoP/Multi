@@ -571,7 +571,7 @@ class ReadOnceTest {
             HomeScreen(
                 state = HomeUiState(today = today, isLoading = false),
                 quickAddText = "",
-                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
+                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
             )
         }
 
@@ -596,6 +596,7 @@ class ReadOnceTest {
                 quickAddText = "",
                 actions = HomeActions(
                     { true }, { true }, {}, {}, {}, {}, { opened += it.title }, {}, {}, { opened += it.title }, {}, { opened += "start ${it.title}" },
+                    {}, {},
                 ),
             )
         }
