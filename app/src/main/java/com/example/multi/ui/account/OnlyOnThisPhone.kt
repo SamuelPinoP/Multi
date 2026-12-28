@@ -91,7 +91,7 @@ fun OnlyOnThisPhone(onSignIn: () -> Unit, modifier: Modifier = Modifier, isEnded
                             onClick = onNotNow,
                             shape = MaterialTheme.shapes.small,
                             colors = ButtonDefaults.textButtonColors(contentColor = colors.muted),
-                            contentPadding = padding,
+                            contentPadding = PaddingValues(horizontal = 13.dp), // 12, and the design's border, which is transparent.
                             modifier = small,
                         ) { Text("Not now", style = label) }
                     }
