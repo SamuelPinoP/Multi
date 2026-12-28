@@ -501,6 +501,24 @@ class WhoIsSignedInTest {
         }
     }
 
+    /** With another button than the message's own, which still says so when the sheet has closed (#902). */
+    @Test
+    fun signingInAgain_takesAwayTheMessageThatItEnded() {
+        account.signIn()
+        openApp {
+            waitFor(home)
+            waitFor(picture)
+            account.end()
+            waitFor(ended)
+            tap(signIn)
+            waitFor(waysToSignIn)
+            account.signIn()
+            waitUntilTheSheetIsGone()
+            waitFor(picture)
+            composeRule.onAllNodes(ended).assertCountEquals(0)
+        }
+    }
+
     @Test
     fun aSignInThatEndedWhileTheAppWasClosed_isSaidWhenItOpens_exceptOnThePageThatSaysIt() {
         account.end()

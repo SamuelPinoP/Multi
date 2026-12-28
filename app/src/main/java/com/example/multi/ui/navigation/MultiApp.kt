@@ -282,7 +282,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             shell.signInEndTold()
             // Apart from this effect, which is over now that they're told.
             if (!isAccountOpen.value && !shellActions.isOnAccountPage) scope.launch {
-                snackbarHostState.tell("$SIGNED_OUT_BY_AI_MULTI. $WHY_SIGN_IN_ENDED", "Sign in") { shellActions.openAccount() }
+                snackbarHostState.tell(SIGN_IN_ENDED, "Sign in") { shellActions.openAccount() }
             }
         }
     }
@@ -449,6 +449,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         onOpenSettings = { shellActions.openSettings() },
         onSignedIn = {
             isAccountOpen.value = false
+            // The person is back on a page that may still say that their sign-in ended.
+            snackbarHostState.currentSnackbarData?.takeIf { it.visuals.message == SIGN_IN_ENDED }?.dismiss()
             shell.signedInOnSheet()
         },
         onClose = { isAccountOpen.value = false },
@@ -462,6 +464,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     }
     if (drawerState.targetValue == DrawerValue.Open) BackHandler { scope.launch { drawerState.close() } }
 }
+
+private const val SIGN_IN_ENDED = "$SIGNED_OUT_BY_AI_MULTI. $WHY_SIGN_IN_ENDED"
 
 /** Says [message] in place of what the snackbar still says, with a button that does [onAction]. */
 private suspend fun SnackbarHostState.tell(message: String, action: String, onAction: () -> Unit) {

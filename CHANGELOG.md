@@ -561,6 +561,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Chats has your chats as soon as you sign in there** (#902). After signing in
+  over it, the page said "Couldn't load your chats" until you tapped Try again,
+  and a chat that was open kept loading.
 * **A dialog keeps its round corners while another one is open over it** (#982).
   Behind the question before a label is deleted, "Edit labels" had square corners,
   each with a dark notch in it, and was a little larger on every side. Now it's

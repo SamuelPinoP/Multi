@@ -616,6 +616,23 @@ internal class RoomProjectChatsTest : ProjectChatsTestBase() {
         assertEquals(emptyList<String>(), chats.texts())
     }
 
+    /** AI Multi ended the sign-in while a chat was open, and the person signs in again over it (#902). */
+    @Test
+    fun theChatOnTheScreen_comesOnceThePersonHasSignedInAgain() = test { chats ->
+        website()
+        server.post(SITE, "Ana Ruiz", "One")
+        chats.open()
+        account.status.value = AccountStatus.Disconnected
+        within { chats.observeChats().first { it.isEmpty() } }
+        chats.open()
+        assertEquals("There's nobody to ask for", emptyList<String>(), chats.texts())
+
+        account.status.value = AccountStatus.Connected(canWrite = true)
+
+        chats.waitFor("One")
+        assertNull(within { chats.shown.first { it?.isLoading == false } }?.problem)
+    }
+
     // Whether there are chats
 
     @Test
