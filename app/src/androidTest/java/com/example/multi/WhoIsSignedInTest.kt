@@ -295,9 +295,9 @@ class WhoIsSignedInTest {
             composeRule.waitForTheKeyboard() // The tools are right above it, and so the message shows while typing too.
             account.end()
             waitFor(ended)
-            composeRule.waitForIdle()
-            val message = composeRule.onNode(ended).fetchSemanticsNode().boundsInRoot
-            val tools = composeRule.onNode(tool).fetchSemanticsNode().boundsInRoot
+            // Both at the same moment: the keyboard can still be moving them.
+            val nodes = listOf(ended, tool).map { composeRule.onNode(it).fetchSemanticsNode() }
+            val (message, tools) = composeRule.runOnIdle { nodes.map { it.boundsInRoot } }
             assertTrue("The message $message covers the tools $tools", message.bottom <= tools.top)
         }
     }

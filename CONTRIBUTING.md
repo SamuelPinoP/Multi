@@ -76,6 +76,10 @@ CI now and then. `waitForIdle()` waits only for Compose:
   sheet's buttons up. `performClick()` can then press where a button was. So in a
   test that opens a sheet or a text field, press with `tap()`
   ([`Keyboard.kt`](app/src/androidTest/java/com/example/multi/Keyboard.kt)).
+  A test that compares two places there reads both in one `runOnIdle { … }`:
+  between two looks, the keyboard moves only the second one (#906).
+- A page saves what was typed last as it closes, and that takes a moment. A test
+  that reads the database after closing a page waits for it with `waitUntil`.
 - A flow that the test itself changes is changed on the main thread
   (`runOnUiThread { … }`), as the app does. From the test's own thread, a change
   now and then never reaches the screen.

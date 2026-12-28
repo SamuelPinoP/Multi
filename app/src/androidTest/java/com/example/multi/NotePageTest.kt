@@ -113,24 +113,33 @@ class NotePageTest {
 
     private fun node(matcher: SemanticsMatcher): SemanticsNode = composeRule.onNode(matcher).fetchSemanticsNode()
 
-    /** Where [matcher] is on the page, in dp, from the end of Android's bar at the top. */
-    private fun place(matcher: SemanticsMatcher): Rect {
-        val node = node(matcher)
-        val top = insets(node, WindowInsetsCompat.Type.statusBars()).top
-        val density = node.layoutInfo.density.density
-        return node.boundsInRoot.translate(0f, -top.toFloat()).run { Rect(left / density, this.top / density, right / density, bottom / density) }
+    /**
+     * Where [matchers] are on the page, in dp, from the end of Android's bar at the top. It looks at all of them at the
+     * same moment: the keyboard comes up at its own time, and between two looks it would move only the second one.
+     */
+    private fun places(vararg matchers: SemanticsMatcher): List<Rect> {
+        val nodes = matchers.map { node(it) }
+        return composeRule.runOnIdle {
+            nodes.map { node ->
+                val top = insets(node, WindowInsetsCompat.Type.statusBars()).top
+                val density = node.layoutInfo.density.density
+                node.boundsInRoot.translate(0f, -top.toFloat()).run { Rect(left / density, this.top / density, right / density, bottom / density) }
+            }
+        }
     }
 
     private fun window(node: SemanticsNode): View = (node.root as ViewRootForTest).view
 
-    private fun insets(node: SemanticsNode, type: Int) =
-        checkNotNull(composeRule.runOnIdle { ViewCompat.getRootWindowInsets(window(node)) }).getInsets(type)
+    /** Only on the main thread. */
+    private fun insets(node: SemanticsNode, type: Int) = checkNotNull(ViewCompat.getRootWindowInsets(window(node))).getInsets(type)
 
     /** How far over the keyboard, or over Android's bar at the bottom without one, the page's tools end, in dp. */
     private fun underTheTools(): Float {
         val button = node(addFiles)
-        val covered = insets(button, WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.navigationBars()).bottom
-        return (window(button).height - covered - button.boundsInRoot.bottom) / button.layoutInfo.density.density
+        return composeRule.runOnIdle {
+            val covered = insets(button, WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.navigationBars()).bottom
+            (window(button).height - covered - button.boundsInRoot.bottom) / button.layoutInfo.density.density
+        }
     }
 
     /** The paperclip is 46 dp tall, in the middle of a row of 51. */
@@ -168,7 +177,8 @@ class NotePageTest {
             waitForTheToolsAtTheBottom()
             composeRule.waitUntil(TIMEOUT_MS) { showsTheCursor() }
         }
-        assertEquals("$lines\nOne more\nThe last one", runBlocking { notes.getNote(id) }?.content)
+        // The page saves what was typed last as it closes, so that comes a moment later.
+        composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNote(id) }?.content == "$lines\nOne more\nThe last one" }
     }
 
     /** Sync brings another title while the person types at the end: the page goes on following them. */
@@ -211,7 +221,7 @@ class NotePageTest {
         open(Screen.Note(id)).use {
             waitFor(hasText(lines))
             composeRule.waitForIdle()
-            assertEquals("Where the title starts", 64f, place(hasText("Ideas")).top, 0.6f)
+            assertEquals("Where the title starts", 64f, places(hasText("Ideas")).single().top, 0.6f)
         }
     }
 
@@ -223,22 +233,24 @@ class NotePageTest {
             waitFor(hasText("Saved"))
             val width = node(more).run { window(this).width / layoutInfo.density.density }
 
-            assertPlace("Back", Rect(4f, 4f, 52f, 52f), hasContentDescription("Back"))
-            assertPlace("Share", Rect(width - 102, 4f, width - 54, 52f), hasContentDescription("Share"))
-            assertPlace("⋯", Rect(width - 52, 4f, width - 4, 52f), more)
-            assertEquals("The space after Saved", 6f, width - 102 - place(hasText("Saved")).right, 0.6f)
-            assertEquals("Where the title starts", 64f, place(hasText("Groceries")).top, 0.6f)
-            assertEquals("The space over the text", 16f, place(hasText("Milk")).top - place(hasText("Groceries")).bottom, 0.6f)
+            val (back, saved, share, dots) = places(hasContentDescription("Back"), hasText("Saved"), hasContentDescription("Share"), more)
+            assertPlace("Back", Rect(4f, 4f, 52f, 52f), back)
+            assertEquals("The space after Saved", 6f, width - 102 - saved.right, 0.6f)
+            assertPlace("Share", Rect(width - 102, 4f, width - 54, 52f), share)
+            assertPlace("⋯", Rect(width - 52, 4f, width - 4, 52f), dots)
 
-            val tools = place(addFiles).top
-            assertPlace("The paperclip", Rect(6f, tools, 52f, tools + 46), addFiles)
-            assertPlace("The microphone", Rect(52f, tools, 98f, tools + 46), hasContentDescription("Speak to type"))
-            assertEquals("The space after Voice note", 12f, width - place(voiceNote).right, 0.6f)
+            val (title, text) = places(hasText("Groceries"), hasText("Milk"))
+            assertEquals("Where the title starts", 64f, title.top, 0.6f)
+            assertEquals("The space over the text", 16f, text.top - title.bottom, 0.6f)
+
+            val (paperclip, microphone, pill) = places(addFiles, hasContentDescription("Speak to type"), voiceNote)
+            assertPlace("The paperclip", Rect(6f, paperclip.top, 52f, paperclip.top + 46), paperclip)
+            assertPlace("The microphone", Rect(52f, paperclip.top, 98f, paperclip.top + 46), microphone)
+            assertEquals("The space after Voice note", 12f, width - pill.right, 0.6f)
         }
     }
 
-    private fun assertPlace(name: String, expected: Rect, matcher: SemanticsMatcher) {
-        val place = place(matcher)
+    private fun assertPlace(name: String, expected: Rect, place: Rect) {
         listOf(expected.left to place.left, expected.top to place.top, expected.right to place.right, expected.bottom to place.bottom)
             .forEach { (one, other) -> assertEquals("$name: $place in place of $expected", one, other, 1f) }
     }
@@ -274,8 +286,9 @@ class NotePageTest {
         val chip = hasContentDescription("Event: Tram tour, today") and hasClickAction()
         open(Screen.Note(id)).use { scenario ->
             waitFor(chip)
-            assertEquals("The space over it", 10f, place(chip).top - place(hasText("Ideas for the trip")).bottom, 0.6f)
-            assertEquals("Its height", 30f, place(chip).height, 0.6f)
+            val (title, event) = places(hasText("Ideas for the trip"), chip)
+            assertEquals("The space over it", 10f, event.top - title.bottom, 0.6f)
+            assertEquals("Its height", 30f, event.height, 0.6f)
 
             tap(chip)
             waitFor(hasText("Bring water")) // The event's own sheet, in the calendar.
