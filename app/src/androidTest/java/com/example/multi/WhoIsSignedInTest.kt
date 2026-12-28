@@ -170,7 +170,7 @@ class WhoIsSignedInTest {
     }
 
     /** Opens the app from its icon, and closes it after [block]. */
-    private fun openApp(block: () -> Unit) = ActivityScenario.launch(MainActivity::class.java).use { block() }
+    private fun openApp(block: (ActivityScenario<MainActivity>) -> Unit) = ActivityScenario.launch(MainActivity::class.java).use(block)
 
     private fun isThere(node: SemanticsMatcher) = try {
         composeRule.onAllNodes(node).fetchSemanticsNodes().isNotEmpty()
@@ -385,6 +385,26 @@ class WhoIsSignedInTest {
             account.signIn()
             waitFor(told)
             composeRule.onAllNodes(waysToSignIn or logOut).assertCountEquals(0)
+        }
+    }
+
+    /** AI Multi's sign-in page is in the browser, and Android may end the app behind it: only what the app saved is left then. */
+    @Test
+    fun signingIn_closesTheSheetAndTellsWhatWasThere_alsoWhenAndroidEndedTheAppMeanwhile() {
+        openApp { app ->
+            waitFor(home)
+            tap(tab("Tasks"))
+            tap(signIn)
+            waitFor(waysToSignIn)
+            app.onActivity { it.viewModelStore.clear() }
+            onMain { syncStatus.value = syncStatus.value.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 2))) }
+            account.signIn()
+            app.recreate()
+
+            waitFor(hasText("2 notes from before you signed in are only on this phone."))
+            composeRule.onAllNodes(waysToSignIn or logOut).assertCountEquals(0)
+            composeRule.onNode(picture).assertExists()
+            composeRule.onNode(tab("Tasks")).assertIsSelected()
         }
     }
 
