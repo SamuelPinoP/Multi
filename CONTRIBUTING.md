@@ -264,6 +264,11 @@ that Robolectric runs the unit tests on comes the same way, as the
 `robolectricAndroid` dependency, so nothing in CI downloads from Maven Central
 around Gradle and its cache.
 
+The emulator and its Android come from Google. A download that comes broken is
+tried up to three times more
+([`ci_get_emulator.sh`](.github/scripts/ci_get_emulator.sh)), and each one shows
+as a warning on the run's summary page.
+
 A ruleset on `master`, "Protect master", accepts changes only through pull
 requests, blocks force pushes and deleting the branch, and lets a pull request
 merge only once all four checks pass. It matches the checks by job name, so
