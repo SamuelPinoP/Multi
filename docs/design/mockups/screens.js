@@ -11,7 +11,7 @@
     more: "ellipsis", chevDown: "chevron-down", chevRight: "chevron-right", chevLeft: "chevron-left", send: "arrow-up",
     back: "arrow-left", flag: "flag", check: "check", close: "x", pin: "map-pin", bell: "bell", repeat: "repeat",
     backspace: "delete", shift: "arrow-big-up", enter: "corner-down-left", history: "history", newChat: "square-pen",
-    status: "circle-dot", note: "file-text", linkedNote: "notebook-text", share: "share-2", textSize: "a-large-small",
+    status: "circle-dot", note: "file-text", linkedNote: "notebook-text", share: "share-2", files: "paperclip", voice: "audio-lines",
     restore: "rotate-ccw", external: "external-link", phone: "smartphone", info: "info", quote: "quote", desc: "align-left",
     theme: "sun-moon", day: "calendar", doneCircle: "circle-check", chats: "messages-square",
   };
@@ -308,14 +308,15 @@
   }
 
   function noteEditor() {
-    return `<header class="topbar"><span class="iconbtn ink">${icon("back", 22)}</span><span class="spacer"></span>`
+    return `<header class="notebar"><span class="iconbtn ink">${icon("back", 22)}</span><span class="spacer"></span>`
       + `<span class="saved">${icon("check", 15, 2.5)}Saved</span>`
-      + `<span class="iconbtn">${icon("textSize", 21)}</span><span class="iconbtn">${icon("share", 20)}</span><span class="iconbtn">${icon("more", 20)}</span></header>`
-      + `<div class="editor"><h1>Lisa’s birthday ideas</h1><div class="meta">Edited just now · 72 words</div><div class="text">`
+      + `<span class="iconbtn ink">${icon("share", 20)}</span><span class="iconbtn ink">${icon("more", 21)}</span></header>`
+      + `<div class="editor"><h1>Lisa’s birthday ideas</h1><div class="meta"><span class="linked">${icon("calendar", 15)}Lisa’s birthday, Dec 19</span></div><div class="text">`
       + `<p>Dinner on Saturday the 19th at the Italian place on Elm. Book a table for six by Wednesday, and ask for the corner by the window.</p>`
       + `<p>Gift: the ceramics class she keeps mentioning, or a good pair of gardening gloves and a new trowel. Flowers on the day, peonies if they have them.</p>`
       + `<p>Ask Mom to bring the photo album from the beach trip, and get everyone to sign a card before<span class="caret"></span></p>`
-      + `</div></div>` + keyboard(["the", "Saturday", "dinner"]);
+      + `</div></div><div class="notetools"><span class="iconbtn">${icon("files", 20)}</span><span class="iconbtn">${icon("mic", 21)}</span>`
+      + `<span class="voice">${icon("voice", 18)}Voice note</span></div>` + keyboard(["the", "Saturday", "dinner"]);
   }
 
   // ---------- The menu and its pages ----------

@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.multi.Event
 import com.example.multi.Note
 import com.example.multi.TrashedNote
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.attachments.FilesOf
+import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.trash.TrashMessage
@@ -40,6 +42,9 @@ class NoteEditorViewModelTest {
 
     /** What the test's editors share, as the app's do. */
     private val turns = Mutex()
+
+    private val tramTour = Event(id = 4, title = "Tram tour", description = "", date = "2026-12-11")
+    private val events = FakeEventsRepository(listOf(Event(id = 3, title = "Dentist", description = ""), tramTour))
 
     private val groceries = Note(
         id = 7,
@@ -91,7 +96,7 @@ class NoteEditorViewModelTest {
     }
 
     private fun TestScope.openEditor(repository: NotesRepository, args: NoteEditorArgs): NoteEditorViewModel {
-        val viewModel = NoteEditorViewModel(repository, args, now = { openedAt }, turns = turns)
+        val viewModel = NoteEditorViewModel(repository, args, events, now = { openedAt }, turns = turns)
         advanceUntilIdle()
         return viewModel
     }
@@ -104,6 +109,41 @@ class NoteEditorViewModelTest {
 
         assertEquals(listOf(7L to openedAt), repository.opened)
         assertEquals(listOf(groceries.copy(content = "Milk. Eggs", lastOpened = openedAt)), repository.currentNotes)
+    }
+
+    @Test
+    fun theNotesEvent_isAsItIsNow_untilItsGone() = runTest(dispatcher) {
+        val questions = groceries.copy(attachmentUri = "event:4")
+
+        val viewModel = openEditor(repositoryWith(questions), argsFor(questions))
+        assertEquals(tramTour, viewModel.event.value)
+
+        val later = tramTour.copy(date = "2026-12-18")
+        events.update(later, from = tramTour)
+        advanceUntilIdle()
+        assertEquals(later, viewModel.event.value)
+
+        events.moveToTrash(later)
+        advanceUntilIdle()
+        assertNull(viewModel.event.value)
+    }
+
+    @Test
+    fun aNoteMadeFromAFile_orANewOne_hasNoEvent() = runTest(dispatcher) {
+        assertNull(openEditor(repositoryWith(groceries), argsFor(groceries)).event.value)
+        assertNull(openEditor(repositoryWith(), newNote).event.value)
+    }
+
+    /** The note still opens when the events can't be read. */
+    @Test
+    fun withoutTheEvents_theNoteHasNone() = runTest(dispatcher) {
+        events.failObserve = true
+        val questions = groceries.copy(attachmentUri = "event:4")
+
+        val viewModel = openEditor(repositoryWith(questions), argsFor(questions))
+
+        assertNull(viewModel.event.value)
+        assertTrue(viewModel.ready.value)
     }
 
     @Test
@@ -221,7 +261,7 @@ class NoteEditorViewModelTest {
 
     @Test
     fun aSavedNote_isShownOnlyOnceItHasBeenRead() = runTest(dispatcher) {
-        val viewModel = NoteEditorViewModel(repositoryWith(groceries), argsFor(groceries), now = { openedAt }, turns = turns)
+        val viewModel = NoteEditorViewModel(repositoryWith(groceries), argsFor(groceries), events, now = { openedAt }, turns = turns)
         runCurrent()
         assertFalse(viewModel.ready.value)
 
@@ -288,6 +328,17 @@ class NoteEditorViewModelTest {
         assertEquals("Milk. Eggs. Bread", saved.content)
         assertEquals(320, saved.scroll)
         assertEquals(17, saved.cursor)
+    }
+
+    /** The page scrolls as a whole (#906), so where its words were corrected, the player can be out of sight. */
+    @Test
+    fun aVoiceNote_opensFromTheTop_whereItsPlayerIs() = runTest(dispatcher) {
+        val corrected = memo.copy(scroll = 320, cursor = 9)
+
+        val viewModel = openEditor(repositoryWith(corrected), argsFor(corrected))
+
+        assertEquals(0, viewModel.scroll)
+        assertEquals(9, viewModel.cursor)
     }
 
     @Test
@@ -379,7 +430,7 @@ class NoteEditorViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val repository = FakeNotesRepository()
         val store = ViewModelStore()
-        val factory = viewModelFactory { initializer { NoteEditorViewModel(repository, newNote, turns = turns) } }
+        val factory = viewModelFactory { initializer { NoteEditorViewModel(repository, newNote, events, turns = turns) } }
         val viewModel = ViewModelProvider(store, factory)[NoteEditorViewModel::class.java]
 
         viewModel.onContentChange("last words", 10)
@@ -782,7 +833,7 @@ class NoteEditorViewModelTest {
     @Test
     fun anEditorCoveredWhileItReadsItsNote_readsItAgain_whenThePersonComesBack() = runTest(dispatcher) {
         val repository = repositoryWith(groceries)
-        val first = NoteEditorViewModel(repository, argsFor(groceries), now = { openedAt }, turns = turns)
+        val first = NoteEditorViewModel(repository, argsFor(groceries), events, now = { openedAt }, turns = turns)
         runCurrent()
         first.cover()
         val second = openEditor(repository, argsFor(groceries))

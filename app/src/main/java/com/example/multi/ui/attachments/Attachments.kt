@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.R
 import com.example.multi.data.attachments.Attachment
 import com.example.multi.data.attachments.FileState
 import com.example.multi.data.attachments.FilesOf
@@ -184,22 +186,22 @@ internal fun rememberFilePickers(most: Int = MAX_FILES, onOpen: () -> Unit = {},
 /** A paperclip that adds files to a page, for one that has no room for the words. */
 @Composable
 internal fun AddFilesButton(pickers: FilePickers, modifier: Modifier = Modifier) {
-    AddFiles(pickers, modifier) { onClick ->
-        IconButton(onClick = onClick) {
-            Icon(Icons.Outlined.AttachFile, contentDescription = "Add files", tint = MultiTheme.colors.muted, modifier = Modifier.size(20.dp))
+    AddFiles(pickers) { onClick ->
+        IconButton(onClick = onClick, modifier = modifier) {
+            Icon(painterResource(R.drawable.ic_paperclip), contentDescription = "Add files", tint = MultiTheme.colors.muted, modifier = Modifier.size(20.dp))
         }
     }
 }
 
 /** A [button] with a menu that asks where the files are: among the phone's photos, or in its folders and apps. */
 @Composable
-private fun AddFiles(pickers: FilePickers, modifier: Modifier = Modifier, button: @Composable (onClick: () -> Unit) -> Unit) {
+private fun AddFiles(pickers: FilePickers, button: @Composable (onClick: () -> Unit) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     fun pick(open: () -> Unit) {
         expanded = false
         open()
     }
-    Box(modifier) {
+    Box {
         button { expanded = true }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(

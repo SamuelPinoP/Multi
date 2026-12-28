@@ -262,7 +262,7 @@ class AudioNoteTest {
             tap(hasText("Voice note") and hasClickAction())
             waitFor("Its words couldn’t be written.")
             // A note without words can get some by hand.
-            composeRule.onNode(hasText("Start writing…")).assertIsDisplayed()
+            composeRule.onNode(hasText("Start writing")).assertIsDisplayed()
         }
         assertEquals(1, recorder.recordings)
         assertEquals(listOf(""), notes().map { it.content })

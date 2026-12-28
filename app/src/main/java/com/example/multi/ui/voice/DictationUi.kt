@@ -40,12 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.R
 import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.findActivity
@@ -68,6 +70,7 @@ fun MicrophoneButton(
     val state by dictation.state.collectAsStateWithLifecycle()
     val listening = state is DictationState.Listening
     val listen = rememberMicrophoneAccess(DICTATION_REASON) { dictation.toggle() }
+    val microphone = painterResource(R.drawable.ic_mic)
 
     IconButton(
         onClick = { if (listening) dictation.toggle() else listen() },
@@ -80,10 +83,10 @@ fun MicrophoneButton(
                     .size(36.dp)
                     .background(colors.accent, CircleShape),
             ) {
-                Icon(Icons.Filled.Mic, contentDescription = "Stop listening", tint = colors.accentInk, modifier = Modifier.size(20.dp))
+                Icon(microphone, contentDescription = "Stop listening", tint = colors.accentInk, modifier = Modifier.size(20.dp))
             }
         } else {
-            Icon(Icons.Outlined.Mic, contentDescription = "Speak to type", tint = tint)
+            Icon(microphone, contentDescription = "Speak to type", tint = tint, modifier = Modifier.size(21.dp))
         }
     }
 }

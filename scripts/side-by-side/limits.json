@@ -15,7 +15,7 @@
   "event": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 45, "dark": 67.8 } },
   "new-event": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 49.3, "dark": 70.5 } },
   "notes": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 30.1, "dark": 29.2 }, "empty": { "light": 35, "dark": 34 }, "signed-out": { "light": 40.3, "dark": 39.1 } },
-  "note": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 89.4, "dark": 96.9 } },
+  "note": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 95.5, "dark": 99.5 } },
   "projects": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 44, "dark": 43.6 }, "empty": { "light": 36.7, "dark": 35.8 }, "signed-out": { "light": 42.1, "dark": 40.9 } },
   "new-project": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 71, "dark": 77.2 } },
   "chats": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 34.8, "dark": 33.6 }, "empty": { "light": 17.3, "dark": 16.1 }, "signed-out": { "light": 16.8, "dark": 15.6 } },

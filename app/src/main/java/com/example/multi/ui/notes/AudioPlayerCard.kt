@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.R
 import com.example.multi.ui.aibar.roundButton
+import com.example.multi.ui.components.cardShadow
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.formatDuration
 import com.example.multi.util.spokenDuration
@@ -75,12 +76,14 @@ fun AudioPlayerCard(
     more: (@Composable () -> Unit)? = null,
 ) {
     val colors = MultiTheme.colors
-    val shape = RoundedCornerShape(16.dp)
+    val corners = 16.dp
+    val shape = RoundedCornerShape(corners)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 70.dp)
+            .cardShadow(corners)
             .background(colors.surface, shape)
             .border(1.dp, colors.line, shape)
             .padding(start = 11.dp, end = 5.dp),

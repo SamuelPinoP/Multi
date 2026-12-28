@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.OffsetMapping
@@ -37,6 +38,7 @@ internal fun NoteTextField(
     textStyle: TextStyle,
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val clipboard = LocalClipboardManager.current
     val current by rememberUpdatedState(value)
@@ -51,6 +53,7 @@ internal fun NoteTextField(
             textStyle = textStyle,
             keyboardOptions = KeyboardOptions.Default.copy(capitalization = KeyboardCapitalization.Sentences),
             maxLines = maxLines,
+            onTextLayout = onTextLayout,
             visualTransformation = if (readOnly) VisualTransformation.None else SentenceCapitals,
         )
     }

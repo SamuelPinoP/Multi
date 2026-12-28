@@ -6,6 +6,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **A note is a whole page, with its tools above the keyboard** (#906). The tabs
+  and the AI bar step aside for it. Adding files, the microphone and Voice note
+  are in one row right above the keyboard, or at the bottom without it. The
+  microphone writes only the words, where the cursor is, and Voice note keeps the
+  sound too. Under the title is the event the note is for, with its day, and a tap
+  opens it. The title, the files, the recording and the text scroll together, and
+  the line you type in always shows. The top has only "Saved", Share and ⋯, which
+  has when you edited the note, its words, the text size and Delete. Notes open at
+  the web's text size, now called Small, which is a little smaller than the size
+  they opened at before; the other four are in ⋯ as well.
 * **Your picture opens your account** (#900). Tap it at the top, or tap your name
   at the bottom of the menu: a sheet shows your name and email address, how sync
   is going, the theme, Log out, and AI Multi's Privacy and Terms, as on the web.

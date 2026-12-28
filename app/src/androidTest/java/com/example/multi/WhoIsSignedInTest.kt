@@ -35,13 +35,16 @@ import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.data.sync.WaitingItem
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.navigation.Screen
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -276,6 +279,26 @@ class WhoIsSignedInTest {
             tap(picture)
             tap(hasText("1 change wasn't accepted") and isButton)
             waitFor(hasText("It's too long to sync."))
+        }
+    }
+
+    /** A note has its tools where the other pages have the AI bar and the tabs (#906). */
+    @Test
+    fun onANotesPage_theMessageIsAboveItsTools() {
+        val note = runBlocking { ServiceLocator.provideNotesRepository(context).insert(Note(header = "Groceries", content = "Milk")) }
+        account.signIn()
+        openApp {
+            waitFor(home)
+            composeRule.openLink(Screen.Note(note))
+            val tool = hasContentDescription("Add files")
+            waitFor(tool)
+            composeRule.waitForTheKeyboard() // The tools are right above it, and so the message shows while typing too.
+            account.end()
+            waitFor(ended)
+            composeRule.waitForIdle()
+            val message = composeRule.onNode(ended).fetchSemanticsNode().boundsInRoot
+            val tools = composeRule.onNode(tool).fetchSemanticsNode().boundsInRoot
+            assertTrue("The message $message covers the tools $tools", message.bottom <= tools.top)
         }
     }
 

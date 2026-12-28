@@ -371,6 +371,7 @@ class AiBarMicrophoneTest {
 
             waitFor("Ask Leo about the apartment")
             assertEquals(listOf("Ask Leo about the apartment"), runBlocking { notes.getNotes() }.map { it.content })
+            composeRule.pressBackIn(hasContentDescription("More options")) // A note has no AI bar (#906), and its list has.
             waitFor(bar()) // Empty again.
         } finally {
             ServiceLocator.setAudioRecorder(null)

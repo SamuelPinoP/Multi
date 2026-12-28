@@ -1,0 +1,289 @@
+package com.example.multi
+
+import android.Manifest
+import android.os.Build
+import android.view.View
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.room.Room
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.multi.data.EventDatabase
+import com.example.multi.data.PrivateAudioFiles
+import com.example.multi.data.RoomEventsRepository
+import com.example.multi.data.RoomNotesRepository
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.events.eventBox
+import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.navigation.linkIntent
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.time.LocalDate
+import kotlin.math.abs
+
+/**
+ * The note page as AI Multi has it on the web (#906): what its bar, ⋯ and the row of tools have, where they are, also
+ * while the keyboard is up, and the note's event. Notes, recordings and events are the test's own, not the phone's.
+ */
+@RunWith(AndroidJUnit4::class)
+class NotePageTest {
+
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val recordings = File(context.cacheDir, "note-page-test")
+    private lateinit var database: EventDatabase
+    private lateinit var notes: RoomNotesRepository
+    private lateinit var events: RoomEventsRepository
+
+    private val addFiles = hasContentDescription("Add files")
+    private val more = hasContentDescription("More options")
+    private val voiceNote = hasText("Voice note") and hasClickAction()
+
+    @Before
+    fun setUp() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        recordings.deleteRecursively()
+        database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
+        val files = PrivateAudioFiles(recordings)
+        notes = RoomNotesRepository(database, files, ServiceLocator.provideAttachedFiles(context))
+        events = RoomEventsRepository(database)
+        ServiceLocator.setNotesRepository(notes)
+        ServiceLocator.setEventsRepository(events)
+        ServiceLocator.setAudioFiles(files)
+        ServiceLocator.setSpeechToText(ScriptedSpeech())
+        ServiceLocator.setAudioRecorder(ScriptedAudioRecorder())
+    }
+
+    @After
+    fun tearDown() {
+        ServiceLocator.setNotesRepository(null)
+        ServiceLocator.setEventsRepository(null)
+        ServiceLocator.setAudioFiles(null)
+        ServiceLocator.setSpeechToText(null)
+        ServiceLocator.setAudioRecorder(null)
+        database.close()
+        recordings.deleteRecursively()
+    }
+
+    private fun insert(note: Note): Long = runBlocking { notes.insert(note) }
+
+    private fun open(screen: Screen) = ActivityScenario.launch<MainActivity>(linkIntent(context, screen))
+
+    /** Whether [node] is there, and false while one page has closed and the next hasn't drawn yet. */
+    private fun shows(node: SemanticsMatcher): Boolean = try {
+        composeRule.onAllNodes(node).fetchSemanticsNodes().isNotEmpty()
+    } catch (e: IllegalStateException) {
+        false
+    }
+
+    private fun waitFor(node: SemanticsMatcher) = composeRule.waitUntil(TIMEOUT_MS) { shows(node) }
+
+    private fun tap(node: SemanticsMatcher) {
+        waitFor(node)
+        composeRule.onNode(node).tap()
+    }
+
+    private fun node(matcher: SemanticsMatcher): SemanticsNode = composeRule.onNode(matcher).fetchSemanticsNode()
+
+    /** Where [matcher] is on the page, in dp, from the end of Android's bar at the top. */
+    private fun place(matcher: SemanticsMatcher): Rect {
+        val node = node(matcher)
+        val top = insets(node, WindowInsetsCompat.Type.statusBars()).top
+        val density = node.layoutInfo.density.density
+        return node.boundsInRoot.translate(0f, -top.toFloat()).run { Rect(left / density, this.top / density, right / density, bottom / density) }
+    }
+
+    private fun window(node: SemanticsNode): View = (node.root as ViewRootForTest).view
+
+    private fun insets(node: SemanticsNode, type: Int) =
+        checkNotNull(composeRule.runOnIdle { ViewCompat.getRootWindowInsets(window(node)) }).getInsets(type)
+
+    /** How far over the keyboard, or over Android's bar at the bottom without one, the page's tools end, in dp. */
+    private fun underTheTools(): Float {
+        val button = node(addFiles)
+        val covered = insets(button, WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.navigationBars()).bottom
+        return (window(button).height - covered - button.boundsInRoot.bottom) / button.layoutInfo.density.density
+    }
+
+    /** The paperclip is 46 dp tall, in the middle of a row of 51. */
+    private fun waitForTheToolsAtTheBottom() = composeRule.waitUntil(TIMEOUT_MS) { abs(underTheTools() - 2.5f) < 1f }
+
+    private fun layoutOf(text: SemanticsNode): TextLayoutResult = mutableListOf<TextLayoutResult>().also { results ->
+        composeRule.runOnIdle { text.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results) }
+    }.single()
+
+    /** Whether the line that the cursor is in shows whole, between the bar and the tools. */
+    private fun showsTheCursor(): Boolean {
+        val text = node(isFocused() and hasSetTextAction())
+        val cursor = layoutOf(text).getCursorRect(text.config[SemanticsProperties.TextSelectionRange].start)
+        val line = cursor.translate(text.positionInRoot)
+        return line.top >= node(more).boundsInRoot.bottom && line.bottom <= node(addFiles).boundsInRoot.top
+    }
+
+    @Test
+    fun whileTyping_theToolsAreRightAboveTheKeyboard_andTheLineIsAboveThem() {
+        val lines = (1..80).joinToString("\n") { "Line $it" }
+        val id = insert(Note(header = "Plan", content = lines, cursor = lines.length))
+        open(Screen.Note(id)).use {
+            waitFor(hasText(lines))
+            composeRule.waitForTheKeyboard()
+            waitForTheToolsAtTheBottom()
+            composeRule.onNode(isFocused() and hasSetTextAction()).performTextInput("\nOne more")
+            composeRule.waitUntil(TIMEOUT_MS) { showsTheCursor() }
+
+            // The biggest letters take more room, and the line is still there.
+            tap(more)
+            tap(hasText("Text size"))
+            tap(hasText("Largest"))
+            composeRule.waitForTheKeyboard()
+            composeRule.onNode(isFocused() and hasSetTextAction()).performTextInput("\nThe last one")
+            waitForTheToolsAtTheBottom()
+            composeRule.waitUntil(TIMEOUT_MS) { showsTheCursor() }
+        }
+        assertEquals("$lines\nOne more\nThe last one", runBlocking { notes.getNote(id) }?.content)
+    }
+
+    /** Sync brings another title while the person types at the end: the page goes on following them. */
+    @Test
+    fun aNoteThatSyncChangesWhileTyping_stillShowsTheLine() {
+        val lines = (1..80).joinToString("\n") { "Line $it" }
+        val id = insert(Note(header = "Plan", content = lines, cursor = lines.length))
+        open(Screen.Note(id)).use {
+            waitFor(hasText(lines))
+            composeRule.waitForTheKeyboard()
+            composeRule.waitUntil(TIMEOUT_MS) { showsTheCursor() }
+
+            runBlocking {
+                val saved = checkNotNull(notes.getNote(id))
+                notes.update(saved.copy(header = "Our plan"), from = saved)
+            }
+            waitFor(hasText("Our plan"))
+            composeRule.onNode(isFocused() and hasSetTextAction()).performTextInput("\nOne more\nAnd another\nAnd the last")
+            composeRule.waitUntil(TIMEOUT_MS) { showsTheCursor() }
+        }
+    }
+
+    /** A note with a recording opens to be heard, without the keyboard. */
+    @Test
+    fun withoutTheKeyboard_theToolsAreAtTheBottom_andANoteWithARecordingHasNoVoiceNote() {
+        val id = insert(Note(header = "Ideas", content = "Ask Leo.", audioFile = "ideas.m4a"))
+        open(Screen.Note(id)).use {
+            waitFor(hasText("Ask Leo."))
+            waitForTheToolsAtTheBottom()
+            composeRule.onNode(hasContentDescription("Speak to type")).assertExists()
+            composeRule.onNode(voiceNote).assertDoesNotExist()
+        }
+    }
+
+    /** Its words were corrected far down last time: it still opens to be heard. */
+    @Test
+    fun aLongVoiceNote_opensAtItsTop_withItsPlayer() {
+        val lines = (1..80).joinToString("\n") { "Line $it" }
+        val id = insert(Note(header = "Ideas", content = lines, scroll = 1_500, cursor = lines.length, audioFile = "ideas.m4a"))
+        open(Screen.Note(id)).use {
+            waitFor(hasText(lines))
+            composeRule.waitForIdle()
+            assertEquals("Where the title starts", 64f, place(hasText("Ideas")).top, 0.6f)
+        }
+    }
+
+    /** The places and sizes of the design that the owner chose, on a phone of any width. */
+    @Test
+    fun theBarAndTheTools_haveTheWebsPlacesAndSizes() {
+        val id = insert(Note(header = "Groceries", content = "Milk"))
+        open(Screen.Note(id)).use {
+            waitFor(hasText("Saved"))
+            val width = node(more).run { window(this).width / layoutInfo.density.density }
+
+            assertPlace("Back", Rect(4f, 4f, 52f, 52f), hasContentDescription("Back"))
+            assertPlace("Share", Rect(width - 102, 4f, width - 54, 52f), hasContentDescription("Share"))
+            assertPlace("⋯", Rect(width - 52, 4f, width - 4, 52f), more)
+            assertEquals("The space after Saved", 6f, width - 102 - place(hasText("Saved")).right, 0.6f)
+            assertEquals("Where the title starts", 64f, place(hasText("Groceries")).top, 0.6f)
+            assertEquals("The space over the text", 16f, place(hasText("Milk")).top - place(hasText("Groceries")).bottom, 0.6f)
+
+            val tools = place(addFiles).top
+            assertPlace("The paperclip", Rect(6f, tools, 52f, tools + 46), addFiles)
+            assertPlace("The microphone", Rect(52f, tools, 98f, tools + 46), hasContentDescription("Speak to type"))
+            assertEquals("The space after Voice note", 12f, width - place(voiceNote).right, 0.6f)
+        }
+    }
+
+    private fun assertPlace(name: String, expected: Rect, matcher: SemanticsMatcher) {
+        val place = place(matcher)
+        listOf(expected.left to place.left, expected.top to place.top, expected.right to place.right, expected.bottom to place.bottom)
+            .forEach { (one, other) -> assertEquals("$name: $place in place of $expected", one, other, 1f) }
+    }
+
+    @Test
+    fun more_saysWhenTheNoteWasEdited_andHasItsTextSizesAndDelete() {
+        val id = insert(Note(header = "Groceries", content = "Milk and eggs"))
+        open(Screen.Note(id)).use {
+            val text = hasText("Milk and eggs") and hasSetTextAction()
+            waitFor(text)
+            assertEquals(16.5.sp, layoutOf(node(text)).layoutInput.style.fontSize)
+
+            tap(more)
+            waitFor(hasText("Edited just now · 3 words"))
+            tap(hasText("Text size"))
+            waitFor(hasText("Small") and isSelected())
+            tap(hasText("Large"))
+            composeRule.waitUntil(TIMEOUT_MS) { layoutOf(node(text)).layoutInput.style.fontSize == 24.sp }
+
+            tap(more)
+            tap(hasText("Delete"))
+            composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNotes() }.isEmpty() }
+        }
+    }
+
+    @Test
+    fun theNotesEvent_isUnderItsTitle_andOpensInTheCalendar_untilItsGone() {
+        val tour = runBlocking {
+            val event = Event(title = "Tram tour", description = "Bring water", date = LocalDate.now().toString())
+            event.copy(id = events.insert(event))
+        }
+        val id = insert(Note(header = "Ideas for the trip", content = "Ask Leo.", attachmentUri = eventBox(tour.id)))
+        val chip = hasContentDescription("Event: Tram tour, today") and hasClickAction()
+        open(Screen.Note(id)).use { scenario ->
+            waitFor(chip)
+            assertEquals("The space over it", 10f, place(chip).top - place(hasText("Ideas for the trip")).bottom, 0.6f)
+            assertEquals("Its height", 30f, place(chip).height, 0.6f)
+
+            tap(chip)
+            waitFor(hasText("Bring water")) // The event's own sheet, in the calendar.
+            runBlocking { events.moveToTrash(tour) }
+            composeRule.openLink(Screen.Note(id))
+            waitFor(hasText("Ask Leo."))
+            composeRule.waitUntil(TIMEOUT_MS) { !shows(chip) }
+            scenario.onActivity { it.finish() }
+        }
+    }
+}

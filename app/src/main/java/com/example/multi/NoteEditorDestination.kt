@@ -5,29 +5,15 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -37,25 +23,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -70,10 +54,10 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.RecordingWords
 import com.example.multi.di.ServiceLocator
-import com.example.multi.ui.attachments.AddFilesButton
 import com.example.multi.ui.attachments.AttachmentsStrip
 import com.example.multi.ui.attachments.AttachmentsViewModel
 import com.example.multi.ui.attachments.filesOn
@@ -82,15 +66,20 @@ import com.example.multi.ui.attachments.titleOf
 import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
+import com.example.multi.ui.notes.NOTE_TEXT_SIZES
 import com.example.multi.ui.notes.NoteEditorArgs
 import com.example.multi.ui.notes.NoteEditorViewModel
+import com.example.multi.ui.notes.NoteEventChip
+import com.example.multi.ui.notes.NoteMenu
+import com.example.multi.ui.notes.NotePageLayout
 import com.example.multi.ui.notes.NotePlayerViewModel
 import com.example.multi.ui.notes.NoteTextField
+import com.example.multi.ui.notes.NoteTools
 import com.example.multi.ui.notes.PlayerState
-import com.example.multi.ui.notes.VoiceNoteButton
 import com.example.multi.ui.notes.VoiceNoteSound
 import com.example.multi.ui.notes.editedLabel
 import com.example.multi.ui.notes.noteTitle
+import com.example.multi.ui.notes.rememberLineInView
 import com.example.multi.ui.notes.soundName
 import com.example.multi.ui.notes.wordsLabel
 import com.example.multi.ui.theme.MultiTheme
@@ -101,15 +90,13 @@ import com.example.multi.ui.trash.text
 import com.example.multi.ui.voice.DictationResults
 import com.example.multi.ui.voice.DictationViewModel
 import com.example.multi.ui.voice.ListeningPanel
-import com.example.multi.ui.voice.MicrophoneButton
 import com.example.multi.ui.voice.withDictation
 import com.example.multi.util.TextMetrics
-import com.example.multi.util.offMainThread
 import com.example.multi.util.shareAsTxt
 import com.example.multi.util.showModernToast
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** Saved state: the note's ID, to read the note again if Android ends the app's process. */
 private const val STATE_NOTE_ID = "state_note_id"
@@ -117,32 +104,27 @@ private const val STATE_NOTE_ID = "state_note_id"
 /** The note's fields, for where spoken words go: the one last typed in. */
 private enum class NoteField { TITLE, TEXT }
 
-/** The text sizes the editor offers, in sp, with their names. The title is 6 sp bigger. */
-private val TEXT_SIZES = listOf(16 to "Small", 20 to "Medium", 24 to "Large", 28 to "Larger", 32 to "Largest")
-
-/** The text size a note opens with: its title is then 26 sp, as DESIGN.md has it. */
-private const val DEFAULT_TEXT_SIZE = 20
-
 /** The space on both sides of the note. */
 private val PAGE_MARGIN = 20.dp
-
-/** How high the page above the keyboard has to be for the note's files to stay, with room for a few lines of text under them. */
-private val HEIGHT_WITH_FILES = 360.dp
 
 /**
  * The note editor, with the note that [screen] names: a saved one, a new one or one in the trash.
  *
- * A page over the notes list (#762), as DESIGN.md draws it: Back, then whether the note is saved, the microphone, the
- * text size, Share and ⋯ (Delete) in the top bar; the title, when it was edited and its words, with "Voice note" to add a
- * recording (#905) and a paperclip that adds files, then its files (#865), its recording and its text. For a note in the
- * trash, ⋯ has Restore and Delete forever (#764), and [say] tells the person which one it did.
+ * A page over the notes list (#762), as AI Multi has it on the web (#906): Back, then whether the note is saved, Share
+ * and ⋯ in the top bar; the title, the event it's for, its files (#865), its recording (#905) and its text, which scroll
+ * together; and the [NoteTools], right above the keyboard. ⋯ has when it was edited, its words, the text size and Delete,
+ * or, for a note in the trash, Restore and Delete forever (#764), and [say] tells the person which one it did.
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) -> Unit = {}) {
     val context = LocalContext.current
     val viewModel: NoteEditorViewModel = viewModel(
-        factory = noteEditorFactory(screen, ServiceLocator.provideNotesRepository(context)),
+        factory = noteEditorFactory(
+            screen,
+            ServiceLocator.provideNotesRepository(context),
+            ServiceLocator.provideEventsRepository(context),
+        ),
     )
     val dictation: DictationViewModel = viewModel(
         factory = DictationViewModel.factory(ServiceLocator.provideSpeechToText(context)),
@@ -150,7 +132,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
     val readOnly = viewModel.readOnly
     // Whether the microphone button shows: for a note that can be changed, on a phone that can turn speech into text.
     val canDictate = !readOnly && dictation.available
-    var textSize by rememberSaveable { mutableIntStateOf(DEFAULT_TEXT_SIZE) }
+    var textSize by rememberSaveable { mutableFloatStateOf(NOTE_TEXT_SIZES.first().first) }
     var deletingForever by rememberSaveable { mutableStateOf(false) }
     val ready by viewModel.ready.collectAsStateWithLifecycle()
     val revision by viewModel.revision.collectAsStateWithLifecycle()
@@ -158,6 +140,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
     val savedId by viewModel.savedId.collectAsStateWithLifecycle()
     val edited by viewModel.edited.collectAsStateWithLifecycle()
     val saveFailed by viewModel.saveFailed.collectAsStateWithLifecycle()
+    val event by viewModel.event.collectAsStateWithLifecycle()
 
     val attachments: AttachmentsViewModel = viewModel(
         factory = AttachmentsViewModel.factory(ServiceLocator.provideAttachmentsRepository(context)),
@@ -252,36 +235,21 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         actions = {
             if (ready) {
                 if (!readOnly) SaveState(saved = savedId != 0L, failed = saveFailed)
-                if (canDictate) MicrophoneButton(dictation)
-                TextSizeButton(size = textSize, onPick = { textSize = it })
-                IconButton(onClick = { viewModel.currentNote().shareAsTxt(context) }) {
-                    Icon(Icons.Outlined.Share, contentDescription = "Share")
+                IconButton(onClick = { viewModel.currentNote().shareAsTxt(context) }, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_share_2),
+                        contentDescription = "Share",
+                        tint = MultiTheme.colors.ink,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
-            }
-        },
-        overflowItems = { onDismiss ->
-            if (readOnly) {
-                DropdownMenuItem(
-                    text = { Text("Restore") },
-                    onClick = {
-                        onDismiss()
-                        viewModel.restore()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Delete forever") },
-                    onClick = {
-                        onDismiss()
-                        deletingForever = true
-                    },
-                )
-            } else {
-                DropdownMenuItem(
-                    text = { Text("Delete") },
-                    onClick = {
-                        onDismiss()
-                        viewModel.moveToTrash()
-                    },
+                NoteMenu(
+                    about = { if (readOnly) null else noteMeta(readOnly = false, edited = edited, content = viewModel.content) },
+                    textSize = textSize,
+                    onTextSize = { textSize = it },
+                    onDelete = if (!readOnly && savedId != 0L) ({ viewModel.moveToTrash() }) else null,
+                    onRestore = if (readOnly) ({ viewModel.restore() }) else null,
+                    onDeleteForever = if (readOnly) ({ deletingForever = true }) else null,
                 )
             }
         },
@@ -291,13 +259,13 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         val scope = rememberCoroutineScope()
         val scrollState = key(revision) { rememberScrollState(initial = viewModel.scroll) }
         val headerBringIntoView = remember { BringIntoViewRequester() }
-        val textBringIntoView = remember { BringIntoViewRequester() }
         val headerState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.header, TextRange(viewModel.header.length))) }
         val textState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
         val textFocusRequester = remember { FocusRequester() }
+        val line = rememberLineInView(key = textState, cursor = textState.value.selection)
         var dictationTarget by remember { mutableStateOf(NoteField.TEXT) }
 
-        LaunchedEffect(scrollState.value) { viewModel.onScroll(scrollState.value) }
+        LaunchedEffect(scrollState) { snapshotFlow { scrollState.value }.collect { viewModel.onScroll(it) } }
         LaunchedEffect(Unit) {
             // A voice note opens to be heard and read: the keyboard comes when the person taps its text.
             if (!readOnly && audioFile == null) {
@@ -323,6 +291,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
             if (isOld()) return
             // The keyboard also reports which word it underlines, even after the person left: that changes nothing.
             val changed = value.text != textState.value.text || value.selection.start != textState.value.selection.start
+            line.onSelection(textState.value.selection, value.selection)
             textState.value = value
             if (changed) viewModel.onContentChange(value.text, value.selection.start)
         }
@@ -336,157 +305,129 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
             }
         }
 
-        val density = LocalDensity.current
-        val keyboard = WindowInsets.ime
-        // The page ends above the keyboard. It has room until it has been measured.
-        var pageHeight by remember { mutableIntStateOf(Int.MAX_VALUE) }
-        // On a low screen, the files step aside for the keyboard: the text needs the room.
-        val hasRoomForFiles by remember(density, keyboard) {
-            derivedStateOf {
-                keyboard.getBottom(density) == 0 || pageHeight >= with(density) { HEIGHT_WITH_FILES.roundToPx() }
-            }
-        }
-
         val colors = MultiTheme.colors
         val typography = MultiTheme.typography
         // The files scroll under the page's margins, and everything else stays between them.
         val margins = Modifier.padding(horizontal = PAGE_MARGIN)
-        Column(Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .onSizeChanged { pageHeight = it.height },
-            ) {
-                Column(
+        val text = textState.value.text
+        val top: @Composable ColumnScope.() -> Unit = {
+            // At the first text size, the title is as in DESIGN.md: 25 / 32, over a text of 16.5 / 26.
+            val titleStyle = typography.noteTitle.copy(
+                color = colors.ink,
+                fontSize = (textSize + 8.5f).sp,
+                lineHeight = (textSize + 15.5f).sp,
+            )
+            Box(margins.padding(top = 8.dp)) {
+                if (headerState.value.text.isEmpty()) {
+                    Text(text = "Title", style = titleStyle.copy(color = colors.muted))
+                }
+                NoteTextField(
+                    value = headerState.value,
+                    onValueChange = { onHeaderTyped(it) },
+                    readOnly = readOnly,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .imePadding(),
-                ) {
-                    Spacer(Modifier.height(14.dp))
-                    val titleStyle = typography.noteTitle.copy(
-                        color = colors.ink,
-                        fontSize = (textSize + 6).sp,
-                        lineHeight = (textSize + 12).sp,
-                    )
-                    Box(margins) {
-                        if (headerState.value.text.isEmpty()) {
-                            Text(text = "Title", style = titleStyle.copy(color = colors.muted))
-                        }
-                        NoteTextField(
-                            value = headerState.value,
-                            onValueChange = { onHeaderTyped(it) },
-                            readOnly = readOnly,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bringIntoViewRequester(headerBringIntoView)
-                                .onFocusEvent {
-                                    if (it.isFocused) {
-                                        dictationTarget = NoteField.TITLE
-                                        scope.launch {
-                                            headerBringIntoView.bringIntoView()
-                                        }
-                                    }
-                                },
-                            textStyle = titleStyle,
-                            maxLines = 3,
-                        )
-                    }
-
-                    val text = textState.value.text
-                    // Counted off the main thread, as the person types: a long note has many words.
-                    val words by produceState(initialValue = remember { TextMetrics.wordCount(text) }, text) {
-                        value = offMainThread(Dispatchers.Default) { TextMetrics.wordCount(text) }
-                    }
-                    val meta: @Composable (Modifier) -> Unit = { modifier ->
-                        Text(
-                            text = editorMeta(readOnly = readOnly, edited = edited, words = words),
-                            style = typography.secondary,
-                            color = colors.muted,
-                            modifier = modifier,
-                        )
-                    }
-                    if (readOnly) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = margins.padding(top = 8.dp),
-                        ) {
-                            meta(Modifier.weight(1f, fill = false))
-                            DaysLeftChip(deleted = viewModel.deleted, now = System.currentTimeMillis())
-                        }
-                    } else {
-                        // On a narrow screen, or with a big font, the buttons go on a line of their own.
-                        FlowRow(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            // The paperclip, which is smaller than its button, ends at the margin.
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = PAGE_MARGIN, end = 6.dp),
-                        ) {
-                            meta(Modifier.align(Alignment.CenterVertically).padding(end = 8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // A note has one recording, so the button shows only while it has none. Its place until #906.
-                                if (audioFile == null && voiceNotes.modes.isNotEmpty()) VoiceNoteButton(onClick = addVoiceNote)
-                                AddFilesButton(pickers)
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(headerBringIntoView)
+                        .onFocusEvent {
+                            if (it.isFocused) {
+                                dictationTarget = NoteField.TITLE
+                                scope.launch {
+                                    headerBringIntoView.bringIntoView()
+                                }
                             }
-                        }
-                    }
-                    Spacer(Modifier.height(if (readOnly) 18.dp else 4.dp))
-                    if (hasRoomForFiles) {
-                        AttachmentsStrip(
-                            files = files,
-                            viewModel = attachments,
-                            canEdit = !readOnly,
-                            margin = PAGE_MARGIN,
-                            modifier = Modifier.padding(bottom = 16.dp),
-                        )
-                    }
-                    sound?.let { player ->
-                        VoiceNoteSound(
-                            player = player,
-                            soundName = soundName(noteTitle(headerState.value.text, text, isAudio = true)),
-                            hasText = text.isNotBlank(),
-                            onDelete = if (readOnly) null else ({ viewModel.deleteRecording() }),
-                            modifier = margins.padding(top = 4.dp, bottom = 16.dp),
-                        )
-                    }
-
+                        },
+                    textStyle = titleStyle,
+                    maxLines = 3,
+                )
+            }
+            if (readOnly) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = margins.padding(top = 10.dp),
+                ) {
+                    Text(
+                        text = remember { noteMeta(readOnly = true, edited = null, content = viewModel.content) },
+                        style = typography.secondary,
+                        color = colors.muted,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    DaysLeftChip(deleted = viewModel.deleted, now = System.currentTimeMillis())
+                }
+            }
+            // Its project goes before it, once it reaches the phone (SamuelPinoP/AI-Multi-Task-Management#790).
+            event?.let {
+                NoteEventChip(
+                    event = it,
+                    today = LocalDate.now(),
+                    onOpen = { navigator.open(Screen.Calendar(eventId = it.id)) },
+                    modifier = margins.padding(top = 10.dp),
+                )
+            }
+            AttachmentsStrip(
+                files = files,
+                viewModel = attachments,
+                canEdit = !readOnly,
+                margin = PAGE_MARGIN,
+                modifier = Modifier.padding(top = 14.dp),
+            )
+            sound?.let { player ->
+                VoiceNoteSound(
+                    player = player,
+                    soundName = soundName(noteTitle(headerState.value.text, text, isAudio = true)),
+                    hasText = text.isNotBlank(),
+                    onDelete = if (readOnly) null else ({ viewModel.deleteRecording() }),
+                    modifier = margins.padding(top = 14.dp),
+                )
+            }
+        }
+        Column(Modifier.fillMaxSize()) {
+            NotePageLayout(
+                scroll = scrollState,
+                line = line,
+                top = top,
+                text = {
                     val textStyle = typography.body.copy(
                         color = colors.ink,
                         fontSize = textSize.sp,
-                        lineHeight = (textSize * 1.55f).sp,
+                        lineHeight = (textSize * 26f / 16.5f).sp,
                     )
-                    Box(modifier = margins.weight(1f)) {
+                    Box(margins.padding(top = 16.dp, bottom = 32.dp), propagateMinConstraints = true) {
                         if (text.isEmpty() && !isWriting) {
-                            Text(text = "Start writing…", style = textStyle.copy(color = colors.muted))
+                            Text(text = "Start writing", style = textStyle.copy(color = colors.muted))
                         }
                         NoteTextField(
                             value = textState.value,
                             onValueChange = { onTextTyped(it) },
                             readOnly = readOnly || isWriting,
                             modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxWidth()
                                 .focusRequester(textFocusRequester)
-                                .bringIntoViewRequester(textBringIntoView)
+                                .then(line.modifier)
                                 .onFocusEvent {
-                                    if (it.isFocused) {
-                                        dictationTarget = NoteField.TEXT
-                                        scope.launch {
-                                            textBringIntoView.bringIntoView()
-                                        }
-                                    }
+                                    line.hasFocus = it.isFocused
+                                    if (it.isFocused) dictationTarget = NoteField.TEXT
                                 },
                             textStyle = textStyle,
+                            onTextLayout = { line.layout = it },
                         )
                     }
-                    Spacer(Modifier.height(32.dp))
-                }
-            }
-            // Spoken words show here while the person speaks, above the keyboard.
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            )
+            // Spoken words show here while the person speaks, over the microphone.
             if (canDictate) {
                 ListeningPanel(dictation, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+            if (!readOnly) {
+                NoteTools(
+                    pickers = pickers,
+                    dictation = dictation.takeIf { canDictate },
+                    // A note has one recording until #907, so the button shows only while it has none.
+                    onVoiceNote = addVoiceNote.takeIf { audioFile == null && voiceNotes.modes.isNotEmpty() },
+                )
             }
         }
     }
@@ -500,16 +441,16 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
 }
 
 /**
- * Under the title: "Edited just now · 72 words", or "In the trash · 72 words",
- * or only the words while a new note isn't saved yet.
+ * About the note, in ⋯: "Edited just now · 72 words", or only the words while a new one isn't saved yet. In the trash
+ * it's under the title: "In the trash · 72 words".
  */
-private fun editorMeta(readOnly: Boolean, edited: Long?, words: Int): String = listOfNotNull(
+private fun noteMeta(readOnly: Boolean, edited: Long?, content: String): String = listOfNotNull(
     when {
         readOnly -> "In the trash"
         edited != null && edited > 0 -> editedLabel(edited, System.currentTimeMillis())
         else -> null
     },
-    wordsLabel(words),
+    wordsLabel(TextMetrics.wordCount(content)),
 ).joinToString(" · ")
 
 /**
@@ -524,11 +465,11 @@ private fun SaveState(saved: Boolean, failed: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
-            .padding(horizontal = 4.dp)
+            .padding(end = 4.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     ) {
         Icon(
-            imageVector = if (failed) Icons.Outlined.ErrorOutline else Icons.Default.Check,
+            painter = painterResource(if (failed) R.drawable.ic_circle_alert else R.drawable.ic_check),
             contentDescription = null,
             tint = if (failed) colors.danger else colors.success,
             modifier = Modifier.size(15.dp),
@@ -542,40 +483,16 @@ private fun SaveState(saved: Boolean, failed: Boolean) {
     }
 }
 
-/** AA: the note's text size, from a menu of [TEXT_SIZES] with a check by the one it has. */
-@Composable
-private fun TextSizeButton(size: Int, onPick: (Int) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(Icons.Default.FormatSize, contentDescription = "Text size")
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            TEXT_SIZES.forEach { (value, name) ->
-                DropdownMenuItem(
-                    text = { Text(name) },
-                    trailingIcon = if (value == size) {
-                        { Icon(Icons.Default.Check, contentDescription = null, tint = MultiTheme.colors.accent) }
-                    } else {
-                        null
-                    },
-                    onClick = {
-                        expanded = false
-                        onPick(value)
-                    },
-                    modifier = Modifier.semantics { selected = value == size },
-                )
-            }
-        }
-    }
-}
-
 /**
  * Makes the editor's ViewModel for [screen]. It keeps the note's ID in the
  * screen's saved state, so an editor that Android brings back after ending the
  * app's process opens the note it had, also when it started as a new one.
  */
-private fun noteEditorFactory(screen: Screen, repository: NotesRepository): ViewModelProvider.Factory = viewModelFactory {
+private fun noteEditorFactory(
+    screen: Screen,
+    repository: NotesRepository,
+    events: EventsRepository,
+): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         val state = createSavedStateHandle()
         val restoredNoteId = state.get<Bundle>(STATE_NOTE_ID)?.getLong(STATE_NOTE_ID)
@@ -587,7 +504,7 @@ private fun noteEditorFactory(screen: Screen, repository: NotesRepository): View
             screen is Screen.NewNote -> NoteEditorArgs(header = screen.title, content = screen.text, cursor = screen.text.length)
             else -> error("$screen isn't a note")
         }
-        NoteEditorViewModel(repository, args).also { viewModel ->
+        NoteEditorViewModel(repository, args, events).also { viewModel ->
             state.setSavedStateProvider(STATE_NOTE_ID) { bundleOf(STATE_NOTE_ID to viewModel.noteId) }
         }
     }

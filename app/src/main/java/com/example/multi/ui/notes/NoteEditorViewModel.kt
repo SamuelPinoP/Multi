@@ -2,11 +2,14 @@ package com.example.multi.ui.notes
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.multi.Event
 import com.example.multi.Note
 import com.example.multi.TrashedNote
+import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.attachments.FilesOf
 import com.example.multi.data.syncsAs
+import com.example.multi.ui.events.eventIdOf
 import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.trash.TrashMessage
 import com.example.multi.util.capitalizeSentences
@@ -18,9 +21,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -76,11 +81,12 @@ private val editorTurns = Mutex()
  * recording come in the same way (#905).
  *
  * The editor also says when the note was [edited], and whether a save
- * [failed][saveFailed] (#762).
+ * [failed][saveFailed] (#762), and which [event] it's for (#906).
  *
  * A note in the trash can only be read here, [restore]d, or [deleted
  * forever][deleteForever] (#764).
  *
+ * @param events where the note's event comes from.
  * @param turns lets one editor at a time read or write, in the order they
  *   asked, so an editor reads its note again after the other one's last save.
  *   All the app's editors share one.
@@ -88,6 +94,7 @@ private val editorTurns = Mutex()
 class NoteEditorViewModel(
     private val repository: NotesRepository,
     args: NoteEditorArgs,
+    events: EventsRepository,
     private val now: () -> Long = System::currentTimeMillis,
     private val turns: Mutex = editorTurns,
 ) : ViewModel() {
@@ -109,8 +116,18 @@ class NoteEditorViewModel(
     var trashMessage: TrashMessage? = null
         private set
 
-    private var attachmentUri: String? = null
+    /** What the note is attached to: an event ([eventIdOf]), or the file that it was made from. */
+    private val attachmentUri = MutableStateFlow<String?>(null)
     private val lastOpened: Long = now()
+
+    /** The event that the note is for, or null when there's none, or it's gone. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val event: StateFlow<Event?> = attachmentUri
+        .map { it?.let(::eventIdOf) }
+        .distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf(null) else events.observeEvents().map { all -> all.find { it.id == id } } }
+        .catch { emit(null) } // The note opens without it.
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = null)
 
     private val _audioFile = MutableStateFlow<String?>(null)
 
@@ -152,7 +169,7 @@ class NoteEditorViewModel(
     var cursor: Int = args.cursor.coerceIn(0, args.content.length)
         private set
 
-    /** How far the text is scrolled. */
+    /** How far the page is scrolled. */
     var scroll: Int = 0
         private set
 
@@ -383,7 +400,7 @@ class NoteEditorViewModel(
         lastOpened = lastOpened,
         scroll = scroll,
         cursor = cursor,
-        attachmentUri = attachmentUri,
+        attachmentUri = attachmentUri.value,
         audioFile = _audioFile.value,
     )
 
@@ -506,9 +523,10 @@ class NoteEditorViewModel(
         header = saved.header
         content = saved.content
         cursor = saved.cursor.coerceIn(0, content.length)
-        scroll = saved.scroll
+        // A voice note opens to be heard, so from its player, which can be far above the words corrected last.
+        scroll = if (saved.audioFile == null) saved.scroll else 0
         created = saved.created
-        attachmentUri = saved.attachmentUri
+        attachmentUri.value = saved.attachmentUri
         _audioFile.value = saved.audioFile
         lastSaved = saved
         _edited.value = saved.updatedAt

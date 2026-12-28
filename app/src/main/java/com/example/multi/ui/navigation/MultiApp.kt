@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DrawerValue
@@ -99,6 +101,7 @@ import com.example.multi.ui.aibar.rememberAiBarMicrophone
 import com.example.multi.ui.aibar.space
 import com.example.multi.ui.assistant.AssistantViewModel
 import com.example.multi.ui.attachments.AttachmentsViewModel
+import com.example.multi.ui.notes.NOTE_TOOLS_HEIGHT
 import com.example.multi.ui.projects.ProjectsViewModel
 import com.example.multi.ui.search.startNewSearch
 import com.example.multi.ui.tasks.TaskSheetHost
@@ -350,10 +353,16 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             modifier = Modifier.behindMenu(drawerState, context),
             contentWindowInsets = WindowInsets(0),
             containerColor = colors.canvas,
-            // Above the AI bar, which is above the tabs. A page with its own box shows them above that, and the task sheet in itself.
+            // Above the AI bar, which is above the tabs, or above a note's tools. A page with its own box shows them above
+            // that, and the task sheet in itself.
             snackbarHost = {
                 if (inFront?.hasOwnBox != true && !taskSheetOpen) {
-                    SnackbarHost(snackbarHostState, Modifier.padding(bottom = if (inFront?.hasAiBar != false) barPlace.space() else 0.dp))
+                    val over = when {
+                        inFront?.hasAiBar != false -> Modifier.padding(bottom = barPlace.space())
+                        inFront?.hasNoteTools == true -> Modifier.navigationBarsPadding().imePadding().padding(bottom = NOTE_TOOLS_HEIGHT)
+                        else -> Modifier.navigationBarsPadding()
+                    }
+                    SnackbarHost(snackbarHostState, over)
                 }
             },
             bottomBar = {
@@ -633,9 +642,13 @@ private fun NavGraphBuilder.screen(
 private val NavBackStackEntry.hasOwnBox: Boolean
     get() = destination.route == ScreenTypes.assistant.pattern || destination.route == ScreenTypes.chat.pattern
 
-/** Whether the tabs are under the page. The recording page has the screen to itself (#905): its own buttons are there, and its microphone is on. */
+/** Whether the page is a note that can be changed, with its tools at the bottom. */
+private val NavBackStackEntry.hasNoteTools: Boolean
+    get() = destination.route == ScreenTypes.note.pattern || destination.route == ScreenTypes.newNote.pattern
+
+/** Whether the tabs are under the page. A voice note while it records (#905) and a note (#906), also one in the trash, have the screen to themselves. */
 private val NavBackStackEntry.hasTabs: Boolean
-    get() = destination.route != ScreenTypes.audioNote.pattern
+    get() = !hasNoteTools && destination.route != ScreenTypes.trashedNote.pattern && destination.route != ScreenTypes.audioNote.pattern
 
 private val NavBackStackEntry.hasAiBar: Boolean
     get() = hasTabs && !hasOwnBox
