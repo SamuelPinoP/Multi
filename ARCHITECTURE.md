@@ -1741,7 +1741,8 @@ point, and `setNotesRepository()`, `setEventsRepository()`,
 `setAudioRecorder()`, `setAudioPlayer()`, `setAiMultiAccount()`,
 `setGoogleAccounts()`, `setAiMultiSync()`, `setAiMultiFiles()`,
 `setAssistant()`, `setProjectChats()` and `setDraftStore()` seams for
-instrumentation tests. It
+instrumentation tests. Those share one process, so `setAiMultiAccount()` also
+drops what the app made with the account before, such as the chats. It
 is the only code that opens the database (`EventDatabase.getInstance()`):
 screens, receivers and the widget all go through a repository.
 
@@ -1831,6 +1832,7 @@ screens, receivers and the widget all go through a repository.
 | `ChatFilesTest` | pure JVM + a real folder | the files that weren't opened for longest going past the limit, no half files, a file that is deleted while it comes, one that Android took away, and IDs that aren't names |
 | `ChatRowsTest`, `ChatViewModelTest` | pure JVM; Robolectric | a chat's days, authors and the "New messages" line, times in the list and what TalkBack reads; what is typed staying until it's sent, files in the box going with it, editing in the same box, older messages asked for once, and the list coming once the person signs in over it |
 | `ChatNotifierTest`, `ChatSendServiceTest` | Robolectric | one notification for each chat, which opens it, on a channel of its own; and what waits going out once there's a connection, also after a restart, and later again when it doesn't work |
+| `ServiceLocatorTest` | Robolectric | a test that puts another account in gets sync, files, the assistant and chats made with that one, not those of the test before (#902) |
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, one about a chat goes to the chats and starts none, other messages do nothing, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
 | `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |

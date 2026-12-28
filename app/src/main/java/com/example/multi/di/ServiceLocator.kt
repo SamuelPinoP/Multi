@@ -493,9 +493,17 @@ object ServiceLocator {
         audioPlayerOverride = player
     }
 
-    /** Test hook: replace the AI Multi account, for example with a fake. */
+    /**
+     * Test hook: replace the AI Multi account, for example with a fake. What was
+     * made with the one before, such as the chats, is made again with this one.
+     */
     fun setAiMultiAccount(account: AiMultiAccount?) {
         aiMultiAccountOverride = account
+        aiMultiSyncInstance = null
+        aiMultiFilesInstance = null
+        attachmentsRepositoryInstance = null
+        assistantInstance = null
+        projectChatsInstance = null
     }
 
     /** Test hook: replace Google's list of accounts, which a test can't tap, for example with a fake. */
