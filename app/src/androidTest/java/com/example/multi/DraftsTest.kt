@@ -155,9 +155,8 @@ class DraftsTest {
     private fun openFromMenu(section: String) {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Open the menu").tap()
-        val item = hasText(section) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and !tab(section)
-        waitFor(item)
-        composeRule.onNode(item).tap()
+        waitFor(menuRow(section))
+        composeRule.onNode(menuRow(section)).tap()
     }
 
     private fun typedIn(text: String) = hasText(text) and hasSetTextAction()
@@ -250,7 +249,7 @@ class DraftsTest {
     fun aNewMindset_opensAgainWithItsText_afterTheAppIsClosed() {
         openApp()
         waitFor(home)
-        openFromMenu("Weekly Goals")
+        openFromMenu("Goals")
         waitFor(hasText("No goals yet"))
         composeRule.onNodeWithContentDescription("More options").tap()
         waitFor(hasText("Add a mindset"))

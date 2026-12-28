@@ -56,6 +56,7 @@ fun AccountSheetHost(
     theme: ThemeChoice,
     onTheme: (ThemeChoice) -> Unit,
     onOpenPage: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSignedIn: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -90,6 +91,7 @@ fun AccountSheetHost(
             onStayLoggedIn = viewModel::stayConnected,
             onOpenPage = onOpenPage,
             onTheme = onTheme,
+            onOpenSettings = onOpenSettings,
             onClose = onClose,
         ),
         sheetState = sheetState,

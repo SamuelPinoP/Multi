@@ -30,10 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -62,6 +58,7 @@ import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.NobodysPicture
 import com.example.multi.ui.components.PicturePlace
+import com.example.multi.ui.components.raised
 import com.example.multi.ui.theme.MultiTheme
 
 /** What the account sheet does ([AccountSheet]). */
@@ -74,6 +71,8 @@ class AccountSheetActions(
     /** Opens the AI Multi page, with what is waiting and why. */
     val onOpenPage: () -> Unit,
     val onTheme: (ThemeChoice) -> Unit,
+    /** Opens Settings, which the menu doesn't list (#901), as the web's doesn't. */
+    val onOpenSettings: () -> Unit,
     val onClose: () -> Unit,
 )
 
@@ -113,6 +112,7 @@ internal fun AccountSheetContent(state: AccountUiState, theme: ThemeChoice, acti
             ChoiceRow(R.drawable.ic_sun_moon, "Theme") {
                 Choices(ThemeChoice.entries, selected = theme, onSelect = actions.onTheme, label = { it.label })
             }
+            ActionRow(R.drawable.ic_settings, "Settings", opens = true, onClick = actions.onOpenSettings)
             if (status is AccountStatus.Connected) {
                 Separator()
                 ActionRow(
@@ -257,8 +257,8 @@ private fun SheetRow(
 }
 
 @Composable
-private fun ActionRow(@DrawableRes icon: Int, text: String, enabled: Boolean, onClick: () -> Unit) {
-    SheetRow(icon, Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)) {
+private fun ActionRow(@DrawableRes icon: Int, text: String, enabled: Boolean = true, opens: Boolean = false, onClick: () -> Unit) {
+    SheetRow(icon, Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick), opens = opens) {
         Text(text, style = rowText(), color = MultiTheme.colors.ink, modifier = Modifier.weight(1f))
     }
 }
@@ -341,13 +341,6 @@ private fun <T> Choices(options: List<T>, selected: T, onSelect: (T) -> Unit, la
     }
 }
 
-/** The picked choice's ground, with a hairline around it: outside of it, as a shadow is on the web. */
-private fun Modifier.raised(ground: Color, line: Color) = drawBehind {
-    val edge = 1.dp.toPx()
-    drawRoundRect(line, Offset(-edge, -edge), Size(size.width + 2 * edge, size.height + 2 * edge), CornerRadius(8.dp.toPx() + edge))
-    drawRoundRect(ground, cornerRadius = CornerRadius(8.dp.toPx()))
-}
-
 /** AI Multi's legal documents, small and last, like the links at the foot of a page. */
 @Composable
 private fun LegalLinks(origin: String) {
@@ -418,7 +411,7 @@ internal const val WHY_SIGN_IN_ENDED = "It was disconnected there, your password
 @Preview(name = "Narrow, with large text", showBackground = true, widthDp = 320, fontScale = 2f)
 @Composable
 private fun AccountSheetPreview() {
-    val nothing = AccountSheetActions(SignInActions({}, {}, {}), {}, {}, {}, {}, {}, {})
+    val nothing = AccountSheetActions(SignInActions({}, {}, {}), {}, {}, {}, {}, {}, {}, {})
     MultiTheme {
         Column {
             listOf(AccountStatus.Connected(canWrite = true, name = "Ana Ruiz", email = "ana@example.com"), AccountStatus.SignedOut).forEach {

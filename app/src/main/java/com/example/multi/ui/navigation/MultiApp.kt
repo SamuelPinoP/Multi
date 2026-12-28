@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -46,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -101,6 +101,7 @@ import com.example.multi.ui.aibar.rememberAiBarMicrophone
 import com.example.multi.ui.aibar.space
 import com.example.multi.ui.assistant.AssistantViewModel
 import com.example.multi.ui.attachments.AttachmentsViewModel
+import com.example.multi.ui.projects.ProjectsViewModel
 import com.example.multi.ui.search.startNewSearch
 import com.example.multi.ui.tasks.TaskSheetHost
 import com.example.multi.ui.tasks.TasksViewModel
@@ -119,11 +120,11 @@ import kotlinx.coroutines.launch
  * Home, inside the shell that every screen shares. The tabs at the bottom open
  * Home, Tasks, Calendar and Projects, each with the screens it had ([Sections]);
  * the + between them opens New task over the screen in front; and ☰ in a
- * section's first screen slides in the menu, which reaches every section.
+ * section's first screen slides in the menu (#901), which reaches the others.
  * Above the tabs, the AI bar (#759) adds a task, an event or a note from
  * any screen, asks AI Multi's assistant once the phone is connected to it
  * (#766), and keeps what is typed in it.
- * The theme is the person's choice in Settings or the menu, or the phone's.
+ * The theme is the person's choice in Settings or the account sheet, or the phone's.
  *
  * The first time the app opens, the offer to sign in to AI Multi (#850) takes
  * the place of all of it.
@@ -146,18 +147,26 @@ fun MultiApp(first: FirstScreen, links: Flow<Screen>, onNotNow: () -> Unit) {
         ThemeChoice.DARK -> true
     }
     MultiTheme(darkTheme = isDark) {
-        if (first.offersSignIn) SignInOfferDestination(onNotNow) else Shell(first = first, links = links, shell = shell, isDark = isDark)
+        if (first.offersSignIn) SignInOfferDestination(onNotNow) else Shell(first = first, links = links, shell = shell)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel, isDark: Boolean) {
+private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel) {
     val context = LocalContext.current
     val colors = MultiTheme.colors
     // The app's one task list and sheet, which the + opens on every screen, and the sheet's microphone.
     val tasks: TasksViewModel = viewModel(
         factory = TasksViewModel.factory(ServiceLocator.provideTasksRepository(context), ServiceLocator.provideDraftStore(context)),
+    )
+    // The projects and their sheet, which the menu's + opens too.
+    val projects: ProjectsViewModel = viewModel(
+        factory = ProjectsViewModel.factory(
+            repository = ServiceLocator.provideTasksRepository(context),
+            drafts = ServiceLocator.provideDraftStore(context),
+            chats = ServiceLocator.provideProjectChats(context),
+        ),
     )
     val dictation: DictationViewModel = viewModel(
         key = "taskSheet",
@@ -211,6 +220,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             sections = sections,
             pages = pages,
             tasks = tasks,
+            projects = projects,
             aiBar = aiBar,
             assistant = assistant,
             microphone = microphone,
@@ -287,6 +297,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         }
     }
     val current = sections.current
+    // Kept up to date while the menu is closed too, so that it opens with its numbers.
+    val menu = shell.menu.collectAsStateWithLifecycle()
     // Whether a field of the page in front has the focus: then the keyboard, if it's up, is the page's own.
     var pageHasFocus by remember { mutableStateOf(false) }
     val inFront by controller.currentBackStackEntryAsState()
@@ -306,33 +318,35 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         gesturesEnabled = drawerState.isOpen,
         scrimColor = colors.scrim,
         drawerContent = {
+            // Drawn only while it shows, so that TalkBack never finds it off the screen.
+            val shows = drawerState.isOpen || drawerState.isAnimationRunning
             ModalDrawerSheet(
-                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
-                drawerContainerColor = colors.raised,
+                drawerShape = RectangleShape,
+                drawerContainerColor = colors.sunken,
                 drawerContentColor = colors.ink,
-                modifier = Modifier.width(318.dp),
+                modifier = Modifier.width(menuWidth()).then(if (shows) Modifier.menuEdge() else Modifier),
             ) {
-                // Drawn only while it shows, so that TalkBack never finds it off the screen.
-                if (drawerState.isOpen || drawerState.isAnimationRunning) {
-                    val trashCount by shell.trashCount.collectAsStateWithLifecycle()
-                    val unreadChats by shell.unreadChats.collectAsStateWithLifecycle()
+                if (shows) {
+                    fun closing(open: () -> Unit) {
+                        scope.launch { drawerState.close() }
+                        open()
+                    }
                     AppMenu(
+                        state = menu.value,
                         current = current,
+                        openProjects = shell.openProjects.collectAsStateWithLifecycle().value,
                         offersAi = assistant.isOffered,
-                        trashCount = trashCount,
-                        unreadChats = unreadChats,
-                        isDark = isDark,
                         signedIn = shell.signedIn?.collectAsStateWithLifecycle()?.value,
-                        onOpen = { section ->
-                            scope.launch { drawerState.close() }
-                            shellActions.open(section)
-                        },
-                        onOpenAccount = {
-                            scope.launch { drawerState.close() }
-                            shellActions.openAccount()
-                        },
-                        onSwitchTheme = { shell.switchTheme(isDark) },
-                        onClose = { scope.launch { drawerState.close() } },
+                        actions = AppMenuActions(
+                            onOpen = { closing { shellActions.open(it) } },
+                            onNewTask = { closing { shellActions.newTask() } },
+                            onNewProject = { closing { shellActions.newProject() } },
+                            onOpenProject = { closing { shellActions.openFromMenu(Screen.Tasks(projectUuid = it)) } },
+                            onOpenChat = { closing { shellActions.openFromMenu(Screen.Chat(it)) } },
+                            onShowPages = { uuid, show -> shell.showPagesOf(uuid, show) },
+                            onOpenAccount = { closing { shellActions.openAccount() } },
+                            onClose = { closing {} },
+                        ),
                     )
                 }
             }
@@ -353,7 +367,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                     TabBar(
                         current = current,
                         onOpen = { shellActions.open(it) },
-                        onNewTask = { tasks.newTask() },
+                        onNewTask = { shellActions.newTask() },
                         modifier = Modifier.takesRoomWhile { pages.shown?.hasTabs != false },
                     )
                 }
@@ -432,6 +446,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         theme = theme,
         onTheme = { shell.choose(it) },
         onOpenPage = { shellActions.openAccountPage() },
+        onOpenSettings = { shellActions.openSettings() },
         onSignedIn = {
             isAccountOpen.value = false
             shell.signedInOnSheet()
@@ -474,6 +489,7 @@ private class ShellActions(
     val sections: Sections,
     val pages: PageSwitch,
     val tasks: TasksViewModel,
+    val projects: ProjectsViewModel,
     val aiBar: AiBarViewModel,
     val assistant: AssistantViewModel,
     val microphone: AiBarMicrophone?,
@@ -506,6 +522,30 @@ private class ShellActions(
         if (!isOnAccountPage) controller.navigate(Screen.Account.route)
     }
 
+    /** Opens Settings, in place of the account sheet. */
+    fun openSettings() {
+        isAccountOpen.value = false
+        open(Section.SETTINGS)
+    }
+
+    /** Opens New task over the screen in front, in the project whose tasks that one lists, if any. */
+    fun newTask() {
+        val projectUuid = (controller.currentBackStackEntry?.screen() as? Screen.Tasks)?.projectUuid
+        if (projectUuid != null) tasks.newTaskIn(projectUuid) else tasks.newTask()
+    }
+
+    /** Opens a project or its chat from the menu: over the list of its section, in place of another one that was open there. */
+    fun openFromMenu(screen: Screen) {
+        show(screen.section().root)
+        show(screen)
+    }
+
+    /** Opens New project on the Projects page, whose sheet it is, and which then lists it. */
+    fun newProject() {
+        projects.startNewProject()
+        show(Screen.Projects)
+    }
+
     /**
      * Shows [screen] in its own section, as a link does. A new task, such as
      * the AI bar's, opens in the task sheet over the screen in front instead.
@@ -529,7 +569,7 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.audioNote, shell) { screen, navigator -> AudioNoteDestination(screen as Screen.AudioNote, navigator) }
 
     screen(ScreenTypes.tasks, shell) { screen, navigator -> TasksDestination(screen as Screen.Tasks, navigator, shell.tasks) }
-    screen(ScreenTypes.projects, shell) { _, navigator -> ProjectsDestination(navigator) }
+    screen(ScreenTypes.projects, shell) { _, navigator -> ProjectsDestination(navigator, shell.projects) }
     screen(ScreenTypes.chats, shell) { _, navigator -> ChatsDestination(navigator) }
     screen(ScreenTypes.chat, shell) { screen, navigator -> ChatDestination(screen as Screen.Chat, navigator, shell.snackbars, shell.say) }
 

@@ -58,9 +58,6 @@ interface ProjectChats {
     /** The person's chats, the latest first. */
     fun observeChats(): Flow<List<ProjectChat>>
 
-    /** How many of them have messages that the person hasn't seen. */
-    fun observeUnreadChats(): Flow<Int>
-
     /** The projects that have a chat: none without a connection to an AI Multi that has chats. */
     fun observeProjectsWithChat(): Flow<Set<String>>
 

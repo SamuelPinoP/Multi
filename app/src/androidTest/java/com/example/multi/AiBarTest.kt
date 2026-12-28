@@ -79,7 +79,6 @@ class AiBarTest {
     private val noTasks = hasText("No tasks yet")
     private val noProjects = hasText("No projects yet")
     private val noNotes = hasText("No notes yet")
-    private val settings = hasText("Theme")
 
     /** The bar resting above the tabs, with [text] in it, or the ✦. */
     private fun bar(text: String = "") =
@@ -174,9 +173,8 @@ class AiBarTest {
     /** Opens the menu with ☰, and one of its sections that has no tab. */
     private fun openFromMenu(section: String) {
         composeRule.onNodeWithContentDescription("Open the menu").tap()
-        val item = hasText(section) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
-        waitFor(item)
-        composeRule.onNode(item).tap()
+        waitFor(menuRow(section))
+        composeRule.onNode(menuRow(section)).tap()
     }
 
     /** Opens the bar with a tap on it, or on the ✦. */
@@ -332,8 +330,7 @@ class AiBarTest {
         waitFor(home)
         composeRule.onNode(bar()).assertDoesNotExist()
 
-        openFromMenu("Settings")
-        waitFor(settings)
+        composeRule.openSettings()
         composeRule.onNode(hasText("Hidden") and hasClickAction()).assertIsSelected()
         composeRule.onNode(hasText("Bar") and hasClickAction()).tap()
         waitFor(bar())

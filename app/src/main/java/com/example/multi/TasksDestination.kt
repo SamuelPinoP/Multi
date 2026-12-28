@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,7 +22,7 @@ import com.example.multi.ui.tasks.TasksViewModel
  * shows over every screen ([TaskSheetHost]). A [Screen.Tasks] with a new task,
  * such as one understood from a spoken request, opens that task's sheet filled
  * in (#738). One with a stat lists only the tasks that number on Home counts,
- * under its name (#760).
+ * under its name (#760), and one with a project only that project's (#901).
  */
 @Composable
 fun TasksDestination(screen: Screen.Tasks, navigator: Navigator, viewModel: TasksViewModel) {
@@ -34,10 +35,19 @@ fun TasksDestination(screen: Screen.Tasks, navigator: Navigator, viewModel: Task
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     ScrollsToTopOnReselect(listState)
-    SegmentPage(title = screen.stat?.title ?: "Tasks", onBack = navigator::back, isLoading = uiState.isLoading) {
+    val projectUuid = screen.projectUuid
+    // Deleted on the web, or left there: its page closes, as a note's does.
+    val isGone = projectUuid != null && !uiState.isLoading && projectUuid !in uiState.projectsByUuid
+    LaunchedEffect(isGone) { if (isGone) navigator.back() }
+    val title = when {
+        screen.stat != null -> screen.stat.title
+        projectUuid != null -> uiState.projectsByUuid[projectUuid]?.name.orEmpty()
+        else -> "Tasks"
+    }
+    SegmentPage(title = title, onBack = navigator::back, isLoading = uiState.isLoading) {
         TasksScreen(
-            state = uiState,
-            onNewTask = { viewModel.newTask() },
+            state = if (projectUuid == null) uiState else remember(uiState, projectUuid) { uiState.ofProject(projectUuid) },
+            onNewTask = { if (projectUuid == null) viewModel.newTask() else viewModel.newTaskIn(projectUuid) },
             onOpenTask = viewModel::openTask,
             onToggleDone = viewModel::toggleDone,
             onProjectFilter = viewModel::setProjectFilter,
@@ -45,6 +55,7 @@ fun TasksDestination(screen: Screen.Tasks, navigator: Navigator, viewModel: Task
             onClearFilters = viewModel::clearFilters,
             listState = listState,
             stat = screen.stat,
+            isOneProject = projectUuid != null,
         )
     }
 }

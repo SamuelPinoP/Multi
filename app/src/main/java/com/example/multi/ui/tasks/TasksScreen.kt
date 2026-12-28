@@ -101,6 +101,9 @@ private enum class FilterDialog { PROJECTS, LABELS }
  *
  * With a [stat], it lists only the tasks that number on Home counts (#760),
  * all of them, whatever the filters show, so the list matches the number.
+ *
+ * @param isOneProject whether [state] has the tasks of one project only (#901), whose name the page has: the Project and
+ *   Labels filters are for the list with all of them.
  */
 @Composable
 fun TasksScreen(
@@ -114,6 +117,7 @@ fun TasksScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     stat: TaskStat? = null,
+    isOneProject: Boolean = false,
 ) {
     var filter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
     var filterDialog by rememberSaveable { mutableStateOf<FilterDialog?>(null) }
@@ -134,6 +138,7 @@ fun TasksScreen(
                 state = state,
                 listState = listState,
                 stat = stat,
+                isOneProject = isOneProject,
                 filter = filter,
                 onFilter = { filter = it },
                 onOpenFilter = { filterDialog = it },
@@ -169,6 +174,7 @@ private fun TaskList(
     state: TasksUiState,
     listState: LazyListState,
     stat: TaskStat?,
+    isOneProject: Boolean,
     filter: TaskFilter,
     onFilter: (TaskFilter) -> Unit,
     onOpenFilter: (FilterDialog) -> Unit,
@@ -185,7 +191,10 @@ private fun TaskList(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = MultiTheme.spacing.xl),
     ) {
-        if (stat == null) listTop(state, filter, onFilter, onOpenFilter)
+        if (stat == null) {
+            listTop(state, filter, onFilter)
+            if (!isOneProject) filterButtons(state, onOpenFilter)
+        }
         if (sections.isEmpty()) {
             item(key = "empty") {
                 if (stat != null) {
@@ -239,7 +248,7 @@ private fun TaskList(
                                 TaskRow(
                                     task = task,
                                     today = state.today,
-                                    project = task.projectUuid?.let(state.projectsByUuid::get),
+                                    project = task.projectUuid?.takeIf { !isOneProject }?.let(state.projectsByUuid::get),
                                     labels = state.labelsOf(task),
                                     onOpen = { onOpenTask(task) },
                                     onToggleDone = { onToggleDone(task) },
@@ -256,13 +265,8 @@ private fun TaskList(
     }
 }
 
-/** The list's top: its summary, All, Active and Done, and the Project and Labels filters. */
-private fun LazyListScope.listTop(
-    state: TasksUiState,
-    filter: TaskFilter,
-    onFilter: (TaskFilter) -> Unit,
-    onOpenFilter: (FilterDialog) -> Unit,
-) {
+/** The list's top: its summary, and All, Active and Done. */
+private fun LazyListScope.listTop(state: TasksUiState, filter: TaskFilter, onFilter: (TaskFilter) -> Unit) {
     item(key = "summary") {
         Text(
             text = summary(state.openCount, state.overdueCount),
@@ -280,6 +284,10 @@ private fun LazyListScope.listTop(
             modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
         )
     }
+}
+
+/** The Project and Labels filters, once there's something to filter by. */
+private fun LazyListScope.filterButtons(state: TasksUiState, onOpenFilter: (FilterDialog) -> Unit) {
     val byProject = state.projects.isNotEmpty() || state.filter.projects.isNotEmpty()
     val byLabel = state.labels.isNotEmpty() || state.filter.labels.isNotEmpty()
     if (byProject || byLabel) {

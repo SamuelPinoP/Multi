@@ -52,6 +52,7 @@ import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.chats.ShownChat
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.account.ONLY_ON_THIS_PHONE
+import com.example.multi.ui.navigation.MenuPreferences
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
 import com.example.multi.util.LastVisitedPreferences
@@ -119,7 +120,6 @@ class ChatsTest {
         }
 
         override fun observeChats() = chat.map { listOf(it) }
-        override fun observeUnreadChats() = unread
         override fun observeProjectsWithChat() = state.map { if (it.isOn) setOf(projectId) else emptySet() }
         override fun observeChat(projectId: String) = chat
         override fun observeMessages(projectId: String) = messages
@@ -231,6 +231,7 @@ class ChatsTest {
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
         ServiceLocator.setDraftStore(drafts)
         ServiceLocator.setProjectChats(chats)
+        MenuPreferences.setOpenProjects(context, emptySet())
         instrumentation.addMonitor(otherApps)
     }
 
@@ -394,7 +395,30 @@ class ChatsTest {
         tap(hasContentDescription("Back"))
         waitFor(hasText("You: On my way"))
         tap(hasContentDescription("Open the menu"))
-        waitFor(hasContentDescription("Chats, nothing new"))
+        waitFor(menuRow("Chats") and !hasContentDescription("Chats, ", substring = true)) // Nothing new.
+    }
+
+    /** Each project in the menu has its pages under it, as on the web (#901): for now, its chat. */
+    @Test
+    fun fromItsProjectInTheMenu_aChatOpens_andItsPagesStayAsThePersonLeftThem() {
+        val pages = hasContentDescription("Website redesign pages")
+        openApp()
+        waitFor(home)
+        tap(hasContentDescription("Open the menu"))
+        waitFor(hasContentDescription("Website redesign, 1 unread chat message"))
+        composeRule.onNode(hasText("Chat")).assertDoesNotExist()
+        tap(pages)
+        tap(hasContentDescription("Chat, 1 unread"))
+        waitFor(message("Copy is ready"))
+
+        tap(hasContentDescription("Back"))
+        waitFor(hasText("Ana: Copy is ready") or hasContentDescription("Ana: Copy is ready")) // The list of chats.
+        tap(hasContentDescription("Open the menu"))
+        waitFor(hasText("Chat") and !hasContentDescription("Chat, ", substring = true)) // Still open, and read.
+        assertEquals(setOf(project), MenuPreferences.openProjects(context))
+        tap(pages)
+        waitUntilGone(hasText("Chat"))
+        assertEquals(emptySet<String>(), MenuPreferences.openProjects(context))
     }
 
     @Test
@@ -497,9 +521,8 @@ class ChatsTest {
         waitFor(hasText("Website redesign"))
         composeRule.onNode(hasContentDescription("Open the chat of Website redesign")).assertDoesNotExist()
         tap(hasContentDescription("Open the menu"))
-        waitFor(hasText("Weekly Goals") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
-        composeRule.onNode(hasText("Chats") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertDoesNotExist()
-        composeRule.onNode(hasContentDescription("Chats, nothing new")).assertDoesNotExist()
+        tap(menuRow("Chats")) // Still there, as on the web, and it says how to get them.
+        waitFor(hasText(ONLY_ON_THIS_PHONE))
     }
 
     private companion object {

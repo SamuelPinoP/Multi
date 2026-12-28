@@ -1,6 +1,7 @@
 package com.example.multi.ui.navigation
 
 import com.example.multi.Event
+import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.ThemeChoice
 import com.example.multi.TrashedEvent
@@ -27,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -37,7 +39,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
-/** The shell around every screen (#758): the theme, the number of items in the menu's Trash, and who is signed in. */
+/** The shell around every screen (#758): the theme, what the menu lists and counts (#901), and who is signed in. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShellViewModelTest {
 
@@ -54,7 +56,8 @@ class ShellViewModelTest {
         initialTrash = listOf(TrashedEvent(id = 4, title = "Party", description = "", date = null, deleted = 1)),
     )
     private val tasks = FakeTasksRepository(
-        initial = listOf(Task(id = 5, title = "Book the hotel")),
+        initial = listOf(Task(id = 5, title = "Book the hotel", projectUuid = "trip")),
+        projects = listOf(Project("trip", "Trip", null), Project("site", "Website", null)),
         initialTrash = listOf(TrashedTask(Task(id = 6, title = "Buy milk"), deleted = 1)),
     )
 
@@ -67,6 +70,9 @@ class ShellViewModelTest {
     /** Whether the calendar was to show tasks, in order. */
     private val calendarTasks = mutableListOf<Boolean>()
 
+    /** The projects whose pages the menu was to show, in order. */
+    private val openProjects = mutableListOf<Set<String>>()
+
     /** What sync says of two notes that were on the phone before the person signed in. */
     private val offered = FirstUpload.Offered(ItemCounts(notes = 2))
 
@@ -74,13 +80,20 @@ class ShellViewModelTest {
         theme: ThemeChoice = ThemeChoice.SYSTEM,
         aiBar: AiBarPlace = AiBarPlace.BAR,
         showsCalendarTasks: Boolean = true,
+        openProjects: Set<String> = emptySet(),
         chats: ProjectChats? = null,
         account: AiMultiAccount? = null,
         sync: AiMultiSync? = null,
     ) = ShellViewModel(
         { theme }, { saved += it }, notes, events, tasks, { aiBar }, { placed += it }, { showsCalendarTasks },
-        { calendarTasks += it }, chats, account, sync,
+        { calendarTasks += it }, { openProjects }, { this.openProjects += it }, chats, account, sync,
     )
+
+    /** What the menu of [shell] shows once everything is read. */
+    private fun TestScope.menuOf(shell: ShellViewModel): () -> MenuState {
+        shell.menu.launchIn(backgroundScope)
+        return { advanceUntilIdle().let { shell.menu.value } }
+    }
 
     @Before
     fun setUp() {
@@ -107,35 +120,36 @@ class ShellViewModelTest {
         assertEquals(listOf(ThemeChoice.LIGHT), saved)
     }
 
+    /** The menu always has Chats, as the web's does, unless this AI Multi has none: signed out, the page says how to get them. */
     @Test
-    fun theMenusSwitch_picksTheThemeThatIsNotShowing() {
-        val shell = shell()
-        shell.switchTheme(isDark = false)
-        assertEquals(ThemeChoice.DARK, shell.theme.value)
+    fun theMenusChats_countTheOnesWithNews_whileThePhoneIsConnected() = runTest(dispatcher) {
+        val chats = FakeProjectChats()
+        val menu = menuOf(shell(chats = chats))
+        assertEquals(0, menu().unreadChats)
 
-        shell.switchTheme(isDark = true)
-        assertEquals(ThemeChoice.LIGHT, shell.theme.value)
-        assertEquals(listOf(ThemeChoice.DARK, ThemeChoice.LIGHT), saved)
+        chats.projectsWithChat.value = setOf("site", "trip")
+        chats.chats.value = listOf(ProjectChat("site", "Website", null, unread = 3), ProjectChat("trip", "Trip", null))
+        assertEquals(1, menu().unreadChats)
+        assertEquals(mapOf("trip" to 0, "site" to 3), menu().projects?.associate { it.uuid to it.unreadChat })
+
+        listOf(ChatAvailability.NOT_CONNECTED to 0, ChatAvailability.MISSING to null, ChatAvailability.UNKNOWN to 0).forEach { (availability, unread) ->
+            chats.state.value = ChatsState(availability)
+            assertEquals("$availability", unread, menu().unreadChats)
+        }
+        assertNull("A build without AI Multi's address", menuOf(shell())().unreadChats)
     }
 
-    /** The menu has Chats only while there are some, with how many have news (#858). */
     @Test
-    fun theChatsWithNews_areCounted_whileThereAreChats() = runTest(dispatcher) {
-        val chats = FakeProjectChats()
-        val unread = shell(chats = chats).unreadChats
-        unread.launchIn(backgroundScope)
-        advanceUntilIdle()
-        assertEquals(0, unread.value)
+    fun aProjectsPages_showInTheMenu_orNot_asThePersonLeftThem() = runTest(dispatcher) {
+        val shell = shell(openProjects = setOf("trip", "gone"))
+        assertEquals(setOf("trip", "gone"), shell.openProjects.value)
+        menuOf(shell)()
 
-        chats.chats.value = listOf(ProjectChat("site", "Website", null, unread = 3), ProjectChat("trip", "Trip", null))
-        advanceUntilIdle()
-        assertEquals(1, unread.value)
-
-        listOf(ChatAvailability.NOT_CONNECTED, ChatAvailability.MISSING, ChatAvailability.UNKNOWN).forEach {
-            chats.state.value = ChatsState(it)
-            advanceUntilIdle()
-            assertNull("$it", unread.value)
-        }
+        shell.showPagesOf("site", true)
+        assertEquals("One that is gone isn't kept", setOf("trip", "site"), shell.openProjects.value)
+        shell.showPagesOf("trip", false)
+        assertEquals(setOf("site"), shell.openProjects.value)
+        assertEquals(listOf(setOf("trip", "site"), setOf("site")), openProjects)
     }
 
     /** The top bar's picture, or its Sign in button (#895). */
@@ -255,28 +269,29 @@ class ShellViewModelTest {
     }
 
     @Test
-    fun theTrash_countsTheDeletedNotesEventsAndTasks_asTheyChange() = runTest(dispatcher) {
-        val shell = shell()
-        shell.trashCount.launchIn(backgroundScope)
-        advanceUntilIdle()
-        assertEquals(4, shell.trashCount.value)
+    fun theMenu_countsTheOpenTasks_andTheDeletedNotesEventsAndTasks_asTheyChange() = runTest(dispatcher) {
+        val menu = menuOf(shell())
+        assertEquals(1, menu().openTasks)
+        assertEquals(4, menu().trash)
+        assertEquals(mapOf("trip" to 1, "site" to 0), menu().projects?.associate { it.uuid to it.openTasks })
 
         events.moveToTrash(dentist)
-        advanceUntilIdle()
-        assertEquals(5, shell.trashCount.value)
+        assertEquals(5, menu().trash)
 
         tasks.moveToTrash(5)
-        advanceUntilIdle()
-        assertEquals(6, shell.trashCount.value)
+        assertEquals(6, menu().trash)
+        assertEquals(0, menu().openTasks)
     }
 
     @Test
     fun aKindThatCannotBeRead_countsNothing_andTheOthersStill() = runTest(dispatcher) {
         notes.failObserve = true
-        val shell = shell()
-        shell.trashCount.launchIn(backgroundScope)
-        advanceUntilIdle()
+        assertEquals(2, menuOf(shell())().trash)
 
-        assertEquals(2, shell.trashCount.value)
+        tasks.failObserve = true
+        val menu = menuOf(shell())()
+        assertEquals("Only the event", 1, menu.trash)
+        assertEquals(0, menu.openTasks)
+        assertEquals(listOf("Trip", "Website"), menu.projects?.map { it.name })
     }
 }

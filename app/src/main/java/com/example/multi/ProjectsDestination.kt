@@ -4,10 +4,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
@@ -16,18 +14,11 @@ import com.example.multi.ui.projects.ProjectsViewModel
 
 /**
  * The projects and their sheet, the Projects tab (#897). It only renders: the
- * state and every change go through [ProjectsViewModel].
+ * state and every change go through [viewModel], the app's one
+ * [ProjectsViewModel], whose sheet the menu's + opens too (#901).
  */
 @Composable
-fun ProjectsDestination(navigator: Navigator) {
-    val context = LocalContext.current
-    val viewModel: ProjectsViewModel = viewModel(
-        factory = ProjectsViewModel.factory(
-            repository = ServiceLocator.provideTasksRepository(context),
-            drafts = ServiceLocator.provideDraftStore(context),
-            chats = ServiceLocator.provideProjectChats(context),
-        ),
-    )
+fun ProjectsDestination(navigator: Navigator, viewModel: ProjectsViewModel) {
     // The sheet that was open when the app closed.
     LaunchedEffect(Unit) { viewModel.reopen() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

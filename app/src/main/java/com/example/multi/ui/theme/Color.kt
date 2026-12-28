@@ -18,11 +18,11 @@ import com.example.multi.LabelColor
 data class MultiColors(
     /** The page behind everything. */
     val canvas: Color,
-    /** Cards, lists and the tab bar. */
+    /** Cards, lists, the tab bar and the menu's selected row. */
     val surface: Color,
-    /** Sheets, the menu, the AI bar and the ✦ button. */
+    /** Sheets, the AI bar and the ✦ button. */
     val raised: Color,
-    /** Segmented tracks, empty day chips and your chat bubbles. */
+    /** The menu, segmented tracks, empty day chips and your chat bubbles. */
     val sunken: Color,
     /** Pressed rows and buttons. */
     val hover: Color,
@@ -36,7 +36,7 @@ data class MultiColors(
     val accent: Color,
     /** Text and icons on [accent]. */
     val accentInk: Color,
-    /** The selected menu item and the linked-event chip. */
+    /** The AI's tile in the menu, Sign in and the linked-event chip. */
     val accentSoft: Color,
     /** Where the send button's gradient starts, once there's text. */
     val aiFrom: Color,

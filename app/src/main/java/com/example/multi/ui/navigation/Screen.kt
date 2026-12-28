@@ -68,9 +68,10 @@ sealed interface Screen {
      * The task list. A [newTask], such as one understood from a spoken request,
      * opens in the task sheet over the screen in front instead (#758), with its
      * title, description, due date and date note. A [stat] lists only the
-     * tasks that number on Home counts (#760).
+     * tasks that number on Home counts (#760), and a [projectUuid] only that
+     * project's, which the menu opens until projects have a page (#926).
      */
-    data class Tasks(val newTask: TaskDraft? = null, val stat: TaskStat? = null) : Screen {
+    data class Tasks(val newTask: TaskDraft? = null, val stat: TaskStat? = null, val projectUuid: String? = null) : Screen {
         override val route = filled(
             "tasks",
             CREATE to true.takeIf { newTask != null },
@@ -79,6 +80,7 @@ sealed interface Screen {
             DATE to newTask?.dueDate,
             DATE_NOTE to newTask?.dateNote,
             STAT to stat?.name,
+            PROJECT_ID to projectUuid,
         )
     }
 
@@ -247,7 +249,10 @@ internal object ScreenTypes {
     val audioNote = ScreenType("audio-note", listOf(text(SAID), optionalId(NOTE_ID))) {
         Screen.AudioNote(it.getString(SAID).orEmpty(), it.idOrNull(NOTE_ID))
     }
-    val tasks = ScreenType("tasks", listOf(flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE), text(DATE_NOTE), text(STAT))) {
+    val tasks = ScreenType(
+        "tasks",
+        listOf(flag(CREATE), text(TITLE), text(DESCRIPTION), text(DATE), text(DATE_NOTE), text(STAT), text(PROJECT_ID)),
+    ) {
         Screen.Tasks(
             newTask = if (!it.getBoolean(CREATE)) {
                 null
@@ -260,6 +265,7 @@ internal object ScreenTypes {
                 )
             },
             stat = TaskStat.entries.firstOrNull { stat -> stat.name == it.getString(STAT) },
+            projectUuid = it.getString(PROJECT_ID),
         )
     }
     val projects = ScreenType("projects") { Screen.Projects }

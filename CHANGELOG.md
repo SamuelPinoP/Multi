@@ -336,6 +336,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **The menu is AI Multi's** (#901). ☰ opens the web's own menu, with the pages
+  that the app has: New task and the AI at the top; Home, Chats and Tasks, with
+  how many chats have news and how many tasks are open; Calendar and Notes; your
+  projects, each with its color and its open tasks; and Goals. A tap on a project
+  opens its own tasks, where a new task starts in it, its arrow shows its chat,
+  and the + starts a new project. At the bottom are your account, and Trash while
+  it holds something. A long list scrolls between them. The light and dark switch
+  and Settings are on the sheet that your account opens.
 * **A tab shows its page at once** (#959), as on the web. A tap on a tab, or on a
   page in the menu, goes straight from one whole page to the next: nothing fades,
   and no page comes without its list first. The page before stays for the moment

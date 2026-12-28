@@ -48,7 +48,6 @@ class FakeProjectChats : ProjectChats {
     }
 
     override fun observeChats() = chats
-    override fun observeUnreadChats() = chats.map { chats -> chats.count { it.unread > 0 } }
     override fun observeProjectsWithChat() = projectsWithChat
     override fun observeChat(projectId: String) = chats.map { chats -> chats.find { it.projectId == projectId } }
     override fun observeMessages(projectId: String) = messages

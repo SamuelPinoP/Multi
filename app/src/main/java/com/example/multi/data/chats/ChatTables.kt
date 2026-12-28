@@ -75,9 +75,6 @@ interface ChatDao {
     @Query("SELECT * FROM chats ORDER BY last_at IS NULL, last_at DESC, name COLLATE NOCASE, projectId")
     fun observeChats(): Flow<List<ChatEntity>>
 
-    @Query("SELECT COUNT(*) FROM chats WHERE unread > 0")
-    fun observeUnreadChats(): Flow<Int>
-
     @Query("SELECT * FROM chats WHERE projectId = :projectId")
     fun observeChat(projectId: String): Flow<ChatEntity?>
 

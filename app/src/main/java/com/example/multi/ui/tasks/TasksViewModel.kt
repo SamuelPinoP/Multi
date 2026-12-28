@@ -157,6 +157,12 @@ data class TasksUiState(
     /** No task at all yet. When the filters only hide them, the list says so instead. */
     val isEmpty: Boolean get() = !isLoading && tasks.isEmpty()
 
+    /** The list with all the tasks of the project [uuid] and no others, whatever the filters show (#901). */
+    fun ofProject(uuid: String): TasksUiState {
+        val inProject = tasks.filter { it.projectUuid == uuid }
+        return copy(sections = taskSections(inProject.withoutShownSubtasks(), today), tasks = inProject, filter = TaskListFilter())
+    }
+
     /** [task]'s labels, by name, leaving out any that is gone. */
     fun labelsOf(task: Task): List<Label> = labels.filter { it.uuid in task.labelUuids }
 }
@@ -256,9 +262,17 @@ class TasksViewModel(
      * was closed without saving, or else in the project and label the list is
      * filtered to (see [TaskDraft.newIn]).
      */
-    fun newTask() {
+    fun newTask() = newTask(uiState.value.filter)
+
+    /** The same from the page of the project [projectUuid] (#901), where a new task starts in that one while it's there. */
+    fun newTaskIn(projectUuid: String) {
+        val projects = uiState.value.projectsByUuid
+        newTask(TaskListFilter(projects = setOf(projectUuid)).keepOnly(projects.keys, labelUuids = emptySet()))
+    }
+
+    private fun newTask(filter: TaskListFilter) {
         val left = TaskSheet.ofNew(kept(NEW_TASK_BOX))
-        open(if (left.changes.isEmpty()) TaskSheet(task = null, start = emptyNewTask()) else left)
+        open(if (left.changes.isEmpty()) TaskSheet(task = null, start = TaskDraft.newIn(filter, uiState.value.labels)) else left)
     }
 
     /**
@@ -271,8 +285,6 @@ class TasksViewModel(
         if (draft == TaskDraft()) return newTask()
         open(TaskSheet(task = null, start = TaskDraft(), draft = draft.copy(taskId = null)))
     }
-
-    private fun emptyNewTask(): TaskDraft = uiState.value.let { TaskDraft.newIn(it.filter, it.labels) }
 
     /** Opens the sheet for [task], with the edits typed before if it was closed without saving. */
     fun openTask(task: Task) = open(TaskSheet.of(task, kept(taskBox(task.id))))

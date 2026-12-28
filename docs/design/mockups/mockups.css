@@ -290,20 +290,30 @@ svg { display: block; flex-shrink: 0; }
 .editor .text { margin-top: 18px; font-size: 16.5px; line-height: 27px; }
 .editor .text p + p { margin-top: 14px; }
 
-/* ---------- Menu ---------- */
-.drawer { position: absolute; top: 0; bottom: 0; left: 0; width: 318px; z-index: 32; background: var(--raised); border-radius: 0 24px 24px 0; box-shadow: var(--shadow-raised); padding: 38px 12px 0; display: flex; flex-direction: column; }
-.drawer .dhead { display: flex; align-items: center; height: 52px; padding: 0 0 0 8px; margin-bottom: 8px; }
-.nav-item { display: flex; align-items: center; gap: 14px; height: 50px; padding: 0 14px; border-radius: 12px; font-size: 15.5px; color: var(--ink); }
+/* ---------- Menu: AI Multi's app-shell.tsx, at its sizes (#901), below the phone's status bar ---------- */
+.drawer { position: absolute; top: 0; bottom: 0; left: 0; width: 288px; z-index: 32; background: var(--sunken); border-right: 1px solid var(--line); box-shadow: var(--shadow-raised); padding: 42px 10px 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 20px; }
+.drawer .name { flex: 1; min-width: 0; }
+.drawer .dhead { display: flex; align-items: center; gap: 10px; padding: 0 2px 0 6px; font-weight: 600; }
+.drawer .dhead img { width: 32px; height: 32px; display: block; }
+.drawer .dbtn { width: 32px; height: 32px; display: grid; place-items: center; color: var(--muted); }
+.drawer .dnew { display: flex; gap: 6px; height: 36px; margin: 12px 0 6px; font-weight: 600; }
+.drawer .dnew .new { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); }
+.drawer .dnew .tile { width: 50px; display: grid; place-items: center; border-radius: 8px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); }
+.nav-item { display: flex; align-items: center; gap: 10px; height: 32px; flex-shrink: 0; padding: 0 10px; border-radius: 8px; color: var(--ink); }
 .nav-item svg { color: var(--muted); }
-.nav-item .n { margin-left: auto; font: 500 13px/1 "Geist Mono"; color: var(--muted); }
-.nav-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.nav-item .n { font: 400 11px/16px "Geist Mono"; color: var(--muted); }
+.nav-item .unread { min-width: 18px; height: 18px; display: grid; place-items: center; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 700 11px/16px "Geist Mono"; }
+.nav-item.on { background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
 .nav-item.on svg { color: var(--accent); }
-.nav-sep { height: 1px; background: var(--line); margin: 10px 14px; }
-.nav-label { font-size: 11.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 10px 14px 6px; }
-/* Who is signed in (#900): AI Multi's account-button.tsx, 61 px with its hairline, above the phone's gesture bar. */
-.drawer .dwho { margin: auto -12px 24px; padding: 10px 12px; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
+.nav-item.project { padding-right: 0; }
+.nav-item .color { width: 8px; height: 8px; margin: 0 4px; border-radius: 3px; }
+.nav-item .dot { display: inline-block; width: 6px; height: 6px; margin-left: 10px; border-radius: 50%; background: var(--accent); vertical-align: 2px; }
+.nav-item .arrow { width: 32px; margin-left: -10px; display: grid; place-items: center; }
+.nav-label { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; line-height: 16px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 16px 12px 4px 10px; }
+/* Who is signed in (#900) and the trash: 61 px with the hairline, above the phone's gesture bar. */
+.drawer .dwho { margin: auto -10px 24px; padding: 10px 8px 10px 12px; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
 .drawer .dwho .me { font-size: 12.5px; font-weight: 700; }
-.drawer .dwho .t { font-size: 14px; line-height: 20px; font-weight: 650; color: var(--ink); }
+.drawer .dwho .t { font-weight: 600; color: var(--ink); }
 .drawer .dwho .s { font-size: 11px; line-height: 16px; color: var(--muted); }
 
 /* ---------- Weekly Goals ---------- */
