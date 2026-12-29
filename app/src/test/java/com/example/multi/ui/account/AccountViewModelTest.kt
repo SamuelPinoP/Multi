@@ -143,6 +143,26 @@ class AccountViewModelTest {
         assertEquals(account.saved, viewModel.uiState.value.status)
     }
 
+    /** Until the phone is signed out too, it looks as if the account's work had never been here. */
+    @Test
+    fun whileTheWorkLeavesThePhone_theSheetGoesOnSayingWhatItSaid() {
+        account.saved = AccountStatus.Connected(canWrite = true)
+        val upToDate = SyncStatus(syncedAt = 5_000L)
+        sync.status.value = upToDate
+        sync.accountId.value = "ana-1"
+        val viewModel = newViewModel(checksConnection = false)
+
+        logOut.step.value = LogOutStep.UnderWay
+        val gone = SyncStatus(isArriving = true)
+        sync.status.value = gone
+        sync.accountId.value = null
+        assertEquals(upToDate, viewModel.uiState.value.sync)
+        assertEquals("ana-1", viewModel.uiState.value.accountId)
+
+        logOut.step.value = LogOutStep.None
+        assertEquals(gone, viewModel.uiState.value.sync)
+    }
+
     /** The app has started over by then, with the offer to sign in, so that is what says it. */
     @Test
     fun whoeverHasLoggedOut_isToldOnce_ifAiMultiStillListsTheApp() {

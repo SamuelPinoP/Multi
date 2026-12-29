@@ -60,6 +60,9 @@ class LogOutTest {
 
     /** The chats whose notification shows. */
     private val notified = mutableSetOf<String>()
+
+    /** Whether something goes wrong once the work has left the phone. */
+    private var isBroken = false
     private val chatServer = FakeChatServer()
     private val chatFolder = Files.createTempDirectory("chats").toFile()
     private val chatThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
@@ -77,7 +80,10 @@ class LogOutTest {
                 notified -= projectId
             }
 
-            override fun cancelAll() = notified.clear()
+            override fun cancelAll() {
+                check(!isBroken)
+                notified.clear()
+            }
         },
         object : ChatOutbox {
             override fun sendWhenConnected() = Unit
@@ -219,6 +225,23 @@ class LogOutTest {
         assertEquals(everything, phone.listed())
         comeWithThePhoto()
         assertNull(phone.status().firstUpload)
+    }
+
+    @Test
+    fun ifItFailsPartway_theWorkComesBackToo_andThePersonCanTryAgain() = runBlocking {
+        signInToAFullAccount()
+        isBroken = true
+
+        assertEquals(LogOutStep.None, logOut())
+
+        assertEquals("Still logged in", 0, logOut.times.value)
+        assertTrue(phone.account.status.value is AccountStatus.Connected)
+        assertEquals(everything, phone.listed())
+
+        isBroken = false
+        assertEquals(LogOutStep.None, logOut())
+        assertEquals(1, logOut.times.value)
+        assertEquals(emptyMap<String, Int>(), phone.rows())
     }
 
     @Test

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
+import android.view.View
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -215,6 +216,13 @@ class LoggingOutTest {
         tap(logOut)
     }
 
+    /** Where the app's screens begin in its window, in pixels from the top. */
+    private fun ActivityScenario<MainActivity>.topOfTheScreens(): Int {
+        val at = IntArray(2)
+        onActivity { it.findViewById<View>(android.R.id.content).getLocationInWindow(at) }
+        return at[1]
+    }
+
     private fun onAiMulti() = server.inUse("task").map { it["title"] }.toSet()
     private fun addTask(title: String) = runBlocking { ServiceLocator.provideTasksRepository(context).insert(Task(title = title)) }
 
@@ -222,6 +230,7 @@ class LoggingOutTest {
     fun withEverythingSent_theAppOpensAsANewOneDoes_andNothingIsLeftOnThePhone() {
         val answers = CountDownLatch(1)
         onTasks {
+            val top = it.topOfTheScreens()
             drafts.keep("note", mapOf("text" to "Not saved yet"))
             server.whileAnswering = { answers.await(TIMEOUT_MS, TimeUnit.MILLISECONDS) }
             addTask("Buy soil")
@@ -233,6 +242,7 @@ class LoggingOutTest {
             answers.countDown()
             waitFor(offer, LOG_OUT_MS)
             composeRule.onNode(hasText("Sign in with email") and isButton).assertIsEnabled()
+            assertEquals("The app still reaches under Android's bars", top, it.topOfTheScreens())
             assertEquals(setOf("Water the roses", "Buy soil"), onAiMulti())
             assertEquals("Every table", emptyMap<String, Int>(), database.rows())
             assertNull(drafts.draft("note"))

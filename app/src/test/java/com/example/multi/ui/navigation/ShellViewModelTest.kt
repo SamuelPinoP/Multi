@@ -245,6 +245,29 @@ class ShellViewModelTest {
         assertEquals("A build without AI Multi's address", Arrival(), arrivalOf(shell())())
     }
 
+    /** Until the phone is signed out too, it looks as if they had just signed in (#909). */
+    @Test
+    fun loggingOut_neverSaysThatTheWorkIsComing() = runTest(dispatcher) {
+        sync.status.value = SyncStatus(syncedAt = 5_000L)
+        sync.accountId.value = "ana-1"
+        val logOut = FakeLogOut()
+        val shell = shell(account = account, sync = sync, logOut = logOut)
+        val arrival = arrivalOf(shell)
+        val signedIn = checkNotNull(shell.signedIn).apply { launchIn(backgroundScope) }
+        assertEquals(Arrival(), arrival())
+
+        logOut.step.value = LogOutStep.UnderWay
+        sync.status.value = SyncStatus(isArriving = true)
+        sync.accountId.value = null
+        assertEquals("The account's work has left the phone", Arrival(), arrival())
+        assertEquals("With the picture's color", WhoIsSignedIn.Person("Ana Ruiz", "ana-1"), signedIn.value)
+
+        account.status.value = AccountStatus.SignedOut
+        logOut.step.value = LogOutStep.None
+        assertEquals(Arrival(), arrival())
+        assertEquals(WhoIsSignedIn.Nobody, signedIn.value)
+    }
+
     @Test
     fun theQuestion_closedWithoutAnAnswer_comesBackWithTheNextVisit_orTheNextSignIn() = runTest(dispatcher) {
         sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = offered)

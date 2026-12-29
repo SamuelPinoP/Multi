@@ -1,7 +1,9 @@
 package com.example.multi
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
@@ -70,6 +72,7 @@ class MainActivity : ComponentActivity() {
         LastVisitedPreferences.forgetOnCrash(this)
         scheduleDailyActivityReminder(this)
         enableEdgeToEdge()
+        keepReachingUnderTheBars()
         // The navigation library opens any screen, with any arguments, that the activity's intent
         // names, and other apps can send this activity an intent: it only sees the app's own links.
         intent = Intent(intent).replaceExtras(null as Bundle?).apply { if (linkedScreen(data) == null) data = null }
@@ -83,6 +86,16 @@ class MainActivity : ComponentActivity() {
         }
         drawOnceThereIsAScreen()
         lifecycleScope.launch { viewModel.loggedOut.collect { startOver() } }
+    }
+
+    /**
+     * Android 15 keeps the window of an activity that is made again while the person looks at it, as after logging out
+     * (#909). It then makes room for its bars and the keyboard itself, and the screens, which do that too, hear of neither.
+     */
+    private fun keepReachingUnderTheBars() {
+        if (Build.VERSION.SDK_INT != Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val whatMakesRoom = findViewById<View>(android.R.id.content).parent as View
+        whatMakesRoom.setOnApplyWindowInsetsListener { _, insets -> insets }
     }
 
     /** The person logged out, so the app opens as a new one does (#909), with nothing of theirs in its screens. */

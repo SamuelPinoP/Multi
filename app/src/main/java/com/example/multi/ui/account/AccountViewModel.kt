@@ -11,6 +11,7 @@ import com.example.multi.data.account.GoogleAnswer
 import com.example.multi.data.account.GoogleSignInRequest
 import com.example.multi.data.account.LogOut
 import com.example.multi.data.account.LogOutStep
+import com.example.multi.data.account.heldDuring
 import com.example.multi.data.attachments.AiMultiFiles
 import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.SyncStatus
@@ -96,6 +97,7 @@ class AccountViewModel(
             page.copy(status = status, sync = sync, accountId = accountId, isPhoneFull = isPhoneFull)
         }
             .combine(sync.apart) { page, apart -> page.copy(apart = apart.size) }
+            .heldDuring(logOut)
             .combine(logOut.step) { page, step -> if (step == LogOutStep.None) page else page.copy(busyWith = AccountWork.SigningOut) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), page.value)
 

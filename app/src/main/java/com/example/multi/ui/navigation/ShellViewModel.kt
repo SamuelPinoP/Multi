@@ -13,6 +13,7 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.LogOut
 import com.example.multi.data.account.LogOutStep
+import com.example.multi.data.account.heldDuring
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.sync.AiMultiSync
@@ -132,7 +133,7 @@ class ShellViewModel(
                     AccountStatus.SignedOut -> WhoIsSignedIn.Nobody
                     AccountStatus.Disconnected -> WhoIsSignedIn.SignedOutByAiMulti
                 }
-            }.stateIn(
+            }.heldDuring(logOut).stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
                 initialValue = WhoIsSignedIn.Unknown,
@@ -162,7 +163,7 @@ class ShellViewModel(
                     // Whoever signs in is asked about what is here then, whatever they did with the question before.
                     if (arrival.work != null) this.isLater.value = false
                     if (isLater) arrival.copy(question = null) else arrival
-                }.stateIn(
+                }.heldDuring(logOut).stateIn(
                     scope = viewModelScope,
                     started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
                     initialValue = Arrival(),

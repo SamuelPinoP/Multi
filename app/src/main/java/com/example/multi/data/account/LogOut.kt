@@ -11,9 +11,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -60,6 +63,26 @@ interface LogOut {
 
     /** Whether AI Multi couldn't be told that the person logged out, so that it still lists the app. It says so once. */
     fun takeIsStillListed(): Boolean
+}
+
+/**
+ * The same, but while the person logs out it stays as it was: for what the
+ * screens say about the account. Its work has left the phone a moment before
+ * the phone is signed out, and that looks as if they had just signed in.
+ */
+fun <T> Flow<T>.heldDuring(logOut: LogOut?): Flow<T> {
+    val news = this
+    return if (logOut == null) {
+        news
+    } else {
+        flow {
+            var isFirst = true
+            combine(news, logOut.step, ::Pair).collect { (value, step) ->
+                if (isFirst || step != LogOutStep.UnderWay) emit(value)
+                isFirst = false
+            }
+        }
+    }
 }
 
 /**
@@ -136,9 +159,10 @@ internal class AiMultiLogOut(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Such as a full phone. Nothing has left it, so the person can try again. Not its message, which could have
-                // what they wrote in it.
+                // Such as a full phone. The person can try again, once what has left it already is back. Not its message,
+                // which could have what they wrote in it.
                 Log.e(TAG, "Logging out failed: ${e.javaClass.name}")
+                sync.onTryAgain()
                 LogOutStep.None
             }
         }
