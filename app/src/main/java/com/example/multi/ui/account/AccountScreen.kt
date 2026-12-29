@@ -80,14 +80,14 @@ fun AccountScreen(state: AccountUiState, onSignIn: () -> Unit, onUpload: () -> U
                         }
                     }
                     AccountStatus.Disconnected -> {
-                        Heading(Icons.Outlined.CloudOff, colors.warning, "AI Multi signed this phone out", state.address)
+                        Heading(Icons.Outlined.CloudOff, colors.warning, SIGNED_OUT_BY_AI_MULTI, state.address)
                         Text("$WHY_SIGN_IN_ENDED Sign in again to use your AI Multi account here.", style = MultiTheme.typography.body)
                         WideButton("Sign in", onSignIn)
                     }
                     AccountStatus.SignedOut -> {
                         Heading(Icons.Outlined.Cloud, colors.accent, "You're not signed in", state.address)
                         Text(
-                            "Your work is only on this phone. With email, you sign in on AI Multi's own page, in your browser, " +
+                            "$ONLY_ON_THIS_PHONE. With email, you sign in on AI Multi's own page, in your browser, " +
                                 "so this app never sees your password.",
                             style = MultiTheme.typography.body,
                         )

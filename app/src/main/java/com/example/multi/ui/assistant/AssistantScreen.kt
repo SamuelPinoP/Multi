@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.multi.data.assistant.Availability
+import com.example.multi.ui.account.NeedsAccount
 import com.example.multi.ui.aibar.AiBarMicrophone
 import com.example.multi.ui.aibar.AiBarUiState
 import com.example.multi.ui.aibar.AiBarWords
@@ -56,18 +56,20 @@ internal fun AssistantScreen(
     when (chat.assistant.availability) {
         // Known in a moment.
         Availability.UNKNOWN -> Unit
-        Availability.NOT_CONNECTED -> NoAssistant(
-            title = "Sign in to AI Multi",
-            detail = "Its assistant answers questions about your work, and creates tasks, events and notes once you confirm them.",
-            actionLabel = "Sign in",
-            onAction = onSignIn,
-            snackbar = snackbar,
-        )
-        Availability.MISSING -> NoAssistant(
-            title = "No assistant yet",
-            detail = "This AI Multi doesn’t have an assistant for the app. On the other pages, the AI bar still adds tasks, events and notes.",
-            snackbar = snackbar,
-        )
+        Availability.NOT_CONNECTED -> NoAssistant(snackbar) {
+            NeedsAccount(
+                icon = Icons.Outlined.AutoAwesome,
+                what = "AI Multi’s assistant answers questions about your work, and creates tasks, events and notes once you confirm them.",
+                onSignIn = onSignIn,
+            )
+        }
+        Availability.MISSING -> NoAssistant(snackbar) {
+            EmptyState(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "No assistant yet",
+                subtitle = "This AI Multi doesn’t have an assistant for the app. On the other pages, the AI bar still adds tasks, events and notes.",
+            )
+        }
         Availability.ON -> Column(Modifier.fillMaxSize()) {
             ChatHeader(chat.assistant.chat, onOpenChats, onNewChat, onRename, onDelete)
             ChatBody(bar, chat, actions, focusesBox = false, onType, onSend, onAddOnPhone, phoneCard, microphone, aboveBox = snackbar)
@@ -136,14 +138,9 @@ internal fun ColumnScope.ChatBody(
     }
 }
 
+/** Why there's no chat, in the middle of the page. */
 @Composable
-private fun NoAssistant(
-    title: String,
-    detail: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-    snackbar: @Composable () -> Unit,
-) {
+private fun NoAssistant(snackbar: @Composable () -> Unit, why: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         // It scrolls, since large letters need more room than a small phone has.
         Column(
@@ -152,16 +149,7 @@ private fun NoAssistant(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-        ) {
-            EmptyState(
-                icon = Icons.Outlined.AutoAwesome,
-                title = title,
-                subtitle = detail,
-                actionLabel = actionLabel,
-                actionIcon = Icons.AutoMirrored.Filled.Login,
-                onAction = onAction,
-            )
-        }
+        ) { why() }
         snackbar()
     }
 }

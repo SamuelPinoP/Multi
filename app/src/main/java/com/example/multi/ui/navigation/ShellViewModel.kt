@@ -14,6 +14,9 @@ import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.FirstUpload
+import com.example.multi.data.sync.ItemCounts
+import com.example.multi.data.sync.SyncStatus
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
@@ -120,7 +123,8 @@ class ShellViewModel(
                 when (status) {
                     null -> WhoIsSignedIn.Unknown
                     is AccountStatus.Connected -> WhoIsSignedIn.Person(status.name ?: status.email, accountId)
-                    AccountStatus.SignedOut, AccountStatus.Disconnected -> WhoIsSignedIn.Nobody
+                    AccountStatus.SignedOut -> WhoIsSignedIn.Nobody
+                    AccountStatus.Disconnected -> WhoIsSignedIn.SignedOutByAiMulti
                 }
             }.stateIn(
                 scope = viewModelScope,
@@ -134,6 +138,32 @@ class ShellViewModel(
 
     fun signInEndTold() {
         account?.endTold()
+    }
+
+    /** Whether the person has [signedInOnSheet], and hasn't been told yet of what is [leftOut]. */
+    private val hasJustSignedIn = MutableStateFlow(false)
+
+    /**
+     * What was on the phone before the person [signedInOnSheet], which stays only there until they say yes on the AI Multi
+     * page (#743), for the app to tell them, until [leftOutTold]. The first sync finds it: AI Multi may have some already.
+     */
+    val leftOut: StateFlow<ItemCounts?> =
+        combine(hasJustSignedIn, account?.status ?: flowOf(null), sync?.status ?: flowOf(SyncStatus())) { hasJustSignedIn, status, sync ->
+            val canUpload = (status as? AccountStatus.Connected)?.canWrite == true && sync.syncedAt != null
+            (sync.firstUpload as? FirstUpload.Offered)?.items.takeIf { hasJustSignedIn && canUpload }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = null,
+        )
+
+    /** The person signed in on the account sheet, which closes then (#902): its line about sync can't tell them. */
+    fun signedInOnSheet() {
+        hasJustSignedIn.value = true
+    }
+
+    fun leftOutTold() {
+        hasJustSignedIn.value = false
     }
 
     fun choose(theme: ThemeChoice) {

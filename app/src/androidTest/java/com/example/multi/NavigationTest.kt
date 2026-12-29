@@ -57,6 +57,7 @@ import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.data.SharedDraftStore
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.account.ONLY_ON_THIS_PHONE
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
@@ -622,8 +623,8 @@ class NavigationTest {
         openApp()
         listOf(
             "Notes" to noNotes,
-            "AI" to hasText("Sign in to AI Multi"),
-            "Chats" to hasText("Sign in to AI Multi"),
+            "AI" to hasText(ONLY_ON_THIS_PHONE),
+            "Chats" to hasText(ONLY_ON_THIS_PHONE),
             "Goals" to goals,
             "Trash" to trash,
         ).forEach { (section, screen) ->

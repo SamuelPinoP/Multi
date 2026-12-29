@@ -120,12 +120,15 @@ internal class RoomProjectChats(
                 when (status) {
                     null -> Unit
                     is AccountStatus.Connected -> {
+                        val wasSignedOut = _state.value.availability == ChatAvailability.NOT_CONNECTED
                         notifications.addSwitch()
                         _state.update { state ->
                             val isMissing = state.availability == ChatAvailability.MISSING
                             ChatsState(if (isMissing) ChatAvailability.MISSING else ChatAvailability.ON, status.canWrite)
                         }
                         scope.launch { tidy() }
+                        // The person signed in over a chat, which had nobody to ask for until now (#902).
+                        if (wasSignedOut) visit?.let { show(it.projectId) }
                     }
                     AccountStatus.SignedOut, AccountStatus.Disconnected -> {
                         _state.value = ChatsState(ChatAvailability.NOT_CONNECTED)

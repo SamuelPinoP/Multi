@@ -14,7 +14,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -39,7 +42,8 @@ data class ChatsUiState(
 
 /**
  * The Chats page (#858): the chats of the person's projects, as the phone
- * knows them, and what's new in them each time the page comes on the screen.
+ * knows them, and what's new in them each time the page comes on the screen
+ * and once the person signs in over it.
  *
  * @param chats null in a build without AI Multi's address, which has no chats.
  */
@@ -58,9 +62,20 @@ class ChatsViewModel(private val chats: ProjectChats?) : ViewModel() {
         ChatsUiState(state.availability, chats, asked.isLoading, asked.problem)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ChatsUiState())
 
-    /** Asks AI Multi for the list, unless it's being asked already. */
+    init {
+        // The person signs in over the page (#902), and may be back on it before the phone has their account.
+        if (chats != null) {
+            viewModelScope.launch {
+                chats.state.map { it.isSignedOut }.distinctUntilChanged().drop(1).collect { isSignedOut ->
+                    if (isSignedOut) forgetAnswer() else refresh()
+                }
+            }
+        }
+    }
+
+    /** Asks AI Multi for the list, unless it's being asked already or there's nobody to ask for. */
     fun refresh() {
-        if (chats == null || asking?.isActive == true) return
+        if (chats == null || chats.state.value.isSignedOut || asking?.isActive == true) return
         asked.value = Asked()
         asking = viewModelScope.launch {
             val problem = try {
@@ -72,6 +87,14 @@ class ChatsViewModel(private val chats: ProjectChats?) : ViewModel() {
             asked.value = Asked(isLoading = false, problem = problem)
         }
     }
+
+    /** The answer was for whoever has just signed out. */
+    private fun forgetAnswer() {
+        asking?.cancel()
+        asked.value = Asked()
+    }
+
+    private val ChatsState.isSignedOut get() = availability == ChatAvailability.NOT_CONNECTED
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L

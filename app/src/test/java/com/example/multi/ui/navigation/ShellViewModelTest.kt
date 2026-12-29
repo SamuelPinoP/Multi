@@ -14,6 +14,9 @@ import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.FirstUpload
+import com.example.multi.data.sync.ItemCounts
+import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.testutil.FakeEventsRepository
@@ -69,6 +72,9 @@ class ShellViewModelTest {
 
     /** The projects whose pages the menu was to show, in order. */
     private val openProjects = mutableListOf<Set<String>>()
+
+    /** What sync says of two notes that were on the phone before the person signed in. */
+    private val offered = FirstUpload.Offered(ItemCounts(notes = 2))
 
     private fun shell(
         theme: ThemeChoice = ThemeChoice.SYSTEM,
@@ -168,8 +174,56 @@ class ShellViewModelTest {
         assertEquals(WhoIsSignedIn.Person("Ana Ruiz", "ana-1"), shown())
 
         account.status.value = AccountStatus.Disconnected
-        assertEquals(WhoIsSignedIn.Nobody, shown())
+        assertEquals(WhoIsSignedIn.SignedOutByAiMulti, shown())
         assertNull("A build without AI Multi's address", shell().signedIn)
+    }
+
+    /** The account sheet's line says it too, but signing in closes the sheet (#902). */
+    @Test
+    fun whatWasOnThePhoneBefore_isToldOnce_whenSigningInLeftItOut() = runTest(dispatcher) {
+        val account = FakeAiMultiAccount().apply { status.value = AccountStatus.SignedOut }
+        val sync = FakeAiMultiSync()
+        val shell = shell(account = account, sync = sync)
+        shell.leftOut.launchIn(backgroundScope)
+        fun leftOut() = advanceUntilIdle().let { shell.leftOut.value }
+
+        account.status.value = AccountStatus.Connected(canWrite = true)
+        shell.signedInOnSheet()
+        assertNull("Nothing was", leftOut())
+        sync.status.value = SyncStatus(running = true, firstUpload = offered)
+        assertNull("AI Multi may turn out to have some of it already", leftOut())
+        sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = offered)
+        assertEquals(offered.items, leftOut())
+
+        shell.leftOutTold()
+        assertNull(leftOut())
+        sync.status.value = SyncStatus(syncedAt = 6_000L, firstUpload = FirstUpload.Offered(ItemCounts(notes = 1)))
+        assertNull("They know", leftOut())
+
+        account.status.value = AccountStatus.SignedOut
+        advanceUntilIdle()
+        account.status.value = AccountStatus.Connected(canWrite = true)
+        shell.signedInOnSheet()
+        assertEquals("They signed in again", ItemCounts(notes = 1), leftOut())
+        account.status.value = AccountStatus.SignedOut
+        assertNull(leftOut())
+    }
+
+    @Test
+    fun whatWasOnThePhoneBefore_isNotTold_whenThePersonWasSignedInAlready_orCantUploadIt() = runTest(dispatcher) {
+        val sync = FakeAiMultiSync().apply { status.value = SyncStatus(syncedAt = 5_000L, firstUpload = offered) }
+        val account = FakeAiMultiAccount()
+        val shell = shell(account = account, sync = sync)
+        shell.leftOut.launchIn(backgroundScope)
+        fun leftOut() = advanceUntilIdle().let { shell.leftOut.value }
+        assertNull("Not read yet", leftOut())
+        account.status.value = AccountStatus.Connected(canWrite = true)
+        assertNull("Since before the app opened", leftOut())
+
+        account.status.value = AccountStatus.Connected(canWrite = false)
+        shell.signedInOnSheet()
+        assertNull("This app may only see their work there", leftOut())
+        assertNull("A build without AI Multi's address", shell().leftOut.value)
     }
 
     @Test

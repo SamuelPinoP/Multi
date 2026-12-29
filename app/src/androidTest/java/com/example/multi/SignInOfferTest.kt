@@ -294,7 +294,8 @@ class SignInOfferTest {
 
             tap("Continue with Google")
             google.answers.trySend(GoogleAnswer.Picked("the.id.token"))
-            waitFor(hasText("Log out") and hasClickAction())
+            waitFor(hasText("Signed in as ana@example.com")) // On the page that the sheet was over, which it leaves (#902).
+            composeRule.waitUntil(TIMEOUT_MS) { !isThere(hasText("Log out")) }
         }
         assertEquals(listOf("the.id.token"), account.idTokens)
         assertEquals(listOf("signed in"), synced)

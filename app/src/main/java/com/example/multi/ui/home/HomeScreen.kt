@@ -76,6 +76,7 @@ import com.example.multi.Label
 import com.example.multi.LabelColor
 import com.example.multi.Task
 import com.example.multi.TaskPriority
+import com.example.multi.ui.account.OnlyOnThisPhone
 import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.Pill
@@ -114,11 +115,15 @@ class HomeActions(
     val onOpenCalendar: () -> Unit,
     /** The button of Suggested next: starts a task, and opens anything else. */
     val onSuggested: (PlannerSuggestion) -> Unit,
+    val onSignIn: () -> Unit,
+    /** Puts away the card that says that the person's work is only on this phone. */
+    val onNotNow: () -> Unit,
 )
 
 /**
- * Home (#760), as DESIGN.md draws it: the day and what is due (#898); what to
- * do now, the next event today and what the planner suggests (#904); the tasks
+ * Home (#760), as DESIGN.md draws it: the day and what is due (#898); that the
+ * work is only on this phone, to someone who isn't signed in (#902); what to do
+ * now, the next event today and what the planner suggests (#904); the tasks
  * due today, overdue and done this week; the quick add line; the Focus list; and
  * this week's goals. A new person is welcomed instead of the numbers and the
  * lists.
@@ -140,6 +145,7 @@ fun HomeScreen(
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = MultiTheme.spacing.xl),
     ) {
         Day(state)
+        if (state.isOnlyHere) OnlyOnThisPhone(onSignIn = actions.onSignIn, onNotNow = actions.onNotNow)
         if (!state.isLoading) NowAndNextCard(state.band, state.today, actions, onAddTask = { quickAddFocus.requestFocus() })
         if (!state.isLoading && !state.isNew) StatsCard(state, actions.onOpenStat)
         QuickAddCard(quickAddText, state.quickAdd, state.today, actions, quickAddFocus)
@@ -536,7 +542,7 @@ private fun HomeScreenPreview() {
                 goals = listOf(GoalProgress(1, "Run 3× a week", 1, 3), GoalProgress(2, "Read 20 pages", 2, 7)),
             ),
             quickAddText = "",
-            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
+            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
         )
     }
 }
@@ -546,9 +552,9 @@ private fun HomeScreenPreview() {
 private fun HomeWelcomePreview() {
     MultiTheme {
         HomeScreen(
-            state = HomeUiState(today = LocalDate.of(2026, 12, 7), isLoading = false, isNew = true),
+            state = HomeUiState(today = LocalDate.of(2026, 12, 7), isLoading = false, isNew = true, isOnlyHere = true),
             quickAddText = "",
-            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
+            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
         )
     }
 }

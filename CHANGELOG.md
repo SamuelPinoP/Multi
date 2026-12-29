@@ -16,6 +16,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   has when you edited the note, its words, the text size and Delete. Notes open at
   the web's text size, now called Small, which is a little smaller than the size
   they opened at before; the other four are in ⋯ as well.
+* **Without an account, Home says that your work is only on this phone** (#902).
+  A card under the date says what signing in gives, with Sign in and Not now,
+  which puts it away for good. Chats and the AI page say the same, with the same
+  button. Signing in now takes you back to the page you were on, and if notes,
+  tasks or events from before are still only on this phone, a message there says
+  so and leads to uploading them.
 * **Your picture opens your account** (#900). Tap it at the top, or tap your name
   at the bottom of the menu: a sheet shows your name and email address, how sync
   is going, the theme, Log out, and AI Multi's Privacy and Terms, as on the web.
@@ -565,6 +571,9 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Chats has your chats as soon as you sign in there** (#902). After signing in
+  over it, the page said "Couldn't load your chats" until you tapped Try again,
+  and a chat that was open kept loading.
 * **A dialog keeps its round corners while another one is open over it** (#982).
   Behind the question before a label is deleted, "Edit labels" had square corners,
   each with a dark notch in it, and was a little larger on every side. Now it's
