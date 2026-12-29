@@ -8,7 +8,7 @@ import java.io.File
 
 /** Utility to export a [Note] as a plain text file. */
 fun Note.writeToTxt(context: Context): File {
-    val fileName = "note_${id.takeIf { it != 0L } ?: System.currentTimeMillis()}.txt"
+    val fileName = "$SHARED_NOTE${id.takeIf { it != 0L } ?: System.currentTimeMillis()}.txt"
     val file = File(context.cacheDir, fileName)
     file.writeText(buildString {
         val headerLine = header.ifBlank { "Note" }

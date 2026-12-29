@@ -22,6 +22,7 @@ import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkedScreen
 import com.example.multi.util.LastVisitedPreferences
 import com.example.multi.util.SignInOfferPreferences
+import com.example.multi.util.forgetUse
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -57,13 +58,15 @@ class MainActivity : ComponentActivity() {
                     account = ServiceLocator.provideAiMultiAccount(context),
                     isOfferAnswered = SignInOfferPreferences.isAnswered(context),
                     answerOffer = { SignInOfferPreferences.setAnswered(context) },
+                    logOut = ServiceLocator.provideLogOut(context),
                 )
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // What was on the screens of whoever logged out doesn't come back (#909), also when Android had saved it before they did.
+        super.onCreate(if (intent.getBooleanExtra(STARTS_OVER, false)) null else savedInstanceState)
         LastVisitedPreferences.forgetOnCrash(this)
         scheduleDailyActivityReminder(this)
         enableEdgeToEdge()
@@ -79,6 +82,19 @@ class MainActivity : ComponentActivity() {
             }
         }
         drawOnceThereIsAScreen()
+        lifecycleScope.launch { viewModel.loggedOut.collect { startOver() } }
+    }
+
+    /** The person logged out, so the app opens as a new one does (#909), with nothing of theirs in its screens. */
+    private fun startOver() {
+        // The screens go first, with their view models still there. One may have closed with the work it was about, and
+        // kept where the person was then.
+        findViewById<ViewGroup>(android.R.id.content).removeAllViews()
+        viewModelStore.clear()
+        forgetUse(this, ServiceLocator.provideDraftStore(this))
+        // As from its icon, not with the link that the app may have been opened with.
+        intent = Intent.makeMainActivity(componentName).putExtra(STARTS_OVER, true)
+        recreate()
     }
 
     /**
@@ -122,5 +138,10 @@ class MainActivity : ComponentActivity() {
             viewModel.hideOffer()
             links.trySend(it)
         }
+    }
+
+    private companion object {
+        /** That the activity is made again with nothing of the one before. */
+        const val STARTS_OVER = "startsOver"
     }
 }

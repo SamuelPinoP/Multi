@@ -88,7 +88,7 @@ fun AccountScreen(
                     }
                     AccountStatus.Disconnected -> {
                         Heading(Icons.Outlined.CloudOff, colors.warning, SIGNED_OUT_BY_AI_MULTI, state.address)
-                        Text("$WHY_SIGN_IN_ENDED Sign in again to use your AI Multi account here.", style = MultiTheme.typography.body)
+                        Text("$WHY_SIGN_IN_ENDED $SIGN_IN_TO_KEEP_SYNCING", style = MultiTheme.typography.body)
                         WideButton("Sign in", onSignIn)
                     }
                     AccountStatus.SignedOut -> {

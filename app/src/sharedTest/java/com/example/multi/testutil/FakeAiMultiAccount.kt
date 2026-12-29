@@ -49,6 +49,9 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
 
     var canTellServer = true
 
+    /** When the person signed in, as far as the phone knows. */
+    var signedInAt: Long? = null
+
     /** Holds [accessToken] until it completes, as getting a new one does. */
     var tokenGate: CompletableDeferred<Unit>? = null
 
@@ -114,7 +117,10 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
         return accessToken.takeIf { status.value is AccountStatus.Connected }
     }
 
+    override suspend fun signedInAt(): Long? = signedInAt
+
     override suspend fun signOut(): Boolean {
+        onServer = AccountStatus.SignedOut // There's no connection left to ask about.
         status.value = AccountStatus.SignedOut
         return canTellServer
     }

@@ -43,7 +43,8 @@ class LastNoteWidget : AppWidgetProvider() {
     }
 
     companion object {
-        private const val ACTION_OPEN = "com.example.multi.action.OPEN_LAST_NOTE"
+        /** What a tap on the widget sends. */
+        internal const val ACTION_OPEN = "com.example.multi.action.OPEN_LAST_NOTE"
     }
 }
 

@@ -424,6 +424,8 @@ class CalendarTest {
         override fun cancel(event: Event) {
             set.removeAll { it.id == event.id }
         }
+
+        override fun clearShown() = Unit
     }
 
     private companion object {

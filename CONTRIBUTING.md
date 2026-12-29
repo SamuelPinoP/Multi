@@ -477,8 +477,9 @@ publishes nothing, says so in the run's summary, and stays green.
 A build from a PC has version 1, lower than the phone's, so `adb install`
 needs `-r -d` to put it on the phone, and only the owner's PC has the key that
 the phone accepts. It connects to the local AI Multi, which the phone can't
-reach, so tap your picture and log out first. The next release brings the real
-AI Multi back.
+reach, so tap your picture and log out first. That takes your AI Multi work off
+the phone. The next release brings the real AI Multi back, and logging in there
+brings back your work.
 
 ### One-time setup (owner)
 

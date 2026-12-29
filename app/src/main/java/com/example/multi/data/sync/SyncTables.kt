@@ -13,6 +13,7 @@ import androidx.room.Update
 import com.example.multi.data.EventEntity
 import com.example.multi.data.IN_USE
 import com.example.multi.data.LabelEntity
+import com.example.multi.data.NOT_APART
 import com.example.multi.data.NOT_DELETED
 import com.example.multi.data.NoteEntity
 import com.example.multi.data.ProjectEntity
@@ -131,6 +132,12 @@ data class ApartItem(val uuid: String, val kind: String, val title: String, val 
     val isOfAnotherAccount: Boolean get() = why == OF_ANOTHER_ACCOUNT
 }
 
+/** An item that AI Multi may not have as it is here. */
+data class MaybeUnsent(val kind: String, val uuid: String)
+
+/** A voice note's recording, by its [name] among the recordings, and whether the note [uuid] is in the trash. */
+data class NoteRecording(val uuid: String, val name: String, val isDeleted: Boolean)
+
 /** How many of these items there are of each kind. */
 internal fun List<ApartItem>.counts(): ItemCounts {
     val counts = groupingBy { it.kind }.eachCount()
@@ -221,6 +228,15 @@ private const val COUNT_FIRST_UPLOAD = "SELECT " +
 
 private const val EVERYTHING_IN_USE = "SELECT uuid FROM projects WHERE $NOT_DELETED UNION ALL SELECT uuid FROM labels WHERE $NOT_DELETED UNION ALL " +
     "SELECT uuid FROM tasks WHERE $NOT_DELETED UNION ALL SELECT uuid FROM notes WHERE $NOT_DELETED UNION ALL SELECT uuid FROM events WHERE $NOT_DELETED"
+
+/** Every item on the phone, and whether AI Multi can have it as a new one: the same as [PhoneItem.canBeSent]. */
+private const val EVERYTHING = "(" +
+    "SELECT 'project' AS kind, uuid, updatedAt, deletedAt, purged, TRIM(name, $BLANKS) <> '' AS canBeSent FROM projects UNION ALL " +
+    "SELECT 'label', uuid, updatedAt, deletedAt, purged, TRIM(name, $BLANKS) <> '' FROM labels UNION ALL " +
+    "SELECT 'task', uuid, updatedAt, deletedAt, purged, $KNOWS_TASK AND TRIM(title, $BLANKS) <> '' FROM tasks UNION ALL " +
+    "SELECT 'event', uuid, updatedAt, deletedAt, purged, COALESCE(date, '') LIKE '____-__-__' AND TRIM(title, $BLANKS) <> '' FROM events UNION ALL " +
+    "SELECT 'note', uuid, updatedAt, deletedAt, purged, TRIM(header, $BLANKS) <> '' OR TRIM(content, $BLANKS) <> '' FROM notes" +
+    ") AS item LEFT JOIN sync_items AS sync ON sync.kind = item.kind AND sync.uuid = item.uuid WHERE item.$NOT_APART"
 
 /** The items that are apart and in use, of a table, after its kind and its title. */
 private const val FROM_APART = "item.updatedAt AS changedAt, apart.why FROM apart_items AS apart JOIN "
@@ -387,6 +403,87 @@ interface SyncDao {
 
     @Query("UPDATE sync_state SET cursor = NULL, syncedAt = NULL, full = 1, added = 0")
     suspend fun startAnew()
+
+    // What logging out does (#909): the account's work leaves the phone, and what is apart stays.
+
+    /** What the person deleted since the time [since], before AI Multi had it, goes up as well, to its trash. */
+    @Query(
+        "INSERT OR REPLACE INTO sync_items (kind, uuid, waiting) SELECT item.kind, item.uuid, $GOING_UP FROM $EVERYTHING AND " +
+            "item.deletedAt >= :since AND item.purged = 0 AND item.canBeSent AND sync.version IS NULL AND sync.sent IS NULL AND " +
+            "COALESCE(sync.waiting, 0) = 0 AND EXISTS (SELECT 1 FROM sync_state WHERE syncedAt IS NOT NULL)"
+    )
+    suspend fun letTrashGoUp(since: Long)
+
+    /**
+     * What is only on this phone although nobody left it out: what the person hasn't been asked about yet, what AI Multi
+     * can't have, such as an event that repeats, what was deleted before AI Multi had it, and, unless the phone [canWrite],
+     * everything that was made here.
+     */
+    @Query(
+        "SELECT item.uuid, item.kind, $LEFT_OUT AS why FROM $EVERYTHING AND sync.version IS NULL AND item.purged = 0 AND " +
+            "(NOT :canWrite OR NOT item.canBeSent OR sync.waiting IS $WAITING OR " +
+            "(item.deletedAt IS NOT NULL AND sync.waiting IS NOT $GOING_UP) OR " +
+            "NOT EXISTS (SELECT 1 FROM sync_state WHERE syncedAt IS NOT NULL))"
+    )
+    suspend fun getOnlyOnPhone(canWrite: Boolean): List<ApartItemEntity>
+
+    /** The account's items that AI Multi may not have as they are here. A look at each says whether it's so. */
+    @Query(
+        "SELECT item.kind, item.uuid FROM $EVERYTHING AND (sync.version IS NOT NULL OR sync.sent IS NOT NULL OR item.purged = 0) AND " +
+            "(sync.rowUpdatedAt IS NOT item.updatedAt OR sync.problem IS NOT NULL OR NOT item.canBeSent)"
+    )
+    suspend fun getMaybeUnsent(): List<MaybeUnsent>
+
+    @Query("SELECT uuid, audioFile AS name, deletedAt IS NOT NULL AS isDeleted FROM notes WHERE audioFile IS NOT NULL AND $NOT_APART")
+    suspend fun getRecordings(): List<NoteRecording>
+
+    /** The account's events that can have a reminder. */
+    @Query("SELECT * FROM events WHERE notificationHour IS NOT NULL AND $IN_USE")
+    suspend fun getEventsWithReminder(): List<EventEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun setApart(items: List<ApartItemEntity>)
+
+    /** The account's items leave the phone, and what stays isn't in them any more. */
+    @Transaction
+    suspend fun removeEverythingInAccount() {
+        removeProjects()
+        removeLabels()
+        removeTasks()
+        removeNotes()
+        removeEvents()
+        leaveProjects()
+        leaveProjectsOfLabels()
+        forgetLabelsOfTasks()
+        forgetMembers()
+    }
+
+    @Query("DELETE FROM projects WHERE $NOT_APART")
+    suspend fun removeProjects()
+
+    @Query("DELETE FROM labels WHERE $NOT_APART")
+    suspend fun removeLabels()
+
+    @Query("DELETE FROM tasks WHERE $NOT_APART")
+    suspend fun removeTasks()
+
+    @Query("DELETE FROM notes WHERE $NOT_APART")
+    suspend fun removeNotes()
+
+    @Query("DELETE FROM events WHERE $NOT_APART")
+    suspend fun removeEvents()
+
+    @Query("UPDATE tasks SET projectUuid = NULL, assigneeId = NULL WHERE projectUuid NOT IN (SELECT uuid FROM projects)")
+    suspend fun leaveProjects()
+
+    @Query("UPDATE labels SET projectUuid = NULL WHERE projectUuid NOT IN (SELECT uuid FROM projects)")
+    suspend fun leaveProjectsOfLabels()
+
+    @Query("DELETE FROM task_labels WHERE taskUuid NOT IN (SELECT uuid FROM tasks) OR labelUuid NOT IN (SELECT uuid FROM labels)")
+    suspend fun forgetLabelsOfTasks()
+
+    @Query("DELETE FROM project_members WHERE projectUuid NOT IN (SELECT uuid FROM projects)")
+    suspend fun forgetMembers()
 
     /** Tasks stop waiting once a subtask of theirs syncs, which AI Multi only has with its parent. */
     @Query(

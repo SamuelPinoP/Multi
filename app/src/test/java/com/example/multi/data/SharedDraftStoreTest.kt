@@ -108,6 +108,24 @@ class SharedDraftStoreTest {
         assertEquals("mindset:new", store().openBox("goals"))
     }
 
+    /** Someone logs out (#909). */
+    @Test
+    fun droppingAllBoxesButSome_leavesThoseAndNothingElse() {
+        val store = store()
+        store.keep("event:new", mapOf("title" to "Dentist"))
+        store.keep("goal:new", mapOf("name" to "Run"))
+        store.setOpenBox("events", "event:new")
+        store.setOpenBox("goals", "goal:new")
+
+        store.dropAllBut { it.startsWith("goal:") }
+
+        assertNull(store.draft("event:new"))
+        assertNull(store.openBox("events"))
+        assertEquals(mapOf("name" to "Run"), store().draft("goal:new"))
+        assertEquals("goal:new", store().openBox("goals"))
+        assertEquals(setOf("draft:goal:new", "open:goals"), file.all.keys)
+    }
+
     @Test
     fun anOpenBox_isForgotten_after7Days() {
         store().setOpenBox("events", "event:new")

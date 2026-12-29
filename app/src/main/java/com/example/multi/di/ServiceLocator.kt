@@ -33,11 +33,13 @@ import com.example.multi.data.TasksRepository
 import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
 import com.example.multi.data.account.AiMultiAccount
+import com.example.multi.data.account.AiMultiLogOut
 import com.example.multi.data.account.AuthServer
 import com.example.multi.data.account.CredentialManagerGoogleAccounts
 import com.example.multi.data.account.EncryptedAccountStore
 import com.example.multi.data.account.GoogleAccounts
 import com.example.multi.data.account.KeystoreTokenCipher
+import com.example.multi.data.account.LogOut
 import com.example.multi.data.account.OAuthAiMultiAccount
 import com.example.multi.data.assistant.AiMultiAssistant
 import com.example.multi.data.assistant.Assistant
@@ -64,6 +66,8 @@ import com.example.multi.data.sync.FirebasePushMessages
 import com.example.multi.data.sync.RoomAiMultiSync
 import com.example.multi.data.sync.RoomApartWork
 import com.example.multi.data.sync.SyncServer
+import com.example.multi.data.sync.SyncedWork
+import com.example.multi.util.forgetUse
 import com.example.multi.util.isOnline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,8 +85,8 @@ import kotlinx.coroutines.sync.Mutex
  * [setTasksRepository], [setSpeechToText], [setAudioFiles],
  * [setAttachedFiles], [setAttachmentsRepository], [setAudioRecorder],
  * [setAudioPlayer], [setAiMultiAccount], [setGoogleAccounts],
- * [setAiMultiSync], [setAiMultiFiles], [setAssistant], [setProjectChats]
- * and [setDraftStore]) let instrumentation tests substitute fakes.
+ * [setAiMultiSync], [setAiMultiFiles], [setAssistant], [setProjectChats],
+ * [setLogOut] and [setDraftStore]) let instrumentation tests substitute fakes.
  */
 object ServiceLocator {
 
@@ -184,6 +188,12 @@ object ServiceLocator {
 
     @Volatile
     private var projectChatsInstance: ProjectChats? = null
+
+    @Volatile
+    private var logOutOverride: LogOut? = null
+
+    @Volatile
+    private var logOutInstance: LogOut? = null
 
     @Volatile
     private var draftStoreOverride: DraftStore? = null
@@ -327,6 +337,10 @@ object ServiceLocator {
         store = EncryptedAccountStore(context, KeystoreTokenCipher()),
         // The scheme that AndroidManifest.xml gives AppAuth's RedirectUriReceiverActivity.
         redirectUri = "${context.packageName}:/oauth2redirect".toUri(),
+        onOtherAccount = {
+            provideProjectChats(context)?.forgetAccount()
+            provideAssistant(context)?.forgetAccount()
+        },
     )
 
     /** Google's list of the phone's accounts, to sign in to AI Multi with one (#850). */
@@ -432,6 +446,33 @@ object ServiceLocator {
         }
     }
 
+    /**
+     * Logging out of AI Multi (#909), one for the whole app, since it goes on when its sheet closes. Null in a build without
+     * AI Multi's address.
+     */
+    fun provideLogOut(context: Context): LogOut? {
+        logOutOverride?.let { return it }
+        val account = provideAiMultiAccount(context) ?: return null
+        return logOutInstance ?: synchronized(this) {
+            logOutInstance ?: createLogOut(context.applicationContext, account).also { logOutInstance = it }
+        }
+    }
+
+    private fun createLogOut(context: Context, account: AiMultiAccount): LogOut = AiMultiLogOut(
+        account = account,
+        googleAccounts = provideGoogleAccounts(context),
+        sync = checkNotNull(provideAiMultiSync(context)),
+        files = checkNotNull(provideAiMultiFiles(context)),
+        chats = checkNotNull(provideProjectChats(context)),
+        assistant = checkNotNull(provideAssistant(context)),
+        work = SyncedWork(
+            EventDatabase.getInstance(context), provideAudioFiles(context), provideAttachedFiles(context), provideEventReminders(context),
+        ),
+        lock = aiMultiChanges,
+        forgetUse = { forgetUse(context, provideDraftStore(context)) },
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    )
+
     /** What is typed in the boxes that don't save as you type (#757): one for the app, so it drops old drafts once. */
     fun provideDraftStore(context: Context): DraftStore {
         draftStoreOverride?.let { return it }
@@ -515,6 +556,7 @@ object ServiceLocator {
         attachmentsRepositoryInstance = null
         assistantInstance = null
         projectChatsInstance = null
+        logOutInstance = null
     }
 
     /** Test hook: replace Google's list of accounts, which a test can't tap, for example with a fake. */
@@ -545,6 +587,11 @@ object ServiceLocator {
     /** Test hook: replace the chats of the person's projects, for example with a fake. */
     fun setProjectChats(chats: ProjectChats?) {
         projectChatsOverride = chats
+    }
+
+    /** Test hook: replace logging out, for example with a fake. */
+    fun setLogOut(logOut: LogOut?) {
+        logOutOverride = logOut
     }
 
     /** Test hook: keep drafts somewhere else, for example in a test's own file. */
@@ -586,6 +633,8 @@ object ServiceLocator {
         assistantInstance = null
         projectChatsOverride = null
         projectChatsInstance = null
+        logOutOverride = null
+        logOutInstance = null
         draftStoreOverride = null
         draftStoreInstance = null
     }

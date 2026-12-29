@@ -9,14 +9,18 @@ import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
+import com.example.multi.data.account.LogOut
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeEventsRepository
+import com.example.multi.testutil.FakeLogOut
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.testutil.FakeTasksRepository
 import com.example.multi.ui.calendar.CalendarView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -74,13 +78,30 @@ class MainViewModelTest {
         tasks: TasksRepository = FakeTasksRepository(),
         isMakingAudioNote: Boolean = false,
         account: AiMultiAccount? = this.account,
+        logOut: LogOut? = null,
     ) = MainViewModel(
         link, lastRoute, lastSection, notes, events, tasks, { isMakingAudioNote },
-        account, isOfferAnswered, answerOffer = { isOfferAnswered = true },
+        account, isOfferAnswered, answerOffer = { isOfferAnswered = true }, logOut = logOut,
     )
 
     /** The screen the app opens on, without its section. */
     private val MainViewModel.first: Screen? get() = firstScreen.value?.screen
+
+    /** The activity starts over then, and the one after it isn't told of the same time again (#909). */
+    @Test
+    fun loggingOut_isSaidOnce_toTheAppThatWasOpenThen() = runTest(dispatcher) {
+        val logOut = FakeLogOut()
+        val said = mutableListOf<Int>()
+        fun openAndListen() = open(lastRoute = null, logOut = logOut).also { backgroundScope.launch { it.loggedOut.toList(said) } }
+        openAndListen()
+        assertEquals(emptyList<Int>(), said)
+
+        logOut.times.value = 1
+        assertEquals(listOf(1), said)
+
+        openAndListen()
+        assertEquals(listOf(1), said)
+    }
 
     @Test
     fun theFirstTime_opensHome() {

@@ -89,6 +89,7 @@ class AssistantTest {
 
         override fun dismissProblem() = state.update { it.copy(problem = null) }
         override fun startNewChat() = state.update { it.copy(chat = Chat()) }
+        override suspend fun forgetAccount() = startNewChat()
         override suspend fun chats() = listOf(ChatSummary("c1", "Plan my garden", updatedAt = 0))
         override suspend fun open(chatId: String) = state.update { it.copy(chat = plan) }
         override suspend fun rename(title: String) = Unit

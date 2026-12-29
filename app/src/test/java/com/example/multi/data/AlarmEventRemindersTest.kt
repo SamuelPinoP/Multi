@@ -1,7 +1,9 @@
 package com.example.multi.data
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.Context
+import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.multi.Event
 import org.junit.Assert.assertEquals
@@ -67,6 +69,22 @@ class AlarmEventRemindersTest {
         assertFalse(reminders.schedule(Event(id = 7, title = "Gym", description = "", date = "2099-01-15")))
 
         assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+
+    /** Someone logs out (#909). */
+    @Test
+    fun clearShown_takesAwayTheRemindersThatShow_andNoOtherNotification() {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        fun show(id: Int, category: String) = notifications.notify(
+            id, NotificationCompat.Builder(context, "test").setSmallIcon(android.R.drawable.ic_dialog_info).setCategory(category).build(),
+        )
+        show(1, NotificationCompat.CATEGORY_EVENT)
+        show(2, NotificationCompat.CATEGORY_EVENT)
+        show(3, NotificationCompat.CATEGORY_REMINDER)
+
+        reminders.clearShown()
+
+        assertEquals(listOf(3), notifications.activeNotifications.map { it.id })
     }
 
     @Test

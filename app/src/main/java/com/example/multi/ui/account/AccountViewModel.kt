@@ -7,9 +7,10 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.AuthServerException
-import com.example.multi.data.account.GoogleAccounts
 import com.example.multi.data.account.GoogleAnswer
 import com.example.multi.data.account.GoogleSignInRequest
+import com.example.multi.data.account.LogOut
+import com.example.multi.data.account.LogOutStep
 import com.example.multi.data.attachments.AiMultiFiles
 import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.SyncStatus
@@ -64,8 +65,6 @@ data class AccountUiState(
     val isPhoneFull: Boolean = false,
     /** How many items are only on this phone (#908). */
     val apart: Int = 0,
-    /** The names of the files that no other device has, to ask about before signing out, or none. */
-    val onlyHere: List<String> = emptyList(),
 ) {
     val isBusy: Boolean get() = busyWith != null
 }
@@ -74,9 +73,9 @@ data class AccountUiState(
  * Owns the account sheet (#900) and the offer to sign in on the first launch
  * (#850): signing in, in three steps (the request, AI Multi's own page in the
  * browser or Google's list of the phone's accounts, and its answer), which
- * starts the first sync (#741), and logging out, which asks first if there are
- * files that only this phone has (#864). Also the AI Multi page (#740), with an
- * instance of its own, where an upload that didn't finish goes on (#743).
+ * starts the first sync (#741), and starting to log out, which goes on by
+ * itself (#909). Also the AI Multi page (#740), with an instance of its own,
+ * where an upload that didn't finish goes on (#743).
  *
  * @param checksConnection whether to ask AI Multi right away if it has ended
  *   the connection, as the AI Multi page does when it opens. The sheet shows
@@ -85,8 +84,8 @@ data class AccountUiState(
 class AccountViewModel(
     private val account: AiMultiAccount,
     private val sync: AiMultiSync,
-    private val files: AiMultiFiles,
-    private val googleAccounts: GoogleAccounts,
+    files: AiMultiFiles,
+    private val logOut: LogOut,
     checksConnection: Boolean = false,
 ) : ViewModel() {
 
@@ -97,9 +96,12 @@ class AccountViewModel(
             page.copy(status = status, sync = sync, accountId = accountId, isPhoneFull = isPhoneFull)
         }
             .combine(sync.apart) { page, apart -> page.copy(apart = apart.size) }
+            .combine(logOut.step) { page, step -> if (step == LogOutStep.None) page else page.copy(busyWith = AccountWork.SigningOut) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), page.value)
 
     init {
+        // Whoever has just logged out finds the offer to sign in, which is the first that can say it.
+        if (logOut.takeIsStillListed()) page.update { it.copy(notice = AccountNotice.StillListed) }
         viewModelScope.launch { if (checksConnection) account.refresh(force = true) else account.currentStatus() }
         viewModelScope.launch { account.status.map { it.isSignedOut() }.distinctUntilChanged().collect { lookForGoogle() } }
     }
@@ -153,8 +155,8 @@ class AccountViewModel(
     /**
      * The person closed the sheet, or said Not now to the offer: a sign-in
      * that waited for them is over, and so is what the sheet had told them. One
-     * that AI Multi has all it takes for goes on, as does logging out, and the
-     * sheet says how that went when it opens again.
+     * that AI Multi has all it takes for goes on, and the sheet says how that
+     * went when it opens again.
      */
     fun closed() {
         if (page.value.busyWith == null || opening != null) {
@@ -162,7 +164,6 @@ class AccountViewModel(
             opening = null
             page.update { it.copy(signInRequest = null, googleRequest = null, busyWith = null, notice = null) }
         }
-        stayConnected()
     }
 
     fun googleAnswered(answer: GoogleAnswer) {
@@ -184,26 +185,8 @@ class AccountViewModel(
     /** Goes on with what the person added to their account (#743). */
     fun upload() = sync.onTryAgain()
 
-    /** Signs out, or asks first: once this phone is signed out, no other device can get the files that only it has. */
-    fun signOut() = work(AccountWork.SigningOut) {
-        val onlyHere = files.namesOnlyHere()
-        if (onlyHere.isEmpty()) leave() else page.update { it.copy(onlyHere = onlyHere) }
-    }
-
-    fun signOutAnyway() {
-        stayConnected()
-        work(AccountWork.SigningOut) { leave() }
-    }
-
-    fun stayConnected() = page.update { it.copy(onlyHere = emptyList()) }
-
-    private suspend fun leave() {
-        // On its own, so that signing out never waits for Google Play services.
-        viewModelScope.launch { googleAccounts.forget() }
-        val isTold = account.signOut()
-        sync.onSignOut()
-        if (!isTold) page.update { it.copy(notice = AccountNotice.StillListed) }
-    }
+    /** Logs out. The shell asks the person if something would be lost, whether the sheet is still open or not. */
+    fun signOut() = logOut.start()
 
     /** Runs [block], which gets something for the person to open. The buttons go on waiting for that. */
     private fun open(block: suspend () -> Unit) {
@@ -211,10 +194,10 @@ class AccountViewModel(
     }
 
     /** Runs [block] unless something is already going on, and says what went wrong. With [stayBusy], it isn't over yet. */
-    private fun work(what: AccountWork = AccountWork.SigningIn, stayBusy: Boolean = false, block: suspend () -> Unit): Job? {
+    private fun work(stayBusy: Boolean = false, block: suspend () -> Unit): Job? {
         if (page.value.isBusy) return null
         opening = null
-        page.update { it.copy(busyWith = what, notice = null) }
+        page.update { it.copy(busyWith = AccountWork.SigningIn, notice = null) }
         return viewModelScope.launch {
             try {
                 block()
@@ -252,7 +235,7 @@ class AccountViewModel(
             account: AiMultiAccount,
             sync: AiMultiSync,
             files: AiMultiFiles,
-            googleAccounts: GoogleAccounts,
+            logOut: LogOut,
             checksConnection: Boolean = false,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
@@ -261,7 +244,7 @@ class AccountViewModel(
                     require(modelClass.isAssignableFrom(AccountViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return AccountViewModel(account, sync, files, googleAccounts, checksConnection) as T
+                    return AccountViewModel(account, sync, files, logOut, checksConnection) as T
                 }
             }
     }

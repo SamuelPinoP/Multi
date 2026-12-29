@@ -33,6 +33,9 @@ interface DraftStore {
     /** Keeps [box] as the one open on [screen], or that none is when it's null. */
     fun setOpenBox(screen: String, box: String?)
 
+    /** Drops every draft and open box but the ones that [stays] says yes to. */
+    fun dropAllBut(stays: (box: String) -> Boolean)
+
     companion object {
         /** What is left this long without a change is dropped, as AI Multi drops kept text. */
         const val MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000L
@@ -80,6 +83,17 @@ class SharedDraftStore(
             box == null -> file.edit { remove(OPEN + screen) }
             openBox(screen) != box -> write(OPEN + screen, JSONObject().put(BOX, box))
         }
+    }
+
+    override fun dropAllBut(stays: (box: String) -> Boolean) {
+        val leaving = file.all.filter { (key, value) ->
+            when {
+                key.startsWith(DRAFT) -> !stays(key.removePrefix(DRAFT))
+                key.startsWith(OPEN) -> decode(value as? String)?.optString(BOX)?.let(stays) != true
+                else -> false
+            }
+        }
+        if (leaving.isNotEmpty()) file.edit { leaving.keys.forEach(::remove) }
     }
 
     private fun write(key: String, value: JSONObject) {

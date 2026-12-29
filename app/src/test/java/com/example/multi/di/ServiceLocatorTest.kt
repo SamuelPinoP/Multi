@@ -36,5 +36,6 @@ class ServiceLocatorTest {
         "The files on tasks and notes" to ServiceLocator.provideAttachmentsRepository(context),
         "The assistant" to ServiceLocator.provideAssistant(context),
         "The chats" to ServiceLocator.provideProjectChats(context),
+        "Logging out" to ServiceLocator.provideLogOut(context),
     )
 }

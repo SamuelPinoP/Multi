@@ -494,7 +494,7 @@ class FirstUploadTest {
         phone.sync.sync()
         server.whileAnswering = { server.losesNextAnswer = sent().size == 3 }
         phone.upload()
-        phone.signOut()
+        phone.loseSignIn()
         assertNull("That isn't said to the next person who signs in", phone.problem())
         assertEquals(150, phone.notes.getNotes().size)
 
@@ -504,7 +504,7 @@ class FirstUploadTest {
         assertEquals(150, server.inUse("note").size)
         assertEquals(150, phone.notes.getNotes().size)
 
-        phone.signOut()
+        phone.loseSignIn()
         assertNull(phone.status().firstUpload)
     }
 
@@ -512,7 +512,7 @@ class FirstUploadTest {
     fun whatIsMadeWhileSignedOut_isAskedAbout_andWhatChangedGoesOn() = runBlocking {
         server.put("note", "n1", "title" to "Groceries", "content" to "Milk")
         phone.sync.sync()
-        phone.signOut()
+        phone.loseSignIn()
         phone.edit(phone.note("Groceries")) { copy(content = "Milk and eggs") }
         phone.notes.insert(Note(header = "New", content = ""))
 
@@ -550,7 +550,7 @@ class FirstUploadTest {
         assertEquals("It can't go anywhere, so it stays in the lists", setOf("Their project", "Note 0"), phone.listed())
         assertEquals(0, sent().sum())
 
-        phone.signOut()
+        phone.loseSignIn()
         phone.signIn()
         assertEquals(ItemCounts(notes = 1), offered())
         phone.upload()

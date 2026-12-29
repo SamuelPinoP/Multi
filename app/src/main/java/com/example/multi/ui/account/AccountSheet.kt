@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +53,6 @@ import com.example.multi.ThemeChoice
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.ui.components.AccountPicture
-import com.example.multi.ui.components.MultiAlertDialog
 import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.NobodysPicture
 import com.example.multi.ui.components.PicturePlace
@@ -65,9 +63,6 @@ import com.example.multi.ui.theme.MultiTheme
 class AccountSheetActions(
     val signIn: SignInActions,
     val onLogOut: () -> Unit,
-    /** After the question about files that only this phone has: yes, and no. */
-    val onLogOutAnyway: () -> Unit,
-    val onStayLoggedIn: () -> Unit,
     /** Opens the AI Multi page, with what is waiting and why. */
     val onOpenPage: () -> Unit,
     val onTheme: (ThemeChoice) -> Unit,
@@ -89,7 +84,6 @@ fun AccountSheet(state: AccountUiState, theme: ThemeChoice, actions: AccountShee
     MultiSheet(onDismissRequest = actions.onClose, sheetState = sheetState) {
         AccountSheetContent(state, theme, actions)
     }
-    if (state.onlyHere.isNotEmpty()) LogOutDialog(state.onlyHere, onConfirm = actions.onLogOutAnyway, onDismiss = actions.onStayLoggedIn)
 }
 
 @Composable
@@ -210,7 +204,7 @@ private fun SyncRow(state: AccountUiState, status: AccountStatus.Connected, onOp
 private fun HowToSignIn(state: AccountUiState, status: AccountStatus, actions: SignInActions) {
     Text(
         text = if (status == AccountStatus.Disconnected) {
-            "$WHY_SIGN_IN_ENDED Sign in again to see the same tasks, notes, projects and events here and on the web."
+            "$WHY_SIGN_IN_ENDED $SIGN_IN_TO_KEEP_SYNCING"
         } else {
             "Sign in to see the same tasks, notes, projects and events here and on the web."
         },
@@ -377,32 +371,6 @@ private fun LegalLinks(origin: String) {
     }
 }
 
-/** Asks before the phone logs out with the files [onlyHere] that no other device has (#864). The sheet stays under it. */
-@Composable
-private fun LogOutDialog(onlyHere: List<String>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    MultiAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Log out of AI Multi?") },
-        text = {
-            Text(
-                "No other device has ${listed(onlyHere)} yet. ${if (onlyHere.size == 1) "It stays" else "They stay"} on this phone, and " +
-                    "other devices can only get ${if (onlyHere.size == 1) "it" else "them"} once you sign in here again."
-            )
-        },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Log out") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-/** The first of the [names], as in "“a.jpg”, “b.pdf”, “c.zip” and 2 more". */
-private fun listed(names: List<String>): String {
-    val shown = names.take(NAMES_SHOWN).mapTo(mutableListOf()) { "“$it”" }
-    if (names.size > NAMES_SHOWN) shown += "${names.size - NAMES_SHOWN} more"
-    return if (shown.size == 1) shown.single() else shown.dropLast(1).joinToString() + " and " + shown.last()
-}
-
-private const val NAMES_SHOWN = 3
-
 /** What can end the sign-in on AI Multi, which doesn't say which one it was. */
 internal const val WHY_SIGN_IN_ENDED = "It was disconnected there, your password changed, or you were away for a long time."
 
@@ -411,7 +379,7 @@ internal const val WHY_SIGN_IN_ENDED = "It was disconnected there, your password
 @Preview(name = "Narrow, with large text", showBackground = true, widthDp = 320, fontScale = 2f)
 @Composable
 private fun AccountSheetPreview() {
-    val nothing = AccountSheetActions(SignInActions({}, {}, {}), {}, {}, {}, {}, {}, {}, {})
+    val nothing = AccountSheetActions(SignInActions({}, {}, {}), {}, {}, {}, {}, {})
     MultiTheme {
         Column {
             listOf(AccountStatus.Connected(canWrite = true, name = "Ana Ruiz", email = "ana@example.com"), AccountStatus.SignedOut).forEach {

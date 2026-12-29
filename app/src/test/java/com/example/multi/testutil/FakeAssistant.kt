@@ -51,6 +51,10 @@ class FakeAssistant : Assistant {
         state.update { it.copy(chat = Chat()) }
     }
 
+    override suspend fun forgetAccount() {
+        asked += "forget the account"
+    }
+
     override suspend fun chats(): List<ChatSummary> {
         answer("chats")
         return chats

@@ -43,7 +43,11 @@ class OAuthAiMultiAccountTest {
         store = store,
         redirectUri = Uri.parse("com.example.multi:/oauth2redirect"),
         now = { time },
+        onOtherAccount = { others += store.read()?.email },
     )
+
+    /** Whom the phone was signed in to each time that it heard of another account. */
+    private val others = mutableListOf<String?>()
 
     @After
     fun tearDown() = server.close()
@@ -402,6 +406,52 @@ class OAuthAiMultiAccountTest {
         signIn()
         assertEquals(AccountStatus.Connected(canWrite = true), account.status.value)
         assertFalse(store.disconnected)
+    }
+
+    /** The phone still has work of the account that AI Multi signed out, which isn't the next one's (#909). */
+    @Test
+    fun anotherAccount_afterOneThatAiMultiEnded_isHeardOfBeforeItIsSignedIn() {
+        fun endOnAiMulti() {
+            server.disconnectApps()
+            runBlocking { account.refresh(force = true) }
+        }
+        continueWithGoogle("ana@example.com")
+        assertEquals("Nobody was here before", emptyList<String?>(), others)
+
+        endOnAiMulti()
+        continueWithGoogle("Ana@Example.com")
+        assertEquals("The same one goes on", emptyList<String?>(), others)
+
+        endOnAiMulti()
+        continueWithGoogle("leo@example.com")
+        assertEquals("Before the phone has its tokens", listOf<String?>(null), others)
+
+        runBlocking { account.signOut() }
+        continueWithGoogle("ana@example.com")
+        assertEquals("Logging out has left nothing", 1, others.size)
+
+        server.email = null
+        endOnAiMulti()
+        signIn()
+        assertEquals("An AI Multi that doesn't say who it is", 2, others.size)
+        endOnAiMulti()
+        server.email = "ana@example.com"
+        signIn()
+        assertEquals("Nobody can tell whose that was", 3, others.size)
+    }
+
+    @Test
+    fun whenThePersonSignedIn_isKept_andRenewingTheTokensIsntSigningIn() {
+        assertNull(runBlocking { account.signedInAt() })
+        signIn()
+        val signedInAt = time
+        oneHourLater()
+        runBlocking { account.refresh(force = true) }
+
+        assertEquals(signedInAt, runBlocking { newAccount().signedInAt() })
+
+        runBlocking { account.signOut() }
+        assertNull(runBlocking { account.signedInAt() })
     }
 
     /** The app says it on whatever page is in front (#895). */

@@ -135,7 +135,7 @@ class ChatViewModel(
         if (chats != null) {
             viewModelScope.launch {
                 combine(chats.state, chats.shown) { state, shown ->
-                    state.availability == ChatAvailability.NOT_CONNECTED ||
+                    (state.availability == ChatAvailability.NOT_CONNECTED && !state.isEnded) ||
                         (shown?.projectId == projectId && shown.problem == ChatProblem.Gone)
                 }.collect { isOver -> if (isOver) changeBox { ChatBox() } }
             }

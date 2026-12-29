@@ -14,7 +14,7 @@ import java.io.FileOutputStream
 
 /** Utility to export a [Note] as a PDF document. */
 fun Note.writeToPdf(context: Context): File {
-    val fileName = "note_${id.takeIf { it != 0L } ?: System.currentTimeMillis()}.pdf"
+    val fileName = "$SHARED_NOTE${id.takeIf { it != 0L } ?: System.currentTimeMillis()}.pdf"
     val file = File(context.cacheDir, fileName)
     val document = PdfDocument()
     val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()

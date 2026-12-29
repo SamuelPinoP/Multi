@@ -122,7 +122,7 @@ internal const val NOT_DELETED = "deletedAt IS NULL"
 internal const val TRASHED = "deletedAt IS NOT NULL AND purged = 0"
 
 /** The rows of the account that the phone syncs with, or all of them without one (#908). See [ApartItemEntity]. */
-private const val NOT_APART = "uuid NOT IN (SELECT uuid FROM apart_items)"
+internal const val NOT_APART = "uuid NOT IN (SELECT uuid FROM apart_items)"
 
 /** The rows in use, of the kinds that sync: [NOT_DELETED], and not apart from the account either. */
 internal const val IN_USE = "$NOT_DELETED AND $NOT_APART"

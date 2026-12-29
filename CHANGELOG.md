@@ -6,6 +6,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Logging out takes your AI Multi work off the phone** (#909), as on the web.
+  First the app sends what AI Multi doesn't have yet. Then your account's tasks,
+  notes, events, projects, chats, files, recordings, reminders and drafts leave
+  the phone, and the app opens as a new one does. Logging in again brings your
+  work back. If something would be lost, nothing leaves until you say so: "3
+  changes aren't on AI Multi yet", with Stay logged in and Log out and lose them.
+  Your recordings and your reminders are never on AI Multi, so the app asks about
+  them too. What was only on the phone stays: what you left out of your account,
+  your weekly goals, and events that repeat. When AI Multi signs the phone out by
+  itself, everything stays, and signing in again goes on where it was.
 * **Signing in opens your work right where you are, and asks one question** (#908).
   Wherever you sign in, the app stays on that page, with a thin "Getting your
   work…" line until everything is there. If the phone has work that isn't in your

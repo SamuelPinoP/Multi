@@ -105,6 +105,9 @@ interface AiMultiAccount {
      */
     suspend fun accessToken(rejected: String? = null): String?
 
+    /** When the person signed in, or null when they haven't, or when that was before the app kept it (#909). */
+    suspend fun signedInAt(): Long?
+
     /**
      * Deletes the tokens, then tells AI Multi.
      *
@@ -120,6 +123,9 @@ interface AiMultiAccount {
  *
  * @param redirectUri where the sign-in page sends the person back to, an
  *   address of the app's own scheme.
+ * @param onOtherAccount an account signs in after AI Multi ended the sign-in
+ *   of another one, or of one that nobody can tell from it. What the phone
+ *   still has for that one, which isn't theirs, has to go first (#909).
  */
 class OAuthAiMultiAccount(
     private val server: AuthServer,
@@ -127,6 +133,7 @@ class OAuthAiMultiAccount(
     private val redirectUri: Uri,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
+    private val onOtherAccount: suspend () -> Unit = {},
 ) : AiMultiAccount {
 
     override val address: String = server.address
@@ -187,7 +194,7 @@ class OAuthAiMultiAccount(
     override suspend fun finishSignIn(response: AuthorizationResponse): Unit = change {
         val exchange = response.createTokenExchangeRequest()
         val tokens = server.token(exchange.configuration.tokenEndpoint.toString(), exchange.clientId, exchange.requestParameters)
-        save(exchange.clientId, exchange.configuration.tokenEndpoint.toString(), tokens)
+        signedIn(exchange.clientId, exchange.configuration.tokenEndpoint.toString(), tokens)
     }
 
     override suspend fun offersGoogle(): Boolean = withContext(io) {
@@ -206,11 +213,19 @@ class OAuthAiMultiAccount(
         withGoogle { google, endpoints ->
             val clientId = register(endpoints)
             val tokens = server.googleToken(google, clientId, idToken, SCOPE)
-            save(clientId, endpoints.token, tokens, email = emailIn(idToken))
+            signedIn(clientId, endpoints.token, tokens, email = emailIn(idToken))
         }
     }
 
-    private fun <T> withGoogle(block: (GoogleEndpoints, AuthEndpoints) -> T): T = try {
+    private suspend fun signedIn(clientId: String, tokenEndpoint: String, tokens: Tokens, email: String? = null) {
+        if (store.disconnected) {
+            val isSame = store.endedEmail?.equals(tokens.email ?: email, ignoreCase = true) == true
+            if (!isSame) onOtherAccount()
+        }
+        save(clientId, tokenEndpoint, tokens, email = email)
+    }
+
+    private inline fun <T> withGoogle(block: (GoogleEndpoints, AuthEndpoints) -> T): T = try {
         val endpoints = endpoints()
         val google = endpoints.google ?: throw AuthServerException(AuthProblem.GoogleOff, "$address doesn't offer Google sign-in")
         block(google, endpoints)
@@ -262,10 +277,12 @@ class OAuthAiMultiAccount(
         save(account.clientId, account.tokenEndpoint, tokens, before = account)
     } catch (e: AuthServerException) {
         if (e.problem != AuthProblem.Ended) throw e
-        store.disconnect()
+        store.disconnect(account.email)
         show(AccountStatus.Disconnected)
         null
     }
+
+    override suspend fun signedInAt(): Long? = withContext(io) { store.read()?.signedInAt }
 
     override suspend fun signOut(): Boolean = change {
         val account = load()
@@ -282,7 +299,7 @@ class OAuthAiMultiAccount(
     }
 
     /** Runs [block] to its end even if the screen that asked closes: a code or a refresh token can't be used again. */
-    private suspend fun <T> change(block: () -> T): T = withContext(NonCancellable + io) { lock.withLock { block() } }
+    private suspend fun <T> change(block: suspend () -> T): T = withContext(NonCancellable + io) { lock.withLock { block() } }
 
     private fun load(): SavedAccount? {
         val account = store.read()
@@ -313,6 +330,7 @@ class OAuthAiMultiAccount(
             scope = tokens.scope ?: before?.scope ?: SCOPE,
             email = tokens.email ?: email,
             name = tokens.name ?: before?.name,
+            signedInAt = if (before == null) now() else before.signedInAt,
         )
         store.write(account)
         show(account.status())

@@ -17,8 +17,15 @@ enum class ChatAvailability {
     ON,
 }
 
-/** @property canWrite whether the app may change things on AI Multi, so whether the person can write in a chat. */
-data class ChatsState(val availability: ChatAvailability = ChatAvailability.UNKNOWN, val canWrite: Boolean = false) {
+/**
+ * @property canWrite whether the app may change things on AI Multi, so whether the person can write in a chat.
+ * @property isEnded whether AI Multi ended the connection. What the phone has of the chats waits for the person to be back (#909).
+ */
+data class ChatsState(
+    val availability: ChatAvailability = ChatAvailability.UNKNOWN,
+    val canWrite: Boolean = false,
+    val isEnded: Boolean = false,
+) {
     val isOn: Boolean get() = availability == ChatAvailability.ON
 }
 
@@ -132,6 +139,9 @@ interface ProjectChats {
      * has to.
      */
     suspend fun onMessage(projectId: String, sentAt: Long)
+
+    /** The account's chats leave the phone, with what isn't on AI Multi yet: the person logs out, or another account signs in (#909). */
+    suspend fun forgetAccount()
 
     // These throw a ChatException when they don't work.
 
