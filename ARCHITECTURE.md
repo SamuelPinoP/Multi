@@ -172,9 +172,9 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   shell's place while `FirstScreen.offersSignIn` is true. `MainViewModel` makes
   the offer only in a build with AI Multi's address, on a phone that is signed
   out and whose person hasn't answered yet, and never over a link's screen: the
-  next start makes it then. Signing in, Not now and Back are answers, which
-  `SignInOfferPreferences` keeps until the person [logs out](#logging-out), after
-  which the app opens as a new one, and closing the app isn't one. Its
+  next start makes it then. Signing in, Use it without an account and Back are
+  answers; closing the app isn't. `SignInOfferPreferences` keeps them until the
+  person [logs out](#logging-out), after which the app opens as a new one. Its
   file stays out of backups, because a new phone isn't signed in. It also keeps
   that the person put away [Home's card](#home-screen) (#902). After signing
   in there, the app opens on its first screen, and what
@@ -704,11 +704,9 @@ and the sync:
   can't come, the line says so, with Try again.
 * **The question** about what is [only on the phone](#the-first-upload),
   `AddWorkSheet`, once the account's work is all here. It waits while another
-  sheet or the menu is open, and while the page's keyboard is up. That takes a
-  field with the focus too, as for the tabs: `WindowInsets.isImeVisible` alone
-  can stay true with no keyboard at all, once Android 15 has made the activity
-  again. Closing the question is no answer: it comes back the next time the
-  person opens the app.
+  sheet or the menu is open, and while the person types on the page, which it
+  knows as the tabs do: a field there has the focus and the keyboard is up.
+  Closing it is no answer: it comes back the next time the person opens the app.
 * **What became of their yes:** "Added 7 items. This phone and the web now
   match.", once, in a snackbar. The sync keeps the number until that was told
   (`onAddedTold()`), also over a restart.
@@ -772,8 +770,10 @@ sequenceDiagram
   once. Google gives the ID token only to a build whose app ID and signing key
   have a client in AI Multi's Google Cloud project.
 * **What goes wrong has its own words:** AI Multi's error codes become an
-  `AuthProblem`, and `AccountNotice` says what happened and what to do. Nothing
-  that goes wrong with Google stops the email buttons.
+  `AuthProblem`, and `AccountNotice` says what happened and what to do, in the
+  words of the web's log-in page where it has some (#910). After too many tries,
+  AI Multi's `Retry-After` says how long to wait. Nothing that goes wrong with
+  Google stops the email buttons.
 * **Who is signed in** (the `name` and `email` in `AccountStatus.Connected`) is
   what AI Multi's token answers say (SamuelPinoP/AI-Multi-Task-Management#760),
   or else the address in Google's ID token. The app asks for neither: on a phone
@@ -1697,9 +1697,10 @@ order, and `HomeScreen` draws what it makes:
   the clock while Home is open.
 * For someone who isn't signed in to [AI Multi](#ai-multi-account), that their
   work is only on this phone (`isOnlyHere`, `OnlyOnThisPhone`, #902), until they
-  tap Not now, which `SignInOfferPreferences` keeps for good. Home waits up to a
-  second for the phone to know whether they are, so that the card comes with the
-  others and doesn't push them down.
+  tap Not now, which `SignInOfferPreferences` keeps until they
+  [log out](#logging-out). Home waits up to a second for the phone to know
+  whether they are, so that the card comes with the others and doesn't push them
+  down.
 * "Now and next", AI Multi's band (`nowAndNext()`, `NowAndNextCard`, #904):
   * Now: the event that's on, with the time left and how much of it is over, or
     else the first task of Focus. The phone doesn't know yet when an event ends,
@@ -1959,9 +1960,9 @@ screens, receivers and the widget all go through a repository.
 | `AccountPictureTest` | pure JVM | a person's initial and the color of their picture, against what AI Multi's own code gives. `ShellViewModelTest` covers whom the top bar shows, that a sign-in ended, until it's told, and what signing in leads to (#908): the line, the question, which comes back after it was closed, and what became of the yes, told once; and how far logging out is, with the answer to its question, and what the top bar goes on saying meanwhile (#909) |
 | `CredentialManagerGoogleAccountsTest` | Robolectric + a stand-in for Credential Manager | what Google is asked for, and each way its list can end |
 | `SignInPageTest` | Robolectric + AppAuth's own activities | the way to AI Multi's page and back from the browser: Allow, Cancel, a closed page, an answer to another request and an error, and only the app's own scheme comes back |
-| `AccountViewModelTest`, `AccountNoticeTest` | Robolectric + `kotlinx-coroutines-test`; pure JVM | each way to sign in, what opens for it and the first sync after it, Google offered only once AI Multi says so, what each ending says, with email always left, one thing at a time, uploading and logging out, with what the sheet goes on saying meanwhile; the account sheet asking AI Multi for nothing when it opens, and what closing it ends and what goes on |
-| `SignInOfferTest` | instrumented, on an Android 15 emulator in CI | the first start offers to sign in, with no tabs, until Not now, Back or signing in, also when the phone turns while Google's list is open; a link shows its screen instead; with a note on the phone, the app opens and asks about it there; the account sheet has the same choices, from Settings too |
-| `SignInButtonsTest` | instrumented, on an Android 15 emulator in CI | the buttons stay in place while Google's isn't known yet and when something is said above them, wait while one is at work, and are all within reach with the largest text on a small phone; TalkBack hears how it goes; Google's terms open on AI Multi |
+| `AccountViewModelTest`, `AccountNoticeTest` | Robolectric + `kotlinx-coroutines-test`; pure JVM | each way to sign in, what opens for it and the first sync after it, Google offered only once AI Multi says so, what each ending says, in the web's words where it has some and with email always left, how long to wait after too many tries, one thing at a time, uploading and logging out, with what the sheet goes on saying meanwhile; the account sheet asking AI Multi for nothing when it opens, and what closing it ends and what goes on |
+| `SignInOfferTest` | instrumented, on an Android 15 emulator in CI | the first start offers to sign in, with no tabs, until Use it without an account, Back or signing in, also when the phone turns while Google's list is open; a link shows its screen instead; with a note on the phone, the app opens and asks about it there; the account sheet has the same choices, from Settings too |
+| `SignInButtonsTest` | instrumented, on an Android 15 emulator in CI | the first start's page at its design's sizes (#910), and all of it within reach on a small phone, on one on its side and with the largest text; the buttons stay in place while Google's isn't known yet and when something is said above them, and wait while one is at work; TalkBack hears how it goes; Google's terms open on AI Multi |
 | `OnlyOnThisPhoneTest` | instrumented, on an Android 15 emulator in CI | what Home and the pages that need an account say to someone who isn't signed in: under the day at the design's sizes, nothing cut from 320 to 412 dp wide with text up to twice as large, and its buttons |
 | `AccountSheetTest` | instrumented, on an Android 15 emulator in CI | the account sheet: who is signed in, or what signing in gives and the three ways to; why a sign-in ended; each thing its line says about sync, which TalkBack hears and which opens the AI Multi page when there is more to say; the theme as one of three; Settings, whoever is signed in; × and Back; the sign-in buttons staying in place under what is said; Privacy and Terms; and all of it within reach, 48 dp tall, with the largest text on a small phone and a very long name |
 | `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page says who is signed in or opens the sheet to sign in, lists what waits and what happened to it, shows how far an upload is, says what is left and tries again when it stops, but not on a connection that may only look, and how much is only on the phone, which opens that page; that files sync too once AI Multi has them, and a phone that is almost full |

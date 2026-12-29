@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.view.View
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -103,8 +104,8 @@ class LoggingOutTest {
     private val stay = hasText("Stay logged in") and isButton
 
     /** What a new app opens on. */
-    private val offer = hasText("Sign in to AI Multi") and isHeading()
-    private val notNow = hasText("Not now") and isButton
+    private val offer = hasText("One workspace, on your phone and on the web") and isHeading()
+    private val withoutAccount = hasText("Use it without an account") and isButton
 
     private fun tab(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
@@ -216,11 +217,11 @@ class LoggingOutTest {
         tap(logOut)
     }
 
-    /** Where the app's screens begin in its window, in pixels from the top. */
-    private fun ActivityScenario<MainActivity>.topOfTheScreens(): Int {
-        val at = IntArray(2)
-        onActivity { it.findViewById<View>(android.R.id.content).getLocationInWindow(at) }
-        return at[1]
+    /** Where the app's screens begin in its window, and the first page's words. */
+    private fun ActivityScenario<MainActivity>.places(): Pair<Int, Rect> {
+        val screens = IntArray(2)
+        onActivity { it.findViewById<View>(android.R.id.content).getLocationInWindow(screens) }
+        return screens[1] to composeRule.onNode(offer).fetchSemanticsNode().boundsInWindow
     }
 
     private fun onAiMulti() = server.inUse("task").map { it["title"] }.toSet()
@@ -230,7 +231,6 @@ class LoggingOutTest {
     fun withEverythingSent_theAppOpensAsANewOneDoes_andNothingIsLeftOnThePhone() {
         val answers = CountDownLatch(1)
         onTasks {
-            val top = it.topOfTheScreens()
             drafts.keep("note", mapOf("text" to "Not saved yet"))
             server.whileAnswering = { answers.await(TIMEOUT_MS, TimeUnit.MILLISECONDS) }
             addTask("Buy soil")
@@ -242,13 +242,12 @@ class LoggingOutTest {
             answers.countDown()
             waitFor(offer, LOG_OUT_MS)
             composeRule.onNode(hasText("Sign in with email") and isButton).assertIsEnabled()
-            assertEquals("The app still reaches under Android's bars", top, it.topOfTheScreens())
             assertEquals(setOf("Water the roses", "Buy soil"), onAiMulti())
             assertEquals("Every table", emptyMap<String, Int>(), database.rows())
             assertNull(drafts.draft("note"))
 
             // Home, and not Tasks, where the person was.
-            tap(notNow)
+            tap(withoutAccount)
             waitFor(hasText("Welcome to AI Multi"))
             composeRule.onNode(tab("Home")).assertIsSelected()
             waitFor(hasText("Sign in") and isButton)
@@ -257,6 +256,22 @@ class LoggingOutTest {
             onMain { LastNoteWidget().onReceive(context, Intent(LastNoteWidget.ACTION_OPEN)) }
             waitFor(hasText("No notes yet"))
         }
+    }
+
+    /** Android 15 keeps the window then, and would make room for its bars and the keyboard itself. */
+    @Test
+    fun theFirstPage_isWhereANewAppHasIt_andReachesUnderTheBars() {
+        lateinit var after: Pair<Int, Rect>
+        onTasks {
+            logOut()
+            waitFor(offer, LOG_OUT_MS)
+            after = it.places()
+        }
+        openApp {
+            waitFor(offer)
+            assertEquals(it.places(), after)
+        }
+        assertEquals(0, after.first)
     }
 
     @Test
@@ -301,7 +316,7 @@ class LoggingOutTest {
             logOut()
             waitFor(offer, LOG_OUT_MS)
             assertEquals("Only the task, with nothing about an account", mapOf("tasks" to 1), database.rows())
-            tap(notNow)
+            tap(withoutAccount)
             tap(tab("Tasks"))
             waitFor(task("Call the plumber"))
             composeRule.onAllNodes(task("Water the roses")).assertCountEquals(0)

@@ -46,6 +46,10 @@ abstract class LocalServer : AutoCloseable {
     @Volatile
     var clock: (() -> Long)? = null
 
+    /** How many seconds its answers ask to wait, in their `Retry-After`. Without any, they have none. */
+    @Volatile
+    var retryAfter: Int? = null
+
     /** Whether the connection breaks in the middle of the next answer that is a file. */
     @Volatile
     var cutsNextFile = false
@@ -126,8 +130,9 @@ abstract class LocalServer : AutoCloseable {
         }
         val bytes = answer.toByteArray()
         val date = clock?.let { "Date: ${RFC_1123_DATE_TIME.format(Instant.ofEpochMilli(it()).atOffset(UTC))}\r\n" }.orEmpty()
+        val wait = retryAfter?.let { "Retry-After: $it\r\n" }.orEmpty()
         connection.getOutputStream().run {
-            write("HTTP/1.1 $status Status\r\n${date}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            write("HTTP/1.1 $status Status\r\n${date}${wait}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
             answer.lineSequence().forEachIndexed { index, line ->
                 if (index > 0) {
                     write('\n'.code)

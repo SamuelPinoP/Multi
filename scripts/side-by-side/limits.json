@@ -22,6 +22,6 @@
   "goals": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 51.9, "dark": 51.7 }, "empty": { "light": 41.8, "dark": 41.3 } },
   "trash": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 51.6, "dark": 50.2 }, "empty": { "light": 44.4, "dark": 42.7 } },
   "account": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "full": { "light": 64.9, "dark": 63.7 }, "signed-out": { "light": 26.8, "dark": 25.4 } },
-  "sign-in": { "aiMulti": "128c3284077c16e3dd2f8b536d1d2c66ec9ec4b9", "signed-out": { "light": 79.7, "dark": 78.9 } },
+  "sign-in": { "aiMulti": "c4778fc547d0209bd05792aca97e5d04312572db", "signed-out": { "light": 79.1, "dark": 78.5 } },
   "chat": { "aiMulti": "22682a001934ca94282b9e2e00b4b0d5a63f1fcf", "full": { "light": 75.4, "dark": 91.8 } }
 }

@@ -264,8 +264,8 @@ class DesignTokensTest {
         /** Every token DESIGN.md names, as it spells them. */
         val TOKENS = listOf(
             "canvas", "surface", "raised", "sunken", "hover", "ink", "muted", "line", "accent", "accent-ink",
-            "accent-soft", "ai-from", "ai-to", "ai-spark", "danger", "danger-soft", "danger-ink", "warning", "warning-soft",
-            "success", "success-soft", "success-ink", "scrim",
+            "accent-soft", "ai-from", "ai-to", "ai-spark", "danger", "danger-soft", "danger-ink", "alert", "alert-soft",
+            "alert-line", "warning", "warning-soft", "success", "success-soft", "success-ink", "scrim",
         )
 
         fun MultiColors.token(name: String): Color = when (name) {
@@ -286,6 +286,9 @@ class DesignTokensTest {
             "danger" -> danger
             "danger-soft" -> dangerSoft
             "danger-ink" -> dangerInk
+            "alert" -> alert
+            "alert-soft" -> alertSoft
+            "alert-line" -> alertLine
             "warning" -> warning
             "warning-soft" -> warningSoft
             "success" -> success

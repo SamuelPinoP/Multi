@@ -557,6 +557,15 @@ class OAuthAiMultiAccountTest {
     }
 
     @Test
+    fun afterTooManyTries_itSaysHowLongToWait() {
+        server.broken["/api/oauth/register"] = 429 to """{"error":"temporarily_unavailable"}"""
+        fun wait() = assertThrows(AuthServerException::class.java) { runBlocking { account.startSignIn() } }.retryAfterSeconds
+        assertNull(wait())
+        server.retryAfter = 540
+        assertEquals(540L, wait())
+    }
+
+    @Test
     fun whatGoesWrongBeforeTheSignInPage_hasAReason() {
         val metadata = "/.well-known/oauth-authorization-server"
         server.isOn = false

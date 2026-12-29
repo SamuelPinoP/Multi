@@ -233,7 +233,7 @@ class AccountSheetTest {
         fun places() = ways.drop(1).map { composeRule.onNodeWithText(it).getUnclippedBoundsInRoot().top.value }
         val before = places()
         change(state.copy(offersGoogle = true, notice = AccountNotice.GoogleClosed))
-        composeRule.onNodeWithText("Not signed in: you closed Google's sign-in.").assertIsDisplayed()
+        composeRule.onNodeWithText("Google sign-in was cancelled.").assertIsDisplayed()
         places().forEachIndexed { i, top -> assertEquals(ways[i + 1], before[i], top, 0.5f) }
     }
 

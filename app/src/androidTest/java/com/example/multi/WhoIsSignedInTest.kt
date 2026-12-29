@@ -245,7 +245,7 @@ class WhoIsSignedInTest {
 
             tap(signIn)
             tap(waysToSignIn)
-            waitFor(hasText("Couldn't reach ai-multi.example.", substring = true))
+            waitFor(hasText("We couldn't reach AI Multi.", substring = true))
             account.signIn()
             waitFor(picture)
             waitUntilTheSheetIsGone()
@@ -263,7 +263,7 @@ class WhoIsSignedInTest {
             onMain { account.status.value = AccountStatus.SignedOut }
             tap(signIn)
             waitFor(waysToSignIn)
-            composeRule.onAllNodes(hasText("Couldn't reach ai-multi.example.", substring = true)).assertCountEquals(0)
+            composeRule.onAllNodes(hasText("We couldn't reach AI Multi.", substring = true)).assertCountEquals(0)
         }
     }
 
@@ -410,7 +410,7 @@ class WhoIsSignedInTest {
         }
     }
 
-    /** Compose can take a keyboard for up with none there, as on Android 15 once the activity was made again (#908). */
+    /** Compose can take a keyboard for up with none there, as on Android 15 after `recreate()` (#908). */
     @Test
     fun theQuestion_doesNotWaitForAKeyboardThatIsNotThere() {
         account.signIn()

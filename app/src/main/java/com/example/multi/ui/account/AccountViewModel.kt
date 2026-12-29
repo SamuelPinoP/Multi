@@ -56,6 +56,8 @@ data class AccountUiState(
     /** What is under way right now, or null. */
     val busyWith: AccountWork? = null,
     val notice: AccountNotice? = null,
+    /** How long to wait after [AccountNotice.Busy], or null if AI Multi didn't say. */
+    val retryAfterSeconds: Long? = null,
     /** The sign-in page to open now, once. */
     val signInRequest: AuthorizationRequest? = null,
     /** What to open Google's list of accounts with. It stays until the list has answered. */
@@ -155,7 +157,7 @@ class AccountViewModel(
     }
 
     /**
-     * The person closed the sheet, or said Not now to the offer: a sign-in
+     * The person closed the sheet, or uses the app without an account: a sign-in
      * that waited for them is over, and so is what the sheet had told them. One
      * that AI Multi has all it takes for goes on, and the sheet says how that
      * went when it opens again.
@@ -208,7 +210,7 @@ class AccountViewModel(
                 page.update {
                     // Turned off since the page looked.
                     val offersGoogle = if (e.problem == AuthProblem.GoogleOff) false else it.offersGoogle
-                    it.copy(busyWith = null, notice = e.problem.notice(), offersGoogle = offersGoogle)
+                    it.copy(busyWith = null, notice = e.problem.notice(), retryAfterSeconds = e.retryAfterSeconds, offersGoogle = offersGoogle)
                 }
             }
         }

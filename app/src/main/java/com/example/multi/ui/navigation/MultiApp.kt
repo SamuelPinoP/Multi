@@ -319,8 +319,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     var pageHasFocus by remember { mutableStateOf(false) }
     val inFront by controller.currentBackStackEntryAsState()
     // While the page's keyboard is up, the tabs and the AI bar step aside (DESIGN.md, rule 3). A sheet or a dialog
-    // covers them with its own. And isImeVisible starts as true, until Android says that no keyboard is up. Android 15
-    // may never say it once it has made the activity again (#818, #908), but then no field has the focus.
+    // covers them with its own. And isImeVisible alone can be true with no keyboard at all: on Android 15 it stays so once
+    // an activity has restarted itself with recreate(), as the tests do (#818, #908).
     val stepAside = WindowInsets.isImeVisible && pageHasFocus
     val barPlace = if (stepAside) AiBarPlace.HIDDEN else aiBarPlace
     // The tabs and the AI bar come and go in the same frame as the page they're on. So they're there for the page in
