@@ -314,7 +314,7 @@ Each of today's screens, and the piece of #754 that moves it.
 | `ProjectsDestination` | The Projects tab since #897 | Done in #758 |
 | `AccountDestination` | Settings › AI Multi. Settings is on the account sheet since #901, and so are signing in and Log out. | Done in #758; the sheet in [#900](https://github.com/SamuelPinoP/Multi/issues/900) |
 | `NotesDestination` | Notes, in the menu since #897. The widget's list button opens it. | Done in #762 |
-| `NoteEditorDestination` | The note editor, a page over the notes list. The widget's note opens it. | Done in #762; #906 gave it the page the web will have |
+| `NoteEditorDestination` | The note editor, a page over the notes list. The widget's note opens it. | Done in #762; #906 gave it the web's page |
 | `AudioNoteDestination`, opened by Voice note in the AI bar's listening panel, in the Notes header and in a note | Voice note, a page over the notes list | Done in #737; its button moved to the Notes header in #762, and #905 gave it the page the web will have |
 | `NoteTrashDestination` (deleted notes) | Trash, in the menu, with the events and the tasks. ⋯ on Notes opens it on the notes. | Done in #764 |
 | `EventTrashDestination` (deleted events) | Trash, in the menu while it holds something | Done in #764 |
