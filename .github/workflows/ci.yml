@@ -240,6 +240,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # The action below gets these too, but gives up at the first download that
+      # comes broken, before a single test has run.
+      - name: Get the emulator and its Android
+        run: bash .github/scripts/ci_get_emulator.sh emulator 'system-images;android-35;default;x86_64'
       # Built before the emulator starts, so it doesn't sit idle waiting on Gradle.
       - name: Build the app and its instrumented tests
         run: ./gradlew assembleDebug assembleDebugAndroidTest

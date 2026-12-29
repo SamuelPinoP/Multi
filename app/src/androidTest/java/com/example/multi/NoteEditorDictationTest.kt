@@ -78,7 +78,7 @@ class NoteEditorDictationTest {
     private fun openNewNote() = openNotes().also {
         waitFor("No notes yet")
         composeRule.onNodeWithText("New note").tap()
-        waitFor("Start writing…")
+        waitFor("Start writing")
     }
 
     private fun waitFor(text: String) = composeRule.waitUntilAtLeastOneExists(hasText(text), TIMEOUT_MS)
@@ -114,7 +114,23 @@ class NoteEditorDictationTest {
             speech.hear(SpeechEvent.Final("groceries"))
 
             composeRule.onNodeWithText("Groceries").assertIsDisplayed()
-            composeRule.onNodeWithText("Start writing…").assertIsDisplayed()
+            composeRule.onNodeWithText("Start writing").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun theWordsGoWhereTheCursorIs_inTheMiddleOfTheText_andTheCursorFollowsThem() {
+        val text = "Buy milk. Call the plumber."
+        val id = runBlocking { notes.insert(Note(header = "Today", content = text, cursor = "Buy milk".length)) }
+        ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Note(id))).use {
+            waitFor(text)
+            speak()
+            speech.hear(SpeechEvent.Final("and eggs"))
+            waitFor("Buy milk and eggs. Call the plumber.")
+
+            composeRule.onNode(hasSetTextAction() and hasText("Call the plumber", substring = true)).performTextInput(", six")
+
+            waitFor("Buy milk and eggs, six. Call the plumber.")
         }
     }
 
@@ -161,7 +177,7 @@ class NoteEditorDictationTest {
         ServiceLocator.setSpeechToText(TestSpeechToText(available = false))
 
         openNewNote().use {
-            composeRule.onNodeWithText("Start writing…").assertIsDisplayed()
+            composeRule.onNodeWithText("Start writing").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Speak to type").assertDoesNotExist()
         }
     }

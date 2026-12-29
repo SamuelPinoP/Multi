@@ -53,11 +53,11 @@ import com.example.multi.ui.theme.MultiTheme
  * The first screen of a section, such as the notes list, has the [TopBar] with
  * ☰, Multi's mark, Search and who is signed in, with [title] under it, unless
  * [showsTitle] is false. A screen opened from another one has Back
- * and [title] instead ([LocalPageChrome]), or only Back when [titleInBar] is
- * false, as the note editor, whose note's title is its heading. With
- * [titleAtStart], [title] is right after Back, in a bar as tall as the
- * [TopBar], as on the recording page. Search has its [field] in the bar, in
- * place of the title.
+ * and [title] instead ([LocalPageChrome]). With [titleAtStart], [title] is
+ * right after Back, in a bar as tall as the [TopBar], as on the recording page,
+ * and with [titleInBar] false that bar has only Back and [actions], as on the
+ * note page, whose note's title is its heading. Search has its [field] in the
+ * bar, in place of the title.
  *
  * The page ends above the AI bar ([LocalAiBarSpace]), so the bar never
  * covers its last row, a field or a button at its bottom.
@@ -116,8 +116,8 @@ private fun SegmentScreen(
         topBar = {
             if (chrome.isTopLevel) {
                 TopBar(chrome, actions = actions)
-            } else if (titleAtStart) {
-                TitleBar(title, onBack)
+            } else if (titleAtStart || !titleInBar) {
+                LowBar(title.takeIf { titleInBar }, onBack, actions)
             } else if (field != null) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -138,15 +138,13 @@ private fun SegmentScreen(
                         actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                     title = {
-                        if (titleInBar) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleLarge,
-                                // A project's name can be longer than the bar.
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            // A project's name can be longer than the bar.
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     },
                     navigationIcon = { BackAction(onBack) },
                     actions = actions,
@@ -184,10 +182,10 @@ private fun SegmentScreen(
     }
 }
 
-/** Back and [title] at 16 sp right after it, 56 dp tall on `canvas`, as AI Multi has it on the web. */
+/** Back, [title] at 16 sp right after it and [actions] at the end, 56 dp tall on `canvas`, as AI Multi has it on the web. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TitleBar(title: String, onBack: () -> Unit) {
+private fun LowBar(title: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit) {
     val colors = MultiTheme.colors
     Row(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -202,12 +200,17 @@ private fun TitleBar(title: String, onBack: () -> Unit) {
         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
             Icon(painterResource(R.drawable.ic_arrow_left), contentDescription = "Back", tint = colors.ink, modifier = Modifier.size(22.dp))
         }
-        Text(
-            text = title,
-            style = MultiTheme.typography.cardTitle.copy(fontSize = 16.sp),
-            color = colors.ink,
-            modifier = Modifier.semantics { heading() },
-        )
+        Box(Modifier.weight(1f)) {
+            if (title != null) {
+                Text(
+                    text = title,
+                    style = MultiTheme.typography.cardTitle.copy(fontSize = 16.sp),
+                    color = colors.ink,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
+        }
+        actions()
     }
 }
 

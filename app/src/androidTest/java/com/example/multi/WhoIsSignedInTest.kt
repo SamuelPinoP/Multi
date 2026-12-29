@@ -46,6 +46,7 @@ import com.example.multi.util.LastVisitedPreferences
 import com.example.multi.util.SignInOfferPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import org.junit.After
@@ -450,6 +451,26 @@ class WhoIsSignedInTest {
             tap(picture)
             tap(hasText("1 change wasn't accepted") and isButton)
             waitFor(hasText("It's too long to sync."))
+        }
+    }
+
+    /** A note has its tools where the other pages have the AI bar and the tabs (#906). */
+    @Test
+    fun onANotesPage_theMessageIsAboveItsTools() {
+        val note = runBlocking { ServiceLocator.provideNotesRepository(context).insert(Note(header = "Groceries", content = "Milk")) }
+        account.signIn()
+        openApp {
+            waitFor(home)
+            composeRule.openLink(Screen.Note(note))
+            val tool = hasContentDescription("Add files")
+            waitFor(tool)
+            composeRule.waitForTheKeyboard() // The tools are right above it, and so the message shows while typing too.
+            account.end()
+            waitFor(ended)
+            // Both at the same moment: the keyboard can still be moving them.
+            val nodes = listOf(ended, tool).map { composeRule.onNode(it).fetchSemanticsNode() }
+            val (message, tools) = composeRule.runOnIdle { nodes.map { it.boundsInRoot } }
+            assertTrue("The message $message covers the tools $tools", message.bottom <= tools.top)
         }
     }
 

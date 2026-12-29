@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.awaitCancellation
@@ -44,6 +45,23 @@ internal fun ComposeTestRule.waitForTheKeyboard() {
         }
     } catch (e: ComposeTimeoutException) {
         // No keyboard came, so none can still be coming.
+    }
+}
+
+/**
+ * Closes the keyboard, as Back does while it's up, and waits until it's gone: only then do the tabs and the AI bar come
+ * back, on a page that has them.
+ */
+internal fun ComposeTestRule.closeTheKeyboard() {
+    waitForTheKeyboard()
+    val window = activityInFront().window
+    val page = window.decorView
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.runOnMainSync { WindowCompat.getInsetsController(window, page).hide(WindowInsetsCompat.Type.ime()) }
+    waitUntil(TIMEOUT_MS) {
+        var isGone = false
+        instrumentation.runOnMainSync { isGone = ViewCompat.getRootWindowInsets(page)?.isVisible(WindowInsetsCompat.Type.ime()) == false }
+        isGone
     }
 }
 

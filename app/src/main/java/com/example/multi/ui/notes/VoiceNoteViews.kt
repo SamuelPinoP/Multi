@@ -6,7 +6,6 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,10 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -36,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -51,6 +47,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.R
 import com.example.multi.data.RecordingWords
 import com.example.multi.ui.components.DeleteForeverDialog
+import com.example.multi.ui.components.PopMenu
+import com.example.multi.ui.components.PopMenuItem
+import com.example.multi.ui.components.shrinkToFit
 import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.showModernToast
@@ -136,7 +135,6 @@ internal fun VoiceNoteSound(
 @Composable
 private fun SoundMenu(onShare: (() -> Unit)?, onSave: (() -> Unit)?, onDelete: (() -> Unit)?) {
     val colors = MultiTheme.colors
-    val shape = RoundedCornerShape(18.dp)
     var expanded by remember { mutableStateOf(false) }
     fun choose(action: () -> Unit) {
         expanded = false
@@ -146,57 +144,17 @@ private fun SoundMenu(onShare: (() -> Unit)?, onSave: (() -> Unit)?, onDelete: (
         IconButton(onClick = { expanded = true }, modifier = Modifier.width(40.dp)) {
             Icon(painterResource(R.drawable.ic_ellipsis), contentDescription = "More for the sound", tint = colors.muted, modifier = Modifier.size(20.dp))
         }
-        MaterialTheme(
-            colorScheme = MaterialTheme.colorScheme.copy(surface = colors.raised, surfaceContainer = colors.raised, surfaceTint = colors.raised),
-            shapes = MaterialTheme.shapes.copy(extraSmall = shape),
-        ) {
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                modifier = Modifier
-                    .border(1.dp, colors.line, shape)
-                    .width(286.dp)
-                    .padding(horizontal = 6.dp),
-            ) {
-                if (onShare != null) SoundMenuItem("Share the sound", R.drawable.ic_share_2, onClick = { choose(onShare) })
-                if (onSave != null) SoundMenuItem("Save the sound", R.drawable.ic_download, onClick = { choose(onSave) })
-                if (onDelete != null) {
-                    SoundMenuItem(
-                        text = "Delete the sound",
-                        icon = R.drawable.ic_trash_2,
-                        color = colors.danger,
-                        detail = "The words stay in the note",
-                        onClick = { choose(onDelete) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SoundMenuItem(
-    text: String,
-    icon: Int,
-    onClick: () -> Unit,
-    color: Color = MultiTheme.colors.ink,
-    detail: String? = null,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(19.dp))
-        Column {
-            Text(text, style = MultiTheme.typography.body.copy(fontWeight = FontWeight(500)), color = color)
-            if (detail != null) {
-                Text(detail, style = MultiTheme.typography.small.copy(lineHeight = 16.sp), color = MultiTheme.colors.muted)
+        PopMenu(expanded = expanded, onDismiss = { expanded = false }) {
+            if (onShare != null) PopMenuItem("Share the sound", R.drawable.ic_share_2, onClick = { choose(onShare) })
+            if (onSave != null) PopMenuItem("Save the sound", R.drawable.ic_download, onClick = { choose(onSave) })
+            if (onDelete != null) {
+                PopMenuItem(
+                    text = "Delete the sound",
+                    icon = R.drawable.ic_trash_2,
+                    color = colors.danger,
+                    detail = "The words stay in the note",
+                    onClick = { choose(onDelete) },
+                )
             }
         }
     }
@@ -263,6 +221,11 @@ internal fun VoiceNoteButton(onClick: () -> Unit, modifier: Modifier = Modifier)
             text = "Voice note",
             style = MultiTheme.typography.cardTitle.copy(fontSize = 14.sp, lineHeight = 20.sp),
             color = colors.accent,
+            maxLines = 1,
+            // With a big font on a narrow screen the words get smaller, rather than be cut.
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .shrinkToFit(),
         )
     }
 }

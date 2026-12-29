@@ -76,6 +76,10 @@ CI now and then. `waitForIdle()` waits only for Compose:
   sheet's buttons up. `performClick()` can then press where a button was. So in a
   test that opens a sheet or a text field, press with `tap()`
   ([`Keyboard.kt`](app/src/androidTest/java/com/example/multi/Keyboard.kt)).
+  A test that compares two places there reads both in one `runOnIdle { … }`:
+  between two looks, the keyboard moves only the second one (#906).
+- A page saves what was typed last as it closes, and that takes a moment. A test
+  that reads the database after closing a page waits for it with `waitUntil`.
 - A flow that the test itself changes is changed on the main thread
   (`runOnUiThread { … }`), as the app does. From the test's own thread, a change
   now and then never reaches the screen.
@@ -263,6 +267,11 @@ then turns GitHub's shared runners away (`429 Too Many Requests`). The Android
 that Robolectric runs the unit tests on comes the same way, as the
 `robolectricAndroid` dependency, so nothing in CI downloads from Maven Central
 around Gradle and its cache.
+
+The emulator and its Android come from Google. A download that comes broken is
+tried up to three times more
+([`ci_get_emulator.sh`](.github/scripts/ci_get_emulator.sh)), and each one shows
+as a warning on the run's summary page.
 
 A ruleset on `master`, "Protect master", accepts changes only through pull
 requests, blocks force pushes and deleting the branch, and lets a pull request

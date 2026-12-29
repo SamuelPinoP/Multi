@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
@@ -38,6 +39,7 @@ import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
 import com.example.multi.ui.calendar.CalendarView
+import com.example.multi.ui.home.QUICK_ADD_LABEL
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import com.example.multi.util.formatDate
@@ -352,18 +354,33 @@ class AiBarTest {
     @Test
     fun theBar_stepsAsideForThePagesKeyboard() {
         openApp()
+        val quickAdd = hasContentDescription(QUICK_ADD_LABEL) and hasSetTextAction()
+        waitFor(quickAdd)
+        waitFor(bar())
+        composeRule.onNode(quickAdd).tap()
+        assumeTrue("No keyboard came up on this phone", keyboardComesUp())
+        waitUntilGone(bar())
+
+        closeKeyboard()
+        waitFor(bar())
+    }
+
+    /** A note has its own tools there, with or without the keyboard (#906). */
+    @Test
+    fun theBar_isntOnANotesPage_andComesBackWithTheList() {
+        openApp()
         waitFor(home)
         openFromMenu("Notes")
         waitFor(noNotes)
         waitFor(bar())
         composeRule.onNodeWithText("New note").tap()
-        waitFor(hasText("Start writing…"))
+        waitFor(hasText("Start writing"))
+        composeRule.closeTheKeyboard()
         composeRule.waitForIdle()
-        composeRule.onAllNodes(hasSetTextAction())[1].performTextInput("Gamma") // The first one is the title.
-        assumeTrue("No keyboard came up on this phone", keyboardComesUp())
-        waitUntilGone(bar())
+        composeRule.onAllNodes(bar()).assertCountEquals(0)
 
-        closeKeyboard()
+        composeRule.pressBackIn(hasText("Start writing"))
+        waitFor(noNotes)
         waitFor(bar())
     }
 

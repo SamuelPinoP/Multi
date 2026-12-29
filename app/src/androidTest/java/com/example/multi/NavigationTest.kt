@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -247,6 +248,13 @@ class NavigationTest {
         tabs.forEach { if (it == name) composeRule.onNode(tab(it)).assertIsSelected() else composeRule.onNode(tab(it)).assertIsNotSelected() }
     }
 
+    /** A note has the screen to itself, with its own tools where the other pages have the tabs (#906). */
+    private fun assertNoTabs() {
+        composeRule.closeTheKeyboard()
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(tab("Home")).assertCountEquals(0)
+    }
+
     /** The + between the tabs: opens New task over the screen in front. */
     private fun tapPlus() {
         closeKeyboard()
@@ -274,12 +282,13 @@ class NavigationTest {
     private val eventsDay = Screen.Calendar(day = LocalDate.now())
 
     @Test
-    fun theWidgetsNote_opensTheEditor_withNoTabLit_andBackGoesToTheList_thenHome() {
+    fun theWidgetsNote_opensTheEditor_withoutTheTabs_andBackGoesToTheList_withNoTabLit_thenHome() {
         openClosedAppOn(Screen.Note(saveNote()))
         waitFor(editor)
-        assertTabLit(null)
+        assertNoTabs()
         pressBack()
         waitFor(listed)
+        assertTabLit(null)
         pressBack()
         waitFor(home)
     }
@@ -335,10 +344,10 @@ class NavigationTest {
 
         composeRule.openLink(Screen.Note(note))
         waitFor(editor)
-        assertTabLit(null)
         composeRule.openLink(Screen.Note(note)) // The same note again opens nothing more.
         pressBack()
         waitFor(listed)
+        assertTabLit(null)
 
         openFromMenu("Goals")
         waitFor(hasText("No past weeks yet"))
@@ -360,6 +369,8 @@ class NavigationTest {
 
         composeRule.openLink(Screen.Note(note))
         waitFor(editor)
+        pressBack()
+        waitFor(listed)
         tapTab("Calendar")
         waitFor(hasText("Dentist") and hasSetTextAction())
     }
@@ -420,7 +431,7 @@ class NavigationTest {
         openClosedAppOn(Screen.Notes)
         waitFor(hasText("New note"))
         composeRule.onNodeWithText("New note").tap()
-        waitFor(hasText("Start writing…"))
+        waitFor(hasText("Start writing"))
         type(text)
         assertSaved(text)
         return runBlocking { notes.getNotes() }.single().id
@@ -592,14 +603,14 @@ class NavigationTest {
         composeRule.onNodeWithContentDescription("Close the menu").tap()
         composeRule.onNode(listed).tap()
         waitFor(editor)
-        tapTab("Calendar")
+        composeRule.openLink(eventsDay) // A note has no tabs to leave it with (#906).
         waitFor(calendar)
 
         openFromMenu("Notes")
         waitFor(editor)
-        assertTabLit(null)
         pressBack()
         waitFor(listed)
+        assertTabLit(null)
         pressBack()
         waitFor(home)
         assertTabLit("Home")
@@ -644,10 +655,11 @@ class NavigationTest {
         tap("Groceries")
         waitFor(hasContentDescription("Back")) // A page opened from the trash.
         waitFor(hasText("In the trash", substring = true))
-        assertTabLit(null)
+        assertNoTabs()
         pressBack()
         waitFor(trash)
         waitFor(listed)
+        assertTabLit(null)
     }
 
     /** The theme is in the sheet that the menu's last row opens, as on the web (#901), and in Settings, which opens from there. */
@@ -744,7 +756,7 @@ class NavigationTest {
 
         closeTaskSheet()
         composeRule.onNodeWithText("New note").tap()
-        waitFor(hasText("Start writing…"))
+        waitFor(hasText("Start writing"))
         type("Gamma")
         assumeTrue("No keyboard came up on this phone", keyboardComesUp())
         composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(tab("Home")).fetchSemanticsNodes().isEmpty() }
@@ -757,7 +769,7 @@ class NavigationTest {
         openFromMenu("Notes")
         waitFor(noNotes)
         composeRule.onNodeWithText("New note").tap()
-        waitFor(hasText("Start writing…"))
+        waitFor(hasText("Start writing"))
         assumeTrue("No keyboard came up on this phone", keyboardComesUp())
         pressBack()
         waitFor(noNotes)
@@ -925,7 +937,7 @@ class NavigationTest {
         val scenario = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Notes))
         waitFor(hasText("New note"))
         composeRule.onNodeWithText("New note").tap()
-        waitFor(hasText("Start writing…"))
+        waitFor(hasText("Start writing"))
         composeRule.onNodeWithText("Title").tap()
         composeRule.onAllNodes(hasSetTextAction())[0].performTextInput("Groceries")
         composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNotes() }.singleOrNull()?.header == "Groceries" }
@@ -1058,7 +1070,7 @@ class NavigationTest {
         composeRule.openLink(Screen.Notes)
         waitFor(notesList)
         composeRule.onNodeWithContentDescription("New note").tap()
-        waitFor(hasText("Start writing…"))
+        waitFor(hasText("Start writing"))
         closeApp()
 
         reopenApp()

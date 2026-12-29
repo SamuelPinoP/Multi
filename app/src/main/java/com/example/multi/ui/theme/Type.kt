@@ -78,8 +78,8 @@ private fun style(
 data class MultiTypography(
     /** Tasks, Calendar, Notes and the other pages' titles: 28 / 34, 650. */
     val pageTitle: TextStyle = style(650, 28f, 34f, tracking = -0.02f),
-    /** A note's title: 26 / 32, 650. */
-    val noteTitle: TextStyle = style(650, 26f, 32f, tracking = -0.015f),
+    /** A note's title: 25 / 32, 650. */
+    val noteTitle: TextStyle = style(650, 25f, 32f, tracking = -0.02f),
     /** A task or event in its sheet: 22 / 30, 650. */
     val itemTitle: TextStyle = style(650, 22f, 30f, tracking = -0.015f),
     /** The day at the top of Home: 20 / 26, 650. */

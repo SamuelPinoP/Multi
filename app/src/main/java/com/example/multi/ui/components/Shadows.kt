@@ -26,6 +26,12 @@ private val Small = listOf(
     SoftShadow(Color.Black.copy(alpha = 0.1f), down = 1.dp, blur = 2.dp, inset = 1.dp),
 )
 
+/** The web's `shadow-card`, for what rests on the page. */
+private val Card = listOf(
+    SoftShadow(Color(0xFF101A19).copy(alpha = 0.05f), down = 1.dp, blur = 2.dp),
+    SoftShadow(Color(0xFF101A19).copy(alpha = 0.04f), down = 1.dp, blur = 3.dp),
+)
+
 /** The web's `shadow-raised`, for what floats over the page. */
 private val Raised = listOf(
     SoftShadow(Color(0xFF101A19).copy(alpha = 0.08f), down = 4.dp, blur = 12.dp, inset = 2.dp),
@@ -34,9 +40,16 @@ private val Raised = listOf(
 private val RaisedInDark = listOf(SoftShadow(Color.Black.copy(alpha = 0.65f), down = 16.dp, blur = 40.dp, inset = 12.dp))
 
 /** The web's small shadow, under something with these [corners]. */
-internal fun Modifier.smallShadow(corners: Dp): Modifier = drawWithCache {
+internal fun Modifier.smallShadow(corners: Dp): Modifier = shadow(Small, corners)
+
+/** The web's shadow under a card with these [corners]. In dark there's none: only a line of light that hardly shows. */
+@Composable
+internal fun Modifier.cardShadow(corners: Dp): Modifier =
+    if (MultiTheme.colors.canvas.luminance() < 0.5f) this else shadow(Card, corners)
+
+private fun Modifier.shadow(shadows: List<SoftShadow>, corners: Dp): Modifier = drawWithCache {
     val around = ceil(6.dp.toPx())
-    val picture = draw(Small, corners, from = Offset(-around, -around), to = Offset(size.width + around, size.height + around))
+    val picture = draw(shadows, corners, from = Offset(-around, -around), to = Offset(size.width + around, size.height + around))
     onDrawBehind { drawImage(picture, Offset(-around, -around)) }
 }
 
