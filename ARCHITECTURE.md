@@ -703,11 +703,9 @@ and the sync:
   can't come, the line says so, with Try again.
 * **The question** about what is [only on the phone](#the-first-upload),
   `AddWorkSheet`, once the account's work is all here. It waits while another
-  sheet or the menu is open, and while the page's keyboard is up. That takes a
-  field with the focus too, as for the tabs: `WindowInsets.isImeVisible` alone
-  can stay true with no keyboard at all, once Android 15 has made the activity
-  again. Closing the question is no answer: it comes back the next time the
-  person opens the app.
+  sheet or the menu is open, and while the person types on the page, which it
+  knows as the tabs do: a field there has the focus and the keyboard is up.
+  Closing it is no answer: it comes back the next time the person opens the app.
 * **What became of their yes:** "Added 7 items. This phone and the web now
   match.", once, in a snackbar. The sync keeps the number until that was told
   (`onAddedTold()`), also over a restart.

@@ -78,6 +78,10 @@ CI now and then. `waitForIdle()` waits only for Compose:
   ([`Keyboard.kt`](app/src/androidTest/java/com/example/multi/Keyboard.kt)).
   A test that compares two places there reads both in one `runOnIdle { … }`:
   between two looks, the keyboard moves only the second one (#906).
+- After `recreate()`, Compose doesn't know the window's bars or keyboard on CI's
+  Android 15: `WindowInsets.isImeVisible` stays true and the bars take no room
+  (#908). Android keeps the window there. When it makes the activity again for a
+  person, as when the phone changes to dark, the window is new and all is right.
 - A page saves what was typed last as it closes, and that takes a moment. A test
   that reads the database after closing a page waits for it with `waitUntil`.
 - A flow that the test itself changes is changed on the main thread
