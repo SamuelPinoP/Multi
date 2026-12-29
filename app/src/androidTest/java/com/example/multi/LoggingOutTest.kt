@@ -122,6 +122,7 @@ class LoggingOutTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
+        System.setProperty("unfixed", InstrumentationRegistry.getArguments().getString("unfixed") ?: "false")
         LastVisitedPreferences.forget(context)
         ProxySelector.setDefault(InsteadOfThePc(server))
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
@@ -266,9 +267,11 @@ class LoggingOutTest {
             logOut()
             waitFor(offer, LOG_OUT_MS)
             after = it.places()
+            android.util.Log.i("PROBE", "after logging out: $after")
         }
         openApp {
             waitFor(offer)
+            android.util.Log.i("PROBE", "a new app: ${it.places()}")
             assertEquals(it.places(), after)
         }
         assertEquals(0, after.first)

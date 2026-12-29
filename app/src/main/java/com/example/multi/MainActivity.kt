@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
      * (#909). It then makes room for its bars and the keyboard itself, and the screens, which do that too, hear of neither.
      */
     private fun keepReachingUnderTheBars() {
-        if (Build.VERSION.SDK_INT != Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        if (Build.VERSION.SDK_INT != Build.VERSION_CODES.VANILLA_ICE_CREAM || System.getProperty("unfixed") == "true") return
         val whatMakesRoom = findViewById<View>(android.R.id.content).parent as View
         whatMakesRoom.setOnApplyWindowInsetsListener { _, insets -> insets }
     }
