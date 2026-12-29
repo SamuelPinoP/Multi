@@ -80,8 +80,11 @@ CI now and then. `waitForIdle()` waits only for Compose:
   between two looks, the keyboard moves only the second one (#906).
 - After `recreate()`, Compose doesn't know the window's bars or keyboard on CI's
   Android 15: `WindowInsets.isImeVisible` stays true and the bars take no room
-  (#908). Android keeps the window there. When it makes the activity again for a
-  person, as when the phone changes to dark, the window is new and all is right.
+  (#908). Android keeps the window there, and makes room for them itself. When it
+  makes the activity again for a person, as when the phone changes to dark, the
+  window is new and all is right. `MainActivity` has it right in both cases, as
+  the app starts over that way after logging out (#909). Another activity in a
+  test doesn't.
 - A page saves what was typed last as it closes, and that takes a moment. A test
   that reads the database after closing a page waits for it with `waitUntil`.
 - A flow that the test itself changes is changed on the main thread
