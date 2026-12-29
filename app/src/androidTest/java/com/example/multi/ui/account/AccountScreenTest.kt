@@ -30,8 +30,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The AI Multi page says who is signed in (#850), asks before it uploads what was on the phone and says how that goes
- * (#743), and lists what is waiting to go to AI Multi, and why (#900).
+ * The AI Multi page says who is signed in (#850), how an upload goes (#743), how much is only on the phone (#908), and
+ * what is waiting to go to AI Multi, and why (#900).
  */
 @RunWith(AndroidJUnit4::class)
 class AccountScreenTest {
@@ -42,16 +42,19 @@ class AccountScreenTest {
     private var status: AccountStatus by mutableStateOf(AccountStatus.Connected(canWrite = true))
     private var sync by mutableStateOf(SyncStatus())
     private var isPhoneFull by mutableStateOf(false)
+    private var apart by mutableStateOf(0)
     private var uploads = 0
+    private var opened = 0
     private var signIns = 0
 
     @Before
     fun setUp() = composeRule.setContent {
         MultiTheme {
             AccountScreen(
-                state = AccountUiState("ai-multi.example", status, sync = sync, isPhoneFull = isPhoneFull),
+                state = AccountUiState("ai-multi.example", status, sync = sync, apart = apart, isPhoneFull = isPhoneFull),
                 onSignIn = { signIns++ },
                 onUpload = { uploads++ },
+                onOpenOnlyHere = { opened++ },
             )
         }
     }
@@ -122,24 +125,23 @@ class AccountScreenTest {
         assertAbsent("Waiting to go")
     }
 
+    /** What the person left out, and what they haven't answered about yet (#908). */
     @Test
-    fun itSaysWhatItWouldUpload_andAsksFirst() {
-        show(SyncStatus(syncedAt = 1_800_000_000_000L, firstUpload = FirstUpload.Offered(ItemCounts(notes = 212, events = 40, tasks = 18, inTrash = 12))))
+    fun itSaysHowMuchIsOnlyOnThePhone_andOpensThatPage() {
+        show(SyncStatus(syncedAt = 1_800_000_000_000L, firstUpload = FirstUpload.Offered(ItemCounts(notes = 7))))
+        assertAbsent("Only on this phone")
+        assertAbsent("Upload")
 
-        assertShown("Upload what was on this phone?")
-        assertShown("212 notes, 40 events and 18 tasks from before you signed in are only on this phone.")
-        assertShown("12 of them are in the trash")
-        assertEquals(0, uploads)
-        tap("Upload")
-        assertEquals(1, uploads)
-
-        show(sync.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 1))))
-        assertShown("1 note from before you signed in is only on this phone. Upload it to have it on AI Multi too.")
-        assertAbsent("trash")
+        apart = 7
+        composeRule.waitForIdle()
+        assertShown("Not in your account.")
+        assertEquals(0, opened)
+        tap("Only on this phone (7)")
+        assertEquals(1, opened)
     }
 
     @Test
-    fun itSaysHowFarItIs_thenThatItIsDone() {
+    fun itSaysHowFarItIs_untilItIsDone() {
         val started = SyncStatus(running = true, syncedAt = 1_800_000_000_000L)
         show(started.copy(firstUpload = FirstUpload.Started(ItemCounts(notes = 200), total = 200)))
         assertShown("0 of 200 done")
@@ -152,11 +154,12 @@ class AccountScreenTest {
         assertAbsent("Syncing…")
         assertAbsent("Try again")
 
-        show(SyncStatus(syncedAt = 1_800_000_000_000L, firstUpload = FirstUpload.Done))
-        assertShown("What was on this phone before you signed in is on AI Multi now.")
+        show(SyncStatus(syncedAt = 1_800_000_000_000L, firstUpload = FirstUpload.Done(199, refused = 1)))
+        assertAbsent("Uploading")
+        assertAbsent("The upload")
 
         show(sync.copy(refused = listOf(RefusedItem("A book", "It's too long to sync."))))
-        assertShown("except what's under “Only on this phone”.")
+        assertShown("Not accepted by AI Multi")
         assertShown("A book")
     }
 
@@ -181,19 +184,11 @@ class AccountScreenTest {
     }
 
     @Test
-    fun itAsksNothing_beforeTheFirstSyncIsOver_orWithoutTheRightToUpload() {
-        val offered = SyncStatus(firstUpload = FirstUpload.Offered(ItemCounts(notes = 2)))
-        show(offered)
-        assertAbsent("Upload")
-
+    fun withoutTheRightToUpload_nothingSaysThatItGoesOn() {
         show(AccountStatus.Connected(canWrite = false))
-        show(offered.copy(syncedAt = 1_800_000_000_000L))
-        assertAbsent("Upload")
-        assertShown("What was on this phone before you signed in isn't on AI Multi yet.")
-
-        show(AccountStatus.SignedOut)
-        assertAbsent("Upload")
-        assertShown("This app asks before it uploads what is on this phone already.")
+        show(SyncStatus(syncedAt = 1_800_000_000_000L, firstUpload = FirstUpload.Started(ItemCounts(notes = 2), total = 4)))
+        assertAbsent("The upload")
+        assertAbsent("Try again")
     }
 
     @Test

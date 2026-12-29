@@ -42,6 +42,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.multi.ui.account.ComingWorkLine
 import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.TopBar
@@ -114,41 +116,45 @@ private fun SegmentScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (chrome.isTopLevel) {
-                TopBar(chrome, actions = actions)
-            } else if (titleAtStart || !titleInBar) {
-                LowBar(title.takeIf { titleInBar }, onBack, actions)
-            } else if (field != null) {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.canvas,
-                        scrolledContainerColor = colors.canvas,
-                        navigationIconContentColor = colors.ink,
-                    ),
-                    title = field,
-                    navigationIcon = { BackAction(onBack) },
-                )
-            } else {
-                CenterAlignedTopAppBar(
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        scrolledContainerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground,
-                        navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                    title = {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                            // A project's name can be longer than the bar.
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = { BackAction(onBack) },
-                    actions = actions,
-                )
+            Column {
+                if (chrome.isTopLevel) {
+                    TopBar(chrome, actions = actions)
+                } else if (titleAtStart || !titleInBar) {
+                    LowBar(title.takeIf { titleInBar }, onBack, actions)
+                } else if (field != null) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = colors.canvas,
+                            scrolledContainerColor = colors.canvas,
+                            navigationIconContentColor = colors.ink,
+                        ),
+                        title = field,
+                        navigationIcon = { BackAction(onBack) },
+                    )
+                } else {
+                    CenterAlignedTopAppBar(
+                        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            scrolledContainerColor = MaterialTheme.colorScheme.background,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        title = {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleLarge,
+                                // A project's name can be longer than the bar.
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        navigationIcon = { BackAction(onBack) },
+                        actions = actions,
+                    )
+                }
+                // Under whatever bar the page has: the person may go to another one while their work is on its way (#908).
+                chrome.comingWork?.let { ComingWorkLine(it.collectAsStateWithLifecycle().value, onAgain = chrome.getWork) }
             }
         },
     ) { innerPadding ->

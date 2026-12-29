@@ -41,11 +41,18 @@ import com.example.multi.ui.theme.MultiTheme
 
 /**
  * The AI Multi page: what syncs and how that is going, what is waiting to go
- * to AI Multi and why, and uploading what was on the phone before. Signing in
- * and logging out are on the account sheet (#900), which [onSignIn] opens.
+ * to AI Multi and why, how far what the person added to their account is, and
+ * how much is only on this phone (#908), which [onOpenOnlyHere] opens. Signing
+ * in and logging out are on the account sheet (#900), which [onSignIn] opens.
  */
 @Composable
-fun AccountScreen(state: AccountUiState, onSignIn: () -> Unit, onUpload: () -> Unit, modifier: Modifier = Modifier) {
+fun AccountScreen(
+    state: AccountUiState,
+    onSignIn: () -> Unit,
+    onUpload: () -> Unit,
+    onOpenOnlyHere: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val status = state.status ?: return
     val colors = MultiTheme.colors
     Column(
@@ -98,13 +105,11 @@ fun AccountScreen(state: AccountUiState, onSignIn: () -> Unit, onUpload: () -> U
         }
         if (status is AccountStatus.Connected) {
             val sync = state.sync
-            // Until a sync has finished, AI Multi may turn out to have some of it already.
-            if (status.canWrite && sync.syncedAt != null && sync.firstUpload != null) {
-                UploadCard(sync.firstUpload, isSyncing = sync.running, hasRefused = sync.refused.isNotEmpty(), onUpload = onUpload)
-            }
+            (sync.firstUpload as? FirstUpload.Started)?.takeIf { status.canWrite }?.let { UploadCard(it, isSyncing = sync.running, onUpload = onUpload) }
             if (status.canWrite && sync.waiting.isNotEmpty()) WaitingCard(sync.waiting)
             if (sync.refused.isNotEmpty()) RefusedCard(sync.refused)
         }
+        if (state.apart > 0) OnlyHereCard(state.apart, onOpenOnlyHere)
         WhatSyncs(status, state.sync)
     }
 }
@@ -118,7 +123,7 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
         when {
             status !is AccountStatus.Connected -> Hint(
                 "Once you sign in, your notes, tasks, labels, projects and one-day events are the same here and on AI Multi. " +
-                    "This app asks before it uploads what is on this phone already."
+                    "What is on this phone goes to a new account by itself. For one that has work already, this app asks first."
             )
             sync.problem == SyncProblem.Unavailable -> Unit
             status.canWrite -> Hint(
@@ -133,9 +138,6 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
                     (if (sync.push) ", and when something changes there. " else ". ") +
                     "What you change here stays on this phone."
             )
-        }
-        if (status is AccountStatus.Connected && !status.canWrite && sync.firstUpload != null) {
-            Hint("What was on this phone before you signed in isn't on AI Multi yet.")
         }
         val staysToo = if (status is AccountStatus.Connected && !sync.files) "files on notes and tasks, " else ""
         Hint("Weekly goals, reminders, ${staysToo}recordings, and events that repeat or have no day stay on this phone.")
@@ -179,7 +181,7 @@ private const val WAITING_SHOWN = 50
 /** What AI Multi can't have as it is here, each with the reason. */
 @Composable
 private fun RefusedCard(refused: List<RefusedItem>) {
-    ItemsCard("Only on this phone", "These aren't on AI Multi as they are here. Once you change one, the app sends it again.") {
+    ItemsCard("Not accepted by AI Multi", "These aren't on AI Multi as they are here. Once you change one, the app sends it again.") {
         refused.forEach { Item(it.title.ifBlank { "Untitled" }, it.reason) }
     }
 }
@@ -244,6 +246,7 @@ private fun AccountScreenPreview() {
             ),
             onSignIn = {},
             onUpload = {},
+            onOpenOnlyHere = {},
         )
     }
 }

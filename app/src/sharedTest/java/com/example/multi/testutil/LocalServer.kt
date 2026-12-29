@@ -94,7 +94,9 @@ abstract class LocalServer : AutoCloseable {
 
     private fun serve(connection: Socket) {
         val input = connection.getInputStream().buffered()
-        val (method, path) = (input.readLine() ?: return).split(" ")
+        val (method, target) = (input.readLine() ?: return).split(" ")
+        // A phone that comes here through a proxy names the server too: "http://10.0.2.2:3000/api/mobile/sync".
+        val path = if (target.startsWith("http://")) "/" + target.removePrefix("http://").substringAfter("/", "") else target
         val headers = generateSequence { input.readLine()?.ifEmpty { null } }
             .associate { it.substringBefore(":").lowercase() to it.substringAfter(":").trim() }
         beforeBody(path)

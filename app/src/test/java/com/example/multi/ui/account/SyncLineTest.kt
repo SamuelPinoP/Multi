@@ -25,7 +25,7 @@ class SyncLineTest {
     @Test
     fun upToDate_whenEverythingIsInBothPlaces() {
         assertEquals(SyncLine(Look.DONE, "Up to date", "Same on this phone and on the web"), line(synced))
-        assertEquals(line(synced), line(synced.copy(firstUpload = FirstUpload.Done)))
+        assertEquals(line(synced), line(synced.copy(firstUpload = FirstUpload.Done(7))))
     }
 
     @Test

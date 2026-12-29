@@ -7,11 +7,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.example.multi.data.sync.AiMultiSync
-import com.example.multi.data.sync.SyncStatus
 import com.example.multi.di.ServiceLocator
+import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.util.LastVisitedPreferences
-import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -30,27 +28,8 @@ class SyncVisitsTest {
     @get:Rule
     val composeRule = createEmptyComposeRule()
 
-    private val asked = mutableListOf<String>()
-
-    private val sync = object : AiMultiSync {
-        override val status = flowOf(SyncStatus())
-        override val accountId = flowOf(null)
-        override fun onOpen() {
-            asked += "open"
-        }
-
-        override fun onLeave() {
-            asked += "leave"
-        }
-
-        override fun onConnect() = Unit
-        override fun onUpload() = Unit
-        override fun onSignOut() = Unit
-        override fun onPushAddress(address: String) = Unit
-        override suspend fun onChanged(sentAt: Long) = Unit
-        override suspend fun sync() = Unit
-        override suspend fun sendChanges() = null
-    }
+    private val sync = FakeAiMultiSync()
+    private val asked get() = sync.asked
 
     @Before
     fun setUp() {

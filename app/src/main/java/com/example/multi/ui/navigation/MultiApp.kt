@@ -3,6 +3,7 @@ package com.example.multi.ui.navigation
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
@@ -27,7 +28,6 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberDrawerState
@@ -78,6 +78,7 @@ import com.example.multi.ChatsDestination
 import com.example.multi.HomeDestination
 import com.example.multi.NoteEditorDestination
 import com.example.multi.NotesDestination
+import com.example.multi.OnlyHereDestination
 import com.example.multi.ProjectsDestination
 import com.example.multi.RecordDestination
 import com.example.multi.SearchDestination
@@ -88,9 +89,9 @@ import com.example.multi.ThemeChoice
 import com.example.multi.TrashDestination
 import com.example.multi.WeeklyGoalsDestination
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.account.AddWorkSheet
 import com.example.multi.ui.account.SIGNED_OUT_BY_AI_MULTI
 import com.example.multi.ui.account.WHY_SIGN_IN_ENDED
-import com.example.multi.ui.account.leftOutInWords
 import com.example.multi.ui.aibar.AiBarDock
 import com.example.multi.ui.aibar.AiBarListening
 import com.example.multi.ui.aibar.AiBarMicrophone
@@ -103,6 +104,8 @@ import com.example.multi.ui.aibar.rememberAiBarMicrophone
 import com.example.multi.ui.aibar.space
 import com.example.multi.ui.assistant.AssistantViewModel
 import com.example.multi.ui.attachments.AttachmentsViewModel
+import com.example.multi.ui.components.DoneMessage
+import com.example.multi.ui.components.MultiSnackbarHost
 import com.example.multi.ui.notes.NOTE_TOOLS_HEIGHT
 import com.example.multi.ui.projects.ProjectsViewModel
 import com.example.multi.ui.search.startNewSearch
@@ -181,10 +184,13 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         factory = DictationViewModel.factory(ServiceLocator.provideSpeechToText(context)),
     )
     val microphone = rememberAiBarMicrophone(barDictation)
+    val activity = LocalActivity.current
     // What was said before leaving goes in when the app is back.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         dictation.stop()
         barDictation.stop()
+        // Turning the phone makes the activity again, and the person is still here.
+        if (activity?.isChangingConfigurations != true) shell.askAgain()
     }
     // The files on the task in the sheet.
     val taskFiles: AttachmentsViewModel = viewModel(
@@ -289,13 +295,18 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             }
         }
     }
-    // Signing in leaves out what was on the phone before (#743). The same two say it, but signing in closes the sheet (#902).
-    val leftOut by shell.leftOut.collectAsStateWithLifecycle()
-    leftOut?.let { items ->
-        LaunchedEffect(Unit) {
-            shell.leftOutTold()
-            if (!isAccountOpen.value && !shellActions.isOnAccountPage) scope.launch {
-                snackbarHostState.tell(items.leftOutInWords(), "Upload") { shellActions.openAccountPage() }
+    // How adding what was only on the phone to the account went (#908), on whatever page the person is by then.
+    val arrival by shell.arrival.collectAsStateWithLifecycle()
+    arrival.news?.let { news ->
+        LaunchedEffect(news) {
+            shell.told(news)
+            scope.launch {
+                if (news.hasMore) {
+                    snackbarHostState.tell(news.text, "See why") { shellActions.openAccountPage() }
+                } else {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(DoneMessage(news.text))
+                }
             }
         }
     }
@@ -306,8 +317,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     var pageHasFocus by remember { mutableStateOf(false) }
     val inFront by controller.currentBackStackEntryAsState()
     // While the page's keyboard is up, the tabs and the AI bar step aside (DESIGN.md, rule 3). A sheet or a dialog
-    // covers them with its own, and Android can leave a keyboard up with no field to type in, as after it made the
-    // activity again while the task sheet's was up (#818): that one leaves them be.
+    // covers them with its own. And isImeVisible starts as true, until Android says that no keyboard is up. Android 15
+    // may never say it once it has made the activity again (#818, #908), but then no field has the focus.
     val stepAside = WindowInsets.isImeVisible && pageHasFocus
     val barPlace = if (stepAside) AiBarPlace.HIDDEN else aiBarPlace
     // The tabs and the AI bar come and go in the same frame as the page they're on. So they're there for the page in
@@ -363,12 +374,13 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             // that, and the task sheet in itself.
             snackbarHost = {
                 if (inFront?.hasOwnBox != true && !taskSheetOpen) {
+                    val isOverAiBar = inFront?.hasAiBar != false && barPlace != AiBarPlace.HIDDEN
                     val over = when {
                         inFront?.hasAiBar != false -> Modifier.padding(bottom = barPlace.space())
                         inFront?.hasNoteTools == true -> Modifier.navigationBarsPadding().imePadding().padding(bottom = NOTE_TOOLS_HEIGHT)
                         else -> Modifier.navigationBarsPadding()
                     }
-                    SnackbarHost(snackbarHostState, over)
+                    MultiSnackbarHost(snackbarHostState, isOverAiBar, over)
                 }
             },
             bottomBar = {
@@ -460,9 +472,18 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             isAccountOpen.value = false
             // The person is back on a page that may still say that their sign-in ended.
             snackbarHostState.currentSnackbarData?.takeIf { it.visuals.message == SIGN_IN_ENDED }?.dismiss()
-            shell.signedInOnSheet()
         },
         onClose = { isAccountOpen.value = false },
+    )
+    // What happens to the work that is only on this phone (#908), over the page in front. It waits while another sheet or
+    // the menu is open, while the page's keyboard is up, and while a voice note records.
+    val isBusy = isAccountOpen.value || taskSheetOpen || aiBarState.isOpen || drawerState.isOpen || stepAside ||
+        inFront?.destination?.route == ScreenTypes.audioNote.pattern
+    AddWorkSheet(
+        question = arrival.question.takeUnless { isBusy },
+        onAdd = { shell.addWork() },
+        onLeaveOut = { shell.leaveWorkOut() },
+        onLater = { shell.askLater() },
     )
     // Whoever listens for Back last hears it first. So the controller, which goes back a page, listens before anything on a
     // page does, and the menu only once it opens, since a page can want Back for itself too.
@@ -598,6 +619,7 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.trash, shell) { screen, navigator -> TrashDestination(screen as Screen.Trash, navigator, shell.say) }
     screen(ScreenTypes.settings, shell) { _, navigator -> SettingsDestination(navigator, shell.shell) }
     screen(ScreenTypes.account, shell) { _, navigator -> AccountDestination(navigator) }
+    screen(ScreenTypes.onlyHere, shell) { _, navigator -> OnlyHereDestination(navigator, shell.shell, shell.say) }
     screen(ScreenTypes.assistant, shell) { _, navigator ->
         AssistantDestination(
             navigator = navigator,
@@ -638,6 +660,8 @@ private fun NavGraphBuilder.screen(
                 },
                 signedIn = shell.shell.signedIn,
                 openAccount = { shell.openAccount() },
+                comingWork = shell.shell.comingWork,
+                getWork = { shell.shell.getWork() },
                 scrollToTop = if (isTopLevel) shell.scrollToTop else emptyFlow(),
                 isWhole = { shell.pages.isWhole(entry) },
             )

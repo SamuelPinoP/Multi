@@ -51,7 +51,7 @@ fun Screen.section(): Section = when (this) {
     is Screen.Trash, is Screen.TrashedNote -> Section.TRASH
     is Screen.Calendar -> Section.CALENDAR
     is Screen.WeeklyGoals, Screen.Record -> Section.WEEKLY_GOALS
-    Screen.Settings, Screen.Account -> Section.SETTINGS
+    Screen.Settings, Screen.Account, Screen.OnlyHere -> Section.SETTINGS
 }
 
 /**
@@ -70,9 +70,11 @@ internal fun isHome(entry: NavBackStackEntry?): Boolean = entry?.destination?.ro
 
 /**
  * Whether [entry] is Search or the AI Multi page, which the top bar opens over
- * the screen in front. Over Home, any other screen is the first one of its section.
+ * the screen in front, or what that page opens in its place. Over Home, any
+ * other screen is the first one of its section.
  */
-internal fun opensOverHome(entry: NavBackStackEntry): Boolean = entry.screen() in setOf(Screen.Search, Screen.Account)
+internal fun opensOverHome(entry: NavBackStackEntry): Boolean =
+    entry.screen() in setOf(Screen.Search, Screen.Account, Screen.OnlyHere)
 
 /**
  * Whether [entry], the screen in front of [controller], is the first screen of

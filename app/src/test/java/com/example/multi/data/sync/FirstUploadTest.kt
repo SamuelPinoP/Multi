@@ -14,18 +14,28 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.time.Instant
 
-/** What was on the phone before it was connected goes to AI Multi once, and only if the person says yes (#743). */
+/**
+ * What was on the phone before the person signed in (#743, #908): they are asked about it once, and it goes to their
+ * account if they say yes, or without asking if that's a new one. [ApartWorkTest] has what they leave out.
+ */
 @RunWith(RobolectricTestRunner::class)
 class FirstUploadTest {
 
     private val server = FakeSyncServer()
     private val phones = SyncedPhones(server)
     private val phone = phones.add()
+
+    /** The account has something in it already: with an empty one, there's nothing to ask. */
+    @Before
+    fun setUp() {
+        server.put("project", "theirs", "name" to "Their project")
+    }
 
     @After
     fun tearDown() = phones.close()
@@ -40,14 +50,14 @@ class FirstUploadTest {
     // Asking.
 
     @Test
-    fun theFirstSync_saysWhatCanGoUp_andSendsNothing() = runBlocking {
+    fun theFirstSync_countsWhatIsOnlyOnThePhone_andSendsNothing() = runBlocking {
         phone.notes.insert(Note(header = "Groceries", content = "Milk"))
         phone.notes.insert(Note(header = "", content = "A boat"))
         phone.notes.insert(Note(header = "Old", content = ""))
         phone.notes.moveToTrash(listOf(phone.note("Old")))
         phone.notes.insert(Note(header = "Gone", content = ""))
         phone.notes.delete(phone.note("Gone"))
-        phone.notes.insert(Note(header = " ", content = "\n", audioFile = "memo.m4a")) // A voice note without words.
+        phone.notes.insert(Note(header = "", content = "\n", audioFile = "memo.m4a")) // A voice note without words.
         phone.events.insert(Event(title = "Dentist", description = "", date = "2026-12-20"))
         phone.events.insert(Event(title = "Gym", description = "", date = "Every Monday"))
         phone.events.insert(Event(title = "Some day", description = ""))
@@ -60,9 +70,52 @@ class FirstUploadTest {
 
         phone.sync.sync()
 
-        assertEquals(ItemCounts(notes = 3, events = 1, tasks = 3, projects = 1, labels = 1, inTrash = 2), offered())
+        assertEquals(ItemCounts(notes = 2, events = 1, tasks = 2, projects = 1, labels = 1, inTrash = 2), offered())
+        assertEquals(
+            "The lists have the account's work, and what AI Multi can't have",
+            setOf("Their project", "Bills", "\n", "Gym", "Some day"), phone.listed(),
+        )
+        assertEquals("The phone's trash is as it was", listOf("Old"), phone.notes.observeTrash().first().map { it.header })
         phone.sync.sync()
         assertEquals("Not before the person's yes", listOf(0, 0), sent())
+    }
+
+    @Test
+    fun untilTheFirstSyncIsDone_theListsStayAsTheyWere_andNothingIsAsked() = runBlocking {
+        phone.notes.insert(Note(header = "Groceries", content = ""))
+        server.put("project", "p2", "name" to "Their other project")
+        server.pageSize = 1
+        server.whileAnswering = { server.broken["/api/mobile/sync"] = 503 to "<html>No</html>" }
+
+        phone.sync.sync()
+
+        assertEquals(setOf("Groceries", "Their project"), phone.listed())
+        assertNull(phone.status().firstUpload)
+        assertTrue("It goes on being on its way", phone.status().isArriving)
+
+        server.broken.clear()
+        server.whileAnswering = {}
+        phone.sync.sync()
+        assertEquals(setOf("Their project", "Their other project"), phone.listed())
+        assertEquals(ItemCounts(notes = 1), offered())
+        assertFalse(phone.status().isArriving)
+        assertEquals(0, sent().sum())
+    }
+
+    @Test
+    fun signingIn_isArriving_fromTheTapUntilTheFirstSyncIsDone() = runBlocking {
+        phone.account.status.value = AccountStatus.SignedOut
+        assertFalse(phone.status().isArriving)
+        phone.account.tokenGate = CompletableDeferred()
+        phone.account.status.value = AccountStatus.Connected(canWrite = true)
+        phone.sync.onConnect()
+        assertTrue(phone.status().let { it.isArriving && it.running })
+
+        phone.account.tokenGate?.complete(Unit)
+        phone.settle()
+        assertFalse(phone.status().isArriving)
+        phone.sync.sync()
+        assertFalse(phone.status().isArriving)
     }
 
     @Test
@@ -74,51 +127,59 @@ class FirstUploadTest {
 
         assertNull(phone.status().firstUpload)
         assertEquals(listOf("New"), server.inUse("note").map { it["title"] })
+        assertEquals(setOf("Their project", "Gym", "New"), phone.listed())
     }
 
     @Test
-    fun whatWaits_canStillChange_orGo_beforeTheYes() = runBlocking {
-        addNotes(3)
-        phone.events.insert(Event(title = "Some day", description = ""))
+    fun aPhoneWithOnlyItsTrash_isAskedNothing_andWhatComesBackFromThereSyncs() = runBlocking {
+        phone.notes.insert(Note(header = "Old", content = ""))
+        phone.notes.moveToTrash(listOf(phone.note("Old")))
         phone.sync.sync()
+        assertNull(phone.status().firstUpload)
 
-        phone.notes.delete(phone.note("Note 0"))
-        phone.notes.moveToTrash(listOf(phone.note("Note 1")))
-        phone.edit(phone.note("Note 2")) { copy(content = "More") }
-        phone.edit(phone.event("Some day")) { copy(date = "2026-12-24") }
-        val left = ItemCounts(notes = 2, events = 1, inTrash = 1)
-        assertEquals("At once", left, offered())
+        phone.notes.restore(phone.notes.observeTrash().first().single())
         phone.sync.sync()
-        assertEquals(left, offered())
+        assertEquals(listOf("Old"), server.inUse("note").map { it["title"] })
+    }
+
+    @Test
+    fun whatAnOpenPageDoesToIt_beforeTheYes_goesAlong() = runBlocking {
+        addNotes(3)
+        val (zero, one, two) = (0..2).map { phone.note("Note $it") }
+        phone.sync.sync()
+        assertEquals(ItemCounts(notes = 3), offered())
+
+        phone.notes.delete(zero)
+        phone.notes.moveToTrash(listOf(one))
+        phone.edit(two) { copy(content = "More") }
+        assertEquals("At once", 1, offered()?.notes)
+        assertEquals("Deleted, as anything else", listOf("Note 1"), phone.notes.observeTrash().first().map { it.header })
+        phone.sync.sync()
+        assertEquals(1, offered()?.notes)
         assertEquals(listOf(0, 0), sent())
 
         phone.upload()
         assertEquals("More", server.inUse("note").single()["content"])
-        assertEquals("2026-12-24", server.inUse("event").single()["date"])
     }
 
     @Test
-    fun whatIsDeletedForGoodHere_isntOfferedAnyMore() = runBlocking {
-        phone.notes.insert(Note(header = "Groceries", content = ""))
-        phone.events.insert(Event(title = "Dentist", description = "", date = "2026-12-20"))
-        phone.tasks.insert(Task(title = "Call Ana"))
-        val bills = phone.tasks.createLabel("Bills", null)
+    fun aTaskSavedInItsSheet_whileItIsAskedAbout_keepsItsProjectAndLabels() = runBlocking {
+        val home = phone.tasks.insertProject(Project(uuid = "", name = "Home", color = null))
+        val garden = phone.tasks.createLabel("Garden", home.uuid)
+        phone.tasks.insert(Task(title = "Plant the tree", projectUuid = home.uuid, labelUuids = setOf(garden.uuid)))
+        val open = phone.task("Plant the tree")
         phone.sync.sync()
-        assertEquals(ItemCounts(notes = 1, events = 1, tasks = 1, labels = 1), offered())
 
-        phone.tasks.deleteLabel(bills.uuid)
-        assertEquals(ItemCounts(notes = 1, events = 1, tasks = 1), offered())
-        phone.tasks.moveToTrash(phone.task("Call Ana").id)
-        phone.tasks.purgeExpiredTrash(retentionMillis = 0)
-        assertEquals(ItemCounts(notes = 1, events = 1), offered())
-        phone.events.delete(phone.event("Dentist"))
-        assertEquals(ItemCounts(notes = 1), offered())
-        phone.notes.delete(phone.note("Groceries"))
-        assertNull(phone.status().firstUpload)
+        phone.edit(open) { copy(title = "Plant two trees") }
+        phone.upload()
+
+        val task = server.inUse("task").single()
+        assertEquals("Plant two trees", task["title"])
+        assertEquals(home.uuid to setOf(garden.uuid), task["projectId"] to task["labelIds"])
     }
 
     @Test
-    fun whatAiMultiDeletedForGood_waitsToo() = runBlocking {
+    fun whatAiMultiDeletedForGood_isAskedAboutToo() = runBlocking {
         // The phone was connected to this account before, and AI Multi has deleted the note since.
         phone.notes.insert(Note(header = "Groceries", content = "Milk"))
         val uuid = phone.uuid("notes", phone.note("Groceries").id)
@@ -126,13 +187,13 @@ class FirstUploadTest {
         server.purge("note", uuid)
 
         phone.sync.sync()
-        assertEquals("Milk", phone.note("Groceries").content)
         assertEquals(ItemCounts(notes = 1), offered())
         assertEquals(listOf(0), sent())
 
         phone.upload()
         assertEquals("Milk", server.item("note", uuid)!!["content"])
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals("Milk", phone.note("Groceries").content)
+        assertEquals(FirstUpload.Done(1), phone.status().firstUpload)
     }
 
     // Uploading.
@@ -154,7 +215,8 @@ class FirstUploadTest {
 
         phone.upload()
 
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals(FirstUpload.Done(6), phone.status().firstUpload)
+        assertEquals(emptyMap<String, Int>(), phone.apart())
         assertEquals(setOf("Theirs", "Mine"), server.inUse("note").map { it["content"] }.toSet())
         assertEquals(setOf("Bills", "Garden"), server.inUse("label").map { it["name"] }.toSet())
         val tasks = server.inUse("task").associateBy { it["title"] }
@@ -166,6 +228,10 @@ class FirstUploadTest {
         phone.upload()
         assertEquals("Once", 0, sent().last())
         assertEquals(2, phone.notes.getNotes().size)
+
+        phone.sync.onAddedTold()
+        phone.settle()
+        assertNull(phone.status().firstUpload)
     }
 
     @Test
@@ -184,10 +250,13 @@ class FirstUploadTest {
             }
         }
         phones.later(86_400_000)
+        phone.notes.insert(Note(header = "New note", content = ""))
         phone.sync.sync()
+        assertEquals(ItemCounts(notes = 1, inTrash = 3), offered())
 
         phone.upload()
 
+        assertEquals(FirstUpload.Done(1), phone.status().firstUpload)
         assertEquals(deleted, deleted.mapValues { (id, _) -> server.item(id.first, id.second)?.deletedAt })
         assertEquals("Old note", server.item("note", deleted.keys.first().second)!!["title"])
         assertEquals(1, phone.notes.observeTrash().first().size)
@@ -196,7 +265,7 @@ class FirstUploadTest {
         phone.notes.restore(phone.notes.observeTrash().first().single())
         deleted.keys.filter { (kind, _) -> kind != "note" }.forEach { (kind, uuid) -> server.restore(kind, uuid) }
         phone.sync.sync()
-        assertEquals(listOf("Old note"), server.inUse("note").map { it["title"] })
+        assertEquals(setOf("New note", "Old note"), server.inUse("note").map { it["title"] }.toSet())
         assertEquals("Old note", phone.note("Old note").header)
         assertEquals("Old task", phone.task("Old task").title)
         assertEquals("Old event", phone.event("Old event").title)
@@ -214,7 +283,7 @@ class FirstUploadTest {
         assertEquals(listOf(0, 100, 100, 50), sent())
         assertEquals(listOf(250, 150, 50).map { FirstUpload.Started(ItemCounts(notes = it), total = 250) }, seen.map { it.firstUpload })
         assertTrue(seen.all { it.running })
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals(FirstUpload.Done(250), phone.status().firstUpload)
         assertEquals(250, server.inUse("note").size)
     }
 
@@ -229,7 +298,7 @@ class FirstUploadTest {
 
         phone.account.tokenGate?.complete(Unit)
         phone.settle()
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals(FirstUpload.Done(1), phone.status().firstUpload)
         assertFalse(phone.status().running)
     }
 
@@ -247,7 +316,7 @@ class FirstUploadTest {
         phone.settle()
 
         assertEquals(1, server.inUse("note").size)
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals(FirstUpload.Done(1), phone.status().firstUpload)
         assertEquals(1, sent().sum())
     }
 
@@ -265,11 +334,11 @@ class FirstUploadTest {
         assertEquals(FirstUpload.Started(ItemCounts(notes = 150), total = 250), phone.status().firstUpload)
 
         val nextRun = phone.newSync()
-        assertEquals(FirstUpload.Started(ItemCounts(notes = 150), total = 150), nextRun.status.first().firstUpload)
+        assertEquals(FirstUpload.Started(ItemCounts(notes = 150), total = 250), nextRun.status.first().firstUpload)
         nextRun.onOpen()
         phone.settle()
 
-        assertEquals(FirstUpload.Done, nextRun.status.first().firstUpload)
+        assertEquals(FirstUpload.Done(250), nextRun.status.first().firstUpload)
         assertEquals((0 until 250).map { "Note $it" }.toSet(), server.inUse("note").map { it["title"] }.toSet())
         assertEquals(250, server.inUse("note").size)
         assertEquals("No conflict copies", 250, phone.notes.getNotes().size)
@@ -292,7 +361,7 @@ class FirstUploadTest {
         phone.upload()
 
         assertNull(phone.problem())
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals(FirstUpload.Done(150), phone.status().firstUpload)
         assertEquals(150, server.inUse("note").size)
     }
 
@@ -305,11 +374,12 @@ class FirstUploadTest {
         phone.tasks.insert(Task(title = "Call Ana"))
         phone.notes.insert(Note(header = "A book", content = "Word. ".repeat(200_000)))
         phone.sync.sync()
-        assertEquals(ItemCounts(notes = 1, tasks = 3, inTrash = 1), offered())
+        assertEquals(ItemCounts(notes = 1, tasks = 2, inTrash = 1), offered())
 
         phone.upload()
 
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals(FirstUpload.Done(1, refused = 3), phone.status().firstUpload)
+        assertTrue("They are back in the lists", phone.listed().containsAll(setOf("A book", "Pay the bill in December")))
         assertEquals(listOf("Call Ana"), server.inUse("task").map { it["title"] })
         val refused = listOf(
             RefusedItem("A book", "It's too long to sync."),
@@ -333,18 +403,69 @@ class FirstUploadTest {
         phone.sync.sync()
         assertEquals(ItemCounts(notes = 1), offered())
         phone.upload()
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals(FirstUpload.Done(1), phone.status().firstUpload)
 
         phone.edit(phone.event("Some day")) { copy(date = "2026-12-24") }
-        assertEquals("It's like any new event now", FirstUpload.Done, phone.status().firstUpload)
+        assertEquals("It's like any new event now", FirstUpload.Done(1), phone.status().firstUpload)
         phone.sync.sync()
         assertEquals("2026-12-24", server.inUse("event").single()["date"])
+    }
+
+    // A new account.
+
+    @Test
+    fun aNewAccount_getsThePhonesWork_withoutAsking() = runBlocking {
+        server.signInAs("person-new")
+        phone.notes.insert(Note(header = "Groceries", content = "Milk"))
+        phone.tasks.insert(Task(title = "Call Ana"))
+        phone.events.insert(Event(title = "Gym", description = "", date = "Every Monday"))
+        phone.notes.insert(Note(header = "Old", content = ""))
+        phone.notes.moveToTrash(listOf(phone.note("Old")))
+
+        phone.signIn()
+
+        assertEquals(FirstUpload.Done(2), phone.status().firstUpload)
+        assertEquals(listOf("Groceries"), server.inUse("note").map { it["title"] })
+        assertEquals(listOf("Call Ana"), server.inUse("task").map { it["title"] })
+        assertEquals(setOf("Groceries", "Call Ana", "Gym"), phone.listed())
+        assertEquals("In the one sync", listOf(0, 3), sent())
+        assertFalse(phone.status().isArriving)
+    }
+
+    @Test
+    fun aNewAccount_whoseUploadStops_getsTheRestLater_andNothingTwice() = runBlocking {
+        server.signInAs("person-new")
+        addNotes(150)
+        var answers = 0
+        server.whileAnswering = { if (++answers == 3) server.losesNextAnswer = true }
+
+        phone.signIn()
+        assertEquals(SyncProblem.Unreachable, phone.problem())
+        assertEquals("Not in their account yet, but in the lists", 150, phone.notes.getNotes().size)
+        phone.restart()
+        phone.sync.onOpen()
+        phone.settle()
+
+        assertEquals(FirstUpload.Done(150), phone.status().firstUpload)
+        assertEquals(150, server.inUse("note").size)
+        assertEquals(150, phone.notes.getNotes().size)
+    }
+
+    @Test
+    fun anAccountThatHasOnlyATrash_isNotANewOne() = runBlocking {
+        server.signInAs("person-2")
+        server.put("note", "n1", "title" to "Theirs")
+        server.trash("note", "n1")
+        addNotes(1)
+        phone.signIn()
+        assertEquals(ItemCounts(notes = 1), offered())
+        assertEquals(0, sent().sum())
     }
 
     // The connection.
 
     @Test
-    fun anotherAccount_isAskedAboutAgain_andGetsNothingBefore() = runBlocking {
+    fun anUploadThatStopped_isAskedAboutAgain_inAnotherAccount_whichGetsNothingBefore() = runBlocking {
         addNotes(150)
         phone.sync.sync()
         server.whileAnswering = { server.losesNextAnswer = sent().size == 3 }
@@ -353,18 +474,18 @@ class FirstUploadTest {
 
         server.whileAnswering = {}
         server.signInAs("person-2")
+        server.put("project", "p2", "name" to "Their own")
         phone.sync.sync()
 
         assertNull(phone.problem())
-        assertEquals(ItemCounts(notes = 150), offered())
+        assertEquals("What the first account has isn't theirs", ItemCounts(notes = 50), offered())
+        assertEquals(setOf("Their own"), phone.listed())
         assertTrue(server.inUse("note").isEmpty())
 
-        phone.notes.delete(phone.note("Note 0"))
-        val seen = mutableListOf<FirstUpload?>()
-        server.whileAnswering = { seen += runBlocking { phone.status().firstUpload } }
         phone.upload()
-        assertEquals(listOf(149, 49).map { FirstUpload.Started(ItemCounts(notes = it), total = 149) }, seen)
-        assertEquals(149, server.inUse("note").size)
+        assertEquals(FirstUpload.Done(50), phone.status().firstUpload)
+        assertEquals(50, server.inUse("note").size)
+        assertEquals(50, phone.notes.getNotes().size)
     }
 
     @Test
@@ -373,35 +494,66 @@ class FirstUploadTest {
         phone.sync.sync()
         server.whileAnswering = { server.losesNextAnswer = sent().size == 3 }
         phone.upload()
-        phone.account.status.value = AccountStatus.SignedOut
-        phone.sync.onSignOut()
-        phone.settle()
+        phone.signOut()
         assertNull("That isn't said to the next person who signs in", phone.problem())
+        assertEquals(150, phone.notes.getNotes().size)
 
-        phone.account.status.value = AccountStatus.Connected(canWrite = true)
-        phone.sync.onConnect()
-        phone.settle()
+        phone.signIn()
 
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals(FirstUpload.Done(50), phone.status().firstUpload)
         assertEquals(150, server.inUse("note").size)
+        assertEquals(150, phone.notes.getNotes().size)
 
-        phone.account.status.value = AccountStatus.SignedOut
-        phone.sync.onSignOut()
-        phone.settle()
+        phone.signOut()
         assertNull(phone.status().firstUpload)
     }
 
     @Test
-    fun aConnectionThatMayOnlyLook_uploadsNothing_untilItMayChangeThings() = runBlocking {
+    fun whatIsMadeWhileSignedOut_isAskedAbout_andWhatChangedGoesOn() = runBlocking {
+        server.put("note", "n1", "title" to "Groceries", "content" to "Milk")
+        phone.sync.sync()
+        phone.signOut()
+        phone.edit(phone.note("Groceries")) { copy(content = "Milk and eggs") }
+        phone.notes.insert(Note(header = "New", content = ""))
+
+        phone.signIn()
+
+        assertEquals("Milk and eggs", server.item("note", "n1")!!["content"])
+        assertEquals(ItemCounts(notes = 1), offered())
+        assertEquals(setOf("Their project", "Groceries"), phone.listed())
+        assertEquals(1, server.inUse("note").size)
+    }
+
+    @Test
+    fun whatAnOlderVersionStillAskedAbout_isAskedAboutAfterTheUpdate() = runBlocking {
+        phone.sync.sync()
+        // Until #908, it waited for the answer in the lists, and the question was on the AI Multi page.
+        addNotes(2)
+        phone.notes.getNotes().forEach { phone.db.syncDao().saveItem(SyncItemEntity("note", phone.uuid("notes", it.id), waiting = WAITING)) }
+
+        phone.sync.sync()
+
+        assertEquals(ItemCounts(notes = 2), offered())
+        assertEquals(setOf("Their project"), phone.listed())
+        assertEquals(0, sent().sum())
+        phone.upload()
+        assertEquals(FirstUpload.Done(2), phone.status().firstUpload)
+        assertEquals(2, server.inUse("note").size)
+    }
+
+    @Test
+    fun aConnectionThatMayOnlyLook_isAskedNothing_untilItMayChangeThings() = runBlocking {
         phone.account.status.value = AccountStatus.Connected(canWrite = false)
         addNotes(1)
         phone.sync.sync()
-        assertEquals(ItemCounts(notes = 1), offered())
-        phone.upload()
+        assertNull(phone.status().firstUpload)
+        assertEquals("It can't go anywhere, so it stays in the lists", setOf("Their project", "Note 0"), phone.listed())
         assertEquals(0, sent().sum())
 
-        phone.account.status.value = AccountStatus.Connected(canWrite = true)
-        phone.sync.sync()
+        phone.signOut()
+        phone.signIn()
+        assertEquals(ItemCounts(notes = 1), offered())
+        phone.upload()
         assertEquals(1, server.inUse("note").size)
     }
 }

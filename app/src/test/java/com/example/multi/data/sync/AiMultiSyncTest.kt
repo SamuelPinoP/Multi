@@ -733,9 +733,10 @@ class AiMultiSyncTest {
         phone.sync.sync()
 
         assertNull(phone.problem())
-        assertEquals(setOf("Groceries", "Ideas", "Theirs"), phone.notes.getNotes().map { it.header }.toSet())
+        assertEquals(listOf("Theirs"), phone.notes.getNotes().map { it.header })
         assertEquals(listOf("Theirs"), server.inUse("note").map { it["title"] })
-        assertEquals(FirstUpload.Offered(ItemCounts(notes = 2)), phone.status().firstUpload)
+        assertNull(phone.status().firstUpload)
+        assertEquals(mapOf("Groceries" to OF_ANOTHER_ACCOUNT, "Ideas" to OF_ANOTHER_ACCOUNT), phone.apart())
 
         phone.notes.insert(Note(header = "New", content = "!"))
         phone.sync.sync()
@@ -829,24 +830,24 @@ class AiMultiSyncTest {
     }
 
     @Test
-    fun whatWasThereBeforeConnecting_waits_exceptTheProjectAndLabelsOfATaskThatSyncs() = runBlocking {
+    fun whatIsMadeWhileSignedOut_isAskedAbout_exceptTheProjectAndLabelsOfATaskThatSyncs() = runBlocking {
+        server.put("task", "t1", "title" to "Plant the tree")
+        phone.sync.sync()
+        phone.signOut()
         val home = phone.tasks.insertProject(Project(uuid = "", name = "Home", color = null))
         phone.tasks.insertProject(Project(uuid = "", name = "Work", color = null))
         val garden = phone.tasks.createLabel("Garden", home.uuid)
         phone.tasks.createLabel("Kitchen", home.uuid)
-        phone.tasks.insert(Task(title = "From before", projectUuid = home.uuid, labelUuids = setOf(garden.uuid)))
-        phone.sync.sync()
-        phone.edit(phone.task("From before")) { copy(title = "Still from before") }
-        phone.sync.sync()
-        assertEquals(0, server.syncs.sumOf(::changesIn))
+        phone.edit(phone.task("Plant the tree")) { copy(projectUuid = home.uuid, labelUuids = setOf(garden.uuid)) }
 
-        phone.tasks.insert(Task(title = "New", projectUuid = home.uuid, labelUuids = setOf(garden.uuid)))
-        phone.sync.sync()
+        phone.signIn()
 
         assertEquals(listOf("project", "label", "task"), lastSent().map { it.first })
         assertEquals(listOf("Home"), server.inUse("project").map { it["name"] })
         assertEquals(listOf("Garden"), server.inUse("label").map { it["name"] })
         assertEquals(home.uuid to setOf(garden.uuid), server.inUse("task").single().let { it["projectId"] to it["labelIds"] })
+        assertEquals(FirstUpload.Offered(ItemCounts(projects = 1, labels = 1)), phone.status().firstUpload)
+        assertEquals(setOf("Plant the tree", "Home", "Garden"), phone.listed())
     }
 
     @Test
@@ -1077,6 +1078,7 @@ class AiMultiSyncTest {
 
     @Test
     fun leavingTheApp_sendsWhatChanged() = runBlocking {
+        server.put("project", "p1", "name" to "Theirs")
         phone.notes.insert(Note(header = "From before", content = ""))
         phone.sync.onLeave()
         phone.settle()
@@ -1246,6 +1248,7 @@ class AiMultiSyncTest {
 
     @Test
     fun onceConnected_whatIsMadeGoesOut_andWhatWasThereBeforeWaits() = runBlocking {
+        server.put("project", "p1", "name" to "Theirs")
         phone.account.status.value = AccountStatus.SignedOut
         phone.sync.onOpen()
         phone.tasks.insert(Task(title = "Call Mom"))
@@ -1253,7 +1256,6 @@ class AiMultiSyncTest {
         phone.sync.onConnect()
         phone.settle()
 
-        phone.edit(phone.task("Call Mom")) { copy(title = "Call Dad") }
         phone.wait(HOUR)
         assertEquals("It waits for the person's yes", 1, server.syncs.size)
 

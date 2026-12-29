@@ -1,6 +1,7 @@
 package com.example.multi.testutil
 
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.ApartItem
 import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,10 +11,11 @@ class FakeAiMultiSync : AiMultiSync {
 
     override val status = MutableStateFlow(SyncStatus())
     override val accountId = MutableStateFlow<String?>(null)
+    override val apart = MutableStateFlow(emptyList<ApartItem>())
 
     /**
-     * What asked for a sync, in order: "open", "leave", "connect", "upload", "sign out", "address <it>",
-     * "changed at <when>", "sync" or "send changes".
+     * What asked for a sync, in order: "open", "leave", "connect", "try again", "upload", "upload <item>", "leave out",
+     * "added told", "sign out", "address <it>", "changed at <when>", "sync" or "send changes".
      */
     val asked = mutableListOf<String>()
 
@@ -32,8 +34,20 @@ class FakeAiMultiSync : AiMultiSync {
         asked += "connect"
     }
 
-    override fun onUpload() {
-        asked += "upload"
+    override fun onTryAgain() {
+        asked += "try again"
+    }
+
+    override fun onUpload(uuid: String?) {
+        asked += if (uuid == null) "upload" else "upload $uuid"
+    }
+
+    override fun onLeaveOut() {
+        asked += "leave out"
+    }
+
+    override fun onAddedTold() {
+        asked += "added told"
     }
 
     override fun onSignOut() {

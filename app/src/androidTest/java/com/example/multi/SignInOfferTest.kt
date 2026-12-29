@@ -29,22 +29,23 @@ import com.example.multi.data.account.AuthServerException
 import com.example.multi.data.account.GoogleAccounts
 import com.example.multi.data.account.GoogleAnswer
 import com.example.multi.data.account.GoogleSignInRequest
-import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.FirstUpload
+import com.example.multi.data.sync.ItemCounts
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.di.ServiceLocator
+import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.util.LastVisitedPreferences
 import com.example.multi.util.SignInOfferPreferences
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -70,9 +71,6 @@ class SignInOfferTest {
 
     private val account = NewPhone()
     private val google = GooglesList()
-
-    /** What asked for a sync, in order. */
-    private val synced = CopyOnWriteArrayList<String>()
 
     /** AI Multi, for a phone that nobody signed in on yet. Its page can't be reached, so no browser opens. */
     private class NewPhone : AiMultiAccount {
@@ -122,22 +120,7 @@ class SignInOfferTest {
         override suspend fun forget() = Unit
     }
 
-    private val sync = object : AiMultiSync {
-        override val status = flowOf(SyncStatus())
-        override val accountId = flowOf(null)
-        override fun onOpen() = Unit
-        override fun onLeave() = Unit
-        override fun onConnect() {
-            synced += "signed in"
-        }
-
-        override fun onUpload() = Unit
-        override fun onSignOut() = Unit
-        override fun onPushAddress(address: String) = Unit
-        override suspend fun onChanged(sentAt: Long) = Unit
-        override suspend fun sync() = Unit
-        override suspend fun sendChanges() = null
-    }
+    private val sync = FakeAiMultiSync()
 
     @Before
     fun setUp() {
@@ -230,21 +213,21 @@ class SignInOfferTest {
             waitFor(home)
         }
         assertEquals(listOf("the.id.token"), account.idTokens)
-        assertEquals(listOf("signed in"), synced)
+        assertEquals("The first sync", 1, sync.asked.count { it == "connect" })
         openApp { waitFor(home) }
     }
 
+    /** The question about it comes over the app's first page (#908), as after any other sign-in. */
     @Test
-    fun withANoteOnThePhone_signingIn_opensThePageThatAsksToUploadIt() {
-        runBlocking { notes.insert(Note(header = "Groceries", content = "Milk")) }
+    fun withANoteOnThePhone_signingIn_opensTheApp_whichAsksAboutItThere() {
         openApp {
             tap("Continue with Google")
+            sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = FirstUpload.Offered(ItemCounts(notes = 1)))
             google.answers.trySend(GoogleAnswer.Picked("the.id.token"))
-            waitFor(hasText("Signed in as ana@example.com"))
-            pressBack()
-            waitFor(hasText("Theme")) // Settings, which has that page.
-            pressBack()
-            waitFor(home)
+            waitFor(hasText("This phone has work that isn’t in your account yet:"))
+            composeRule.onNode(home).assertExists()
+            tap("Add it to my account")
+            composeRule.waitUntil(TIMEOUT_MS) { "upload" in sync.asked }
         }
     }
 
@@ -276,7 +259,7 @@ class SignInOfferTest {
             waitFor(offer and isEnabled())
         }
         assertEquals("Create an account opens AI Multi's page on signing up", listOf(false, true), account.pages)
-        assertTrue(synced.isEmpty())
+        assertFalse("connect" in sync.asked)
     }
 
     @Test
@@ -302,7 +285,7 @@ class SignInOfferTest {
             composeRule.waitUntil(TIMEOUT_MS) { !isThere(hasText("Log out")) }
         }
         assertEquals(listOf("the.id.token"), account.idTokens)
-        assertEquals(listOf("signed in"), synced)
+        assertEquals("The first sync", 1, sync.asked.count { it == "connect" })
     }
 
     @Test

@@ -42,6 +42,8 @@ import com.example.multi.data.attachments.AttachmentStateEntity
 import com.example.multi.data.chats.ChatDao
 import com.example.multi.data.chats.ChatEntity
 import com.example.multi.data.chats.ChatMessageEntity
+import com.example.multi.data.sync.ApartItemEntity
+import com.example.multi.data.sync.OF_ANOTHER_ACCOUNT
 import com.example.multi.data.sync.SyncDao
 import com.example.multi.data.sync.SyncItemEntity
 import com.example.multi.data.sync.SyncStateEntity
@@ -88,6 +90,12 @@ import java.util.UUID
  * the row is in the same statement or transaction, so a row deleted meanwhile
  * is never brought back.
  *
+ * What is on the phone but not in the account that it syncs with (#908), such
+ * as what the person left out of it, keeps its row just as it is, and
+ * `apart_items` lists it: what lists the kinds that sync passes over it
+ * ([IN_USE], [IN_TRASH]), as if it weren't there. What reads or changes one
+ * row by its ID doesn't: a page may still be open on it.
+ *
  * `task_labels` is part of its task: which labels a task has syncs with the
  * task, whose `updatedAt` changes whenever they do, as AI Multi sets a task's
  * labels with the task. So its rows have no uuid of their own (AI Multi's
@@ -107,11 +115,20 @@ import java.util.UUID
 /** A new random UUID v4, in lowercase, for a new row's `uuid`. */
 internal fun newUuid(): String = UUID.randomUUID().toString()
 
-/** The rows in use: neither in the trash nor deleted for good. */
+/** The rows that are neither in the trash nor deleted for good. */
 internal const val NOT_DELETED = "deletedAt IS NULL"
 
-/** The rows in the trash: deleted, but not for good yet. */
-private const val IN_TRASH = "deletedAt IS NOT NULL AND purged = 0"
+/** The rows that were deleted, but not for good yet. */
+internal const val TRASHED = "deletedAt IS NOT NULL AND purged = 0"
+
+/** The rows of the account that the phone syncs with, or all of them without one (#908). See [ApartItemEntity]. */
+private const val NOT_APART = "uuid NOT IN (SELECT uuid FROM apart_items)"
+
+/** The rows in use, of the kinds that sync: [NOT_DELETED], and not apart from the account either. */
+internal const val IN_USE = "$NOT_DELETED AND $NOT_APART"
+
+/** The rows in the phone's trash: [TRASHED], and not another account's (#908). */
+private const val IN_TRASH = "$TRASHED AND uuid NOT IN (SELECT uuid FROM apart_items WHERE why = $OF_ANOTHER_ACCOUNT)"
 
 /**
  * Makes a note a tombstone: clears its text, its attachment link, its
@@ -302,14 +319,14 @@ data class ProjectWithMembers(
 
 @Dao
 interface EventDao {
-    @Query("SELECT * FROM events WHERE $NOT_DELETED")
+    @Query("SELECT * FROM events WHERE $IN_USE")
     suspend fun getEvents(): List<EventEntity>
 
-    @Query("SELECT * FROM events WHERE $NOT_DELETED")
+    @Query("SELECT * FROM events WHERE $IN_USE")
     fun observeEvents(): Flow<List<EventEntity>>
 
     /** The events a [query] of [SearchWords.query] finds (#765). */
-    @RawQuery(observedEntities = [EventEntity::class])
+    @RawQuery(observedEntities = [EventEntity::class, ApartItemEntity::class])
     fun search(query: SupportSQLiteQuery): Flow<List<EventEntity>>
 
     /** The event with this [id], or null if there is none or it is deleted. */
@@ -387,25 +404,25 @@ interface WeeklyGoalRecordDao {
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes WHERE $NOT_DELETED ORDER BY lastOpened DESC")
+    @Query("SELECT * FROM notes WHERE $IN_USE ORDER BY lastOpened DESC")
     suspend fun getNotes(): List<NoteEntity>
 
-    @Query("SELECT * FROM notes WHERE $NOT_DELETED ORDER BY lastOpened DESC")
+    @Query("SELECT * FROM notes WHERE $IN_USE ORDER BY lastOpened DESC")
     fun observeNotes(): Flow<List<NoteEntity>>
 
     /** The [limit] notes whose title or text changed last, the latest first. */
-    @Query("SELECT * FROM notes WHERE $NOT_DELETED ORDER BY updatedAt DESC, id DESC LIMIT :limit")
+    @Query("SELECT * FROM notes WHERE $IN_USE ORDER BY updatedAt DESC, id DESC LIMIT :limit")
     fun observeLastEdited(limit: Int): Flow<List<NoteEntity>>
 
     /** The IDs of the notes a [query] of [SearchWords.query] finds, in its order (#765). */
-    @RawQuery(observedEntities = [NoteEntity::class])
+    @RawQuery(observedEntities = [NoteEntity::class, ApartItemEntity::class])
     fun search(query: SupportSQLiteQuery): Flow<List<Long>>
 
     /** Those of the notes [ids] that are in use, in no particular order. */
-    @Query("SELECT * FROM notes WHERE id IN (:ids) AND $NOT_DELETED")
+    @Query("SELECT * FROM notes WHERE id IN (:ids) AND $IN_USE")
     suspend fun getNotes(ids: List<Long>): List<NoteEntity>
 
-    @Query("SELECT COUNT(*) FROM notes WHERE $NOT_DELETED")
+    @Query("SELECT COUNT(*) FROM notes WHERE $IN_USE")
     fun observeCount(): Flow<Int>
 
     /** The note with this [id], or null if there is none or it is deleted. */
@@ -470,12 +487,12 @@ interface NoteDao {
 interface TaskDao {
     /** The tasks in use with their labels, in no particular order: the list sorts them. */
     @Transaction
-    @Query("SELECT * FROM tasks WHERE $NOT_DELETED")
+    @Query("SELECT * FROM tasks WHERE $IN_USE")
     fun observeTasks(): Flow<List<TaskWithLabels>>
 
     /** The tasks a [query] of [SearchWords.query] finds, with their labels (#765). */
     @Transaction
-    @RawQuery(observedEntities = [TaskEntity::class, TaskLabelEntity::class])
+    @RawQuery(observedEntities = [TaskEntity::class, TaskLabelEntity::class, ApartItemEntity::class])
     fun search(query: SupportSQLiteQuery): Flow<List<TaskWithLabels>>
 
     /** The task with this [id], or null if there is none or it is deleted. */
@@ -576,7 +593,7 @@ interface TaskDao {
 @Dao
 interface LabelDao {
     /** The labels in use, by name ignoring case. */
-    @Query("SELECT * FROM labels WHERE $NOT_DELETED ORDER BY name COLLATE NOCASE, id")
+    @Query("SELECT * FROM labels WHERE $IN_USE ORDER BY name COLLATE NOCASE, id")
     fun observeLabels(): Flow<List<LabelEntity>>
 
     /** The label with this [uuid], or null if there is none or it is deleted. */
@@ -584,8 +601,12 @@ interface LabelDao {
     suspend fun getLabel(uuid: String): LabelEntity?
 
     /** The labels in use in one scope: the project [projectUuid]'s, or the personal ones when it is null. */
-    @Query("SELECT * FROM labels WHERE projectUuid IS :projectUuid AND $NOT_DELETED")
+    @Query("SELECT * FROM labels WHERE projectUuid IS :projectUuid AND $IN_USE")
     suspend fun getLabelsInScope(projectUuid: String?): List<LabelEntity>
+
+    /** The labels that a task in that scope can have: also those that are apart, as it may be too (#908). */
+    @Query("SELECT uuid FROM labels WHERE projectUuid IS :projectUuid AND $NOT_DELETED")
+    suspend fun getLabelsForTask(projectUuid: String?): List<String>
 
     @Insert
     suspend fun insert(label: LabelEntity): Long
@@ -605,7 +626,7 @@ interface LabelDao {
 interface ProjectDao {
     /** The projects in use with the people in them, by name ignoring case. */
     @Transaction
-    @Query("SELECT * FROM projects WHERE $NOT_DELETED ORDER BY name COLLATE NOCASE, id")
+    @Query("SELECT * FROM projects WHERE $IN_USE ORDER BY name COLLATE NOCASE, id")
     fun observeProjects(): Flow<List<ProjectWithMembers>>
 
     /** The project with this [uuid], or null if there is none or it is deleted. */
@@ -617,7 +638,7 @@ interface ProjectDao {
     suspend fun hasMember(projectUuid: String, memberId: String): Boolean
 
     /** The colors of the projects in use, for the next project's. */
-    @Query("SELECT color FROM projects WHERE $NOT_DELETED ORDER BY id")
+    @Query("SELECT color FROM projects WHERE $IN_USE ORDER BY id")
     suspend fun getColors(): List<String?>
 
     @Insert
@@ -642,6 +663,7 @@ interface ProjectDao {
         ProjectMemberEntity::class,
         SyncItemEntity::class,
         SyncStateEntity::class,
+        ApartItemEntity::class,
         AttachmentEntity::class,
         AttachmentStateEntity::class,
         ChatEntity::class,
@@ -668,7 +690,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 26
+        const val LATEST_VERSION = 27
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -827,10 +849,26 @@ abstract class EventDatabase : RoomDatabase() {
 
         internal val MIGRATION_25_26: Migration = Migration25To26()
 
+        /**
+         * Version 27 adds what is on the phone but not in the account that it
+         * syncs with (#908): `apart_items`, empty, and how many items the
+         * person has added to their account, none so far. It changes nothing
+         * else.
+         */
+        internal val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `apart_items` (`uuid` TEXT NOT NULL, `kind` TEXT NOT NULL, `why` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`uuid`))"
+                )
+                db.execSQL("ALTER TABLE `sync_state` ADD COLUMN `added` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
-            MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
+            MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27,
         )
 
         fun getInstance(context: Context): EventDatabase {

@@ -17,7 +17,6 @@ import com.example.multi.ui.calendar.CalendarView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -180,28 +179,21 @@ class MainViewModelTest {
     }
 
     @Test
-    fun signingInThere_withAnythingOnThePhone_opensThePageThatAsksToUploadIt() = runTest(dispatcher) {
-        mapOf(
-            "a note" to { open(lastRoute = "tasks", notes = FakeNotesRepository(listOf(groceries))) },
-            "a note in the trash" to { open(lastRoute = "tasks", notes = FakeNotesRepository(initialTrash = listOf(oldNote), now = { now })) },
-            "a task" to {
-                open(lastRoute = "tasks", notes = FakeNotesRepository(), tasks = FakeTasksRepository(listOf(Task(id = 1, title = "Buy milk"))))
-            },
-            "notes that can't be counted" to {
-                val broken = object : NotesRepository by FakeNotesRepository() {
-                    override fun observeNotes() = flow<List<Note>> { throw IllegalStateException("The notes can't be read") }
-                }
-                open(lastRoute = "tasks", notes = broken)
-            },
-        ).forEach { (what, start) ->
-            isOfferAnswered = false
-            account.status.value = AccountStatus.SignedOut
-            val viewModel = start()
-            assertEquals(what, FirstScreen(Screen.Tasks(), isReopened = true, offersSignIn = true), viewModel.firstScreen.value)
+    fun signingInThere_opensTheScreenThePersonLeft_whateverIsOnThePhone() = runTest(dispatcher) {
+        isOfferAnswered = false
+        account.status.value = AccountStatus.SignedOut
+        val viewModel = open(lastRoute = "tasks", notes = FakeNotesRepository(listOf(groceries)))
+        assertEquals(FirstScreen(Screen.Tasks(), isReopened = true, offersSignIn = true), viewModel.firstScreen.value)
 
-            account.status.value = AccountStatus.Connected(canWrite = true)
-            assertEquals(what, FirstScreen(Screen.Account), viewModel.firstScreen.value)
-        }
+        account.status.value = AccountStatus.Connected(canWrite = true)
+
+        assertEquals("The question about it comes over that screen", FirstScreen(Screen.Tasks(), isReopened = true), viewModel.firstScreen.value)
+    }
+
+    @Test
+    fun whatIsOnlyOnThePhone_opensAgain_inABuildWithAiMulti() {
+        assertEquals(FirstScreen(Screen.OnlyHere, Section.SETTINGS, isReopened = true), open(lastRoute = "only-here").firstScreen.value)
+        assertEquals(Screen.Settings, open(lastRoute = "only-here", account = null).first)
     }
 
     @Test

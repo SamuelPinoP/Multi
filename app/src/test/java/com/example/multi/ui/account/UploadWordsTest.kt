@@ -20,10 +20,15 @@ class UploadWordsTest {
     }
 
     @Test
-    fun whatIsInTheTrash_isSaidToGoToAiMultisTrash() {
+    fun whatIsInTheTrash_isSaidToGoAlong_toTheAccountsTrash() {
         assertNull(ItemCounts(notes = 3).trashInWords())
-        assertEquals("It's in the trash, so it goes to AI Multi's trash.", ItemCounts(tasks = 1, inTrash = 1).trashInWords())
-        assertEquals("1 of them is in the trash, so it goes to AI Multi's trash.", ItemCounts(tasks = 2, inTrash = 1).trashInWords())
-        assertEquals("12 of them are in the trash, so they go to AI Multi's trash.", ItemCounts(notes = 20, inTrash = 12).trashInWords())
+        assertEquals(
+            "What you add also takes along 1 item in this phone’s trash, to your account’s trash.",
+            ItemCounts(tasks = 2, inTrash = 1).trashInWords(),
+        )
+        assertEquals(
+            "What you add also takes along 12 items in this phone’s trash, to your account’s trash.",
+            ItemCounts(notes = 20, inTrash = 12).trashInWords(),
+        )
     }
 }

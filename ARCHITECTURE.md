@@ -176,8 +176,8 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   answers, kept for good by `SignInOfferPreferences`. Closing the app isn't. Its
   file stays out of backups, because a new phone isn't signed in. It also keeps
   that the person put away [Home's card](#home-screen) (#902). After signing
-  in there, the app opens on its first screen, or on the AI Multi page if
-  anything was on the phone before, since that page asks whether to upload it.
+  in there, the app opens on its first screen, and what
+  [signing in leads to](#ai-multi-account) shows there.
 
 To add a screen, add it to `Screen` and `ScreenTypes`, and its destination to
 `MultiApp`. `ScreenTest` fails while one is missing.
@@ -686,16 +686,31 @@ all with an `AccountViewModel`:
 |---|---|
 | The account sheet, `AccountSheetHost` (#900) | Signs in and logs out, and says who is signed in and how sync is going, in the one line that `syncLine()` picks. It shows what the phone knows, so opening it asks AI Multi for nothing, unless someone who isn't signed in may continue with Google. |
 | The offer on the [first start](#navigation), `SignInOfferDestination` (#850) | Signs in, with the same buttons. It shares the sheet's view model, the activity's. |
-| The AI Multi page, `AccountDestination`, from Settings (#758) and from the sheet's line | Says everything about [sync](#sync-with-ai-multi): what waits, what AI Multi didn't accept and why, and the first upload. Its Sign in opens the sheet. When it opens, it asks AI Multi whether the phone is still connected. |
+| The AI Multi page, `AccountDestination`, from Settings (#758) and from the sheet's line | Says everything about [sync](#sync-with-ai-multi): what waits, what AI Multi didn't accept and why, how far an upload is, and how much is [only on this phone](#what-is-only-on-the-phone). Its Sign in opens the sheet. When it opens, it asks AI Multi whether the phone is still connected. |
 
 Closing the sheet ends a sign-in that waited for the person
 (`AccountViewModel.closed()`). One that AI Multi has all it takes for goes on.
 
 Signing in on the sheet closes it (#902), also when Android ended the app while
-AI Multi's page was open. What was on the phone before stays only there until
-the person says yes on the AI Multi page, so once the first sync has found it,
-`ShellViewModel.leftOut` has the shell tell them, once, with a button to that
-page.
+AI Multi's page was open.
+
+**What signing in leads to** shows on whatever page the person is on (#908).
+`ShellViewModel.arrival` has it, which `arrivalOf()` works out from the account
+and the sync:
+
+* **Their work is on its way:** a thin line under the top bar, `ComingWorkLine`,
+  from the sign-in until the first sync is done (`SyncStatus.isArriving`). If it
+  can't come, the line says so, with Try again.
+* **The question** about what is [only on the phone](#the-first-upload),
+  `AddWorkSheet`, once the account's work is all here. It waits while another
+  sheet or the menu is open, and while the page's keyboard is up. That takes a
+  field with the focus too, as for the tabs: `WindowInsets.isImeVisible` alone
+  can stay true with no keyboard at all, once Android 15 has made the activity
+  again. Closing the question is no answer: it comes back the next time the
+  person opens the app.
+* **What became of their yes:** "Added 7 items. This phone and the web now
+  match.", once, in a snackbar. The sync keeps the number until that was told
+  (`onAddedTold()`), also over a restart.
 
 **A page that needs an account** shows `NeedsAccount` to someone without one
 (#902): Chats, a project's chat and the AI page say what they have, and then the
@@ -816,8 +831,8 @@ the screens, and only at these moments:
   #856).
 * **The person leaves it:** from `onStop()`, and only if the phone has
   something that AI Multi doesn't.
-* **The person connects the phone,** or starts the
-  [first upload](#the-first-upload) (#743).
+* **The person signs in,** or adds what is
+  [only on the phone](#what-is-only-on-the-phone) to their account (#743).
 * **AI Multi says something changed there,** in a
   [push message](#push-messages) (#742).
 
@@ -838,13 +853,14 @@ sequenceDiagram
 
 When nothing changed, a sync is this one request.
 
-* **The repositories don't know about sync.** What it knows is in two tables of
-  its own, which migration 21 → 22 added. `sync_items` has AI Multi's version
+* **The repositories don't know about sync.** What it knows is in tables of its
+  own, two of which migration 21 → 22 added. `sync_items` has AI Multi's version
   of each item, a copy of the item as AI Multi last had it, what the phone sent
   and hasn't heard back about, and the item's `updatedAt` when there was
   nothing to send: a row with another `updatedAt` may have something.
   `sync_state` has the account, the cursor, when a sync last finished, and
-  what AI Multi [knows](#what-each-side-knows). The
+  what AI Multi [knows](#what-each-side-knows). `apart_items` lists what is
+  [only on the phone](#what-is-only-on-the-phone). The
   [files on tasks and notes](#files-on-tasks-and-notes) have two more.
 * **Only changes move.** `SyncKind.changes()` compares the item with its copy
   and sends the fields that differ. A note that was only opened has none.
@@ -856,10 +872,11 @@ When nothing changed, a sync is this one request.
 * **A tombstone goes** once AI Multi has the delete, or if it never had the
   item. Every other tombstone stays until then.
 * **The first answer comes before the first change.** It says which account
-  this is. What is on the phone at that moment isn't sent: it waits for the
-  [first upload](#the-first-upload), except a project or a label that a task
-  made later needs. The same happens when the phone is connected to another
-  account. Connecting the same one again goes on from where sync was.
+  this is. What is on the phone at that moment isn't sent: the person is
+  [asked about it](#the-first-upload), except a project or a label that a task
+  of the account has. The same happens each time they sign in, with what AI
+  Multi doesn't have. When AI Multi ended the sign-in by itself, signing in to
+  the same account goes on from where sync was.
 * **Reminders follow.** An event that AI Multi changed has its reminder set
   again, and one that it deleted has its reminder cancelled.
 
@@ -894,26 +911,61 @@ when one goes out, and nothing but a change leads to one.
 
 #### The first upload
 
-What was on the phone before it was connected goes to AI Multi once, and only
-after the person says yes on the AI Multi page (#743).
+What was on the phone before the person signed in goes to AI Multi once, and
+only after they say yes (#743). They are asked right after the first sync, on
+the page they are on (#908).
 
-* **The page says what would go.** `SyncStatus.firstUpload` counts the notes,
-  events, tasks, projects and labels that wait, and how many of them are in the
-  trash. What [can't go](#what-maps-to-what), such as an event without a day,
-  isn't counted.
+* **Until the first sync is done, nothing changes on the phone.** Its lists have
+  its own items and, page by page, the account's. A sync that stops there goes
+  on with the next one.
+* **The question says what would go.** `SyncStatus.firstUpload` counts the
+  notes, events, tasks, projects and labels, and how many more are in the
+  phone's trash. What [can't go](#what-maps-to-what), such as an event without a
+  day, isn't counted and stays in the lists. With nothing to count but the
+  trash, nobody is asked, and the trash stays the phone's.
+* **A new account isn't asked.** If the first answer has nothing at all, in use
+  or in the trash, the phone's work goes there right away, as a guest's does on
+  the web. AI Multi doesn't say whether an account is new, so an old one that is
+  empty gets it too.
 * **An upload is an ordinary sync.** `sync_items.waiting` is 1 for an item that
-  waits, 2 once the person said yes, and 0 again once AI Multi has the item or
-  refuses it. Sync passes over the items that wait and sends the others as new
-  ones, 100 at a time. So an upload that stops goes on with the next sync, also
-  in another run of the app, and one that runs twice adds nothing.
+  waits for the question, 2 once the person said yes, and 0 again once AI Multi
+  has the item or refuses it. Sync passes over the items that wait and sends the
+  others as new ones, 100 at a time. So an upload that stops goes on with the
+  next sync, also in another run of the app, and one that runs twice adds
+  nothing. `sync_state.added` counts what arrived.
 * **Nothing on AI Multi is written over.** New items go beside what is there.
   An item that AI Multi has already, or a label with a name that it has, is
   merged like in any other sync.
 * **The trash goes to AI Multi's trash,** each item with the time it was
   deleted, so it can come back on either side. After the first upload, what is
   deleted before AI Multi has it isn't sent.
-* **The yes counts for one account.** With another one, everything waits again
-  and the page asks again.
+* **The yes counts for one account.** With another one, the person is asked
+  again about what the first one didn't get.
+
+#### What is only on the phone
+
+`apart_items` (#908, migration 26 → 27) lists what is on the phone but not in
+the account it is signed in to, with the reason: the person hasn't answered yet,
+they left it out, or it's in the account that the phone synced with before.
+
+* **Its own row stays as it was,** and what lists, counts or searches the rows
+  passes over it (`IN_USE` in `EventDatabase.kt`). So it's in no list and no
+  calendar, sync never sends it, and it's back once its row in `apart_items` is
+  gone. A new query that lists notes, events, tasks, labels or projects uses
+  `IN_USE` too. One that reads or changes a row by its ID uses `NOT_DELETED`, as
+  a page may still be open on it.
+* **`AiMultiSync.apart` has it for the "Only on this phone" page,**
+  `OnlyHereDestination`, from Settings and from the AI Multi page. There the
+  person reads an item, adds it (`onUpload(uuid)`) or deletes it for good
+  (`ApartWork.delete()`). Adding a task takes along its project, its labels, the
+  task it's in and its subtasks. Nothing is deleted by itself.
+* **The reminders of what they left out are off,** and on again once it's added.
+* **Signing out brings back what they left out:** without an account, there's
+  nothing to keep it apart from. The next sign-in asks about it again.
+* **Another account gets nothing of the first one's.** What AI Multi had goes
+  apart, with its files, when the next answer comes from another account, and
+  can be read and deleted there, but not added. Once the first account is back,
+  its first sync finds each item again by its ID, and nothing is there twice.
 
 #### What maps to what
 
@@ -985,7 +1037,7 @@ side says what it knows, by the names `subtasks`, `assignees`, `attachments` and
 * **The phone says it in every request,** and AI Multi answers with the ones it
   knows too. An app that says nothing gets the answers of the first version.
 * **What AI Multi doesn't know stays on the phone:** a subtask doesn't go
-  there, and isn't offered in the [first upload](#the-first-upload); `parentId`
+  there, and isn't counted in the [first upload](#the-first-upload); `parentId`
   and `assigneeId` aren't sent, and count as unchanged. If AI Multi goes back
   to an older version, the phone hears of it in the answer to what it sent, and
   sends that part again once AI Multi knows it. A subtask that went by then is a
@@ -1001,7 +1053,7 @@ side says what it knows, by the names `subtasks`, `assignees`, `attachments` and
   Then it sends its own, also the start times that were set before.
 
 A subtask goes to AI Multi with its parent or after it, never before. If the
-parent waits for the first upload, it goes along, as a project does. If AI Multi
+parent is only on the phone, it goes along, as a project does. If AI Multi
 won't ever have it, because it was deleted on the phone first, the subtask goes
 as a task of its own, and stays one if the parent is restored: AI Multi never
 puts a task that it has inside another one. So once AI Multi has a task, what it
@@ -1017,9 +1069,10 @@ token as a bearer token. AI Multi's side is
 SamuelPinoP/AI-Multi-Task-Management#688, with subtasks and assignees in
 SamuelPinoP/AI-Multi-Task-Management#742 and files in
 SamuelPinoP/AI-Multi-Task-Management#748, and `FakeSyncServer` stands in for it
-in tests. It doesn't take the phone's start times yet: that waits on
-SamuelPinoP/AI-Multi-Task-Management#722, which has to answer `startTimes` in
-`knows` from then on. The request:
+in tests. It's in `app/src/sharedTest`, with the other fakes that both the unit
+tests and the emulator tests use. AI Multi doesn't take the phone's start times
+yet: that waits on SamuelPinoP/AI-Multi-Task-Management#722, which has to answer
+`startTimes` in `knows` from then on. The request:
 
 ```json
 {
@@ -1741,7 +1794,9 @@ uuids and the time each was deleted, and dropped them. Migration 18 → 19 added
 the `tasks` table, which has these columns from the start, and 19 → 20 the
 `labels` and `projects` tables, which have them too, and `tasks.projectUuid`.
 [Sync](#sync-with-ai-multi) removes a tombstone once AI Multi has the delete. On
-a phone that isn't connected they stay.
+a phone that isn't connected they stay. What is
+[only on the phone](#what-is-only-on-the-phone) while someone is signed in is in
+no list either, though it isn't deleted.
 
 ### Wiring — `ServiceLocator`
 
@@ -1752,8 +1807,9 @@ point, and `setNotesRepository()`, `setEventsRepository()`,
 `setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
 `setAudioFiles()`, `setAttachedFiles()`, `setAttachmentsRepository()`,
 `setAudioRecorder()`, `setAudioPlayer()`, `setAiMultiAccount()`,
-`setGoogleAccounts()`, `setAiMultiSync()`, `setAiMultiFiles()`,
-`setAssistant()`, `setProjectChats()` and `setDraftStore()` seams for
+`setGoogleAccounts()`, `setAiMultiSync()`, `setApartWork()`,
+`setAiMultiFiles()`, `setAssistant()`, `setProjectChats()` and
+`setDraftStore()` seams for
 instrumentation tests. Those share one process, so `setAiMultiAccount()` also
 drops what the app made with the account before, such as the chats. It
 is the only code that opens the database (`EventDatabase.getInstance()`):
@@ -1828,7 +1884,8 @@ screens, receivers and the widget all go through a repository.
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
 | `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, whose ID it knows, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
 | `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, and nothing once the person left |
-| `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before it was connected: the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, another account, and a connection that may only look |
+| `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before the person signed in: the lists as they were until the first sync is done, also when it stops halfway, the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, a new account without a question, another account, the same one again, and a connection that may only look |
+| `ApartWorkTest` | the same as `AiMultiSyncTest` | what is only on the phone (#908): left out and kept over a restart, out of the lists, with its reminders off, added later, all of it or one item with what it needs, deleted with its recording and files, back once the person signs out but not when AI Multi ends the sign-in, and two accounts on one phone, whose work never mixes and is all back once its account is |
 | `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, parents that AI Multi doesn't have or refuses, and a task that moves, is deleted for good or comes back around a sync, with its subtasks in the same place on both sides |
 | `StartTimeSyncTest` | the same | when events start, both ways: AI Multi's times and the phone's, both sides changing, an AI Multi that doesn't take the phone's yet, which stay on the phone and bring nothing back that was deleted there, and one that learns to, which gets the ones set before |
 | `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, the app open or not, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
@@ -1849,18 +1906,19 @@ screens, receivers and the widget all go through a repository.
 | `ServiceLocatorTest` | Robolectric | a test that puts another account in gets sync, files, the assistant and chats made with that one, not those of the test before (#902) |
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, one about a chat goes to the chats and starts none, other messages do nothing, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
 | `PictureFormatTest` | pure JVM | every picture in the app is the PNG, JPEG or WebP its ending says: a release build stops at a JPEG named `.png`, and CI only makes debug builds |
-| `UploadWordsTest` | pure JVM | how the AI Multi page says what the first upload has in it, the trash included |
+| `UploadWordsTest` | pure JVM | how the AI Multi page says what an upload has in it, and the question what goes along from the phone's trash |
+| `OnlyHereViewModelTest` | Robolectric | the "Only on this phone" page (#908): what is the person's and what is another account's, who can add, an item open to read, also once Android ended the app, and deleting, with what it says when that fails |
 | `SyncLineTest` | pure JVM | what the account sheet says about sync, for every state it can be in, how many changes wait or weren't accepted, and when it opens the AI Multi page |
 | `OAuthAiMultiAccountTest` | Robolectric + a stand-in for AI Multi over real HTTP | signing in with AI Multi's page and with Google's ID token, creating an account, what each refusal means, who is signed in and what AI Multi calls them, also in an app that Android just started, without asking AI Multi, AI Multi's addresses kept for an hour and only at its own address, tokens renewed one at a time and kept over a restart, a connection that AI Multi ended, which is told once, signing out, and no token in the log |
-| `AccountPictureTest` | pure JVM | a person's initial and the color of their picture, against what AI Multi's own code gives. `ShellViewModelTest` covers whom the top bar shows, that a sign-in ended, until it's told, and what was on the phone before signing in, told once |
+| `AccountPictureTest` | pure JVM | a person's initial and the color of their picture, against what AI Multi's own code gives. `ShellViewModelTest` covers whom the top bar shows, that a sign-in ended, until it's told, and what signing in leads to (#908): the line, the question, which comes back after it was closed, and what became of the yes, told once |
 | `CredentialManagerGoogleAccountsTest` | Robolectric + a stand-in for Credential Manager | what Google is asked for, and each way its list can end |
 | `SignInPageTest` | Robolectric + AppAuth's own activities | the way to AI Multi's page and back from the browser: Allow, Cancel, a closed page, an answer to another request and an error, and only the app's own scheme comes back |
 | `AccountViewModelTest`, `AccountNoticeTest` | Robolectric + `kotlinx-coroutines-test`; pure JVM | each way to sign in, what opens for it and the first sync after it, Google offered only once AI Multi says so, what each ending says, in the web's words where it has some and with email always left, how long to wait after too many tries, one thing at a time, uploading and logging out; the account sheet asking AI Multi for nothing when it opens, and what closing it ends and what goes on |
-| `SignInOfferTest` | instrumented, on an Android 15 emulator in CI | the first start offers to sign in, with no tabs, until Use it without an account, Back or signing in, also when the phone turns while Google's list is open; a link shows its screen instead; with a note on the phone, the page that asks to upload it opens; the account sheet has the same choices, from Settings too |
+| `SignInOfferTest` | instrumented, on an Android 15 emulator in CI | the first start offers to sign in, with no tabs, until Use it without an account, Back or signing in, also when the phone turns while Google's list is open; a link shows its screen instead; with a note on the phone, the app opens and asks about it there; the account sheet has the same choices, from Settings too |
 | `SignInButtonsTest` | instrumented, on an Android 15 emulator in CI | the first start's page at its design's sizes (#910), and all of it within reach on a small phone, on one on its side and with the largest text; the buttons stay in place while Google's isn't known yet and when something is said above them, and wait while one is at work; TalkBack hears how it goes; Google's terms open on AI Multi |
 | `OnlyOnThisPhoneTest` | instrumented, on an Android 15 emulator in CI | what Home and the pages that need an account say to someone who isn't signed in: under the day at the design's sizes, nothing cut from 320 to 412 dp wide with text up to twice as large, and its buttons |
 | `AccountSheetTest` | instrumented, on an Android 15 emulator in CI | the account sheet: who is signed in, or what signing in gives and the three ways to; why a sign-in ended; each thing its line says about sync, which TalkBack hears and which opens the AI Multi page when there is more to say; the theme as one of three; Settings, whoever is signed in; the files named before logging out that no other device has, over the sheet; × and Back; the sign-in buttons staying in place under what is said; Privacy and Terms; and all of it within reach, 48 dp tall, with the largest text on a small phone and a very long name |
-| `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page says who is signed in or opens the sheet to sign in, lists what waits and what happened to it, asks before the first upload, shows how far it is, says what is left and tries again when it stops, and asks nothing before the first sync is over or on a connection that may only look; that files sync too once AI Multi has them, and a phone that is almost full |
+| `AccountScreenTest` | instrumented, on an Android 15 emulator in CI | the AI Multi page says who is signed in or opens the sheet to sign in, lists what waits and what happened to it, shows how far an upload is, says what is left and tries again when it stops, but not on a connection that may only look, and how much is only on the phone, which opens that page; that files sync too once AI Multi has them, and a phone that is almost full |
 | `SyncVisitsTest` | instrumented, on an Android 15 emulator in CI | the app asks for a sync when it is opened and left, and not when the screen turns |
 | `AppLaunchTest` | instrumented, on an Android 15 emulator in CI | a fresh install opens on Home, with its tab selected, without crashing |
 | `NavigationTest` | instrumented, on an Android 15 emulator in CI | each tab opening its first screen, lit, with Back going Home and then out of the app; each tab keeping its screens, and tapping it again going to its first one; Back closing the menu, then ending the selection of notes, then closing the page, and going back one page each time or leaving the app when it comes before the next frame, as with two quick presses; Notes from the menu, as it was left; the menu reaching every section with no tab lit, a deleted note opening over the Trash, and the theme from the account sheet and Settings, which opens from there; the + opening New task over every tab with what was typed in it, also after Android makes the activity again; the tabs stepping aside for the page's keyboard but not for the task sheet's, also after Back from a note that was typed in; each tab's name, place and size for TalkBack and touch; the app reopening on the tab and screen it was left on, a note that is deleted or was just typed included, also from Recents; what the widget and the notifications open, with which tab lit, and where Back goes from there; a screen still being as it was after a link opened another tab; an editor that Android brings back; a note open in two editors keeping what is typed in both, or closing once it's deleted; a note that sync changes while it's open; and the notes list's ⋯ menu staying open when the notes come late |
@@ -1868,7 +1926,8 @@ screens, receivers and the widget all go through a repository.
 | `MenuTest` | instrumented, on an Android 15 emulator in CI | the menu in the app: its numbers, those of what the phone has; a project opening its own tasks, where a new one starts in it, with Back to all of them, also after another project; that page closing once the project is gone; New task over the page in front; the first project from "Create one" and the next from the +; and ×, Back and a swipe closing the menu |
 | `TopBarTest` | instrumented, on an Android 15 emulator in CI | the top bar's parts in the web's order, places and sizes, what TalkBack calls each, and from 320 to 412 dp wide, with text up to twice as large and with a page's own button: nothing over anything else, every target at least 48 dp, "AI Multi" and "Sign in" whole |
 | `AppMenuTest` | instrumented, on an Android 15 emulator in CI | the menu by itself: its parts in the web's places and sizes; a long list of projects scrolling between a top and a bottom that stay in place; who is signed in, nobody, and a build without accounts; nothing yet; and its words whole on 320 dp and with text up to twice as large |
-| `WhoIsSignedInTest` | instrumented, on an Android 15 emulator in CI | the picture on every page with the menu, or Sign in, opening the account sheet over the page in front, Home too, and so does the menu's last row; the theme picked there; what waits or wasn't accepted, opened from the sheet with the reason; signing in there, which goes back to the page, also when Android ended the app meanwhile, and logging out; Home's card about the work that is only on this phone, until Not now, for good, or signing in; the same on Chats and the AI page; what was on the phone before signing in, told once with the way to upload it; the logo opening Home; a sign-in that AI Multi ended, while the app was open or closed, told once with Sign in, above the tools on a note, until they sign in again |
+| `WhoIsSignedInTest` | instrumented, on an Android 15 emulator in CI | the picture on every page with the menu, or Sign in, opening the account sheet over the page in front, Home too, and so does the menu's last row; the theme picked there; what waits or wasn't accepted, opened from the sheet with the reason; signing in there, which goes back to the page, also when Android ended the app meanwhile, and logging out; Home's card about the work that is only on this phone, until Not now, for good, or signing in; the same on Chats and the AI page; the question about what was on the phone before, on the page they signed in on; the logo opening Home; a sign-in that AI Multi ended, while the app was open or closed, told once with Sign in, above the tools on a note, until they sign in again |
+| `SignInQuestionTest` | instrumented, on an Android 15 emulator in CI | signing in from start to end (#908), with the app's own sync and `FakeSyncServer` on the phone: the line while the work comes, over the page the person is on, the question, nothing sent before the answer, Add with what it says then, the question again after it was closed, Leave it out, the "Only on this phone" page with an item read, added and deleted, and no connection, then Try again |
 | `TabBarTest` | instrumented, on an Android 15 emulator in CI | the tabs and the + in the web's order, places and sizes, the current one bold in the accent, and the bar growing with the phone's text |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also in the middle of the text, where the cursor follows it, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
 | `NotePageTest` | instrumented, on an Android 15 emulator in CI | the note page as the web has it (#906): the bar's and the tools' places and sizes; the tools right above the keyboard, with the line being typed over them, also in the biggest letters and after sync changed the note, and at the bottom without it; a long voice note opening at its player; ⋯ saying when the note was edited, with the text sizes and Delete; and the note's event under its title, opening in the calendar until it's gone |

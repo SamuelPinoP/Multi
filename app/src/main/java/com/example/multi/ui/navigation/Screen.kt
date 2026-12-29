@@ -140,6 +140,11 @@ sealed interface Screen {
         override val route = "account"
     }
 
+    /** What is on the phone but not in the account (#908), opened from Settings and the AI Multi page. */
+    data object OnlyHere : Screen {
+        override val route = "only-here"
+    }
+
     /** The AI page (#766): the chat with AI Multi's assistant. */
     data object Assistant : Screen {
         override val route = "assistant"
@@ -301,6 +306,7 @@ internal object ScreenTypes {
     val weeklyGoals = ScreenType("goals", listOf(optionalId(GOAL_ID))) { Screen.WeeklyGoals(it.idOrNull(GOAL_ID)) }
     val record = ScreenType("record") { Screen.Record }
     val account = ScreenType("account") { Screen.Account }
+    val onlyHere = ScreenType("only-here") { Screen.OnlyHere }
     val assistant = ScreenType("assistant") { Screen.Assistant }
     val trash = ScreenType("trash", listOf(text(KIND))) {
         Screen.Trash(TrashKind.entries.firstOrNull { kind -> kind.name == it.getString(KIND) })
@@ -309,7 +315,7 @@ internal object ScreenTypes {
 
     val all = listOf(
         home, search, notes, note, newNote, trashedNote, audioNote, tasks, projects, chats, chat, calendar,
-        weeklyGoals, record, account, assistant, trash, settings,
+        weeklyGoals, record, account, onlyHere, assistant, trash, settings,
     )
 
     /** The kind of [screen]. */
