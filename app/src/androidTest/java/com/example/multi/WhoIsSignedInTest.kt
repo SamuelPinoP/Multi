@@ -409,7 +409,7 @@ class WhoIsSignedInTest {
         }
     }
 
-    /** Compose can take a keyboard for up with none there, as on Android 15 once the activity was made again (#908). */
+    /** Compose can take a keyboard for up with none there, as on Android 15 after `recreate()` (#908). */
     @Test
     fun theQuestion_doesNotWaitForAKeyboardThatIsNotThere() {
         account.signIn()
