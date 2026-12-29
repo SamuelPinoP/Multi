@@ -7,9 +7,12 @@ import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.WeeklyGoal
+import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.chats.LastMessage
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
+import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
@@ -26,9 +29,11 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -69,6 +74,9 @@ class HomeViewModelTest {
     private val drafts = FakeDraftStore()
     private val preferences = FakeWeeklyGoalsPreferences()
 
+    /** What the phone keeps of the card that says that the work is only on this phone (#902). */
+    private var isCardPutAway = false
+
     /** [date] at [hour] o'clock, in UTC, as a task's completion time. */
     private fun at(date: LocalDate, hour: Int) = date.atTime(hour, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
 
@@ -93,17 +101,31 @@ class HomeViewModelTest {
     private val standup = event("Team standup", "Every Monday", LocalTime.of(10, 30))
     private val dentist = event("Dentist", "2026-12-07", LocalTime.of(16, 30))
 
-    /** Home as it opens, once it has read everything. */
+    /** Home as it opens, before it has read anything. */
+    private fun TestScope.opening(
+        tasks: FakeTasksRepository = tasks(),
+        goals: FakeWeeklyGoalsRepository = FakeWeeklyGoalsRepository(),
+        events: FakeEventsRepository = FakeEventsRepository(),
+        notes: FakeNotesRepository = FakeNotesRepository(),
+        chats: ProjectChats? = FakeProjectChats(),
+        account: AiMultiAccount? = null,
+    ) = HomeViewModel(
+        tasks, events, notes, chats, goals, preferences, drafts, account, isCardPutAway, { isCardPutAway = true }, clock, minutes,
+        words = { EnglishVoiceWords },
+    ).also { it.uiState.launchIn(backgroundScope) }
+
+    /** Home once it has read everything. */
     private fun TestScope.home(
         tasks: FakeTasksRepository = tasks(),
         goals: FakeWeeklyGoalsRepository = FakeWeeklyGoalsRepository(),
         events: FakeEventsRepository = FakeEventsRepository(),
         notes: FakeNotesRepository = FakeNotesRepository(),
         chats: ProjectChats? = FakeProjectChats(),
-    ) = HomeViewModel(tasks, events, notes, chats, goals, preferences, drafts, clock, minutes, words = { EnglishVoiceWords }).also {
-        it.uiState.launchIn(backgroundScope)
-        advanceUntilIdle()
-    }
+        account: AiMultiAccount? = null,
+    ) = opening(tasks, goals, events, notes, chats, account).also { advanceUntilIdle() }
+
+    /** Someone's account, which the phone has looked up already, unless [status] is null. */
+    private fun account(status: AccountStatus?) = FakeAiMultiAccount().apply { this.status.value = status }
 
     @Before
     fun setUp() {
@@ -428,6 +450,74 @@ class HomeViewModelTest {
         // Nobody is welcomed as new while their tasks can't be read: they may have some.
         val withoutGoals = home(tasks(task(2)).apply { failObserve = true }).uiState.value
         assertFalse(withoutGoals.isNew)
+    }
+
+    @Test
+    fun notSignedIn_homeSaysThatTheWorkIsOnlyHere_untilThePersonPutsThatAway_forGood() = runTest(dispatcher) {
+        val account = account(AccountStatus.SignedOut)
+        val viewModel = home(account = account)
+        assertTrue(viewModel.uiState.value.isOnlyHere)
+
+        viewModel.putCardAway()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isOnlyHere)
+        assertTrue("Kept for the next start", isCardPutAway)
+        assertFalse(home(account = account).uiState.value.isOnlyHere)
+
+        account.status.value = AccountStatus.Connected(canWrite = true)
+        advanceUntilIdle()
+        account.status.value = AccountStatus.SignedOut
+        advanceUntilIdle()
+        assertFalse("Nor after signing in and out", viewModel.uiState.value.isOnlyHere)
+    }
+
+    @Test
+    fun theWorkIsOnlyHere_forNobodyWhoIsSignedIn_orWasUntilAiMultiEndedIt() = runTest(dispatcher) {
+        val account = account(AccountStatus.Connected(canWrite = true))
+        val viewModel = home(account = account)
+        fun isOnlyHere(): Boolean {
+            advanceUntilIdle()
+            return viewModel.uiState.value.isOnlyHere
+        }
+        assertFalse(isOnlyHere())
+
+        account.status.value = AccountStatus.Disconnected
+        assertFalse("AI Multi has the work too", isOnlyHere())
+
+        account.status.value = AccountStatus.SignedOut
+        assertTrue("They logged out, and never put it away", isOnlyHere())
+
+        account.status.value = AccountStatus.Connected(canWrite = true)
+        assertFalse("They signed in from it", isOnlyHere())
+
+        assertFalse("A build without AI Multi's address", home(account = null).uiState.value.isOnlyHere)
+    }
+
+    /** What Home says of it comes with the cards that it pushes down, not after them. */
+    @Test
+    fun whetherTheWorkIsOnlyHere_isKnownWhenHomeShows_butNeverHoldsItUpForLong() = runTest(dispatcher) {
+        val account = account(null)
+        val slow = opening(account = account)
+        runCurrent()
+        assertTrue("It waits a moment", slow.uiState.value.isLoading)
+        account.status.value = AccountStatus.SignedOut
+        runCurrent()
+        assertFalse(slow.uiState.value.isLoading)
+        assertTrue(slow.uiState.value.isOnlyHere)
+
+        val unknown = account(null)
+        val never = opening(account = unknown)
+        advanceTimeBy(1_001)
+        assertFalse("It doesn't wait longer", never.uiState.value.isLoading)
+        assertFalse(never.uiState.value.isOnlyHere)
+        unknown.status.value = AccountStatus.SignedOut
+        advanceUntilIdle()
+        assertTrue(never.uiState.value.isOnlyHere)
+
+        isCardPutAway = true
+        val putAway = opening(account = account(null))
+        runCurrent()
+        assertFalse("Nothing to wait for once it's put away", putAway.uiState.value.isLoading)
     }
 
     @Test

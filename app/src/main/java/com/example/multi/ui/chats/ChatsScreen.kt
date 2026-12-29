@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Folder
@@ -45,6 +44,7 @@ import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ChatProblem
 import com.example.multi.data.chats.LastMessage
 import com.example.multi.data.chats.ProjectChat
+import com.example.multi.ui.account.NeedsAccount
 import com.example.multi.ui.components.ColorDot
 import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.components.MultiCard
@@ -94,14 +94,7 @@ internal fun ChatsScreen(
 internal fun NoChats(availability: ChatAvailability, onSignIn: () -> Unit) {
     when (availability) {
         ChatAvailability.NOT_CONNECTED -> Centered {
-            EmptyState(
-                icon = Icons.Outlined.Forum,
-                title = "Sign in to AI Multi",
-                subtitle = "Each of your projects there has a chat with everyone in it.",
-                actionLabel = "Sign in",
-                actionIcon = Icons.AutoMirrored.Filled.Login,
-                onAction = onSignIn,
-            )
+            NeedsAccount(Icons.Outlined.Forum, "Each of your projects on AI Multi has a chat with everyone in it.", onSignIn)
         }
         ChatAvailability.MISSING -> Centered {
             EmptyState(Icons.Outlined.Forum, "No chats here yet", subtitle = "This AI Multi doesn’t have project chats for the app.")

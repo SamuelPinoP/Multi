@@ -137,8 +137,8 @@ private fun Header(state: AccountUiState, status: AccountStatus, onClose: () -> 
     val person = (status as? AccountStatus.Connected)?.let { it.name ?: it.email }
     val (title, detail) = when (status) {
         is AccountStatus.Connected -> (person ?: "Signed in to AI Multi") to status.email.takeIf { it != person }
-        AccountStatus.SignedOut -> "You're not signed in" to "Your work is only on this phone"
-        AccountStatus.Disconnected -> "AI Multi signed this phone out" to "Your work is still on this phone"
+        AccountStatus.SignedOut -> "You're not signed in" to ONLY_ON_THIS_PHONE
+        AccountStatus.Disconnected -> SIGNED_OUT_BY_AI_MULTI to "Your work is still on this phone"
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,

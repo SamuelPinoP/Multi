@@ -86,7 +86,9 @@ import com.example.multi.ThemeChoice
 import com.example.multi.TrashDestination
 import com.example.multi.WeeklyGoalsDestination
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.account.SIGNED_OUT_BY_AI_MULTI
 import com.example.multi.ui.account.WHY_SIGN_IN_ENDED
+import com.example.multi.ui.account.leftOutInWords
 import com.example.multi.ui.aibar.AiBarDock
 import com.example.multi.ui.aibar.AiBarListening
 import com.example.multi.ui.aibar.AiBarMicrophone
@@ -280,13 +282,17 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             shell.signInEndTold()
             // Apart from this effect, which is over now that they're told.
             if (!isAccountOpen.value && !shellActions.isOnAccountPage) scope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                val answer = snackbarHostState.showSnackbar(
-                    message = "AI Multi signed this phone out. $WHY_SIGN_IN_ENDED",
-                    actionLabel = "Sign in",
-                    duration = SnackbarDuration.Long,
-                )
-                if (answer == SnackbarResult.ActionPerformed) shellActions.openAccount()
+                snackbarHostState.tell(SIGN_IN_ENDED, "Sign in") { shellActions.openAccount() }
+            }
+        }
+    }
+    // Signing in leaves out what was on the phone before (#743). The same two say it, but signing in closes the sheet (#902).
+    val leftOut by shell.leftOut.collectAsStateWithLifecycle()
+    leftOut?.let { items ->
+        LaunchedEffect(Unit) {
+            shell.leftOutTold()
+            if (!isAccountOpen.value && !shellActions.isOnAccountPage) scope.launch {
+                snackbarHostState.tell(items.leftOutInWords(), "Upload") { shellActions.openAccountPage() }
             }
         }
     }
@@ -441,6 +447,12 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         onTheme = { shell.choose(it) },
         onOpenPage = { shellActions.openAccountPage() },
         onOpenSettings = { shellActions.openSettings() },
+        onSignedIn = {
+            isAccountOpen.value = false
+            // The person is back on a page that may still say that their sign-in ended.
+            snackbarHostState.currentSnackbarData?.takeIf { it.visuals.message == SIGN_IN_ENDED }?.dismiss()
+            shell.signedInOnSheet()
+        },
         onClose = { isAccountOpen.value = false },
     )
     // Whoever listens for Back last hears it first. So the controller, which goes back a page, listens before anything on a
@@ -451,6 +463,14 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         onDispose { controller.enableOnBackPressed(false) }
     }
     if (drawerState.targetValue == DrawerValue.Open) BackHandler { scope.launch { drawerState.close() } }
+}
+
+private const val SIGN_IN_ENDED = "$SIGNED_OUT_BY_AI_MULTI. $WHY_SIGN_IN_ENDED"
+
+/** Says [message] in place of what the snackbar still says, with a button that does [onAction]. */
+private suspend fun SnackbarHostState.tell(message: String, action: String, onAction: () -> Unit) {
+    currentSnackbarData?.dismiss()
+    if (showSnackbar(message, action, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) onAction()
 }
 
 /**

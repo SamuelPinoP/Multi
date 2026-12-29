@@ -81,7 +81,7 @@ class NowAndNextCardTest {
                         today = today,
                         actions = HomeActions(
                             { true }, { true }, {}, {}, {}, {}, { opened += it.title }, {}, {}, { opened += it.title },
-                            { opened += "calendar" }, { opened += "start ${it.title}" },
+                            { opened += "calendar" }, { opened += "start ${it.title}" }, {}, {},
                         ),
                         onAddTask = { opened += "quick add" },
                     )

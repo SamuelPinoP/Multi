@@ -280,4 +280,34 @@ class ChatViewModelTest {
         list.refresh()
         assertNull(list.uiState.value.problem)
     }
+
+    /** AI Multi's page sends the person back to this one before the phone has their account (#902). */
+    @Test
+    fun theList_comesOnceThePersonHasSignedIn_overThePage() = test {
+        val website = ProjectChat("site", "Website redesign", null)
+        fun signedOut() {
+            chats.state.value = ChatsState(ChatAvailability.NOT_CONNECTED)
+            chats.chats.value = emptyList()
+            chats.problem = ChatProblem.Missing
+        }
+        fun signedIn() {
+            chats.problem = null
+            chats.chats.value = listOf(website)
+            chats.state.value = ChatsState(ChatAvailability.ON, canWrite = true)
+        }
+        signedOut()
+        val list = ChatsViewModel(chats).also { it.uiState.launchIn(backgroundScope) }
+        list.refresh()
+
+        signedIn()
+        val whole = ChatsUiState(ChatAvailability.ON, listOf(website), isLoading = false)
+        assertEquals(whole, list.uiState.value)
+        assertEquals("Asked only when there was someone to ask for", listOf("chats"), chats.asked)
+
+        // With Google the page never leaves the screen, so it doesn't come back to it either.
+        signedOut()
+        signedIn()
+        assertEquals(whole, list.uiState.value)
+        assertEquals(listOf("chats", "chats"), chats.asked)
+    }
 }
