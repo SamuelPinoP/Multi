@@ -27,6 +27,9 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
     /** What the next steps of signing in fail with. */
     var problem: AuthProblem? = null
 
+    /** How long AI Multi asks to wait then, if it does. */
+    var retryAfterSeconds: Long? = null
+
     /** Holds [startSignIn] until it completes. */
     var gate: CompletableDeferred<Unit>? = null
 
@@ -120,6 +123,6 @@ class FakeAiMultiAccount(private val request: AuthorizationRequest? = null) : Ai
     }
 
     private fun fail() {
-        problem?.let { throw AuthServerException(it, "The test's problem") }
+        problem?.let { throw AuthServerException(it, "The test's problem", retryAfterSeconds = retryAfterSeconds) }
     }
 }

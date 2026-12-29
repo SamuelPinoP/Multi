@@ -48,8 +48,13 @@ enum class AuthProblem {
     NoNewAccounts,
 }
 
-/** [message] never has a token or a code in it, so it can be logged. */
-class AuthServerException(val problem: AuthProblem, message: String, cause: Throwable? = null) : Exception(message, cause)
+/**
+ * [message] never has a token or a code in it, so it can be logged.
+ *
+ * @param retryAfterSeconds how long to wait, if AI Multi said so with [AuthProblem.Busy].
+ */
+class AuthServerException(val problem: AuthProblem, message: String, cause: Throwable? = null, val retryAfterSeconds: Long? = null) :
+    Exception(message, cause)
 
 /** Where AI Multi's sign-in is (RFC 8414), and its Google sign-in, or null while that is off. */
 data class AuthEndpoints(val authorize: String, val token: String, val register: String, val google: GoogleEndpoints?)
@@ -179,7 +184,8 @@ class AuthServer(val origin: String) {
         } catch (e: JSONException) {
             ""
         }
-        throw AuthServerException(problem(answer.status, error), "$address answered ${answer.status} $error".trim())
+        val message = "$address answered ${answer.status} $error".trim()
+        throw AuthServerException(problem(answer.status, error), message, retryAfterSeconds = answer.retryAfterSeconds)
     }
 
     private fun signInProblem(status: Int, error: String): AuthProblem = when {

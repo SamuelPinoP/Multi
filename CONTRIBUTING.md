@@ -160,8 +160,8 @@ Logging in there ends on "This site can't be reached", because the development
 server sends the browser to `localhost`. The login worked: go back to Multi and
 tap Sign in with email again.
 
-The app offers to sign in only until the first Not now. To see that screen
-again, delete the emulator's data for the app:
+The app offers to sign in only until someone signs in or taps Use it without an
+account. To see that screen again, delete the emulator's data for the app:
 `adb shell pm clear com.example.multi`.
 
 **Continue with Google** (#850) shows only while AI Multi offers it. To try it

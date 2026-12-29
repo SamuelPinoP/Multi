@@ -247,7 +247,7 @@ class WhoIsSignedInTest {
 
             tap(signIn)
             tap(waysToSignIn)
-            waitFor(hasText("Couldn't reach ai-multi.example.", substring = true))
+            waitFor(hasText("We couldn't reach AI Multi.", substring = true))
             account.signIn()
             waitFor(picture)
             waitUntilTheSheetIsGone()
@@ -265,7 +265,7 @@ class WhoIsSignedInTest {
             onMain { account.status.value = AccountStatus.SignedOut }
             tap(signIn)
             waitFor(waysToSignIn)
-            composeRule.onAllNodes(hasText("Couldn't reach ai-multi.example.", substring = true)).assertCountEquals(0)
+            composeRule.onAllNodes(hasText("We couldn't reach AI Multi.", substring = true)).assertCountEquals(0)
         }
     }
 

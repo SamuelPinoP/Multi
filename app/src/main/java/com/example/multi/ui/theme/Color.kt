@@ -50,6 +50,12 @@ data class MultiColors(
     val dangerSoft: Color,
     /** Icons on [danger]. */
     val dangerInk: Color,
+    /** Why signing in didn't work, on [alertSoft]. */
+    val alert: Color,
+    /** The box behind [alert]. */
+    val alertSoft: Color,
+    /** The line around [alertSoft]. */
+    val alertLine: Color,
     /** Due soon, Medium, items about to leave the trash. */
     val warning: Color,
     /** Behind [warning] text, such as the warning chip. */
@@ -103,6 +109,9 @@ internal val LightMultiColors = MultiColors(
     danger = Color(0xFFB3361F),
     dangerSoft = Color(0xFFF7E0D9),
     dangerInk = Color(0xFFFFFFFF),
+    alert = Color(0xFFC10007),
+    alertSoft = Color(0xFFFEF2F2),
+    alertLine = Color(0xFFFFC9C9),
     warning = Color(0xFF9C5300),
     warningSoft = Color(0xFFF8E7CF),
     success = Color(0xFF26733F),
@@ -139,6 +148,9 @@ internal val DarkMultiColors = MultiColors(
     danger = Color(0xFFF08B75),
     dangerSoft = Color(0xFF3B1F19),
     dangerInk = Color(0xFF2B0F09),
+    alert = Color(0xFFFFA2A2),
+    alertSoft = Color(0xFF2A1817),
+    alertLine = Color(0xFF82181A),
     warning = Color(0xFFF0AB5B),
     warningSoft = Color(0xFF3A2A15),
     success = Color(0xFF74CF90),

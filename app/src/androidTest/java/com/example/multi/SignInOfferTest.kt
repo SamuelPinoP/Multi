@@ -64,7 +64,8 @@ class SignInOfferTest {
     private lateinit var database: EventDatabase
     private lateinit var notes: RoomNotesRepository
 
-    private val offer = hasText("Not now")
+    private val withoutAccount = "Use it without an account"
+    private val offer = hasText(withoutAccount)
     private val tabs = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
     private val account = NewPhone()
@@ -188,21 +189,24 @@ class SignInOfferTest {
     }
 
     @Test
-    fun aNewPhone_isOfferedToSignIn_andNotNow_opensTheAppForGood() {
+    fun aNewPhone_isOfferedToSignIn_andUsingItWithoutAnAccount_opensTheAppForGood() {
         openApp {
             waitFor(offer)
             composeRule.onAllNodes(tabs).assertCountEquals(0)
-            tap("Not now")
+            tap(withoutAccount)
             waitFor(home)
         }
         openApp {
             waitFor(home)
             composeRule.onAllNodes(offer).assertCountEquals(0)
+            // From now on, the top bar has the way in.
+            composeRule.onNode(hasText("Sign in") and hasClickAction()).tap()
+            waitFor(hasText("Sign in with email"))
         }
     }
 
     @Test
-    fun back_doesWhatNotNowDoes() {
+    fun back_usesTheAppWithoutAnAccountToo() {
         openApp {
             waitFor(offer)
             pressBack()
@@ -263,10 +267,10 @@ class SignInOfferTest {
         openApp {
             tap("Continue with Google")
             google.answers.trySend(GoogleAnswer.Closed)
-            waitFor(hasText("Not signed in: you closed Google's sign-in."))
+            waitFor(hasText("Google sign-in was cancelled."))
 
             tap("Sign in with email")
-            waitFor(hasText("Couldn't reach ai-multi.example. Check your connection and try again."))
+            waitFor(hasText("We couldn't reach AI Multi. Check your connection and try again."))
             tap("Create an account")
             composeRule.waitUntil(TIMEOUT_MS) { account.pages.size == 2 }
             waitFor(offer and isEnabled())
@@ -280,8 +284,8 @@ class SignInOfferTest {
         openApp {
             tap("Continue with Google")
             google.answers.trySend(GoogleAnswer.Closed)
-            waitFor(hasText("Not signed in: you closed Google's sign-in."))
-            tap("Not now")
+            waitFor(hasText("Google sign-in was cancelled."))
+            tap(withoutAccount)
             waitFor(home)
             composeRule.openSettings()
             tap("AI Multi")
@@ -290,7 +294,7 @@ class SignInOfferTest {
                 waitFor(hasText(it) and hasClickAction() and isEnabled())
             }
             // What went wrong on the offer isn't news here.
-            composeRule.onAllNodes(hasText("Not signed in: ", substring = true)).assertCountEquals(0)
+            composeRule.onAllNodes(hasText("Google sign-in was cancelled.")).assertCountEquals(0)
 
             tap("Continue with Google")
             google.answers.trySend(GoogleAnswer.Picked("the.id.token"))
