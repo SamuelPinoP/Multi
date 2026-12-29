@@ -6,9 +6,9 @@ import org.junit.runner.Description
 import org.junit.runner.notification.RunListener
 
 /**
- * Has Not now said before every test to the offer to sign in to AI Multi (#850)
- * and to Home's card about it (#902), as on the phone of a person who works
- * without an account: the app opens on its own screens, and Home is the same
+ * Before every test, answers the offer to sign in to AI Multi (#850) with Use it
+ * without an account, and puts Home's card about it (#902) away, as on the phone of
+ * a person who did both: the app opens on its own screens, and Home is the same
  * whether or not the phone is signed in. [SignInOfferTest] and
  * [WhoIsSignedInTest] take it back.
  *

@@ -347,6 +347,16 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun afterTooManyTries_itTellsHowLongToWait() {
+        account.problem = AuthProblem.Busy
+        account.retryAfterSeconds = 540
+        val viewModel = newViewModel()
+        viewModel.signIn()
+        assertEquals(AccountNotice.Busy, viewModel.uiState.value.notice)
+        assertEquals(540L, viewModel.uiState.value.retryAfterSeconds)
+    }
+
+    @Test
     fun signingOut_saysWhenAiMultiCouldNotBeTold() {
         account.onServer = AccountStatus.Connected(canWrite = true)
         val viewModel = newViewModel()

@@ -355,6 +355,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **The first page on a new phone says what an account gives you** (#910): "One
+  workspace, on your phone and on the web", why it helps, in one sentence, and
+  three things it brings. Under it are Continue with Google, Sign in with email,
+  Create an account and "Use it without an account", which was Not now. When
+  signing in doesn't work, here or on the account sheet, the app says why in the
+  web's own words and in its red box, and after too many tries, how many minutes
+  to wait.
 * **The menu is AI Multi's** (#901). ☰ opens the web's own menu, with the pages
   that the app has: New task and the AI at the top; Home, Chats and Tasks, with
   how many chats have news and how many tasks are open; Calendar and Notes; your
