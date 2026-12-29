@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -172,6 +173,8 @@ private fun Header(title: String?, text: String, onAddAll: (() -> Unit)?, onDele
                 onClick = onDeleteAll,
                 shape = MaterialTheme.shapes.small,
                 colors = ButtonDefaults.textButtonColors(contentColor = colors.danger),
+                // On its own, its words start where the text above does.
+                modifier = if (onAddAll == null) Modifier.offset(x = (-12).dp) else Modifier,
             ) { Text("Delete all", style = button) }
         }
     }
