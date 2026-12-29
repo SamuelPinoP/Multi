@@ -121,6 +121,10 @@ interface ChatDao {
     )
     suspend fun getUnsent(projectId: String): List<String>
 
+    /** How many messages AI Multi doesn't have as they are here. */
+    @Query("SELECT COUNT(*) FROM chat_messages WHERE state <> 'SENT'")
+    suspend fun countUnsent(): Int
+
     /** The files of the messages that AI Multi doesn't have yet. */
     @Query("SELECT files FROM chat_messages WHERE state <> 'SENT'")
     suspend fun getUnsentFiles(): List<String>

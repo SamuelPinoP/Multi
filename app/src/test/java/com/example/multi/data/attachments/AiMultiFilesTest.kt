@@ -817,12 +817,10 @@ class AiMultiFilesTest {
     // The connection.
 
     @Test
-    fun signingOut_keepsTheFiles_andConnectingAgainSaysWhichAreHere() = runBlocking {
+    fun whenAiMultiEndsTheSignIn_theFilesStay_andConnectingAgainSaysWhichAreHere() = runBlocking {
         putNoteWithPhoto()
         phone.syncAll()
-        phone.account.status.value = AccountStatus.SignedOut
-        phone.sync.onSignOut()
-        phone.settle()
+        phone.endSignIn()
         assertTrue(phone.has(id))
         assertEquals(1, phone.filesOf("n1").size)
 
@@ -849,7 +847,7 @@ class AiMultiFilesTest {
         phone.upload()
         assertTrue(mailbox.files.isEmpty())
         assertEquals("They stay on the phone, with their note", setOf(id), phone.stored().keys)
-        assertTrue(phone.files.namesOnlyHere().isEmpty())
+        assertEquals(emptyList<String>(), phone.files.attachedOnlyHere())
 
         server.signInAs("person-1")
         phone.syncAll()
@@ -869,7 +867,7 @@ class AiMultiFilesTest {
         phone.syncAll()
         assertTrue(mailbox.files.isEmpty())
         assertEquals(1, phone.stored().size)
-        assertTrue("Nobody expects it on another device", phone.files.namesOnlyHere().isEmpty())
+        assertTrue("Nobody expects it on another device", phone.dao.getUnattachedInAccount().isEmpty())
 
         phone.upload()
         phone.syncAll()
@@ -891,18 +889,24 @@ class AiMultiFilesTest {
     }
 
     @Test
-    fun beforeSigningOut_theFilesThatNoOtherDeviceHas_haveNames() = runBlocking {
+    fun aiMultiSays_whichFilesNoOtherDeviceHas() = runBlocking {
+        phone.syncAll()
+        val asked = server.requests.size
+        assertEquals(emptyList<String>(), phone.files.attachedOnlyHere())
+        assertEquals("Not for a phone without files", asked, server.requests.size)
+
         putNoteWithPhoto()
         phone.syncAll()
-        assertTrue(phone.files.namesOnlyHere().isEmpty())
+        assertEquals(emptyList<String>(), phone.files.attachedOnlyHere())
 
         mailbox.files.getValue(id).holders -= FakeMailbox.WEB
         phone.add("n9", "tulips.jpg", photo)
         phone.settle()
-        assertEquals(listOf("roses.jpg", "tulips.jpg"), phone.files.namesOnlyHere())
+        assertEquals(listOf("roses.jpg"), phone.files.attachedOnlyHere())
+        assertEquals("The phone knows that itself", listOf("tulips.jpg"), phone.dao.getUnattachedInAccount().map { it.name })
 
         server.isReachable = false
-        assertEquals("As far as the phone knows", listOf("tulips.jpg"), phone.files.namesOnlyHere())
+        assertNull("Nobody can say", phone.files.attachedOnlyHere())
     }
 
     // What the sync brings.

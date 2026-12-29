@@ -40,7 +40,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * [ProjectChats] of the AI Multi that the phone is connected to, with the
  * phone's copy in [database], and [files] for the messages' files. All of it
- * goes when the person signs out.
+ * goes when the person logs out, but not when AI Multi ends the connection
+ * (#909).
  *
  * @param cloud takes the files to where AI Multi keeps them, and gets them from there.
  * @param scope outlives the screens, and runs on one thread, the one that everything here is called on.
@@ -110,7 +111,7 @@ internal class RoomProjectChats(
     /** The push messages since the phone last asked for the list. */
     private val arrived = CopyOnWriteArrayList<Arrived>()
 
-    /** Another one each time that the phone is disconnected: what it asked before that, it doesn't keep any more. */
+    /** Another one each time that the phone forgets an account: what it asked before that, it doesn't keep any more. */
     @Volatile
     private var connection = Any()
 
@@ -127,12 +128,20 @@ internal class RoomProjectChats(
                             ChatsState(if (isMissing) ChatAvailability.MISSING else ChatAvailability.ON, status.canWrite)
                         }
                         scope.launch { tidy() }
-                        // The person signed in over a chat, which had nobody to ask for until now (#902).
-                        if (wasSignedOut) visit?.let { show(it.projectId) }
+                        if (wasSignedOut) {
+                            // The person signed in over a chat, which had nobody to ask for until now (#902).
+                            visit?.let { show(it.projectId) }
+                            // What they wrote before AI Multi ended the connection.
+                            scope.launch { sendOrWait() }
+                        }
                     }
-                    AccountStatus.SignedOut, AccountStatus.Disconnected -> {
+                    AccountStatus.SignedOut -> {
                         _state.value = ChatsState(ChatAvailability.NOT_CONNECTED)
                         forgetEverything()
+                    }
+                    AccountStatus.Disconnected -> {
+                        _state.value = ChatsState(ChatAvailability.NOT_CONNECTED, isEnded = true)
+                        downloads.stop()
                     }
                 }
             }
@@ -693,6 +702,8 @@ internal class RoomProjectChats(
         val unsent = dao.getUnsentFiles().flatMap(::filesFromJson).map { it.id }.toSet() + boxes.keptIds(chats)
         withContext(io) { files.keepUnsent(unsent) }
     }
+
+    override suspend fun forgetAccount() = finish { forgetEverything() }
 
     private suspend fun forgetEverything() {
         connection = Any()

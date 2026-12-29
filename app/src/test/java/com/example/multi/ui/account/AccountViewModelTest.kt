@@ -4,6 +4,7 @@ import android.net.Uri
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.GoogleAnswer
+import com.example.multi.data.account.LogOutStep
 import com.example.multi.data.sync.ApartItem
 import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.ItemCounts
@@ -11,7 +12,7 @@ import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakeAiMultiSync
-import com.example.multi.testutil.FakeGoogleAccounts
+import com.example.multi.testutil.FakeLogOut
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,14 +49,14 @@ class AccountViewModelTest {
     private val account = FakeAiMultiAccount(request)
     private val sync = FakeAiMultiSync()
     private val files = FakeAiMultiFiles()
-    private val googleAccounts = FakeGoogleAccounts()
+    private val logOut = FakeLogOut()
 
     /** The screens in front, which collect what the view models say. */
     private val screens = CoroutineScope(UnconfinedTestDispatcher())
 
     /** The AI Multi page's, or the account sheet's, which doesn't check the connection. */
     private fun newViewModel(checksConnection: Boolean = true) =
-        AccountViewModel(account, sync, files, googleAccounts, checksConnection).also { screens.launch { it.uiState.collect {} } }
+        AccountViewModel(account, sync, files, logOut, checksConnection).also { screens.launch { it.uiState.collect {} } }
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -121,22 +122,53 @@ class AccountViewModelTest {
         account.finishGate!!.complete(Unit)
         assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
         assertEquals(listOf("connect"), sync.asked)
-
-        account.canTellServer = false
-        viewModel.signOut()
-        assertEquals(AccountNotice.StillListed, viewModel.uiState.value.notice)
     }
 
+    /** It goes on by itself, and the shell asks if something would be lost (#909). */
     @Test
-    fun closingTheSheet_isANoToLoggingOut() {
+    fun loggingOut_isBusyUntilItsOver_alsoOnceTheSheetHasClosedAndOpenedAgain() {
         account.saved = AccountStatus.Connected(canWrite = true)
-        files.onlyHere = listOf("roses.jpg")
         val viewModel = newViewModel(checksConnection = false)
         viewModel.signOut()
-        assertEquals(listOf("roses.jpg"), viewModel.uiState.value.onlyHere)
+        assertEquals(listOf("start"), logOut.asked)
+
+        logOut.step.value = LogOutStep.UnderWay
+        assertEquals(AccountWork.SigningOut, viewModel.uiState.value.busyWith)
         viewModel.closed()
-        assertTrue(viewModel.uiState.value.onlyHere.isEmpty())
+        assertEquals(AccountWork.SigningOut, newViewModel(checksConnection = false).uiState.value.busyWith)
+        assertEquals("Closing it is no answer", listOf("start"), logOut.asked)
+
+        logOut.step.value = LogOutStep.None
+        assertFalse(viewModel.uiState.value.isBusy)
         assertEquals(account.saved, viewModel.uiState.value.status)
+    }
+
+    /** Until the phone is signed out too, it looks as if the account's work had never been here. */
+    @Test
+    fun whileTheWorkLeavesThePhone_theSheetGoesOnSayingWhatItSaid() {
+        account.saved = AccountStatus.Connected(canWrite = true)
+        val upToDate = SyncStatus(syncedAt = 5_000L)
+        sync.status.value = upToDate
+        sync.accountId.value = "ana-1"
+        val viewModel = newViewModel(checksConnection = false)
+
+        logOut.step.value = LogOutStep.UnderWay
+        val gone = SyncStatus(isArriving = true)
+        sync.status.value = gone
+        sync.accountId.value = null
+        assertEquals(upToDate, viewModel.uiState.value.sync)
+        assertEquals("ana-1", viewModel.uiState.value.accountId)
+
+        logOut.step.value = LogOutStep.None
+        assertEquals(gone, viewModel.uiState.value.sync)
+    }
+
+    /** The app has started over by then, with the offer to sign in, so that is what says it. */
+    @Test
+    fun whoeverHasLoggedOut_isToldOnce_ifAiMultiStillListsTheApp() {
+        logOut.isStillListed = true
+        assertEquals(AccountNotice.StillListed, newViewModel(checksConnection = false).uiState.value.notice)
+        assertNull(newViewModel(checksConnection = false).uiState.value.notice)
     }
 
     @Test
@@ -211,7 +243,7 @@ class AccountViewModelTest {
         assertNull(signedIn.uiState.value.offersGoogle)
         assertEquals("AI Multi isn't asked for nothing", 0, account.googleLooks)
 
-        signedIn.signOut()
+        account.status.value = AccountStatus.SignedOut
         assertEquals(true, signedIn.uiState.value.offersGoogle)
     }
 
@@ -354,44 +386,6 @@ class AccountViewModelTest {
         viewModel.signIn()
         assertEquals(AccountNotice.Busy, viewModel.uiState.value.notice)
         assertEquals(540L, viewModel.uiState.value.retryAfterSeconds)
-    }
-
-    @Test
-    fun signingOut_saysWhenAiMultiCouldNotBeTold() {
-        account.onServer = AccountStatus.Connected(canWrite = true)
-        val viewModel = newViewModel()
-        viewModel.signOut()
-        assertEquals(AccountStatus.SignedOut, viewModel.uiState.value.status)
-        assertNull(viewModel.uiState.value.notice)
-        assertEquals("AI Multi's messages have to stop", listOf("sign out"), sync.asked)
-        assertEquals("Google's list starts afresh for whoever signs in next", 1, googleAccounts.forgotten)
-
-        account.canTellServer = false
-        viewModel.signOut()
-        assertEquals(AccountNotice.StillListed, viewModel.uiState.value.notice)
-    }
-
-    @Test
-    fun signingOut_asksFirst_whenNoOtherDeviceHasSomeOfTheFiles() {
-        account.onServer = AccountStatus.Connected(canWrite = true)
-        files.onlyHere = listOf("roses.jpg", "plan.pdf")
-        val viewModel = newViewModel()
-
-        viewModel.signOut()
-        assertEquals(listOf("roses.jpg", "plan.pdf"), viewModel.uiState.value.onlyHere)
-        assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
-        assertFalse(viewModel.uiState.value.isBusy)
-
-        viewModel.stayConnected()
-        assertTrue(viewModel.uiState.value.onlyHere.isEmpty())
-        assertEquals(AccountStatus.Connected(canWrite = true), viewModel.uiState.value.status)
-        assertTrue(sync.asked.isEmpty())
-
-        viewModel.signOut()
-        viewModel.signOutAnyway()
-        assertTrue(viewModel.uiState.value.onlyHere.isEmpty())
-        assertEquals(AccountStatus.SignedOut, viewModel.uiState.value.status)
-        assertEquals(listOf("sign out"), sync.asked)
     }
 
     @Test

@@ -36,5 +36,8 @@ fun mindsetBox(text: String) = "mindset:edit:$text"
 /** The text of the mindset whose sheet [box] is, or null if it's another box. */
 fun mindsetTextOf(box: String): String? = box.takeIf { it.startsWith("mindset:edit:") }?.removePrefix("mindset:edit:")
 
+/** Whether [box] is one of these, for something that is only on the phone. */
+fun isGoalsBox(box: String): Boolean = listOf("goal:", "goal-description:", "mindset:").any(box::startsWith)
+
 /** The one field of a mindset's box. */
 const val BOX_TEXT = "text"

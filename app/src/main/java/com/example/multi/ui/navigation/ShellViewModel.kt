@@ -11,6 +11,9 @@ import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
+import com.example.multi.data.account.LogOut
+import com.example.multi.data.account.LogOutStep
+import com.example.multi.data.account.heldDuring
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.sync.AiMultiSync
@@ -39,15 +42,16 @@ import kotlinx.coroutines.flow.stateIn
  * (#901), where the AI bar waits on the pages (#759), which the bar and
  * Settings change, whether the calendar shows tasks (#761), which Settings
  * changes, who is signed in to AI Multi (#895), which the top bar and the
- * menu show, and what signing in leads to (#908): the work on its way, and
- * the question about what is only on the phone.
+ * menu show, what signing in leads to (#908): the work on its way, and the
+ * question about what is only on the phone, and the one that logging out asks
+ * when something would be lost (#909).
  *
  * @param readTheme reads the person's [ThemeChoice], and [saveTheme] keeps a new one.
  * @param readAiBar reads where the person put the AI bar, and [saveAiBar] keeps a new place.
  * @param readCalendarTasks reads whether the calendar shows tasks, and [saveCalendarTasks] keeps a new choice.
  * @param readOpenProjects reads which projects the menu shows the pages of, by ID, and [saveOpenProjects] keeps them.
  * @param chats null in a build without AI Multi's address, which then has no project chats.
- * @param account null in that build too, as [sync] is.
+ * @param account null in that build too, as [sync] and [logOut] are.
  */
 class ShellViewModel(
     readTheme: () -> ThemeChoice,
@@ -64,6 +68,7 @@ class ShellViewModel(
     chats: ProjectChats? = null,
     private val account: AiMultiAccount? = null,
     private val sync: AiMultiSync? = null,
+    private val logOut: LogOut? = null,
 ) : ViewModel() {
 
     private val _theme = MutableStateFlow(readTheme())
@@ -128,7 +133,7 @@ class ShellViewModel(
                     AccountStatus.SignedOut -> WhoIsSignedIn.Nobody
                     AccountStatus.Disconnected -> WhoIsSignedIn.SignedOutByAiMulti
                 }
-            }.stateIn(
+            }.heldDuring(logOut).stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
                 initialValue = WhoIsSignedIn.Unknown,
@@ -158,7 +163,7 @@ class ShellViewModel(
                     // Whoever signs in is asked about what is here then, whatever they did with the question before.
                     if (arrival.work != null) this.isLater.value = false
                     if (isLater) arrival.copy(question = null) else arrival
-                }.stateIn(
+                }.heldDuring(logOut).stateIn(
                     scope = viewModelScope,
                     started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
                     initialValue = Arrival(),
@@ -209,6 +214,18 @@ class ShellViewModel(
     fun told(news: AddNews) {
         isAdding.value = false
         if (news is AddNews.Added) sync?.onAddedTold()
+    }
+
+    /** How far logging out is, which the account sheet starts. */
+    val logOutStep: StateFlow<LogOutStep> = logOut?.step ?: MutableStateFlow(LogOutStep.None)
+
+    /** The person logs out, and loses what AI Multi doesn't have. */
+    fun logOutAnyway() {
+        logOut?.goOn()
+    }
+
+    fun stayLoggedIn() {
+        logOut?.stay()
     }
 
     fun choose(theme: ThemeChoice) {
@@ -262,6 +279,7 @@ class ShellViewModel(
                         chats = ServiceLocator.provideProjectChats(appContext),
                         account = ServiceLocator.provideAiMultiAccount(appContext),
                         sync = ServiceLocator.provideAiMultiSync(appContext),
+                        logOut = ServiceLocator.provideLogOut(appContext),
                     ) as T
                 }
             }

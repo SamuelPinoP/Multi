@@ -18,6 +18,9 @@ class FakeEventReminders : EventReminders {
     /** The IDs of the events whose reminder was cancelled, in order. */
     val cancelled = mutableListOf<Long>()
 
+    /** How often the ones that show were taken away. */
+    var clears = 0
+
     override fun canScheduleExactAlarms(): Boolean = exactAlarmsAllowed
 
     override fun schedule(event: Event): Boolean {
@@ -30,5 +33,9 @@ class FakeEventReminders : EventReminders {
     override fun cancel(event: Event) {
         cancelled += event.id
         scheduled.remove(event.id)
+    }
+
+    override fun clearShown() {
+        clears++
     }
 }

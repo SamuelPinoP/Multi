@@ -371,6 +371,32 @@ class AiMultiAssistantTest {
     }
 
     @Test
+    fun loggingOut_takesTheChatOffThePhone_beforeThePhoneIsSignedOut() = test { assistant ->
+        assistant.send("What's overdue?")
+
+        assistant.forgetAccount()
+
+        assertEquals(Chat(), assistant.chat)
+        assertNull(store.draft(AiMultiAssistant.CHAT))
+    }
+
+    /** It isn't the person who logs out, so their chat goes on once they're back (#909). */
+    @Test
+    fun whenAiMultiEndsTheSignIn_theChatWaitsForThePersonToBeBack() = test { assistant ->
+        assistant.send("What's overdue?")
+        val chat = assistant.chat
+
+        account.status.value = AccountStatus.Disconnected
+        withTimeout(WAIT_MS) { assistant.state.first { !it.isOn } }
+        assertEquals("Nobody's chat shows", Availability.NOT_CONNECTED to Chat(), assistant.state.value.availability to assistant.chat)
+        assertEquals(Sent.NO_ASSISTANT, assistant.send("Buy milk"))
+
+        account.status.value = AccountStatus.Connected(canWrite = true)
+        withTimeout(WAIT_MS) { assistant.state.first { it.isOn } }
+        assertEquals(chat.id to chat.turns.map { it.question }, assistant.chat.id to assistant.chat.turns.map { it.question })
+    }
+
+    @Test
     fun aNewChat_stopsAnAnswerOnItsWay() = test { assistant ->
         val answers = CountDownLatch(1)
         server.whileAnswering = { answers.await(WAIT_MS, TimeUnit.MILLISECONDS) }

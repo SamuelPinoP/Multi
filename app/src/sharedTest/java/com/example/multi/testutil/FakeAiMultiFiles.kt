@@ -14,8 +14,8 @@ class FakeAiMultiFiles : AiMultiFiles {
     /** What was asked, in order: "synced <version>", "changed", "go on", "settle", "get <file>" or "remove <file>". */
     val asked = mutableListOf<String>()
 
-    /** The files that only this phone has, by their names. */
-    var onlyHere: List<String> = emptyList()
+    /** The files that only this phone has, by their names, or null when AI Multi can't say. */
+    var onlyHere: List<String>? = emptyList()
 
     /** The files that stay when the person removes them from the phone, since they are the last ones. */
     var last: Set<String> = emptySet()
@@ -49,5 +49,5 @@ class FakeAiMultiFiles : AiMultiFiles {
         return uuid !in last
     }
 
-    override suspend fun namesOnlyHere(): List<String> = onlyHere
+    override suspend fun attachedOnlyHere(): List<String>? = onlyHere
 }

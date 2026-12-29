@@ -104,6 +104,7 @@ class SignInOfferTest {
 
         override suspend fun finishSignIn(response: AuthorizationResponse) = error("It has no page")
         override suspend fun accessToken(rejected: String?): String? = null
+        override suspend fun signedInAt(): Long? = null
         override suspend fun signOut() = true
     }
 

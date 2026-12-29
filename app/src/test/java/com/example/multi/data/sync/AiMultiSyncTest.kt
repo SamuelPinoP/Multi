@@ -833,7 +833,7 @@ class AiMultiSyncTest {
     fun whatIsMadeWhileSignedOut_isAskedAbout_exceptTheProjectAndLabelsOfATaskThatSyncs() = runBlocking {
         server.put("task", "t1", "title" to "Plant the tree")
         phone.sync.sync()
-        phone.signOut()
+        phone.loseSignIn()
         val home = phone.tasks.insertProject(Project(uuid = "", name = "Home", color = null))
         phone.tasks.insertProject(Project(uuid = "", name = "Work", color = null))
         val garden = phone.tasks.createLabel("Garden", home.uuid)

@@ -1,11 +1,16 @@
 package com.example.multi.data
 
 import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import com.example.multi.Event
 import com.example.multi.cancelEventNotification
 import com.example.multi.scheduleEventNotification
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * Schedules and cancels events' reminder notifications.
@@ -29,6 +34,16 @@ interface EventReminders {
 
     /** Cancels [event]'s reminder, if it has one. */
     fun cancel(event: Event)
+
+    /** Takes away the reminders that show now, as notifications. */
+    fun clearShown()
+}
+
+/** Whether [Event]'s reminder can't ring any more at [now], in epoch milliseconds. One that repeats or has no day always can. */
+internal fun Event.isReminderPast(now: Long): Boolean {
+    val day = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return false
+    val time = LocalTime.of(checkNotNull(notificationHour), checkNotNull(notificationMinute))
+    return day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() <= now
 }
 
 /** Schedules the reminders again after a reboot, which clears every alarm. */
@@ -48,4 +63,10 @@ class AlarmEventReminders(private val context: Context) : EventReminders {
     override fun schedule(event: Event): Boolean = scheduleEventNotification(context, event)
 
     override fun cancel(event: Event) = cancelEventNotification(context, event)
+
+    override fun clearShown() {
+        val notifications = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notifications.activeNotifications.filter { it.notification.category == Notification.CATEGORY_EVENT }
+            .forEach { notifications.cancel(it.tag, it.id) }
+    }
 }

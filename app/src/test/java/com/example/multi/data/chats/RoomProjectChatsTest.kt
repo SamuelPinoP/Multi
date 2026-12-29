@@ -616,13 +616,63 @@ internal class RoomProjectChatsTest : ProjectChatsTestBase() {
         assertEquals(emptyList<String>(), chats.texts())
     }
 
-    /** AI Multi ended the sign-in while a chat was open, and the person signs in again over it (#902). */
+    /** The person logs out, or another account signs in, while the phone is still signed in (#909). */
+    @Test
+    fun forgettingTheAccount_deletesEveryChat_andAnAnswerOnItsWay() = test { chats ->
+        website()
+        server.post(SITE, "Ana Ruiz", "One")
+        chats.open()
+        chats.hide(SITE)
+        chats.onMessage(SITE, server.now + 1_000)
+        drafts.keep(chatDraftBox(SITE), mapOf("text" to "Half a mess"))
+        server.whileAnswering = {
+            server.whileAnswering = {}
+            runBlocking { chats.forgetAccount() }
+        }
+
+        chats.refreshChats()
+
+        assertEquals(emptyList<ProjectChat>(), chats.observeChats().first())
+        assertEquals(emptyList<String>(), chats.texts())
+        assertEquals(emptyMap<String, Map<String, String>>(), drafts.drafts)
+        assertEquals(emptyMap<String, String>(), notifications.shown)
+    }
+
+    /** It isn't the person who logs out, so what they have here goes on once they're back (#909). */
+    @Test
+    fun whenAiMultiEndsTheSignIn_everyChatStays_andWhatWaitedGoesOnceThePersonIsBack() = test { chats ->
+        website()
+        server.post(SITE, "Ana Ruiz", "One")
+        chats.open()
+        offline {
+            chats.send(SITE, "Not sent yet")
+            chats.waitForState(MessageState.WAITING, "Not sent yet")
+        }
+        drafts.keep(chatDraftBox(SITE), mapOf("text" to "Half a mess"))
+
+        account.status.value = AccountStatus.Disconnected
+        within { chats.state.first { it.isEnded } }
+
+        assertEquals(ChatAvailability.NOT_CONNECTED, chats.state.value.availability)
+        assertEquals(listOf("One", "Not sent yet"), chats.texts())
+        val again = restarted()
+        account.currentStatus()
+        within { again.state.first { it.isEnded } }
+        assertEquals("Also once the app has started again", listOf("One", "Not sent yet"), again.texts())
+        assertEquals(mapOf("text" to "Half a mess"), drafts.drafts[chatDraftBox(SITE)])
+
+        account.status.value = AccountStatus.Connected(canWrite = true)
+        within { again.observeMessages(SITE).first { messages -> messages.all { it.state == MessageState.SENT } } }
+        assertEquals(listOf("One", "Not sent yet"), server.texts(SITE))
+    }
+
+    /** Someone who isn't signed in has a chat's page open, such as from an old link, and signs in over it (#902). */
     @Test
     fun theChatOnTheScreen_comesOnceThePersonHasSignedInAgain() = test { chats ->
         website()
         server.post(SITE, "Ana Ruiz", "One")
         chats.open()
-        account.status.value = AccountStatus.Disconnected
+        account.status.value = AccountStatus.SignedOut
         within { chats.observeChats().first { it.isEmpty() } }
         chats.open()
         assertEquals("There's nobody to ask for", emptyList<String>(), chats.texts())

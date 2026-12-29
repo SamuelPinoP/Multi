@@ -7,10 +7,14 @@ import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
+import com.example.multi.data.account.LogOut
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -56,6 +60,7 @@ data class FirstScreen(
  *   the AI Multi page, the AI page and the project chats.
  * @param isOfferAnswered whether the person has answered the offer to sign in,
  *   and [answerOffer] keeps that they have.
+ * @param logOut null in the build without an account.
  */
 class MainViewModel(
     link: Screen?,
@@ -68,7 +73,14 @@ class MainViewModel(
     private val account: AiMultiAccount?,
     isOfferAnswered: Boolean,
     private val answerOffer: () -> Unit,
+    logOut: LogOut? = null,
 ) : ViewModel() {
+
+    /** Says so once the person has logged out (#909), also when Android made the activity again meanwhile. The app then starts over. */
+    val loggedOut: Flow<Int> = logOut?.times?.run {
+        val before = value
+        filter { it != before }
+    } ?: emptyFlow()
 
     private val _firstScreen = MutableStateFlow<FirstScreen?>(null)
 

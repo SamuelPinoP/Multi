@@ -23,4 +23,9 @@ class FakeDraftStore : DraftStore {
     override fun setOpenBox(screen: String, box: String?) {
         if (box == null) openBoxes.remove(screen) else openBoxes[screen] = box
     }
+
+    override fun dropAllBut(stays: (box: String) -> Boolean) {
+        drafts.keys.retainAll(stays)
+        openBoxes.values.retainAll(stays)
+    }
 }

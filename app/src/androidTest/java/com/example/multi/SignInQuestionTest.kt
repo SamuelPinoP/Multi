@@ -34,7 +34,6 @@ import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakePushMessages
 import com.example.multi.testutil.FakeSyncServer
-import com.example.multi.testutil.LocalServer
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,12 +48,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.Proxy
 import java.net.ProxySelector
-import java.net.SocketAddress
-import java.net.URI
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -242,18 +236,6 @@ class SignInQuestionTest {
     private companion object {
         const val TIMEOUT_MS = 20_000L
     }
-}
-
-/**
- * Takes what the app sends to the AI Multi on the PC to a [server] on the phone itself. The PC's is the only address
- * the app may use http with (AiMultiAddressTest), and it stays that way.
- */
-private class InsteadOfThePc(server: LocalServer) : ProxySelector() {
-    private val pc = URI(BuildConfig.AI_MULTI_URL).host
-    private val proxy = URI(server.origin).let { Proxy(Proxy.Type.HTTP, InetSocketAddress(it.host, it.port)) }
-
-    override fun select(uri: URI?): List<Proxy> = listOf(if (uri?.host == pc) proxy else Proxy.NO_PROXY)
-    override fun connectFailed(uri: URI?, address: SocketAddress?, error: IOException?) = Unit
 }
 
 private fun onMain(change: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(change)

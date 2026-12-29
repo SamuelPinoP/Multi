@@ -82,6 +82,9 @@ private const val NOT_ON_APART = "itemUuid NOT IN (SELECT uuid FROM apart_items)
 private const val ITEM_IS_PURGED = "((kind = 'task' AND itemUuid IN (SELECT uuid FROM tasks WHERE purged = 1)) OR " +
     "(kind = 'note' AND itemUuid IN (SELECT uuid FROM notes WHERE purged = 1)))"
 
+/** A file's [name], and the task or note it's on. */
+data class FileOnItem(val itemUuid: String, val name: String)
+
 /** How many [files] the note with this ID has. */
 data class FilesOnNote(val noteId: Long, val files: Int)
 
@@ -142,9 +145,17 @@ interface AttachmentDao {
     @Query("SELECT * FROM attachments WHERE attached = 0 ORDER BY itemUuid, position")
     suspend fun getUnattached(): List<AttachmentEntity>
 
-    /** The names of the files on the account's tasks and notes that only this phone has: AI Multi hasn't heard of them yet. */
-    @Query("SELECT name FROM attachments WHERE attached = 0 AND deleted = 0 AND $NOT_ON_APART ORDER BY itemUuid, position")
-    suspend fun getNamesOnlyHere(): List<String>
+    /** The files on the account's tasks and notes that only this phone has: AI Multi hasn't heard of them yet. */
+    @Query("SELECT itemUuid, name FROM attachments WHERE attached = 0 AND deleted = 0 AND $NOT_ON_APART ORDER BY itemUuid, position")
+    suspend fun getUnattachedInAccount(): List<FileOnItem>
+
+    /** How many files the person deleted for everyone that AI Multi still has. */
+    @Query("SELECT COUNT(*) FROM attachments WHERE attached = 1 AND deleted = 1 AND $NOT_ON_APART")
+    suspend fun countDeletedOnlyHere(): Int
+
+    /** The files on the account's tasks and notes that AI Multi knows. They may not be here. */
+    @Query("SELECT * FROM attachments WHERE attached = 1 AND deleted = 0 AND $NOT_ON_APART ORDER BY itemUuid, position")
+    suspend fun getAttachedInAccount(): List<AttachmentEntity>
 
     /** The files on tasks and notes of another account (#908), which AI Multi would only say that it doesn't have. */
     @Query("SELECT uuid FROM attachments WHERE attached = 1 AND itemUuid IN (SELECT uuid FROM apart_items)")
@@ -246,6 +257,19 @@ interface AttachmentDao {
 
     @Query("DELETE FROM attachments WHERE kind = :kind AND itemUuid = :itemUuid")
     suspend fun forgetFilesOf(kind: String, itemUuid: String)
+
+    /** The same for all the files on the account's tasks and notes, which leave the phone (#909). */
+    @Transaction
+    suspend fun takeFilesInAccount(): List<String> = getNamesInAccount().also { forgetFilesInAccount() }
+
+    @Query(
+        "SELECT uuid FROM attachments WHERE $NOT_ON_APART UNION " +
+            "SELECT formerUuid FROM attachments WHERE formerUuid IS NOT NULL AND $NOT_ON_APART"
+    )
+    suspend fun getNamesInAccount(): List<String>
+
+    @Query("DELETE FROM attachments WHERE $NOT_ON_APART")
+    suspend fun forgetFilesInAccount()
 
     // What the person does with a file.
 

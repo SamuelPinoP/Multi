@@ -22,6 +22,8 @@ class SavedAccount(
     val email: String?,
     /** What AI Multi calls the person, or null while the app doesn't know it. */
     val name: String?,
+    /** When the person signed in, or null when that was before the app kept it (#909). */
+    val signedInAt: Long?,
 )
 
 /** Keeps the connection to AI Multi between runs of the app. */
@@ -35,8 +37,11 @@ interface AccountStore {
     /** Whether AI Multi ended the last connection and the person hasn't signed in or out since. */
     val disconnected: Boolean
 
-    /** Deletes the connection, which AI Multi has ended. */
-    fun disconnect()
+    /** Deletes the connection, which AI Multi has ended, but for whose it was: the account with this [email], if that's known. */
+    fun disconnect(email: String?)
+
+    /** The email address of the account whose connection AI Multi ended last, or null when there is none or nobody knows it. */
+    val endedEmail: String?
 
     /** Whether the person knows that AI Multi ended it. */
     val isEndTold: Boolean
@@ -58,9 +63,9 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
     private val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     override fun read(): SavedAccount? {
-        val saved = preferences.getString(KEY_ACCOUNT, null) ?: return null
+        val saved = decrypted(KEY_ACCOUNT) ?: return null
         return try {
-            val json = JSONObject(cipher.decrypt(Base64.decode(saved, Base64.NO_WRAP)).decodeToString())
+            val json = JSONObject(saved)
             SavedAccount(
                 clientId = json.getString(CLIENT_ID),
                 tokenEndpoint = json.getString(TOKEN_ENDPOINT),
@@ -70,16 +75,34 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
                 scope = json.getString(SCOPE),
                 email = json.textOrNull(EMAIL),
                 name = json.textOrNull(NAME),
+                signedInAt = if (json.has(SIGNED_IN_AT)) json.getLong(SIGNED_IN_AT) else null,
             )
+        } catch (e: JSONException) {
+            null
+        }
+    }
+
+    /** What is kept as [key], or null when there is nothing or it can't be read any more. */
+    private fun decrypted(key: String): String? {
+        val kept = preferences.getString(key, null) ?: return null
+        return try {
+            cipher.decrypt(Base64.decode(kept, Base64.NO_WRAP)).decodeToString()
         } catch (e: GeneralSecurityException) {
             null
         } catch (e: ProviderException) {
             null
         } catch (e: IllegalArgumentException) {
             null
-        } catch (e: JSONException) {
-            null
         }
+    }
+
+    /** @throws AuthServerException if the phone can't keep [text] safely. */
+    private fun encrypted(text: String): String = try {
+        Base64.encodeToString(cipher.encrypt(text.toByteArray()), Base64.NO_WRAP)
+    } catch (e: GeneralSecurityException) {
+        throw notKept(e)
+    } catch (e: ProviderException) {
+        throw notKept(e)
     }
 
     override fun write(account: SavedAccount) {
@@ -92,17 +115,12 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
             .put(SCOPE, account.scope)
             .put(EMAIL, account.email)
             .put(NAME, account.name)
-        val encrypted = try {
-            cipher.encrypt(json.toString().toByteArray())
-        } catch (e: GeneralSecurityException) {
-            throw notKept(e)
-        } catch (e: ProviderException) {
-            throw notKept(e)
-        }
+            .put(SIGNED_IN_AT, account.signedInAt)
+        val encrypted = encrypted(json.toString())
         // On disk before going on: the refresh token it replaces doesn't work any more.
         preferences.edit(commit = true) {
             clear()
-            putString(KEY_ACCOUNT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            putString(KEY_ACCOUNT, encrypted)
         }
     }
 
@@ -110,10 +128,20 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
 
     override val disconnected: Boolean get() = preferences.getBoolean(KEY_DISCONNECTED, false)
 
-    override fun disconnect() = preferences.edit(commit = true) {
-        clear()
-        putBoolean(KEY_DISCONNECTED, true)
+    override fun disconnect(email: String?) {
+        val ended = try {
+            email?.let(::encrypted)
+        } catch (e: AuthServerException) {
+            null
+        }
+        preferences.edit(commit = true) {
+            clear()
+            putBoolean(KEY_DISCONNECTED, true)
+            if (ended != null) putString(KEY_ENDED_EMAIL, ended)
+        }
     }
+
+    override val endedEmail: String? get() = decrypted(KEY_ENDED_EMAIL)
 
     override val isEndTold: Boolean get() = preferences.getBoolean(KEY_END_TOLD, false)
 
@@ -126,6 +154,7 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
         const val KEY_ACCOUNT = "account"
         const val KEY_DISCONNECTED = "disconnected"
         const val KEY_END_TOLD = "endTold"
+        const val KEY_ENDED_EMAIL = "endedEmail"
 
         const val CLIENT_ID = "clientId"
         const val TOKEN_ENDPOINT = "tokenEndpoint"
@@ -135,5 +164,6 @@ class EncryptedAccountStore(context: Context, private val cipher: TokenCipher) :
         const val SCOPE = "scope"
         const val EMAIL = "email"
         const val NAME = "name"
+        const val SIGNED_IN_AT = "signedInAt"
     }
 }

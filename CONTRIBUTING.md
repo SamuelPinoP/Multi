@@ -80,8 +80,11 @@ CI now and then. `waitForIdle()` waits only for Compose:
   between two looks, the keyboard moves only the second one (#906).
 - After `recreate()`, Compose doesn't know the window's bars or keyboard on CI's
   Android 15: `WindowInsets.isImeVisible` stays true and the bars take no room
-  (#908). Android keeps the window there. When it makes the activity again for a
-  person, as when the phone changes to dark, the window is new and all is right.
+  (#908). Android keeps the window there, and makes room for them itself. When it
+  makes the activity again for a person, as when the phone changes to dark, the
+  window is new and all is right. `MainActivity` has it right in both cases, as
+  the app starts over that way after logging out (#909). Another activity in a
+  test doesn't.
 - A page saves what was typed last as it closes, and that takes a moment. A test
   that reads the database after closing a page waits for it with `waitUntil`.
 - A flow that the test itself changes is changed on the main thread
@@ -165,8 +168,8 @@ server sends the browser to `localhost`. The login worked: go back to Multi and
 tap Sign in with email again.
 
 The app offers to sign in only until someone signs in or taps Use it without an
-account. To see that screen again, delete the emulator's data for the app:
-`adb shell pm clear com.example.multi`.
+account. To see that screen again, log out, or delete the emulator's data for the
+app: `adb shell pm clear com.example.multi`.
 
 **Continue with Google** (#850) shows only while AI Multi offers it. To try it
 with your local AI Multi:
@@ -481,8 +484,9 @@ publishes nothing, says so in the run's summary, and stays green.
 A build from a PC has version 1, lower than the phone's, so `adb install`
 needs `-r -d` to put it on the phone, and only the owner's PC has the key that
 the phone accepts. It connects to the local AI Multi, which the phone can't
-reach, so tap your picture and log out first. The next release brings the real
-AI Multi back.
+reach, so tap your picture and log out first. That takes your AI Multi work off
+the phone. The next release brings the real AI Multi back, and logging in there
+brings back your work.
 
 ### One-time setup (owner)
 

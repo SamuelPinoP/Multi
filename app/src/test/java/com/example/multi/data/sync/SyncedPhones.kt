@@ -13,17 +13,27 @@ import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.account.AiMultiLogOut
+import com.example.multi.data.account.LogOut
 import com.example.multi.data.attachments.AiMultiFiles
 import com.example.multi.data.attachments.AttachmentServer
 import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.data.attachments.RoomAiMultiFiles
+import com.example.multi.data.chats.ProjectChats
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiFiles
+import com.example.multi.testutil.FakeAssistant
 import com.example.multi.testutil.FakeAudioFiles
+import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakeEventReminders
 import com.example.multi.testutil.FakeFileJobs
+import com.example.multi.testutil.FakeGoogleAccounts
+import com.example.multi.testutil.FakeProjectChats
 import com.example.multi.testutil.FakePushMessages
 import com.example.multi.testutil.FakeSyncServer
+import com.example.multi.testutil.count
+import com.example.multi.testutil.rows
+import com.example.multi.ui.goals.isGoalsBox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -109,6 +119,9 @@ internal class SyncedPhone(
     val reminders = FakeEventReminders()
     val firebase = FakePushMessages()
     val jobs = FakeFileJobs()
+    val assistant = FakeAssistant()
+    val googleAccounts = FakeGoogleAccounts()
+    val drafts = FakeDraftStore()
     var isOnWifi = false
     private val background = SupervisorJob()
 
@@ -212,14 +225,37 @@ internal class SyncedPhone(
         settle()
     }
 
-    suspend fun signOut() {
+    /** What the account's work is, and what of it would be lost. */
+    val syncedWork: SyncedWork get() = SyncedWork(db, audio, attachedFiles, reminders, Dispatchers.Unconfined, now)
+
+    /** Logging out as a new run of the app has it. */
+    fun newLogOut(chats: ProjectChats = FakeProjectChats(), sendingLimit: Long = 10_000L): LogOut = AiMultiLogOut(
+        account, googleAccounts, sync, files, chats, assistant, syncedWork, changes,
+        forgetUse = { drafts.dropAllBut(::isGoalsBox) },
+        scope = CoroutineScope(Dispatchers.Unconfined + background),
+        sendingLimit = sendingLimit,
+    )
+
+    /**
+     * Nobody is signed in any more, and nobody logged out: the phone can't read its tokens, or the person signed out before
+     * #909. All their work is still here.
+     */
+    suspend fun loseSignIn() {
         account.status.value = AccountStatus.SignedOut
         sync.onSignOut()
         settle()
     }
 
+    /** AI Multi ends the sign-in, and the app opens again. */
+    suspend fun endSignIn() {
+        account.status.value = AccountStatus.Disconnected
+        sync.onOpen()
+        settle()
+    }
+
     /** The person signs in, to the account that the server has now. */
     suspend fun signIn(canWrite: Boolean = true) {
+        account.signedInAt = now()
         account.status.value = AccountStatus.Connected(canWrite = canWrite)
         sync.onConnect()
         settle()
@@ -262,8 +298,8 @@ internal class SyncedPhone(
         it.getString(0)
     }
 
-    fun count(table: String): Int = db.query("SELECT COUNT(*) FROM $table", null).use {
-        it.moveToFirst()
-        it.getInt(0)
-    }
+    fun count(table: String): Int = db.count(table)
+
+    /** All that the phone knows: see [EventDatabase.rows]. */
+    fun rows(): Map<String, Int> = db.rows()
 }

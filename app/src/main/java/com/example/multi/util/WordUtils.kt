@@ -10,7 +10,7 @@ import java.io.FileOutputStream
 
 /** Utility to export a [Note] as a Word document. */
 fun Note.writeToDocx(context: Context): File {
-    val fileName = "note_${id.takeIf { it != 0L } ?: System.currentTimeMillis()}.docx"
+    val fileName = "$SHARED_NOTE${id.takeIf { it != 0L } ?: System.currentTimeMillis()}.docx"
     val file = File(context.cacheDir, fileName)
     val document = XWPFDocument()
     val headerPara = document.createParagraph()

@@ -88,10 +88,12 @@ import com.example.multi.TasksDestination
 import com.example.multi.ThemeChoice
 import com.example.multi.TrashDestination
 import com.example.multi.WeeklyGoalsDestination
+import com.example.multi.data.account.LogOutStep
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.account.AddWorkSheet
+import com.example.multi.ui.account.LogOutDialog
 import com.example.multi.ui.account.SIGNED_OUT_BY_AI_MULTI
-import com.example.multi.ui.account.WHY_SIGN_IN_ENDED
+import com.example.multi.ui.account.SIGN_IN_TO_KEEP_SYNCING
 import com.example.multi.ui.aibar.AiBarDock
 import com.example.multi.ui.aibar.AiBarListening
 import com.example.multi.ui.aibar.AiBarMicrophone
@@ -317,8 +319,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     var pageHasFocus by remember { mutableStateOf(false) }
     val inFront by controller.currentBackStackEntryAsState()
     // While the page's keyboard is up, the tabs and the AI bar step aside (DESIGN.md, rule 3). A sheet or a dialog
-    // covers them with its own. And isImeVisible alone can be true with no keyboard at all: on Android 15 it stays so once
-    // an activity has restarted itself with recreate(), as the tests do (#818, #908).
+    // covers them with its own. And isImeVisible alone can be true with no keyboard at all: it's so until Android first says
+    // where the keyboard is (#818, #908).
     val stepAside = WindowInsets.isImeVisible && pageHasFocus
     val barPlace = if (stepAside) AiBarPlace.HIDDEN else aiBarPlace
     // The tabs and the AI bar come and go in the same frame as the page they're on. So they're there for the page in
@@ -475,16 +477,21 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         },
         onClose = { isAccountOpen.value = false },
     )
+    val logOutStep by shell.logOutStep.collectAsStateWithLifecycle()
     // What happens to the work that is only on this phone (#908), over the page in front. It waits while another sheet or
-    // the menu is open, while the page's keyboard is up, and while a voice note records.
+    // the menu is open, while the page's keyboard is up, while a voice note records, and while the person logs out.
     val isBusy = isAccountOpen.value || taskSheetOpen || aiBarState.isOpen || drawerState.isOpen || stepAside ||
-        inFront?.destination?.route == ScreenTypes.audioNote.pattern
+        inFront?.destination?.route == ScreenTypes.audioNote.pattern || logOutStep != LogOutStep.None
     AddWorkSheet(
         question = arrival.question.takeUnless { isBusy },
         onAdd = { shell.addWork() },
         onLeaveOut = { shell.leaveWorkOut() },
         onLater = { shell.askLater() },
     )
+    // Here and not on the account sheet, which the person may have closed by now (#909).
+    (logOutStep as? LogOutStep.Asks)?.let {
+        LogOutDialog(it.lost, onStay = { shell.stayLoggedIn() }, onLogOut = { shell.logOutAnyway() })
+    }
     // Whoever listens for Back last hears it first. So the controller, which goes back a page, listens before anything on a
     // page does, and the menu only once it opens, since a page can want Back for itself too.
     DisposableEffect(controller) {
@@ -495,7 +502,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     if (drawerState.targetValue == DrawerValue.Open) BackHandler { scope.launch { drawerState.close() } }
 }
 
-private const val SIGN_IN_ENDED = "$SIGNED_OUT_BY_AI_MULTI. $WHY_SIGN_IN_ENDED"
+private const val SIGN_IN_ENDED = "$SIGNED_OUT_BY_AI_MULTI. $SIGN_IN_TO_KEEP_SYNCING"
 
 /** Says [message] in place of what the snackbar still says, with a button that does [onAction]. */
 private suspend fun SnackbarHostState.tell(message: String, action: String, onAction: () -> Unit) {

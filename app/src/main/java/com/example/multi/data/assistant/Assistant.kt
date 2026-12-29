@@ -112,6 +112,9 @@ interface Assistant {
     /** Leaves the open chat for a new one, and stops an answer that is on its way. */
     fun startNewChat()
 
+    /** The account's chat leaves the phone: the person logs out, or another account signs in (#909). AI Multi keeps it. */
+    suspend fun forgetAccount()
+
     // These throw an AssistantException when they don't work.
 
     /** The person's chats, the latest first. */
@@ -139,7 +142,8 @@ interface Assistant {
  *
  * The chats are on AI Multi. The phone only keeps the open one, in [store], so
  * that it's still there when Android closes the app, without asking AI Multi.
- * It goes when the person signs out.
+ * It goes when the person logs out, but not when AI Multi ends the connection
+ * (#909).
  *
  * @param scope outlives the screens, for the sync after a change.
  * @param now the time and the time zone, fixed in tests.
@@ -168,9 +172,14 @@ class AiMultiAssistant(
                         val state = if (_state.value.isOn) _state.value else kept()
                         _state.value = state.copy(availability = Availability.ON, canWrite = status.canWrite)
                     }
-                    AccountStatus.SignedOut, AccountStatus.Disconnected -> {
+                    AccountStatus.SignedOut -> {
                         startNewChat()
                         _state.update { it.copy(availability = Availability.NOT_CONNECTED) }
+                    }
+                    AccountStatus.Disconnected -> {
+                        stopAnswering()
+                        // The chat waits in [store] for the person to be back.
+                        _state.value = AssistantState(Availability.NOT_CONNECTED)
                     }
                 }
             }
@@ -271,10 +280,16 @@ class AiMultiAssistant(
 
     override fun startNewChat() = show(Chat())
 
-    /** Shows [chat] in place of the open one, and stops an answer in that. */
-    private fun show(chat: Chat) {
+    override suspend fun forgetAccount() = scope.async { startNewChat() }.await()
+
+    private fun stopAnswering() {
         answering?.cancel()
         answering = null
+    }
+
+    /** Shows [chat] in place of the open one, and stops an answer in that. */
+    private fun show(chat: Chat) {
+        stopAnswering()
         _state.update { it.copy(chat = chat, isAnswering = false, problem = null, decision = null) }
         if (chat == Chat()) store.drop(CHAT)
     }

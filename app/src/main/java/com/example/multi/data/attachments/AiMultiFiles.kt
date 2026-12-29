@@ -125,8 +125,11 @@ interface AiMultiFiles {
      */
     suspend fun removeFromPhone(uuid: String): Boolean
 
-    /** The names of the files that no other device has, as far as the phone can find out now. */
-    suspend fun namesOnlyHere(): List<String>
+    /**
+     * The names of the files that are attached on AI Multi and that no other device has, or null when AI Multi can't say.
+     * It isn't asked when none is here.
+     */
+    suspend fun attachedOnlyHere(): List<String>?
 }
 
 /**
@@ -272,13 +275,14 @@ internal class RoomAiMultiFiles(
         }.await()
     }
 
-    override suspend fun namesOnlyHere(): List<String> {
-        val attached = try {
-            if (hasFiles()) ask { server.namesOnlyHere(it) } else emptyList()
+    override suspend fun attachedOnlyHere(): List<String>? {
+        val here = withContext(io) { files.list() }
+        if (!hasFiles() || dao.getAttachedInAccount().none { it.storedAs(here) != null }) return emptyList()
+        return try {
+            ask { server.namesOnlyHere(it) }
         } catch (e: FilesException) {
-            emptyList()
+            null
         }
-        return attached + dao.getNamesOnlyHere()
     }
 
     /** Does what there is to do, or has the work under way look at it. */

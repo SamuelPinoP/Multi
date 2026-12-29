@@ -27,11 +27,9 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -77,8 +75,6 @@ class AccountSheetTest {
     private val actions = AccountSheetActions(
         signIn = SignInActions({ pressed += "Google" }, { pressed += "email" }, { pressed += "new account" }),
         onLogOut = { pressed += "log out" },
-        onLogOutAnyway = { pressed += "log out anyway" },
-        onStayLoggedIn = { pressed += "stay" },
         onOpenPage = { pressed += "page" },
         onTheme = { theme = it },
         onOpenSettings = { pressed += "settings" },
@@ -217,25 +213,6 @@ class AccountSheetTest {
         composeRule.onNode(hasText("Dark") and isRadioButton).assertIsNotSelected().performClick().assertIsSelected()
         composeRule.onNode(hasText("System") and isRadioButton).assertIsNotSelected()
         assertEquals(ThemeChoice.DARK, theme)
-    }
-
-    @Test
-    fun beforeLoggingOut_itNamesTheFilesThatNoOtherDeviceHas_overTheSheet() {
-        state = state.copy(onlyHere = listOf("roses.jpg"))
-        showSheet()
-        composeRule.onNodeWithText("Log out of AI Multi?").assertIsDisplayed()
-        composeRule.onNodeWithText("No other device has “roses.jpg” yet. It stays on this phone", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Cancel").performClick()
-        assertEquals(listOf("stay"), pressed)
-
-        change(state.copy(onlyHere = listOf("a.jpg", "b.pdf", "c.zip", "d.png", "e.txt")))
-        composeRule.onNodeWithText("No other device has “a.jpg”, “b.pdf”, “c.zip” and 2 more yet. They stay", substring = true).assertIsDisplayed()
-        composeRule.onNode(hasText("Log out") and hasAnyAncestor(isDialog()) and hasAnyAncestor(hasText("Cancel")).not()).performClick()
-        assertEquals(listOf("stay", "log out anyway"), pressed)
-
-        change(state.copy(onlyHere = emptyList()))
-        assertAbsent("Cancel")
-        composeRule.onNodeWithText("ana@example.com").assertIsDisplayed()
     }
 
     @Test

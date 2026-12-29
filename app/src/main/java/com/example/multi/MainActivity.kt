@@ -1,7 +1,9 @@
 package com.example.multi
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
@@ -22,6 +24,7 @@ import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkedScreen
 import com.example.multi.util.LastVisitedPreferences
 import com.example.multi.util.SignInOfferPreferences
+import com.example.multi.util.forgetUse
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -57,16 +60,19 @@ class MainActivity : ComponentActivity() {
                     account = ServiceLocator.provideAiMultiAccount(context),
                     isOfferAnswered = SignInOfferPreferences.isAnswered(context),
                     answerOffer = { SignInOfferPreferences.setAnswered(context) },
+                    logOut = ServiceLocator.provideLogOut(context),
                 )
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // What was on the screens of whoever logged out doesn't come back (#909), also when Android had saved it before they did.
+        super.onCreate(if (intent.getBooleanExtra(STARTS_OVER, false)) null else savedInstanceState)
         LastVisitedPreferences.forgetOnCrash(this)
         scheduleDailyActivityReminder(this)
         enableEdgeToEdge()
+        keepReachingUnderTheBars()
         // The navigation library opens any screen, with any arguments, that the activity's intent
         // names, and other apps can send this activity an intent: it only sees the app's own links.
         intent = Intent(intent).replaceExtras(null as Bundle?).apply { if (linkedScreen(data) == null) data = null }
@@ -79,6 +85,29 @@ class MainActivity : ComponentActivity() {
             }
         }
         drawOnceThereIsAScreen()
+        lifecycleScope.launch { viewModel.loggedOut.collect { startOver() } }
+    }
+
+    /**
+     * Android 15 keeps the window of an activity that is made again while the person looks at it, as after logging out
+     * (#909). It then makes room for its bars and the keyboard itself, and the screens, which do that too, hear of neither.
+     */
+    private fun keepReachingUnderTheBars() {
+        if (Build.VERSION.SDK_INT != Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val whatMakesRoom = findViewById<View>(android.R.id.content).parent as View
+        whatMakesRoom.setOnApplyWindowInsetsListener { _, insets -> insets }
+    }
+
+    /** The person logged out, so the app opens as a new one does (#909), with nothing of theirs in its screens. */
+    private fun startOver() {
+        // The screens go first, with their view models still there. One may have closed with the work it was about, and
+        // kept where the person was then.
+        findViewById<ViewGroup>(android.R.id.content).removeAllViews()
+        viewModelStore.clear()
+        forgetUse(this, ServiceLocator.provideDraftStore(this))
+        // As from its icon, not with the link that the app may have been opened with.
+        intent = Intent.makeMainActivity(componentName).putExtra(STARTS_OVER, true)
+        recreate()
     }
 
     /**
@@ -122,5 +151,10 @@ class MainActivity : ComponentActivity() {
             viewModel.hideOffer()
             links.trySend(it)
         }
+    }
+
+    private companion object {
+        /** That the activity is made again with nothing of the one before. */
+        const val STARTS_OVER = "startsOver"
     }
 }

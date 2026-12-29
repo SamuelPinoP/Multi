@@ -49,8 +49,8 @@ fun AccountDestination(navigator: Navigator) {
 
 /**
  * The account sheet (#900), over whatever page is in front while it's [isOpen]:
- * signing in to AI Multi, which closes it, and out (#740), how sync is going,
- * and the [theme].
+ * signing in to AI Multi, which closes it, and logging out, which goes on by
+ * itself (#909), how sync is going, and the [theme].
  *
  * @param onOpenPage opens the AI Multi page, with what is waiting and why.
  * @param onSignedIn closes it once they've signed in on it, so that they're back on the page it's over (#902).
@@ -93,8 +93,6 @@ fun AccountSheetHost(
         actions = AccountSheetActions(
             signIn = viewModel.signInActions(),
             onLogOut = viewModel::signOut,
-            onLogOutAnyway = viewModel::signOutAnyway,
-            onStayLoggedIn = viewModel::stayConnected,
             onOpenPage = onOpenPage,
             onTheme = onTheme,
             onOpenSettings = onOpenSettings,
@@ -138,8 +136,8 @@ private fun accountViewModel(checksConnection: Boolean = false): AccountViewMode
     val account = ServiceLocator.provideAiMultiAccount(context) ?: return null
     val sync = ServiceLocator.provideAiMultiSync(context) ?: return null
     val files = ServiceLocator.provideAiMultiFiles(context) ?: return null
-    val googleAccounts = ServiceLocator.provideGoogleAccounts(context)
-    return viewModel(factory = AccountViewModel.factory(account, sync, files, googleAccounts, checksConnection))
+    val logOut = ServiceLocator.provideLogOut(context) ?: return null
+    return viewModel(factory = AccountViewModel.factory(account, sync, files, logOut, checksConnection))
 }
 
 /**

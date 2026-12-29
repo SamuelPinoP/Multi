@@ -104,6 +104,10 @@ class FakeProjectChats : ProjectChats {
         asked += "message in $projectId at $sentAt"
     }
 
+    override suspend fun forgetAccount() {
+        asked += "forget the account"
+    }
+
     override suspend fun refreshChats() = ask("chats")
     override suspend fun loadOlder(projectId: String) = ask("older")
     override suspend fun edit(messageId: String, text: String) = ask("edit $messageId to $text")

@@ -87,7 +87,7 @@ class WhoIsSignedInTest {
     private val picture = hasContentDescription("Account, Ana Ruiz") and isButton
 
     /** What the app says once AI Multi has ended the sign-in, wherever the person is. */
-    private val ended = hasText("AI Multi signed this phone out. ", substring = true)
+    private val ended = hasText("AI Multi signed this phone out. Sign in again to keep syncing.")
 
     /** What only the account sheet has, for someone who isn't signed in, and for someone who is. */
     private val waysToSignIn = hasText("Sign in with email") and isEnabled()
@@ -132,6 +132,7 @@ class WhoIsSignedInTest {
 
         override suspend fun finishSignIn(response: AuthorizationResponse) = Unit
         override suspend fun accessToken(rejected: String?): String? = null
+        override suspend fun signedInAt(): Long? = null
         override suspend fun signOut(): Boolean {
             status.value = AccountStatus.SignedOut
             return true
@@ -346,7 +347,7 @@ class WhoIsSignedInTest {
                 // Once AI Multi has ended the sign-in, the work isn't only here: it has it too, up to that day.
                 account.end()
                 waitFor(hasText("AI Multi signed this phone out") and isHeading())
-                composeRule.onNode(hasText("Sign in again to see the same tasks, notes and events here and on the web.")).assertExists()
+                composeRule.onNode(hasText("Sign in again to keep syncing.")).assertExists()
                 composeRule.onAllNodes(onlyHere).assertCountEquals(0)
                 onMain { account.status.value = AccountStatus.SignedOut }
             }
@@ -409,7 +410,7 @@ class WhoIsSignedInTest {
         }
     }
 
-    /** Compose can take a keyboard for up with none there, as on Android 15 after `recreate()` (#908). */
+    /** Compose can take a keyboard for up with none there, as it did on Android 15 after `recreate()` (#908). */
     @Test
     fun theQuestion_doesNotWaitForAKeyboardThatIsNotThere() {
         account.signIn()
@@ -495,19 +496,6 @@ class WhoIsSignedInTest {
     }
 
     @Test
-    fun loggingOut_leavesTheWaysToSignInAgain() {
-        account.signIn()
-        openApp {
-            waitFor(home)
-            tap(picture)
-            tap(logOut)
-            waitFor(waysToSignIn)
-            tap(hasContentDescription("Close"))
-            waitFor(signIn)
-        }
-    }
-
-    @Test
     fun theLogoAndTheName_openHome() {
         openApp {
             waitFor(home)
@@ -571,7 +559,7 @@ class WhoIsSignedInTest {
             tap(hasContentDescription("Close"))
             waitUntilGone(waysToSignIn)
             openAiMultiPage()
-            waitFor(hasText("Sign in again to use your AI Multi account here.", substring = true))
+            waitFor(hasText("It was disconnected there, ", substring = true) and hasText("Sign in again to keep syncing.", substring = true))
         }
         // The app opens on the page it was left on, which says why itself.
         account.end()

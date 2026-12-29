@@ -105,6 +105,7 @@ class TabSwitchTest {
         override suspend fun send(question: String, agreesTo: Notice?) = Sent.NOT_ANSWERED
         override fun dismissProblem() = Unit
         override fun startNewChat() = Unit
+        override suspend fun forgetAccount() = Unit
         override suspend fun chats() = emptyList<ChatSummary>()
         override suspend fun open(chatId: String) = Unit
         override suspend fun rename(title: String) = Unit

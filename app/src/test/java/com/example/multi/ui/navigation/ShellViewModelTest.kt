@@ -9,6 +9,8 @@ import com.example.multi.TrashedNote
 import com.example.multi.TrashedTask
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
+import com.example.multi.data.account.LogOut
+import com.example.multi.data.account.LogOutStep
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.ProjectChat
@@ -17,11 +19,13 @@ import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.ApartItem
 import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.ItemCounts
+import com.example.multi.data.sync.LostWork
 import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.testutil.FakeEventsRepository
+import com.example.multi.testutil.FakeLogOut
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.testutil.FakeProjectChats
 import com.example.multi.testutil.FakeTasksRepository
@@ -92,9 +96,10 @@ class ShellViewModelTest {
         chats: ProjectChats? = null,
         account: AiMultiAccount? = null,
         sync: AiMultiSync? = null,
+        logOut: LogOut? = null,
     ) = ShellViewModel(
         { theme }, { saved += it }, notes, events, tasks, { aiBar }, { placed += it }, { showsCalendarTasks },
-        { calendarTasks += it }, { openProjects }, { this.openProjects += it }, chats, account, sync,
+        { calendarTasks += it }, { openProjects }, { this.openProjects += it }, chats, account, sync, logOut,
     )
 
     /** What the menu of [shell] shows once everything is read. */
@@ -117,6 +122,23 @@ class ShellViewModelTest {
     fun theTheme_isTheOneKept() {
         assertEquals(ThemeChoice.DARK, shell(ThemeChoice.DARK).theme.value)
         assertEquals(ThemeChoice.SYSTEM, shell().theme.value)
+    }
+
+    /** The sheet that they log out on may have closed by then (#909). */
+    @Test
+    fun whenLoggingOutWouldLoseSomething_thePersonAnswersHere() {
+        val logOut = FakeLogOut()
+        val shell = shell(logOut = logOut)
+        assertEquals(LogOutStep.None, shell.logOutStep.value)
+        val asks = LogOutStep.Asks(LostWork(changes = 3))
+        logOut.step.value = asks
+        assertEquals(asks, shell.logOutStep.value)
+
+        shell.stayLoggedIn()
+        shell.logOutAnyway()
+
+        assertEquals(listOf("stay", "go on"), logOut.asked)
+        assertEquals("Nor in a build without an account", LogOutStep.None, shell().logOutStep.value)
     }
 
     @Test
@@ -221,6 +243,29 @@ class ShellViewModelTest {
         account.status.value = AccountStatus.Connected(canWrite = false)
         assertEquals("This app may only see their work there", Arrival(), arrival())
         assertEquals("A build without AI Multi's address", Arrival(), arrivalOf(shell())())
+    }
+
+    /** Until the phone is signed out too, it looks as if they had just signed in (#909). */
+    @Test
+    fun loggingOut_neverSaysThatTheWorkIsComing() = runTest(dispatcher) {
+        sync.status.value = SyncStatus(syncedAt = 5_000L)
+        sync.accountId.value = "ana-1"
+        val logOut = FakeLogOut()
+        val shell = shell(account = account, sync = sync, logOut = logOut)
+        val arrival = arrivalOf(shell)
+        val signedIn = checkNotNull(shell.signedIn).apply { launchIn(backgroundScope) }
+        assertEquals(Arrival(), arrival())
+
+        logOut.step.value = LogOutStep.UnderWay
+        sync.status.value = SyncStatus(isArriving = true)
+        sync.accountId.value = null
+        assertEquals("The account's work has left the phone", Arrival(), arrival())
+        assertEquals("With the picture's color", WhoIsSignedIn.Person("Ana Ruiz", "ana-1"), signedIn.value)
+
+        account.status.value = AccountStatus.SignedOut
+        logOut.step.value = LogOutStep.None
+        assertEquals(Arrival(), arrival())
+        assertEquals(WhoIsSignedIn.Nobody, signedIn.value)
     }
 
     @Test

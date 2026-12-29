@@ -9,6 +9,7 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.AuthServerException
 import com.example.multi.data.attachments.AiMultiFiles
+import com.example.multi.data.isReminderPast
 import com.example.multi.data.toModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -30,9 +31,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
 
 /**
  * How sync with AI Multi is going.
@@ -894,13 +892,7 @@ internal class RoomAiMultiSync(
     /** Sets the reminder of an event that changed again, which stays on the phone, unless its time has passed. */
     private fun moveReminder(old: Event?, new: Event?) {
         if (old != null && old.hasValidNotificationTime()) reminders.cancel(old)
-        if (new != null && new.hasValidNotificationTime() && !new.isPast()) reminders.schedule(new)
-    }
-
-    private fun Event.isPast(): Boolean {
-        val day = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return false
-        val time = LocalTime.of(checkNotNull(notificationHour), checkNotNull(notificationMinute))
-        return day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() <= now()
+        if (new != null && new.hasValidNotificationTime() && !new.isReminderPast(now())) reminders.schedule(new)
     }
 
     private fun ServerItem.isTooLong(): Boolean = fields != null && fields.toJson().size() > MAX_SIZE

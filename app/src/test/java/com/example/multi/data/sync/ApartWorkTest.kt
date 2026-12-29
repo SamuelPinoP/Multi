@@ -4,7 +4,6 @@ import com.example.multi.Event
 import com.example.multi.Note
 import com.example.multi.Project
 import com.example.multi.Task
-import com.example.multi.data.account.AccountStatus
 import com.example.multi.testutil.FakeSyncServer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -256,12 +255,12 @@ class ApartWorkTest {
     // Signing out and in.
 
     @Test
-    fun signingOut_bringsItBackToTheLists_andSigningInAsksAgain() = runBlocking {
+    fun aPhoneThatLosesItsSignIn_hasEverythingInTheLists_andSigningInAsksAgain() = runBlocking {
         phone.notes.insert(Note(header = "Groceries", content = ""))
         phone.sync.sync()
         phone.leaveOut()
 
-        phone.signOut()
+        phone.loseSignIn()
         assertEquals(setOf("Their project", "Groceries"), phone.listed())
         assertEquals(emptyMap<String, Int>(), phone.apart())
 
@@ -276,9 +275,7 @@ class ApartWorkTest {
         phone.sync.sync()
         phone.leaveOut()
 
-        phone.account.status.value = AccountStatus.Disconnected
-        phone.sync.onOpen()
-        phone.settle()
+        phone.endSignIn()
         assertEquals(setOf("Their project"), phone.listed())
         phone.signIn()
 
@@ -307,7 +304,7 @@ class ApartWorkTest {
 
         server.signInAs("person-2")
         server.put("note", "n9", "title" to "Hers")
-        phone.signOut()
+        phone.endSignIn()
         phone.signIn()
 
         assertNull(phone.problem())
@@ -324,7 +321,7 @@ class ApartWorkTest {
 
         server.signInAs("person-1")
         server.put("note", "n1", "content" to "Milk and eggs")
-        phone.signOut()
+        phone.endSignIn()
         phone.signIn()
 
         assertNull(phone.problem())

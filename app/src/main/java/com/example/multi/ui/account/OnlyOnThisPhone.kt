@@ -44,6 +44,9 @@ internal const val ONLY_ON_THIS_PHONE = "Your work is only on this phone"
 /** What it says once AI Multi has ended the sign-in: the work is there too, up to that day. */
 internal const val SIGNED_OUT_BY_AI_MULTI = "AI Multi signed this phone out"
 
+/** What to do then: with the same account, everything goes on where it was (#909). */
+internal const val SIGN_IN_TO_KEEP_SYNCING = "Sign in again to keep syncing."
+
 /**
  * Says that the person's work is only on this phone, and what signing in gives
  * (#902): on Home until [onNotNow] puts it away, and without that button on the
@@ -75,7 +78,7 @@ fun OnlyOnThisPhone(onSignIn: () -> Unit, modifier: Modifier = Modifier, isEnded
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    text = "Sign in${if (isEnded) " again" else ""} to see the same tasks, notes and events here and on the web.",
+                    text = if (isEnded) SIGN_IN_TO_KEEP_SYNCING else "Sign in to see the same tasks, notes and events here and on the web.",
                     style = MultiTheme.typography.secondary.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
                     color = colors.muted,
                     modifier = Modifier.padding(top = 2.dp),

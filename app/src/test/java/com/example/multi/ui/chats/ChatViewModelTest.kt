@@ -238,6 +238,9 @@ class ChatViewModelTest {
     fun signingOut_orLeavingTheProject_emptiesTheBox() = test {
         val page = page()
         page.type("Half a mess")
+        chats.state.value = ChatsState(ChatAvailability.NOT_CONNECTED, isEnded = true)
+        assertEquals("AI Multi ended the sign-in, so the text waits for the person to be back", "Half a mess", page.box.value.text)
+
         chats.state.value = ChatsState(ChatAvailability.NOT_CONNECTED)
         assertEquals("" to emptyMap<String, Any>(), page.box.value.text to drafts.drafts)
 

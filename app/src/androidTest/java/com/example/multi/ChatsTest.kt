@@ -166,6 +166,7 @@ class ChatsTest {
         override suspend fun sendAgain(messageId: String) = Unit
         override suspend fun sendWaiting() = true
         override suspend fun onMessage(projectId: String, sentAt: Long) = Unit
+        override suspend fun forgetAccount() = Unit
         override suspend fun refreshChats() = Unit
     }
 
