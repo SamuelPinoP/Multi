@@ -32,7 +32,6 @@ import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.AuthServerException
 import com.example.multi.data.account.GoogleSignInRequest
-import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.ItemCounts
 import com.example.multi.data.sync.RefusedItem
@@ -40,12 +39,12 @@ import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.data.sync.WaitingItem
 import com.example.multi.di.ServiceLocator
+import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.section
 import com.example.multi.util.LastVisitedPreferences
 import com.example.multi.util.SignInOfferPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
@@ -87,6 +86,8 @@ class WhoIsSignedInTest {
     /** What only the account sheet has, for someone who isn't signed in, and for someone who is. */
     private val waysToSignIn = hasText("Sign in with email") and isEnabled()
     private val logOut = hasText("Log out") and isButton
+
+    private val question = hasText("This phone has work that isn’t in your account yet:")
 
     /** What Home's card and the pages that need an account say, over a Sign in that scrolls with them, not the top bar's. */
     private val onlyHere = hasText("Your work is only on this phone") and isHeading()
@@ -131,19 +132,9 @@ class WhoIsSignedInTest {
         }
     }
 
-    private val syncStatus = MutableStateFlow(SyncStatus(syncedAt = System.currentTimeMillis()))
-    private val sync = object : AiMultiSync {
-        override val status = syncStatus
-        override val accountId = flowOf("ana-1")
-        override fun onOpen() = Unit
-        override fun onLeave() = Unit
-        override fun onConnect() = Unit
-        override fun onUpload() = Unit
-        override fun onSignOut() = Unit
-        override fun onPushAddress(address: String) = Unit
-        override suspend fun onChanged(sentAt: Long) = Unit
-        override suspend fun sync() = Unit
-        override suspend fun sendChanges() = null
+    private val sync = FakeAiMultiSync().apply {
+        status.value = SyncStatus(syncedAt = System.currentTimeMillis())
+        accountId.value = "ana-1"
     }
 
     @Before
@@ -356,53 +347,41 @@ class WhoIsSignedInTest {
         }
     }
 
-    /** The sheet's line about sync said so, but the sheet closes once the person is signed in. */
+    /** The question comes over whatever page they signed in on (#908), once the account sheet has closed. */
     @Test
-    fun whatWasOnThePhoneBefore_isToldOnThePageTheySignedInFrom_andOpensTheQuestionAboutIt() {
-        val told = hasText("2 notes from before you signed in are only on this phone.")
+    fun whatWasOnThePhoneBefore_isAskedAbout_onThePageTheySignedInFrom() {
         openApp {
             waitFor(home)
             tap(tab("Tasks"))
             tap(signIn)
             waitFor(waysToSignIn)
             account.signIn()
+            onMain { sync.status.value = sync.status.value.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 2))) }
+            waitFor(question)
             waitUntilTheSheetIsGone()
-            onMain { syncStatus.value = syncStatus.value.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 2))) }
-            waitFor(told)
-            composeRule.onNode(tab("Tasks")).assertIsSelected()
-            tap(hasText("Upload") and isButton and inMessage)
-            waitFor(hasText("Upload what was on this phone?"))
-            waitUntilGone(told)
-            pressBack()
+            tap(hasText("Leave it out") and isButton)
+            onMain { sync.status.value = sync.status.value.copy(firstUpload = null) }
+            waitUntilGone(question)
             waitFor(picture)
             composeRule.onNode(tab("Tasks")).assertIsSelected()
-            composeRule.onAllNodes(told).assertCountEquals(0)
-
-            // They didn't answer, and AI Multi ends the sign-in: this time, the phone knows of the notes while the sheet closes.
-            account.end()
-            waitFor(ended)
-            tap(signIn and !inMessage)
-            waitFor(waysToSignIn)
-            account.signIn()
-            waitFor(told)
-            composeRule.onAllNodes(waysToSignIn or logOut).assertCountEquals(0)
+            assertTrue("leave out" in sync.asked)
         }
     }
 
     /** AI Multi's sign-in page is in the browser, and Android may end the app behind it: only what the app saved is left then. */
     @Test
-    fun signingIn_closesTheSheetAndTellsWhatWasThere_alsoWhenAndroidEndedTheAppMeanwhile() {
+    fun signingIn_closesTheSheetAndAsksAboutWhatWasThere_alsoWhenAndroidEndedTheAppMeanwhile() {
         openApp { app ->
             waitFor(home)
             tap(tab("Tasks"))
             tap(signIn)
             waitFor(waysToSignIn)
             app.onActivity { it.viewModelStore.clear() }
-            onMain { syncStatus.value = syncStatus.value.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 2))) }
+            onMain { sync.status.value = sync.status.value.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 2))) }
             account.signIn()
             app.recreate()
 
-            waitFor(hasText("2 notes from before you signed in are only on this phone."))
+            waitFor(question)
             composeRule.onAllNodes(waysToSignIn or logOut).assertCountEquals(0)
             composeRule.onNode(picture).assertExists()
             composeRule.onNode(tab("Tasks")).assertIsSelected()
@@ -433,7 +412,7 @@ class WhoIsSignedInTest {
     @Test
     fun whatWaitsOrWasntAccepted_opensFromTheSheet_withTheReason() {
         account.signIn()
-        syncStatus.value = syncStatus.value.copy(
+        sync.status.value = sync.status.value.copy(
             problem = SyncProblem.Unreachable,
             waiting = listOf(WaitingItem("task", "Water the plants", isNew = true)),
         )
@@ -447,7 +426,7 @@ class WhoIsSignedInTest {
             pressBack()
             waitFor(picture)
 
-            onMain { syncStatus.value = SyncStatus(syncedAt = 5_000L, refused = listOf(RefusedItem("A book", "It's too long to sync."))) }
+            onMain { sync.status.value = SyncStatus(syncedAt = 5_000L, refused = listOf(RefusedItem("A book", "It's too long to sync."))) }
             tap(picture)
             tap(hasText("1 change wasn't accepted") and isButton)
             waitFor(hasText("It's too long to sync."))

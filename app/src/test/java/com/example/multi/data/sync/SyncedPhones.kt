@@ -93,6 +93,7 @@ internal class SyncedPhone(
 
     /** The phone's storage, how much of it is left, and the files attached to tasks and notes in it. */
     private val folder = Files.createTempDirectory("attachments").toFile()
+    val audio = FakeAudioFiles()
     var freeSpace = Long.MAX_VALUE
     var attachedFiles = PrivateAttachedFiles(folder) { freeSpace }
         private set
@@ -135,7 +136,7 @@ internal class SyncedPhone(
     /** What is in the folder of the attached files, by name. */
     fun stored(): Map<String, ByteArray> = folder.listFiles().orEmpty().associate { it.name to it.readBytes() }
 
-    private fun newNotes() = RoomNotesRepository(db, FakeAudioFiles(), attachedFiles, Dispatchers.Unconfined, now)
+    private fun newNotes() = RoomNotesRepository(db, audio, attachedFiles, Dispatchers.Unconfined, now)
 
     private fun newTasks() = RoomTasksRepository(db, attachedFiles, Dispatchers.Unconfined, now)
 
@@ -199,9 +200,28 @@ internal class SyncedPhone(
         settle()
     }
 
-    /** The person lets what was on the phone before it was connected go up, or tries again. */
-    suspend fun upload() {
-        sync.onUpload()
+    /** The person adds what is only on the phone to their account: the item [uuid], or all of it. Or they try again. */
+    suspend fun upload(uuid: String? = null) {
+        sync.onUpload(uuid)
+        settle()
+    }
+
+    /** The person leaves what was on the phone out of their account. */
+    suspend fun leaveOut() {
+        sync.onLeaveOut()
+        settle()
+    }
+
+    suspend fun signOut() {
+        account.status.value = AccountStatus.SignedOut
+        sync.onSignOut()
+        settle()
+    }
+
+    /** The person signs in, to the account that the server has now. */
+    suspend fun signIn(canWrite: Boolean = true) {
+        account.status.value = AccountStatus.Connected(canWrite = canWrite)
+        sync.onConnect()
         settle()
     }
 
@@ -211,6 +231,16 @@ internal class SyncedPhone(
         queries.shutdown()
         folder.deleteRecursively()
     }
+
+    /** Reads and deletes what is only on the phone. */
+    val apartWork: ApartWork = RoomApartWork(db, audio, attachedFiles, reminders, Dispatchers.Unconfined)
+
+    /** What is on the phone but not in the account, by title: whether the person is asked about it, left it out, or neither. */
+    suspend fun apart(): Map<String, Int> = sync.apart.first().associate { it.title to it.why }
+
+    /** What the app's lists have, by title or name. */
+    suspend fun listed(): Set<String> = notes.getNotes().map { it.header.ifBlank { it.content } }.toSet() + events.getEvents().map { it.title } +
+        tasks.observeTasks().first().map { it.title } + tasks.observeProjects().first().map { it.name } + tasks.observeLabels().first().map { it.name }
 
     suspend fun status(): SyncStatus = sync.status.first()
     suspend fun problem(): SyncProblem? = status().problem

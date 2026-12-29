@@ -8,7 +8,6 @@ import com.example.multi.data.TasksRepository
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -108,28 +107,9 @@ class MainViewModel(
 
     /** Signing in answers the offer, on it or in Settings, and so does a phone that was signed in before there was one. */
     private suspend fun answerOnceSignedIn(account: AiMultiAccount) {
-        // Before signing in, after which sync brings what's on AI Multi.
-        val hadItems = viewModelScope.async { isOffering && hasItems() }
         account.status.first { it is AccountStatus.Connected || it == AccountStatus.Disconnected }
         answerOffer()
-        // The AI Multi page asks whether to upload what was on the phone before (#743).
-        if (hadItems.await() && isOffering) _firstScreen.value = FirstScreen(Screen.Account)
         hideOffer()
-    }
-
-    private val isOffering: Boolean get() = _firstScreen.value?.offersSignIn == true
-
-    /** Whether there's anything on the phone that signing in asks about, in use or in the trash. */
-    private suspend fun hasItems(): Boolean = try {
-        listOf(
-            notesRepository.observeNotes(), eventsRepository.observeEvents(), tasksRepository.observeTasks(),
-            tasksRepository.observeProjects(), tasksRepository.observeLabels(),
-            notesRepository.observeTrash(), eventsRepository.observeTrash(), tasksRepository.observeTrash(),
-        ).any { it.first().isNotEmpty() }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        true // It can't be read, and the AI Multi page asks if there is.
     }
 
     /** What opens for a person who was on [last], in [section]: that, or what shows in its place in its own section. */
@@ -149,7 +129,7 @@ class MainViewModel(
                     if (notesRepository.observeTrash().first().any { it.id == last.id }) last else Screen.Trash()
                 is Screen.NewNote -> Screen.Notes
                 is Screen.AudioNote -> if (isMakingAudioNote()) last else Screen.Notes
-                Screen.Account -> if (account != null) last else Screen.Settings
+                Screen.Account, Screen.OnlyHere -> if (account != null) last else Screen.Settings
                 Screen.Assistant, Screen.Chats, is Screen.Chat -> if (account != null) last else Screen.Home
                 else -> last
             }

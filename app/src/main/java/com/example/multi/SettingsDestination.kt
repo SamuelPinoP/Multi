@@ -10,7 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,7 +40,8 @@ import com.example.multi.ui.theme.MultiTheme
  * The menu's Settings (#758): the theme, which can also follow the phone;
  * where the AI bar rests on pages, which brings a hidden bar back (#759);
  * whether the calendar shows tasks (#761); AI Multi, in a build that has its
- * address; and which version of Multi this is.
+ * address, and what is only on this phone, if anything is (#908); and which
+ * version of Multi this is.
  */
 @Composable
 fun SettingsDestination(navigator: Navigator, shell: ShellViewModel) {
@@ -47,6 +50,7 @@ fun SettingsDestination(navigator: Navigator, shell: ShellViewModel) {
     val theme by shell.theme.collectAsStateWithLifecycle()
     val aiBar by shell.aiBar.collectAsStateWithLifecycle()
     val calendarTasks by shell.calendarTasks.collectAsStateWithLifecycle()
+    val apart by shell.apart.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     ScrollsToTopOnReselect(scrollState)
     SegmentPage(title = "Settings", onBack = navigator::back) {
@@ -110,12 +114,23 @@ fun SettingsDestination(navigator: Navigator, shell: ShellViewModel) {
             if (offersAccount) {
                 SectionHeader("AI Multi", modifier = Modifier.padding(top = 8.dp))
                 MultiCard(contentPadding = PaddingValues(0.dp)) {
-                    LinkRow(
-                        icon = Icons.Outlined.Cloud,
-                        title = "AI Multi",
-                        detail = "Sign in, and sync with your account",
-                        onClick = { navigator.open(Screen.Account) },
-                    )
+                    Column {
+                        LinkRow(
+                            icon = Icons.Outlined.Cloud,
+                            title = "AI Multi",
+                            detail = "Sign in, and sync with your account",
+                            onClick = { navigator.open(Screen.Account) },
+                        )
+                        if (apart > 0) {
+                            HorizontalDivider(color = MultiTheme.colors.line)
+                            LinkRow(
+                                icon = Icons.Outlined.Smartphone,
+                                title = "Only on this phone ($apart)",
+                                detail = "Not in your account. Add it or delete it",
+                                onClick = { navigator.open(Screen.OnlyHere) },
+                            )
+                        }
+                    }
                 }
             }
             SectionHeader("About", modifier = Modifier.padding(top = 8.dp))

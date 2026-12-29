@@ -276,7 +276,7 @@ class RoomTasksRepository(
      * most [LABELS_PER_TASK_MAX], as AI Multi allows.
      */
     private suspend fun setLabels(taskUuid: String, projectUuid: String?, labelUuids: Set<String>) {
-        val inScope = labelDao.getLabelsInScope(projectUuid).mapTo(HashSet()) { it.uuid }
+        val inScope = labelDao.getLabelsForTask(projectUuid).toSet()
         taskDao.clearLabels(taskUuid)
         taskDao.insertLabels(
             labelUuids.filter { it in inScope }.take(LABELS_PER_TASK_MAX).map { TaskLabelEntity(taskUuid, it) }

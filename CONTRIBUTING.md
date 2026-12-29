@@ -535,9 +535,9 @@ marks rows deleted instead of removing them: see
 [Deletes that sync](ARCHITECTURE.md#deletes-that-sync-deletedat-and-purged).
 A table that is part of another's rows, such as `task_labels`, gets none of
 these: writing it sets its owner's `updatedAt` instead. Sync's own tables,
-`sync_items` and `sync_state`, get none either, nor does what only sync writes,
-such as `project_members`, or a copy of what AI Multi keeps, such as `chats` and
-`chat_messages`.
+`sync_items`, `sync_state` and `apart_items`, get none either, nor does what only
+sync writes, such as `project_members`, or a copy of what AI Multi keeps, such as
+`chats` and `chat_messages`.
 
 A new column of a note, task, event, label or project stays on the phone, and
 sync leaves it as it is. If AI Multi has it too, map it in `SyncKind` and

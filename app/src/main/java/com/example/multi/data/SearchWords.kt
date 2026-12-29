@@ -51,7 +51,7 @@ data class SearchWords(val words: List<String> = emptyList()) {
         val found = tests.joinToString(" AND ") { isIn -> columns.joinToString(" OR ", "(", ")") { isIn(it) } }
         val inTitle = tests.joinToString(" AND ") { isIn -> isIn(columns.first()) }
         return SimpleSQLiteQuery(
-            "SELECT $select FROM $table WHERE $NOT_DELETED AND $found" + if (order == null) "" else " ORDER BY $inTitle DESC, $order",
+            "SELECT $select FROM $table WHERE $IN_USE AND $found" + if (order == null) "" else " ORDER BY $inTitle DESC, $order",
             arguments.toTypedArray(),
         )
     }

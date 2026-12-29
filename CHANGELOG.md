@@ -6,6 +6,17 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **Signing in opens your work right where you are, and asks one question** (#908).
+  Wherever you sign in, the app stays on that page, with a thin "Getting your
+  work…" line until everything is there. If the phone has work that isn't in your
+  account, one sheet says how much, by kind: add it to your account, or leave it
+  out. Nothing goes up before you answer, and closing the sheet asks again the
+  next time you open the app. After Add it says "Added 7 items. This phone and the
+  web now match." What you leave out stays safe on the phone, apart from your
+  account's lists, under "Only on this phone" in Settings, where you can read it,
+  add it later or delete it. A new account gets the phone's work without asking.
+  Signing in to another account never puts the first one's work in it: that waits
+  on the phone until you sign in to the first one again.
 * **A note is a whole page, with its tools above the keyboard** (#906). The tabs
   and the AI bar step aside for it. Adding files, the microphone and Voice note
   are in one row right above the keyboard, or at the bottom without it. The
@@ -19,9 +30,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 * **Without an account, Home says that your work is only on this phone** (#902).
   A card under the date says what signing in gives, with Sign in and Not now,
   which puts it away for good. Chats and the AI page say the same, with the same
-  button. Signing in now takes you back to the page you were on, and if notes,
-  tasks or events from before are still only on this phone, a message there says
-  so and leads to uploading them.
+  button. Signing in now takes you back to the page you were on.
 * **Your picture opens your account** (#900). Tap it at the top, or tap your name
   at the bottom of the menu: a sheet shows your name and email address, how sync
   is going, the theme, Log out, and AI Multi's Privacy and Terms, as on the web.
@@ -254,14 +263,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   repeating events stay on the phone. It starts once AI Multi has its half
   (SamuelPinoP/AI-Multi-Task-Management#688).
   Database version 22 adds two tables for it and changes nothing else.
-* **The first upload to AI Multi** (#743). After connecting, the AI Multi page
-  says what was on the phone before, such as "212 notes, 40 events and 18
-  tasks", and asks before it uploads it. Nothing that's on AI Multi already
-  changes, and what's in the phone's trash goes to AI Multi's trash with the
-  time it was deleted. The page shows how far the upload is. If it stops, the
-  page says what's left, with a Try again button, and the upload goes on when
-  Multi opens again, without making anything twice. With another account, Multi
-  asks again. Adds no database version. It starts once AI Multi has its half
+* **The first upload to AI Multi** (#743). What was on the phone before you
+  connected goes to AI Multi once you say so (how the app asks is in #908).
+  Nothing that's on AI Multi already changes, and what's in the phone's trash
+  goes to AI Multi's trash with the time it was deleted. The AI Multi page shows
+  how far the upload is. If it stops, the page says what's left, with a Try
+  again button, and the upload goes on when Multi opens again, without making
+  anything twice. With another account, Multi asks again. Adds no database
+  version. It starts once AI Multi has its half
   (SamuelPinoP/AI-Multi-Task-Management#688).
 * **Push messages from AI Multi** (#742). When something changes on AI Multi, a
   connected phone gets word of it through Firebase Cloud Messaging and syncs,

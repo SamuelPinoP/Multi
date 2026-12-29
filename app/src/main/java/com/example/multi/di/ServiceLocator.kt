@@ -58,9 +58,11 @@ import com.example.multi.data.chats.ChatServer
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.chats.RoomProjectChats
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.ApartWork
 import com.example.multi.data.sync.ChangeBundles
 import com.example.multi.data.sync.FirebasePushMessages
 import com.example.multi.data.sync.RoomAiMultiSync
+import com.example.multi.data.sync.RoomApartWork
 import com.example.multi.data.sync.SyncServer
 import com.example.multi.util.isOnline
 import kotlinx.coroutines.CoroutineScope
@@ -155,6 +157,9 @@ object ServiceLocator {
 
     @Volatile
     private var aiMultiSyncOverride: AiMultiSync? = null
+
+    @Volatile
+    private var apartWorkOverride: ApartWork? = null
 
     @Volatile
     private var aiMultiSyncInstance: AiMultiSync? = null
@@ -355,6 +360,12 @@ object ServiceLocator {
         )
     }
 
+    /** What is on the phone but not in the account (#908), to read and to delete. */
+    fun provideApartWork(context: Context): ApartWork =
+        apartWorkOverride ?: RoomApartWork(
+            EventDatabase.getInstance(context), provideAudioFiles(context), provideAttachedFiles(context), provideEventReminders(context),
+        )
+
     /**
      * Keeps the files on tasks and notes in step with AI Multi (#864), one for the whole app, since it goes on when the
      * person leaves the app. Null in a build without AI Multi's address.
@@ -516,6 +527,11 @@ object ServiceLocator {
         aiMultiSyncOverride = sync
     }
 
+    /** Test hook: replace what is only on the phone, for example with a fake. */
+    fun setApartWork(work: ApartWork?) {
+        apartWorkOverride = work
+    }
+
     /** Test hook: replace how files keep in step with AI Multi, for example with a fake. */
     fun setAiMultiFiles(files: AiMultiFiles?) {
         aiMultiFilesOverride = files
@@ -562,6 +578,7 @@ object ServiceLocator {
         aiMultiAccountInstance = null
         googleAccountsOverride = null
         aiMultiSyncOverride = null
+        apartWorkOverride = null
         aiMultiSyncInstance = null
         aiMultiFilesOverride = null
         aiMultiFilesInstance = null

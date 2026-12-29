@@ -841,19 +841,53 @@ class AiMultiFilesTest {
     }
 
     @Test
-    fun anotherAccount_getsTheFilesWithTheirNotes_onceThePersonSaysYes() = runBlocking {
+    fun anotherAccount_getsNoFilesOfTheFirst_whichHasThemOnceItIsBack() = runBlocking {
         putNoteWithPhoto()
         phone.syncAll()
         server.signInAs("person-2")
         phone.syncAll()
+        phone.upload()
         assertTrue(mailbox.files.isEmpty())
-        val file = phone.filesOf("n1").single()
-        assertNotEquals(id, file.uuid)
-        assertEquals(setOf(file.uuid), phone.stored().keys)
+        assertEquals("They stay on the phone, with their note", setOf(id), phone.stored().keys)
+        assertTrue(phone.files.namesOnlyHere().isEmpty())
+
+        server.signInAs("person-1")
+        phone.syncAll()
+        assertEquals(listOf(id), phone.filesOf("n1").map { it.uuid })
+        assertEquals(setOf(id), phone.stored().keys)
+        assertEquals("Not twice", setOf(id), mailbox.files.keys)
+    }
+
+    @Test
+    fun whatIsLeftOut_keepsItsFiles_whichGoAlongOnceItIsAdded() = runBlocking {
+        server.put("project", "p1", "name" to "Theirs")
+        val note = phone.notes.insert(Note(header = "Garden", content = ""))
+        val uuid = phone.uuid("notes", note)
+        phone.add(uuid, "tulips.jpg", photo)
+        phone.syncAll()
+        phone.leaveOut()
+        phone.syncAll()
+        assertTrue(mailbox.files.isEmpty())
+        assertEquals(1, phone.stored().size)
+        assertTrue("Nobody expects it on another device", phone.files.namesOnlyHere().isEmpty())
 
         phone.upload()
-        assertEquals(setOf(file.uuid), mailbox.files.keys)
-        assertArrayEquals(photo, storage.files.getValue(file.uuid))
+        phone.syncAll()
+        assertEquals(listOf("tulips.jpg"), mailbox.files.values.map { it.name })
+    }
+
+    @Test
+    fun whatIsLeftOut_takesItsFilesAlong_whenItIsDeleted() = runBlocking {
+        server.put("project", "p1", "name" to "Theirs")
+        val note = phone.notes.insert(Note(header = "Garden", content = ""))
+        val uuid = phone.uuid("notes", note)
+        phone.add(uuid, "tulips.jpg", photo)
+        phone.syncAll()
+        phone.leaveOut()
+
+        phone.apartWork.delete(listOf(uuid))
+        assertTrue(phone.stored().isEmpty())
+        assertTrue(phone.filesOf(uuid).isEmpty())
     }
 
     @Test

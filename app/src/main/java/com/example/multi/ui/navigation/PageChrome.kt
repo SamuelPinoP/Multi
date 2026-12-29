@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.example.multi.ui.account.ComingWork
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -23,6 +24,9 @@ import kotlinx.coroutines.flow.emptyFlow
  * @property signedIn whom the bar shows as signed in to AI Multi (#895), or
  *   null in a build without its address.
  * @property openAccount opens the account sheet over the screen (#900), to sign in or out.
+ * @property comingWork how the account's work comes after signing in, for the
+ *   line under the bar (#908), and [getWork] tries again. Null in a build
+ *   without AI Multi's address.
  * @property scrollToTop says when the person taps the tab that's lit while
  *   this screen is in front, to go back to its top.
  * @property isWhole tells the shell that the screen has all that it shows,
@@ -36,6 +40,8 @@ class PageChrome(
     val openSearch: () -> Unit = {},
     val signedIn: StateFlow<WhoIsSignedIn>? = null,
     val openAccount: () -> Unit = {},
+    val comingWork: StateFlow<ComingWork?>? = null,
+    val getWork: () -> Unit = {},
     val scrollToTop: Flow<Unit> = emptyFlow(),
     val isWhole: () -> Unit = {},
 )

@@ -62,6 +62,8 @@ data class AccountUiState(
     val sync: SyncStatus = SyncStatus(),
     /** Whether the phone is too full for the files on tasks and notes. */
     val isPhoneFull: Boolean = false,
+    /** How many items are only on this phone (#908). */
+    val apart: Int = 0,
     /** The names of the files that no other device has, to ask about before signing out, or none. */
     val onlyHere: List<String> = emptyList(),
 ) {
@@ -74,7 +76,7 @@ data class AccountUiState(
  * browser or Google's list of the phone's accounts, and its answer), which
  * starts the first sync (#741), and logging out, which asks first if there are
  * files that only this phone has (#864). Also the AI Multi page (#740), with an
- * instance of its own, where what was on the phone before goes up (#743).
+ * instance of its own, where an upload that didn't finish goes on (#743).
  *
  * @param checksConnection whether to ask AI Multi right away if it has ended
  *   the connection, as the AI Multi page does when it opens. The sheet shows
@@ -94,6 +96,7 @@ class AccountViewModel(
         combine(page, account.status, sync.status, sync.accountId, files.isPhoneFull) { page, status, sync, accountId, isPhoneFull ->
             page.copy(status = status, sync = sync, accountId = accountId, isPhoneFull = isPhoneFull)
         }
+            .combine(sync.apart) { page, apart -> page.copy(apart = apart.size) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), page.value)
 
     init {
@@ -178,8 +181,8 @@ class AccountViewModel(
         }
     }
 
-    /** Lets what was on the phone before it was connected go to AI Multi, or tries again (#743). */
-    fun upload() = sync.onUpload()
+    /** Goes on with what the person added to their account (#743). */
+    fun upload() = sync.onTryAgain()
 
     /** Signs out, or asks first: once this phone is signed out, no other device can get the files that only it has. */
     fun signOut() = work(AccountWork.SigningOut) {

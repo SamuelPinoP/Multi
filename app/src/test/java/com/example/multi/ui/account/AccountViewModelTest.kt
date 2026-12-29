@@ -4,6 +4,7 @@ import android.net.Uri
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.GoogleAnswer
+import com.example.multi.data.sync.ApartItem
 import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.ItemCounts
 import com.example.multi.data.sync.SyncStatus
@@ -168,10 +169,11 @@ class AccountViewModelTest {
 
         val done = SyncStatus(syncedAt = 5_000L, firstUpload = FirstUpload.Offered(ItemCounts(notes = 2)))
         sync.status.value = done
-        assertEquals(done, viewModel.uiState.value.sync)
+        sync.apart.value = List(2) { ApartItem("$it", "note", "Note $it", 1) }
+        assertEquals(done to 2, viewModel.uiState.value.let { it.sync to it.apart })
 
         viewModel.upload()
-        assertEquals(listOf("connect", "upload"), sync.asked)
+        assertEquals(listOf("connect", "try again"), sync.asked)
     }
 
     @Test
