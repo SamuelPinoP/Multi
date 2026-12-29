@@ -317,8 +317,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     var pageHasFocus by remember { mutableStateOf(false) }
     val inFront by controller.currentBackStackEntryAsState()
     // While the page's keyboard is up, the tabs and the AI bar step aside (DESIGN.md, rule 3). A sheet or a dialog
-    // covers them with its own, and Android can leave a keyboard up with no field to type in, as after it made the
-    // activity again while the task sheet's was up (#818): that one leaves them be.
+    // covers them with its own. And isImeVisible starts as true, until Android says that no keyboard is up. Android 15
+    // may never say it once it has made the activity again (#818, #908), but then no field has the focus.
     val stepAside = WindowInsets.isImeVisible && pageHasFocus
     val barPlace = if (stepAside) AiBarPlace.HIDDEN else aiBarPlace
     // The tabs and the AI bar come and go in the same frame as the page they're on. So they're there for the page in
@@ -476,8 +476,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         onClose = { isAccountOpen.value = false },
     )
     // What happens to the work that is only on this phone (#908), over the page in front. It waits while another sheet or
-    // the menu is open, while the person types, and while a voice note records.
-    val isBusy = isAccountOpen.value || taskSheetOpen || aiBarState.isOpen || drawerState.isOpen || WindowInsets.isImeVisible ||
+    // the menu is open, while the page's keyboard is up, and while a voice note records.
+    val isBusy = isAccountOpen.value || taskSheetOpen || aiBarState.isOpen || drawerState.isOpen || stepAside ||
         inFront?.destination?.route == ScreenTypes.audioNote.pattern
     AddWorkSheet(
         question = arrival.question.takeUnless { isBusy },

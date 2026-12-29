@@ -3,6 +3,7 @@ package com.example.multi
 import android.Manifest
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,12 +13,16 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -40,6 +45,7 @@ import com.example.multi.data.sync.SyncStatus
 import com.example.multi.data.sync.WaitingItem
 import com.example.multi.di.ServiceLocator
 import com.example.multi.testutil.FakeAiMultiSync
+import com.example.multi.ui.home.QUICK_ADD_LABEL
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.section
 import com.example.multi.util.LastVisitedPreferences
@@ -385,6 +391,41 @@ class WhoIsSignedInTest {
             composeRule.onAllNodes(waysToSignIn or logOut).assertCountEquals(0)
             composeRule.onNode(picture).assertExists()
             composeRule.onNode(tab("Tasks")).assertIsSelected()
+        }
+    }
+
+    @Test
+    fun theQuestion_waitsWhileThePersonTypes() {
+        account.signIn()
+        openApp {
+            waitFor(home)
+            tap(hasContentDescription(QUICK_ADD_LABEL) and hasSetTextAction())
+            waitUntilGone(tab("Home")) // The tabs step aside for the keyboard.
+            onMain { sync.status.value = sync.status.value.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 2))) }
+            composeRule.waitForIdle()
+            composeRule.onAllNodes(question).assertCountEquals(0)
+            composeRule.closeTheKeyboard()
+            waitFor(question)
+        }
+    }
+
+    /** Compose can take a keyboard for up with none there, as on Android 15 once the activity was made again (#908). */
+    @Test
+    fun theQuestion_doesNotWaitForAKeyboardThatIsNotThere() {
+        account.signIn()
+        openApp {
+            waitFor(home)
+            waitFor(picture)
+            val page = (composeRule.onNode(home).fetchSemanticsNode().root as ViewRootForTest).view
+            composeRule.runOnIdle {
+                val keyboardUp = WindowInsetsCompat.Builder(checkNotNull(ViewCompat.getRootWindowInsets(page)))
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, page.height / 3))
+                    .setVisible(WindowInsetsCompat.Type.ime(), true)
+                    .build()
+                ViewCompat.dispatchApplyWindowInsets(page, keyboardUp)
+            }
+            onMain { sync.status.value = sync.status.value.copy(firstUpload = FirstUpload.Offered(ItemCounts(notes = 2))) }
+            waitFor(question)
         }
     }
 
