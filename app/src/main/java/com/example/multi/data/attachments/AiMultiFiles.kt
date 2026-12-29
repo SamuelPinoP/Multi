@@ -278,7 +278,7 @@ internal class RoomAiMultiFiles(
         } catch (e: FilesException) {
             emptyList()
         }
-        return attached + dao.getUnattached().filterNot { it.deleted }.map { it.name }
+        return attached + dao.getNamesOnlyHere()
     }
 
     /** Does what there is to do, or has the work under way look at it. */
@@ -505,7 +505,7 @@ internal class RoomAiMultiFiles(
         val here = withContext(io) { files.list() }
         val unattached = dao.getUnattached().flatMapTo(HashSet()) { listOfNotNull(it.uuid, it.formerUuid) }
         val said = CheckIn(
-            held = (here - unattached).take(CheckIn.MAX_HELD),
+            held = (here - unattached - dao.getOfAnotherAccount().toSet()).take(CheckIn.MAX_HELD),
             sent = sent.take(CheckIn.MAX_NEWS),
             wanted = (dao.getWanted() - here).take(CheckIn.MAX_NEWS),
             removed = removals.keys.take(CheckIn.MAX_NEWS),

@@ -9,6 +9,7 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.AuthServerException
 import com.example.multi.data.attachments.AiMultiFiles
+import com.example.multi.data.toModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +25,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,9 +40,10 @@ import java.time.ZoneId
  * @property running whether a sync is under way.
  * @property syncedAt when one last finished, or null if none has.
  * @property problem why the last one didn't finish, or null if it did.
+ * @property isArriving whether the person has signed in, and what AI Multi has isn't all here yet (#908).
  * @property waiting what the person changed here that goes to AI Multi with the next one, the latest change first (#900).
  * @property refused what AI Multi can't have as it is here, with the reason. It stays on the phone.
- * @property firstUpload what was on the phone before it was connected, or null when there is nothing to say about it.
+ * @property firstUpload what was on the phone before the person signed in, or null when there is nothing to say about it.
  * @property push whether AI Multi tells the phone when something changes there, so that it syncs then too (#742).
  * @property files whether AI Multi has the files on tasks and notes too (#864).
  */
@@ -50,6 +51,7 @@ data class SyncStatus(
     val running: Boolean = false,
     val syncedAt: Long? = null,
     val problem: SyncProblem? = null,
+    val isArriving: Boolean = false,
     val waiting: List<WaitingItem> = emptyList(),
     val refused: List<RefusedItem> = emptyList(),
     val firstUpload: FirstUpload? = null,
@@ -57,17 +59,17 @@ data class SyncStatus(
     val files: Boolean = false,
 )
 
-/** What was on the phone before it was connected, which goes to AI Multi once and only if the person says yes (#743). */
+/** What was on the phone before the person signed in, which goes to AI Multi once and only if they say yes (#743). */
 sealed interface FirstUpload {
 
-    /** [items] are only on the phone, and wait for the person's yes. */
+    /** [items] are only on the phone, and in none of its lists until the person says whether they go to their account (#908). */
     data class Offered(val items: ItemCounts) : FirstUpload
 
     /** The person said yes, and [left] aren't on AI Multi yet, of [total]. Every sync goes on with them. */
     data class Started(val left: ItemCounts, val total: Int) : FirstUpload
 
-    /** It ended in this run of the app. AI Multi has it all, but for what is [SyncStatus.refused]. */
-    data object Done : FirstUpload
+    /** AI Multi has the [added] items, until the app has told the person. It can't have [refused] others: [SyncStatus.refused]. */
+    data class Done(val added: Int, val refused: Int = 0) : FirstUpload
 }
 
 /**
@@ -77,6 +79,10 @@ sealed interface FirstUpload {
  * something in it (#856), when they leave it with something to send, right
  * after they connect, when they let what was on the phone before go up (#743),
  * and when AI Multi says something changed there (#742).
+ *
+ * What is on the phone but not in the account, such as what the person leaves
+ * out of it, is [apart] from the account's work: the app's lists don't have it
+ * while the phone is signed in (#908).
  */
 interface AiMultiSync {
 
@@ -84,6 +90,9 @@ interface AiMultiSync {
 
     /** AI Multi's ID of the account that the phone last synced with, or null before the first sync. */
     val accountId: Flow<String?>
+
+    /** What is on the phone but not in the account (#908). */
+    val apart: Flow<List<ApartItem>>
 
     /**
      * The app is on screen. Syncs once for each visit, however often the screen
@@ -97,8 +106,20 @@ interface AiMultiSync {
     /** The person connected the phone. */
     fun onConnect()
 
-    /** The person lets what was on the phone before it was connected go to AI Multi (#743), or tries again. */
-    fun onUpload()
+    /** The person tries again after a sync that didn't finish. */
+    fun onTryAgain()
+
+    /**
+     * The person adds what is only on the phone to their account (#743): the item [uuid], with what it needs there, or all
+     * of it when that's null.
+     */
+    fun onUpload(uuid: String? = null)
+
+    /** The person leaves what was on the phone before they signed in out of their account (#908). */
+    fun onLeaveOut()
+
+    /** The app has told the person how many items they added: [FirstUpload.Done]. */
+    fun onAddedTold()
 
     /** The person signed out. AI Multi's messages stop coming. */
     fun onSignOut()
@@ -178,20 +199,33 @@ internal class RoomAiMultiSync(
     /** Whether AI Multi sends any. */
     private val push = MutableStateFlow(false)
 
-    /** How many items the first upload started with, as far as this run of the app knows, or 0 without one. */
-    private val firstUploadTotal = MutableStateFlow(0)
+    /** Whether the person has just signed in, until a sync is done. */
+    private val justConnected = MutableStateFlow(false)
+
+    /** Whether the person has added something in this run of the app, until the app has told them how that went. */
+    private val isAdding = MutableStateFlow(false)
 
     /** Up to when the phone has everything that changed on AI Multi, by AI Multi's clock. */
     @Volatile
     private var upToDateAt = 0L
 
-    private val firstUpload: Flow<FirstUpload?> = combine(dao.observeFirstUpload(), firstUploadTotal) { (waiting, counts), total ->
+    override val apart: Flow<List<ApartItem>> = dao.observeApart().distinctUntilChanged()
+
+    private val firstUpload: Flow<FirstUpload?> = combine(dao.observeFirstUpload(), apart, isAdding) { items, apart, isAdding ->
+        val (left, added, refused, waitingInTrash) = items
+        // Their answer is about all of it: what they left out before goes too, or stays out.
+        val mine = apart.filter { !it.isOfAnotherAccount }
         when {
-            waiting == WAITING -> FirstUpload.Offered(counts)
-            waiting == GOING_UP -> FirstUpload.Started(counts, maxOf(total, counts.total))
-            total > 0 -> FirstUpload.Done
+            left.total + left.inTrash > 0 -> FirstUpload.Started(left, total = left.total + added)
+            mine.any { it.why == ASKED } -> FirstUpload.Offered(mine.counts().copy(inTrash = waitingInTrash))
+            added > 0 || (isAdding && refused > 0) -> FirstUpload.Done(added, refused)
             else -> null
         }
+    }
+
+    /** Whether the phone is signed in and AI Multi's work isn't all here yet: until the first sync is done, whenever that is. */
+    private val isArriving: Flow<Boolean> = combine(account.status, justConnected, dao.observeState()) { account, justConnected, state ->
+        account is AccountStatus.Connected && (justConnected || state?.syncedAt == null)
     }
 
     /** What AI Multi doesn't have as it is here: what goes with the next sync, and what AI Multi can't have. */
@@ -209,7 +243,7 @@ internal class RoomAiMultiSync(
                 push = push,
                 files = ATTACHMENTS in state?.known.orEmpty(),
             )
-        }
+        }.combine(isArriving) { status, isArriving -> status.copy(isArriving = isArriving) }
 
     override val accountId: Flow<String?> = dao.observeState().map { it?.account }.distinctUntilChanged()
 
@@ -227,16 +261,43 @@ internal class RoomAiMultiSync(
     }
 
     override fun onConnect() {
+        justConnected.value = true
+        onTryAgain()
+    }
+
+    override fun onTryAgain() {
+        // Right away, also when it has to wait for another sync or for a new access token.
+        progress.value = Progress(running = true)
         scope.launch { sync() }
     }
 
-    override fun onUpload() {
-        // Right away, also when it has to wait for another sync or for a new access token.
+    override fun onUpload(uuid: String?) {
+        // Right away here too.
         progress.value = Progress(running = true)
         scope.launch {
-            dao.startFirstUpload()
+            moveEvents {
+                val subtasks = if (uuid == null) emptyList() else dao.getApartSubtasks(uuid)
+                (listOf(uuid) + subtasks).forEach { dao.letGoUp(it) }
+                if (uuid == null) dao.startFirstUpload()
+                bringWhatIsNeeded()
+            }
+            isAdding.value = true
             sync()
         }
+    }
+
+    override fun onLeaveOut() {
+        scope.launch {
+            moveEvents {
+                dao.leaveOut()
+                dao.forgetWhatWaits()
+            }
+        }
+    }
+
+    override fun onAddedTold() {
+        isAdding.value = false
+        scope.launch { dao.forgetAdded() }
     }
 
     // Without a connection, all that a sync does is end the messages.
@@ -313,6 +374,7 @@ internal class RoomAiMultiSync(
             if (!isRegistered) messages.register()
             progress.value = Progress(running = true)
             files.onSynced(exchangeEverything(token))
+            justConnected.value = false
             null
         } catch (e: CancellationException) {
             progress.value = Progress()
@@ -328,15 +390,22 @@ internal class RoomAiMultiSync(
         problem
     }
 
-    /** Each time that a phone without a connection would sync, in case it was offline when it signed out. */
-    private fun forgetConnection() {
+    /**
+     * Each time that a phone without a connection would sync, in case it was
+     * offline when it signed out. What is only on the phone is back in its
+     * lists once the person signed out: no account is there to keep it apart
+     * from. When AI Multi ended the sign-in, everything waits as it is.
+     */
+    private suspend fun forgetConnection() {
         files.onSynced(null)
         progress.value = Progress()
-        firstUploadTotal.value = 0
+        justConnected.value = false
+        isAdding.value = false
         isRegistered = false
         messages.address = null
         push.value = false
         messages.unregister()
+        if (account.status.value == AccountStatus.SignedOut && dao.getState()?.isNew == false) moveEvents { dao.leaveAccount() }
     }
 
     private suspend fun accessToken(rejected: String? = null): String? = try {
@@ -396,8 +465,18 @@ internal class RoomAiMultiSync(
             if (!more) upToDateAt = answer.time?.let { it - (answeredAt - askedAt).coerceAtLeast(0) } ?: 0L
             if (more && answer.cursor == state?.cursor) throw SyncException(SyncProblem.Failed, "The cursor doesn't move")
         }
-        dao.finish(now())
+        finish()
         return filesVersion
+    }
+
+    /** The phone has all that AI Multi has. What was here before the person signed in is now apart from it, until they say what happens to it. */
+    private suspend fun finish() = database.withTransaction {
+        if (canSend()) {
+            stopWaitingForWhatIsNeeded(dao.getState()?.known.orEmpty())
+            dao.askAboutWhatWaits()
+            dao.stopWaitingForAnAnswer()
+        }
+        dao.finish(now())
     }
 
     /**
@@ -423,14 +502,15 @@ internal class RoomAiMultiSync(
 
     /**
      * Another account has nothing to do with what the phone synced before, so
-     * nothing of that goes to it: it all waits, as what was on the phone before
-     * it was connected does. An expired cursor only means reading everything
-     * again.
+     * nothing of that goes to it: it stays on the phone, apart from the new
+     * account's work, for when its own account is back (#908). What was only on
+     * the phone waits again, as the yes or the no was for the other account
+     * too. An expired cursor only means reading everything again.
      */
-    private suspend fun startOver(state: SyncStateEntity, reason: SyncProblem) = database.withTransaction {
+    private suspend fun startOver(state: SyncStateEntity, reason: SyncProblem) = moveEvents {
         if (reason == SyncProblem.OtherAccount) {
-            // The yes to the first upload was for the other account too.
-            firstUploadTotal.value = 0
+            dao.bringBack(null)
+            dao.keepApartFromOtherAccount()
             dao.clearItems()
             dao.clearState()
             // Each file goes with its task or note, as a new one.
@@ -444,8 +524,6 @@ internal class RoomAiMultiSync(
 
     /** The changes for the next request, kept as sent until AI Multi answers. */
     private suspend fun takeChanges(timesSent: MutableMap<String, Int>, leaveOut: LongRange): List<Outgoing> = database.withTransaction {
-        val firstUpload = dao.getFirstUpload()
-        if (firstUpload.waiting == GOING_UP) firstUploadTotal.update { maxOf(it, firstUpload.counts.total) }
         findChanges(timesSent, leaveOut).onEach { outgoing ->
             val change = outgoing.change
             timesSent.merge(change.kind.key + change.uuid, 1, Int::plus)
@@ -471,11 +549,13 @@ internal class RoomAiMultiSync(
         timesSent: Map<String, Int> = emptyMap(),
         leaveOut: LongRange = LongRange.EMPTY,
     ): List<Outgoing> = database.withTransaction {
-        val knows = dao.getState()?.known.orEmpty()
+        val state = dao.getState()
+        val knows = state?.known.orEmpty()
         val items = PhoneItems(database, knows)
-        if (SUBTASKS in knows) dao.stopWaitingForParentsInUse()
-        dao.stopWaitingForLabelsInUse()
-        dao.stopWaitingForProjectsInUse()
+        // The person is asked first about what they made while nobody was signed in.
+        if (state?.isNew == true) dao.makeEverythingWait()
+        stopWaitingForWhatIsNeeded(knows)
+        bringWhatIsNeeded()
         val found = mutableListOf<Outgoing>()
         var size = 0
         for (kind in SyncKind.entries) {
@@ -533,14 +613,47 @@ internal class RoomAiMultiSync(
         found
     }
 
+    /** What a task or a label that syncs is in or has, such as a project, goes with it, without asking. */
+    private suspend fun stopWaitingForWhatIsNeeded(knows: Set<String>) {
+        if (SUBTASKS in knows) dao.stopWaitingForParentsInUse()
+        dao.stopWaitingForLabelsInUse()
+        dao.stopWaitingForProjectsInUse()
+    }
+
+    /** The same for what was apart. A project comes after the label that is in it. */
+    private suspend fun bringWhatIsNeeded() {
+        while (true) dao.getApartButNeeded().ifEmpty { return }.forEach { dao.letGoUp(it) }
+    }
+
+    /**
+     * Runs [move], which sets items apart or brings them back, all or nothing.
+     * The events that the person left out don't ring, nor do another
+     * account's, and those that are back do again.
+     */
+    private suspend fun moveEvents(move: suspend () -> Unit) {
+        val (silent, back) = database.withTransaction {
+            val before = dao.getSilentEvents()
+            move()
+            val after = dao.getSilentEvents()
+            val back = before.filter { event -> after.none { it.uuid == event.uuid } }
+            after.filter { event -> before.none { it.uuid == event.uuid } } to back.mapNotNull { dao.getEvent(it.uuid) }.filter { it.deletedAt == null }
+        }
+        silent.forEach { moveReminder(it.toModel(), null) }
+        back.forEach { moveReminder(null, it.toModel()) }
+    }
+
     /** Whether AI Multi has the task [uuid], in use or in its trash. */
     private suspend fun isOnAiMulti(uuid: String): Boolean = dao.getItem(SyncKind.TASK.key, uuid)?.version != null
 
     private suspend fun save(answer: SyncAnswer, outgoing: List<Outgoing>, clockBehind: Long) {
         val items = PhoneItems(database, answer.knows)
-        database.withTransaction {
+        moveEvents {
             val state = dao.getState()
-            if (state == null) dao.makeEverythingWait()
+            if (state == null || state.isNew) {
+                dao.makeEverythingWait()
+                // A new account has nothing yet, so the phone's work goes there without asking, as a guest's does on the web (#908).
+                if (canSend() && outgoing.isEmpty() && answer.items.isEmpty() && !answer.more) dao.startFirstUpload()
+            }
             val sent = outgoing.associateBy { it.change.kind to it.change.uuid }
             for (result in answer.results) {
                 sent[result.kind to result.uuid]?.let { saveResult(items, it, result, clockBehind) }
@@ -561,6 +674,7 @@ internal class RoomAiMultiSync(
                     syncedAt = state?.syncedAt,
                     full = full && answer.more,
                     knows = knows.joinToString(" "),
+                    added = (state?.added ?: 0) + items.added,
                 ),
             )
         }
@@ -584,6 +698,7 @@ internal class RoomAiMultiSync(
                     val fields = copy?.fields.orEmpty() + items.taken(change.fields) + result.fields
                     val saved = ItemCopy(fields, deleted = change.deletedAt != null)
                     dao.saveItem(answered.copy(version = result.version, copy = saved.toJson()))
+                    if (known.waiting == GOING_UP && !saved.deleted) items.added++
                     if (phone != null && PARENT_ID in phone.fields && phone.fields[PARENT_ID] != fields[PARENT_ID]) {
                         // It went without its parent, or its parent was deleted for good here while it went.
                         val place = mapOf(PARENT_ID to fields[PARENT_ID], PROJECT_ID to fields[PROJECT_ID])
@@ -602,6 +717,8 @@ internal class RoomAiMultiSync(
                     dao.saveItem(answered.copy(problem = result.reason ?: "AI Multi didn't say why."))
                 } else {
                     take(items, takenBy, clockBehind)
+                    // The phone may know that label already, such as when the person adds what they had left out (#908).
+                    if (copy == null) takenBy.fields?.let { replaceLabelsNamedLike(items, takenBy.uuid, it) }
                     if (copy != null) {
                         // A label that AI Multi has keeps the name it has there.
                         val time = now()
@@ -651,6 +768,8 @@ internal class RoomAiMultiSync(
             dao.saveItem(entity.copy(rowUpdatedAt = item.updatedAt))
             return
         }
+        // It's in the account after all, such as when an account is back that the phone synced with before another one (#908).
+        dao.forgetApart(item.uuid)
 
         val merged = kind.merge(
             copy = before,
@@ -673,6 +792,7 @@ internal class RoomAiMultiSync(
             items.save(kind, item.uuid, merged.fields, deletedAt, updatedAt)
         }
         dao.saveItem(entity.copy(rowUpdatedAt = updatedAt.takeUnless { merged.unsent }))
+        if (known?.waiting == GOING_UP && !merged.deleted) items.added++
         merged.lostText?.let { items.keepLostText(item.uuid, it, now()) }
     }
 
@@ -691,6 +811,15 @@ internal class RoomAiMultiSync(
         // A subtask made here meanwhile can't go to AI Multi with this parent, so it goes by itself.
         if (kind == SyncKind.TASK) dao.lookAgainAtSubtasks(uuid)
         if (phone == null || phone.purged || !kind.hasTrash) return remove(items, kind, uuid)
+        val apart = dao.getApart(uuid)
+        if (apart != null && !phone.deleted) {
+            // Its account is back, without it. Nobody knows what the person did with it here meanwhile, so they are asked.
+            if (apart.why == OF_ANOTHER_ACCOUNT) {
+                attachments.attachAgain(kind.key, uuid)
+                dao.askAbout(uuid)
+            }
+            return
+        }
         val known = dao.getItem(kind.key, uuid)
         val copy = known?.copy?.let(ItemCopy::of)
         val unchanged = copy != null && !copy.deleted && kind.changes(copy, items.taken(phone.fields)).isEmpty()
@@ -701,6 +830,7 @@ internal class RoomAiMultiSync(
         } else {
             if (!phone.deleted) items.save(kind, uuid, phone.fields, deletedAt ?: now(), phone.updatedAt)
             dao.forgetItem(kind.key, uuid)
+            dao.forgetApart(uuid)
         }
         if (kind == SyncKind.TASK) database.taskDao().freeSubtasksOfDeletedTasks()
     }
@@ -753,7 +883,9 @@ internal class RoomAiMultiSync(
     /** A label's name is unique in its scope, so AI Multi's label takes the place of one that was made on the phone. */
     private suspend fun replaceLabelsNamedLike(items: PhoneItems, uuid: String, label: Fields) {
         for (twin in items.labelsNamedLike(uuid, label)) {
-            if (dao.getItem(SyncKind.LABEL.key, twin)?.version != null) continue
+            val known = dao.getItem(SyncKind.LABEL.key, twin)
+            if (known?.version != null) continue
+            if (known?.waiting == GOING_UP) items.added++
             items.replaceLabel(from = twin, to = uuid, time = now())
             dao.forgetItem(SyncKind.LABEL.key, twin)
         }

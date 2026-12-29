@@ -70,6 +70,9 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
     /** The events that [save] changed, as they were and as they are now, or null where there is none in use. */
     val changedEvents = mutableListOf<Pair<Event?, Event?>>()
 
+    /** How many items AI Multi has got that the person let go up from the phone (#743). Sync counts them. */
+    var added = 0
+
     /** The items of one [kind] that may have something to send, the oldest change first, and tombstones AI Multi may not need. */
     suspend fun unsent(kind: SyncKind): List<String> = when (kind) {
         SyncKind.PROJECT -> dao.getUnsentProjects()
@@ -347,7 +350,12 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
     }
 
     /** Removes the item's row, with nothing left of it. Tasks lose a project or a label that goes, and a project's chat goes with it. */
-    suspend fun remove(kind: SyncKind, uuid: String) = when (kind) {
+    suspend fun remove(kind: SyncKind, uuid: String) {
+        dao.forgetApart(uuid)
+        removeRow(kind, uuid)
+    }
+
+    private suspend fun removeRow(kind: SyncKind, uuid: String) = when (kind) {
         SyncKind.PROJECT -> {
             dao.emptyProject(uuid)
             dao.clearMembers(uuid)

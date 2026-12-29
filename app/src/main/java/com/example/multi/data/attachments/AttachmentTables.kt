@@ -9,7 +9,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Transaction
-import com.example.multi.data.NOT_DELETED
+import com.example.multi.data.IN_USE
 import com.example.multi.data.newUuid
 import kotlinx.coroutines.flow.Flow
 
@@ -75,6 +75,9 @@ data class AttachmentStateEntity(
     val noRoomFor: Long? = null,
 )
 
+/** The files on what is in the account that the phone syncs with, or on what is only here (#908): nothing changes for the others. */
+private const val NOT_ON_APART = "itemUuid NOT IN (SELECT uuid FROM apart_items)"
+
 /** Whether the task or note that a file is on is deleted for good here. */
 private const val ITEM_IS_PURGED = "((kind = 'task' AND itemUuid IN (SELECT uuid FROM tasks WHERE purged = 1)) OR " +
     "(kind = 'note' AND itemUuid IN (SELECT uuid FROM notes WHERE purged = 1)))"
@@ -139,6 +142,14 @@ interface AttachmentDao {
     @Query("SELECT * FROM attachments WHERE attached = 0 ORDER BY itemUuid, position")
     suspend fun getUnattached(): List<AttachmentEntity>
 
+    /** The names of the files on the account's tasks and notes that only this phone has: AI Multi hasn't heard of them yet. */
+    @Query("SELECT name FROM attachments WHERE attached = 0 AND deleted = 0 AND $NOT_ON_APART ORDER BY itemUuid, position")
+    suspend fun getNamesOnlyHere(): List<String>
+
+    /** The files on tasks and notes of another account (#908), which AI Multi would only say that it doesn't have. */
+    @Query("SELECT uuid FROM attachments WHERE attached = 1 AND itemUuid IN (SELECT uuid FROM apart_items)")
+    suspend fun getOfAnotherAccount(): List<String>
+
     /**
      * The files that can be attached now: all of each is here, AI Multi has its task or note, which is in use here too, and
      * hasn't refused it.
@@ -147,8 +158,8 @@ interface AttachmentDao {
         "SELECT * FROM attachments WHERE attached = 0 AND deleted = 0 AND checksum != '' AND formerUuid IS NULL AND problem IS NULL AND " +
             "EXISTS (SELECT 1 FROM sync_items AS sync " +
             "WHERE sync.kind = attachments.kind AND sync.uuid = itemUuid AND sync.version IS NOT NULL) AND (" +
-            "(kind = 'task' AND itemUuid IN (SELECT uuid FROM tasks WHERE $NOT_DELETED)) OR " +
-            "(kind = 'note' AND itemUuid IN (SELECT uuid FROM notes WHERE $NOT_DELETED))) ORDER BY itemUuid, position"
+            "(kind = 'task' AND itemUuid IN (SELECT uuid FROM tasks WHERE $IN_USE)) OR " +
+            "(kind = 'note' AND itemUuid IN (SELECT uuid FROM notes WHERE $IN_USE))) ORDER BY itemUuid, position"
     )
     suspend fun getToAttach(): List<AttachmentEntity>
 
@@ -176,7 +187,7 @@ interface AttachmentDao {
         getAttachedTo(kind, itemUuid).forEach { giveNewUuid(it, newUuid()) }
     }
 
-    /** The same for all of them, for another AI Multi account. */
+    /** The same for all of them, for another AI Multi account, but for the files on what stays apart from it. */
     @Transaction
     suspend fun attachAllAgain() {
         forgetAllGone()
@@ -186,13 +197,13 @@ interface AttachmentDao {
     @Query("DELETE FROM attachments WHERE kind = :kind AND itemUuid = :itemUuid AND attached = 1 AND (deleted = 1 OR removed = 1)")
     suspend fun forgetGone(kind: String, itemUuid: String)
 
-    @Query("DELETE FROM attachments WHERE attached = 1 AND (deleted = 1 OR removed = 1)")
+    @Query("DELETE FROM attachments WHERE attached = 1 AND (deleted = 1 OR removed = 1) AND $NOT_ON_APART")
     suspend fun forgetAllGone()
 
     @Query("SELECT uuid FROM attachments WHERE kind = :kind AND itemUuid = :itemUuid AND attached = 1")
     suspend fun getAttachedTo(kind: String, itemUuid: String): List<String>
 
-    @Query("SELECT uuid FROM attachments WHERE attached = 1")
+    @Query("SELECT uuid FROM attachments WHERE attached = 1 AND $NOT_ON_APART")
     suspend fun getAttached(): List<String>
 
     @Query("UPDATE attachments SET formerUuid = uuid, uuid = :newUuid, attached = 0, wanted = 0, problem = NULL WHERE uuid = :uuid")
@@ -224,10 +235,22 @@ interface AttachmentDao {
     @Query("DELETE FROM attachments WHERE $ITEM_IS_PURGED")
     suspend fun forgetFilesOfPurged()
 
+    /**
+     * Forgets the files on a task or a note that isn't in the account (#908).
+     *
+     * @return them, by the names they can have in [AttachedFiles], for the caller to delete.
+     */
+    @Transaction
+    suspend fun takeFilesOf(kind: String, itemUuid: String): List<String> =
+        getFilesOf(kind, itemUuid).flatMap { listOfNotNull(it.uuid, it.formerUuid) }.also { forgetFilesOf(kind, itemUuid) }
+
+    @Query("DELETE FROM attachments WHERE kind = :kind AND itemUuid = :itemUuid")
+    suspend fun forgetFilesOf(kind: String, itemUuid: String)
+
     // What the person does with a file.
 
     /** The files that the person asked for. */
-    @Query("SELECT uuid FROM attachments WHERE wanted = 1 AND attached = 1 AND deleted = 0")
+    @Query("SELECT uuid FROM attachments WHERE wanted = 1 AND attached = 1 AND deleted = 0 AND $NOT_ON_APART")
     suspend fun getWanted(): List<String>
 
     /** The person asks for the file [uuid], which so doesn't count as removed any more. */
@@ -245,7 +268,7 @@ interface AttachmentDao {
     suspend fun setDeleted(uuid: String)
 
     /** The files the person deleted that AI Multi still has. */
-    @Query("SELECT uuid FROM attachments WHERE attached = 1 AND deleted = 1")
+    @Query("SELECT uuid FROM attachments WHERE attached = 1 AND deleted = 1 AND $NOT_ON_APART")
     suspend fun getToDelete(): List<String>
 
     /** AI Multi refused what the person did with the file [uuid], so it shows again, with the [problem]. Null tries again. */

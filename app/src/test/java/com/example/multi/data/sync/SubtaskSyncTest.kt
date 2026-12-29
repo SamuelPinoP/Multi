@@ -406,9 +406,11 @@ class SubtaskSyncTest {
     fun theFirstUpload_offersSubtasks_onlyToAnAiMultiThatKnowsThem() = runBlocking {
         val trip = add(Task(title = "Plan the trip"))
         val hotel = add(Task(title = "Book the hotel", parentUuid = trip.uuid))
+        server.put("project", "p1", "name" to "Theirs")
         server.knows = emptySet()
         phone.sync.sync()
         assertEquals(FirstUpload.Offered(ItemCounts(tasks = 1)), phone.status().firstUpload)
+        assertEquals("The subtask isn't left alone in the lists", setOf("Theirs"), phone.listed())
 
         server.knows = setOf(FakeSyncServer.SUBTASKS, FakeSyncServer.ASSIGNEES)
         phone.sync.sync()
@@ -418,7 +420,7 @@ class SubtaskSyncTest {
         phone.upload()
 
         assertEquals(trip.uuid, onAiMulti(hotel)["parentId"])
-        assertEquals(FirstUpload.Done, phone.status().firstUpload)
+        assertEquals(FirstUpload.Done(2), phone.status().firstUpload)
     }
 
     @Test
@@ -426,7 +428,13 @@ class SubtaskSyncTest {
         val home = phone.tasks.insertProject(Project(uuid = "", name = "Home", color = null))
         val trip = add(Task(title = "Plan the trip", projectUuid = home.uuid))
         add(Task(title = "From before", parentUuid = trip.uuid))
+        listOf("p1", "p2").forEach { server.put("project", it, "name" to it) }
+        // Until the first sync is done, what is on the phone is in the lists.
+        server.pageSize = 1
+        server.whileAnswering = { server.broken["/api/mobile/sync"] = 503 to "<html>No</html>" }
         phone.sync.sync()
+        server.whileAnswering = {}
+        server.broken.clear()
         val hotel = add(Task(title = "Book the hotel", parentUuid = trip.uuid))
 
         phone.sync.sync()

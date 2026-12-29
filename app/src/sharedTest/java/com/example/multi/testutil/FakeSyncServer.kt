@@ -196,12 +196,20 @@ class FakeSyncServer : LocalServer() {
         oldestCursor = ++changes
     }
 
-    /** The phone is now connected to another account, which has nothing yet. */
+    /** What the accounts have that the phone was connected to before. */
+    private val others = mutableMapOf<String, Pair<Map<Pair<String, String>, Item>, Map<String, FakeMailbox.File>>>()
+
+    /** The phone is now connected to another account: a new one, which has nothing yet, or one that it was connected to before. */
     @Synchronized
     fun signInAs(person: String) {
+        others[account] = items.toMap() to mailbox.files.toMap()
         account = person
         items.clear()
-        mailbox.files.keys.toList().forEach(mailbox::delete)
+        mailbox.files.clear()
+        others[person]?.let { (kept, files) ->
+            items += kept
+            mailbox.files += files
+        }
     }
 
     /** Attaches a file to the task or note, from the person's computer. */

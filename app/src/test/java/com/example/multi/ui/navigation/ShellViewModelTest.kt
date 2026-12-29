@@ -14,8 +14,10 @@ import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.ApartItem
 import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.ItemCounts
+import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiSync
@@ -23,6 +25,10 @@ import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.testutil.FakeProjectChats
 import com.example.multi.testutil.FakeTasksRepository
+import com.example.multi.ui.account.AddNews
+import com.example.multi.ui.account.Arrival
+import com.example.multi.ui.account.ComingWork
+import com.example.multi.ui.account.WorkQuestion
 import com.example.multi.ui.aibar.AiBarPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,7 +41,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -178,52 +186,128 @@ class ShellViewModelTest {
         assertNull("A build without AI Multi's address", shell().signedIn)
     }
 
-    /** The account sheet's line says it too, but signing in closes the sheet (#902). */
+    private val account = FakeAiMultiAccount().apply { status.value = AccountStatus.Connected(canWrite = true, email = "ana@example.com", name = "Ana Ruiz") }
+    private val sync = FakeAiMultiSync()
+
+    private fun TestScope.arrivalOf(shell: ShellViewModel): () -> Arrival {
+        shell.arrival.launchIn(backgroundScope)
+        return { advanceUntilIdle().let { shell.arrival.value } }
+    }
+
+    /** After any sign-in, on whatever page the person is (#908). */
     @Test
-    fun whatWasOnThePhoneBefore_isToldOnce_whenSigningInLeftItOut() = runTest(dispatcher) {
-        val account = FakeAiMultiAccount().apply { status.value = AccountStatus.SignedOut }
-        val sync = FakeAiMultiSync()
+    fun signingIn_saysThatTheWorkIsComing_thenAsksAboutWhatIsOnlyOnThePhone() = runTest(dispatcher) {
+        account.status.value = AccountStatus.SignedOut
+        sync.accountId.value = "ana-1"
         val shell = shell(account = account, sync = sync)
-        shell.leftOut.launchIn(backgroundScope)
-        fun leftOut() = advanceUntilIdle().let { shell.leftOut.value }
+        val arrival = arrivalOf(shell)
+        assertEquals(Arrival(), arrival())
 
-        account.status.value = AccountStatus.Connected(canWrite = true)
-        shell.signedInOnSheet()
-        assertNull("Nothing was", leftOut())
-        sync.status.value = SyncStatus(running = true, firstUpload = offered)
-        assertNull("AI Multi may turn out to have some of it already", leftOut())
+        account.status.value = AccountStatus.Connected(canWrite = true, email = "ana@example.com", name = "Ana Ruiz")
+        sync.status.value = SyncStatus(running = true, isArriving = true, firstUpload = offered)
+        assertEquals("Some of it may be there already", Arrival(work = ComingWork.COMING), arrival())
+        sync.status.value = SyncStatus(problem = SyncProblem.Unreachable, isArriving = true)
+        assertEquals(Arrival(work = ComingWork.FAILED), arrival())
+        shell.getWork()
+        sync.status.value = SyncStatus(problem = SyncProblem.Unavailable, isArriving = true)
+        assertEquals("This AI Multi has nothing for the app", Arrival(), arrival())
+
         sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = offered)
-        assertEquals(offered.items, leftOut())
+        val question = WorkQuestion("Ana Ruiz", "ana@example.com", "ana-1", offered.items)
+        assertEquals(Arrival(question = question), arrival())
+        shell.leaveWorkOut()
+        assertEquals(listOf("try again", "leave out"), sync.asked)
 
-        shell.leftOutTold()
-        assertNull(leftOut())
-        sync.status.value = SyncStatus(syncedAt = 6_000L, firstUpload = FirstUpload.Offered(ItemCounts(notes = 1)))
-        assertNull("They know", leftOut())
-
-        account.status.value = AccountStatus.SignedOut
-        advanceUntilIdle()
-        account.status.value = AccountStatus.Connected(canWrite = true)
-        shell.signedInOnSheet()
-        assertEquals("They signed in again", ItemCounts(notes = 1), leftOut())
-        account.status.value = AccountStatus.SignedOut
-        assertNull(leftOut())
+        account.status.value = AccountStatus.Connected(canWrite = false)
+        assertEquals("This app may only see their work there", Arrival(), arrival())
+        assertEquals("A build without AI Multi's address", Arrival(), arrivalOf(shell())())
     }
 
     @Test
-    fun whatWasOnThePhoneBefore_isNotTold_whenThePersonWasSignedInAlready_orCantUploadIt() = runTest(dispatcher) {
-        val sync = FakeAiMultiSync().apply { status.value = SyncStatus(syncedAt = 5_000L, firstUpload = offered) }
-        val account = FakeAiMultiAccount()
+    fun theQuestion_closedWithoutAnAnswer_comesBackWithTheNextVisit_orTheNextSignIn() = runTest(dispatcher) {
+        sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = offered)
         val shell = shell(account = account, sync = sync)
-        shell.leftOut.launchIn(backgroundScope)
-        fun leftOut() = advanceUntilIdle().let { shell.leftOut.value }
-        assertNull("Not read yet", leftOut())
-        account.status.value = AccountStatus.Connected(canWrite = true)
-        assertNull("Since before the app opened", leftOut())
+        val arrival = arrivalOf(shell)
+        assertEquals(offered.items, arrival().question?.items)
 
-        account.status.value = AccountStatus.Connected(canWrite = false)
-        shell.signedInOnSheet()
-        assertNull("This app may only see their work there", leftOut())
-        assertNull("A build without AI Multi's address", shell().leftOut.value)
+        shell.askLater()
+        assertNull(arrival().question)
+        assertTrue("It's no answer", sync.asked.isEmpty())
+        shell.askAgain()
+        assertEquals(offered.items, arrival().question?.items)
+
+        shell.askLater()
+        sync.status.value = SyncStatus(running = true, isArriving = true)
+        assertNull(arrival().question)
+        sync.status.value = SyncStatus(syncedAt = 6_000L, firstUpload = offered)
+        assertEquals(offered.items, arrival().question?.items)
+    }
+
+    @Test
+    fun whatWasAdded_isToldOnce_whenItIsAllThere() = runTest(dispatcher) {
+        val shell = shell(account = account, sync = sync)
+        val arrival = arrivalOf(shell)
+        shell.addWork()
+        assertEquals(listOf("upload"), sync.asked)
+        sync.status.value = SyncStatus(syncedAt = 5_000L, running = true, firstUpload = FirstUpload.Started(ItemCounts(notes = 3), total = 7))
+        assertNull(arrival().news)
+        sync.status.value = SyncStatus(syncedAt = 6_000L, running = true, firstUpload = FirstUpload.Done(7))
+        assertNull("Not before the sync is over", arrival().news)
+
+        sync.status.value = SyncStatus(syncedAt = 6_000L, firstUpload = FirstUpload.Done(7))
+        val news = checkNotNull(arrival().news)
+        assertEquals("Added 7 items. This phone and the web now match.", news.text)
+        assertFalse(news.hasMore)
+        shell.told(news)
+        assertEquals(listOf("upload", "added told"), sync.asked)
+    }
+
+    @Test
+    fun whatWasAdded_isSaidAsItIs_whenSomethingIsStillOnlyHere() = runTest(dispatcher) {
+        val shell = shell(account = account, sync = sync)
+        val arrival = arrivalOf(shell)
+        shell.addWork("n1")
+        assertEquals(listOf("upload n1"), sync.asked)
+        sync.apart.value = listOf(ApartItem("n2", "note", "Ideas", 2))
+        sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = FirstUpload.Done(1))
+        assertEquals("Added 1 item.", arrival().news?.text)
+        sync.apart.value = listOf(ApartItem("n3", "note", "Theirs", 3))
+        assertEquals("What is another account's isn't theirs", "Added 1 item. This phone and the web now match.", arrival().news?.text)
+
+        sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = FirstUpload.Done(6, refused = 1))
+        val refused = checkNotNull(arrival().news)
+        assertEquals("Added 6 items. AI Multi couldn’t take 1 other.", refused.text)
+        assertTrue(refused.hasMore)
+        sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = FirstUpload.Done(1, refused = 2))
+        assertEquals("Added 1 item. AI Multi couldn’t take 2 others.", arrival().news?.text)
+        sync.status.value = SyncStatus(syncedAt = 5_000L, firstUpload = FirstUpload.Done(0, refused = 1))
+        assertEquals("AI Multi couldn’t take 1 item.", arrival().news?.text)
+    }
+
+    @Test
+    fun anUploadThatStops_isToldRightAfterTheTap_andNotOnEachVisit() = runTest(dispatcher) {
+        val stopped = SyncStatus(syncedAt = 5_000L, problem = SyncProblem.Unreachable, firstUpload = FirstUpload.Started(ItemCounts(notes = 3), total = 7))
+        sync.status.value = stopped
+        val shell = shell(account = account, sync = sync)
+        val arrival = arrivalOf(shell)
+        assertNull("They heard it before", arrival().news)
+
+        shell.addWork()
+        assertEquals(AddNews.Unfinished, arrival().news)
+        shell.told(AddNews.Unfinished)
+        assertNull(arrival().news)
+        assertEquals("The sync goes on by itself", listOf("upload"), sync.asked)
+    }
+
+    /** What Settings says of it. */
+    @Test
+    fun whatIsOnlyOnThePhone_isCounted() = runTest(dispatcher) {
+        val shell = shell(account = account, sync = sync)
+        shell.apart.launchIn(backgroundScope)
+        assertEquals(0, advanceUntilIdle().let { shell.apart.value })
+        sync.apart.value = List(7) { ApartItem("$it", "note", "Note $it", 2) }
+        assertEquals(7, advanceUntilIdle().let { shell.apart.value })
+        assertEquals(0, shell().apart.value)
     }
 
     @Test

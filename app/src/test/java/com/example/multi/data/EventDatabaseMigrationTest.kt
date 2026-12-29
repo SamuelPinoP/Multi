@@ -258,6 +258,17 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate26To27_addsThatNothingIsApart_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 26).use { db -> insertRows(db, version25Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 27, true, EventDatabase.MIGRATION_26_27).use { db ->
+            assertRowsUnchanged(db, version25Rows)
+            assertEquals(emptyList<List<Any?>>(), db.query("SELECT * FROM apart_items").toRows())
+            assertEquals(listOf(listOf(0L)), db.query("SELECT added FROM sync_state").toRows())
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()

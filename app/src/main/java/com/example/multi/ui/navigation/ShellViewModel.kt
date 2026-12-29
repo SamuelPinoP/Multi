@@ -14,10 +14,11 @@ import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.sync.AiMultiSync
-import com.example.multi.data.sync.FirstUpload
-import com.example.multi.data.sync.ItemCounts
-import com.example.multi.data.sync.SyncStatus
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.account.AddNews
+import com.example.multi.ui.account.Arrival
+import com.example.multi.ui.account.ComingWork
+import com.example.multi.ui.account.arrivalOf
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
 import com.example.multi.ui.calendar.CalendarPreferences
@@ -37,8 +38,9 @@ import kotlinx.coroutines.flow.stateIn
  * which the account sheet and Settings change, what the menu lists and counts
  * (#901), where the AI bar waits on the pages (#759), which the bar and
  * Settings change, whether the calendar shows tasks (#761), which Settings
- * changes, and who is signed in to AI Multi (#895), which the top bar and the
- * menu show.
+ * changes, who is signed in to AI Multi (#895), which the top bar and the
+ * menu show, and what signing in leads to (#908): the work on its way, and
+ * the question about what is only on the phone.
  *
  * @param readTheme reads the person's [ThemeChoice], and [saveTheme] keeps a new one.
  * @param readAiBar reads where the person put the AI bar, and [saveAiBar] keeps a new place.
@@ -61,7 +63,7 @@ class ShellViewModel(
     private val saveOpenProjects: (Set<String>) -> Unit,
     chats: ProjectChats? = null,
     private val account: AiMultiAccount? = null,
-    sync: AiMultiSync? = null,
+    private val sync: AiMultiSync? = null,
 ) : ViewModel() {
 
     private val _theme = MutableStateFlow(readTheme())
@@ -140,30 +142,73 @@ class ShellViewModel(
         account?.endTold()
     }
 
-    /** Whether the person has [signedInOnSheet], and hasn't been told yet of what is [leftOut]. */
-    private val hasJustSignedIn = MutableStateFlow(false)
+    /** Whether the person closed the question without an answer, until [askAgain]. */
+    private val isLater = MutableStateFlow(false)
 
-    /**
-     * What was on the phone before the person [signedInOnSheet], which stays only there until they say yes on the AI Multi
-     * page (#743), for the app to tell them, until [leftOutTold]. The first sync finds it: AI Multi may have some already.
-     */
-    val leftOut: StateFlow<ItemCounts?> =
-        combine(hasJustSignedIn, account?.status ?: flowOf(null), sync?.status ?: flowOf(SyncStatus())) { hasJustSignedIn, status, sync ->
-            val canUpload = (status as? AccountStatus.Connected)?.canWrite == true && sync.syncedAt != null
-            (sync.firstUpload as? FirstUpload.Offered)?.items.takeIf { hasJustSignedIn && canUpload }
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = null,
-        )
+    /** Whether the person has just added something to their account, until they have been told how that went. */
+    private val isAdding = MutableStateFlow(false)
 
-    /** The person signed in on the account sheet, which closes then (#902): its line about sync can't tell them. */
-    fun signedInOnSheet() {
-        hasJustSignedIn.value = true
+    /** What signing in leads to (#908). */
+    val arrival: StateFlow<Arrival> =
+        if (account == null || sync == null) {
+            MutableStateFlow(Arrival())
+        } else {
+            combine(account.status, sync.status, sync.accountId.catch { emit(null) }, sync.apart.orNone(), isAdding, ::arrivalOf)
+                .combine(isLater) { arrival, isLater ->
+                    // Whoever signs in is asked about what is here then, whatever they did with the question before.
+                    if (arrival.work != null) this.isLater.value = false
+                    if (isLater) arrival.copy(question = null) else arrival
+                }.stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+                    initialValue = Arrival(),
+                )
+        }
+
+    /** How the account's work comes, for the line under the top bar. */
+    val comingWork: StateFlow<ComingWork?> = arrival.map { it.work }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = null,
+    )
+
+    /** How many items are only on this phone, which Settings lists (#908). */
+    val apart: StateFlow<Int> = (sync?.apart ?: flowOf(emptyList())).orNone().map { it.size }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = 0,
+    )
+
+    /** Tries again to get the account's work. */
+    fun getWork() {
+        sync?.onTryAgain()
     }
 
-    fun leftOutTold() {
-        hasJustSignedIn.value = false
+    /** The person adds what is only on the phone to their account: the item [uuid], or all of it. */
+    fun addWork(uuid: String? = null) {
+        isAdding.value = true
+        sync?.onUpload(uuid)
+    }
+
+    /** The person leaves it out of their account. */
+    fun leaveWorkOut() {
+        sync?.onLeaveOut()
+    }
+
+    /** The person closed the question, which is no answer. */
+    fun askLater() {
+        isLater.value = true
+    }
+
+    /** The person left the app: it asks again when they're back. */
+    fun askAgain() {
+        isLater.value = false
+    }
+
+    /** The person has been told [news]. */
+    fun told(news: AddNews) {
+        isAdding.value = false
+        if (news is AddNews.Added) sync?.onAddedTold()
     }
 
     fun choose(theme: ThemeChoice) {

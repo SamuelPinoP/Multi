@@ -153,19 +153,19 @@ private fun TrashItemDetails(item: TrashItem, now: Long, onOpenMaps: (address: S
         if (description.isNotBlank()) Text(description, style = MultiTheme.typography.body, color = colors.muted)
     }
     when (item) {
-        is DeletedEvent -> EventDetails(item.event, today, onOpenMaps)
-        is DeletedTask -> TaskDetails(item, today)
+        is DeletedEvent -> EventDetails(item.event.date, item.event.startTime, item.event.address, today, onOpenMaps)
+        is DeletedTask -> TaskDetails(item.task, item.project, item.labels, today)
         is DeletedNote -> Unit
     }
 }
 
 /** The event's day or the days it repeats on, when it starts, and its address with its way to Maps. */
 @Composable
-private fun EventDetails(event: TrashedEvent, today: LocalDate, onOpenMaps: (address: String) -> Unit) {
+internal fun EventDetails(date: String?, startTime: LocalTime?, address: String?, today: LocalDate, onOpenMaps: (address: String) -> Unit) {
     val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
-    eventDateText(event.date, today)?.let { DetailRow(Icons.Outlined.CalendarToday, it) }
-    event.startTime?.let { DetailRow(Icons.Outlined.Schedule, formatTime(it, is24Hour)) }
-    event.address?.takeIf { it.isNotBlank() }?.let { address ->
+    eventDateText(date, today)?.let { DetailRow(Icons.Outlined.CalendarToday, it) }
+    startTime?.let { DetailRow(Icons.Outlined.Schedule, formatTime(it, is24Hour)) }
+    address?.takeIf { it.isNotBlank() }?.let {
         DetailRow(Icons.Outlined.Place, address) { OpenInMapsButton { onOpenMaps(address) } }
     }
 }
@@ -173,26 +173,25 @@ private fun EventDetails(event: TrashedEvent, today: LocalDate, onOpenMaps: (add
 /** The task's due date, priority, status, project and labels, those it has. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskDetails(item: DeletedTask, today: LocalDate) {
-    val task = item.task
+internal fun TaskDetails(task: Task, project: Project?, labels: List<Label>, today: LocalDate) {
     task.dueDate?.let { DetailRow(Icons.Outlined.CalendarToday, "Due " + formatDate(it, today, "EEEE, MMMM d")) }
     if (task.priority != TaskPriority.NONE) DetailRow(Icons.Outlined.Flag, "${task.priority.label} priority")
     DetailRow(Icons.Outlined.RadioButtonChecked, task.status.label)
-    item.project?.let { DetailRow(Icons.Outlined.Folder, it.name, iconColor = labelColor(it.color)) }
-    if (item.labels.isNotEmpty()) {
+    project?.let { DetailRow(Icons.Outlined.Folder, it.name, iconColor = labelColor(it.color)) }
+    if (labels.isNotEmpty()) {
         DetailRow(Icons.Outlined.Sell, text = null) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(vertical = 12.dp),
-            ) { item.labels.forEach { LabelChip(it) } }
+            ) { labels.forEach { LabelChip(it) } }
         }
     }
 }
 
 /** One thing the item has, as the sheets that edit it show it: an [icon], the [text] and what goes [after] it. */
 @Composable
-private fun DetailRow(
+internal fun DetailRow(
     icon: ImageVector,
     text: String?,
     iconColor: Color = MultiTheme.colors.muted,

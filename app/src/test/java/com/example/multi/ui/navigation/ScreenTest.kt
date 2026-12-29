@@ -56,6 +56,7 @@ class ScreenTest {
             Screen.Home, Screen.Notes, Screen.Note(5), Screen.NewNote(), Screen.TrashedNote(6), Screen.AudioNote(),
             Screen.Tasks(), Screen.Projects, Screen.Calendar(), Screen.WeeklyGoals(), Screen.Record, Screen.Account,
             Screen.Trash(), Screen.Settings, Screen.Search, Screen.Assistant, Screen.Chats, Screen.Chat("0b6b2a1e-6f4e"),
+            Screen.OnlyHere,
         )
         assertEquals(screens, screens.map { screenAt(it.route) })
         assertEquals("A screen is missing here", ScreenTypes.all.size, screens.size)

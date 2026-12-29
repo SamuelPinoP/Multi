@@ -95,6 +95,8 @@ android {
         // merged assets (not src/test), so the schemas ride along in debug
         // builds, a few KB each; release builds don't include them.
         getByName("debug").assets.srcDir("$projectDir/schemas")
+        // AI Multi's stand-in, with sync, and the fakes that both the unit tests and the emulator tests use.
+        listOf("test", "androidTest").forEach { getByName(it).java.srcDir("src/sharedTest/java") }
     }
     testOptions {
         // Robolectric needs the merged resources and assets, including the
