@@ -26,6 +26,11 @@ internal class ChangeBundles(
     /** Over once the last request is, and once [apartMs] have gone by since it started. */
     private var last: Job? = null
 
+    /** Whether something has changed that is still to go out. */
+    @Volatile
+    var isWaiting = false
+        private set
+
     /**
      * From now on, [send] starts a request for each bundle of [changes], and
      * returns the request's job. [onChange] hears of each change at once.
@@ -35,9 +40,11 @@ internal class ChangeBundles(
         watching = scope.launch {
             // The next change starts the wait over, but doesn't stop a request that is under way.
             changes.collectLatest {
+                isWaiting = true
                 onChange()
                 delay(quietMs)
                 last?.join()
+                isWaiting = false
                 val request = send()
                 last = scope.launch {
                     delay(apartMs)
@@ -51,5 +58,6 @@ internal class ChangeBundles(
     fun stop() {
         watching?.cancel()
         watching = null
+        isWaiting = false
     }
 }

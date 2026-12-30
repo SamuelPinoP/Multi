@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
 
     // With AI Multi, the app only talks when it is opened, a few seconds after something changes in it, when it is left with
     // something to send, when a push message says that something changed there (PushMessageService), and when there's a
-    // connection again for what couldn't go (SyncSendService), never on a timer.
+    // connection again for what couldn't go or the app has ended before it sent something (SyncSendService), never on a timer.
 
     override fun onStart() {
         super.onStart()

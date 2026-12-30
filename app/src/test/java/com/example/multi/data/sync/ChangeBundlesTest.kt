@@ -10,6 +10,8 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -108,6 +110,26 @@ class ChangeBundlesTest {
         goTo(DAY)
         assertEquals(listOf(3_000L, 33_000L), started)
         assertEquals(listOf(33_000L, 63_000L), ended)
+    }
+
+    @Test
+    fun aChangeWaits_untilItsRequestGoesOut_orThePersonLeaves() = runTest {
+        val bundles = open()
+        assertFalse(bundles.isWaiting)
+        changeAt(0)
+        assertTrue(bundles.isWaiting)
+        goTo(3_000)
+        assertFalse("The request is under way", bundles.isWaiting)
+
+        changeAt(3_100)
+        goTo(12_999)
+        assertTrue("It waits its turn", bundles.isWaiting)
+        goTo(13_000)
+        assertFalse(bundles.isWaiting)
+
+        changeAt(20_000)
+        bundles.stop()
+        assertFalse("It won't go out any more", bundles.isWaiting)
     }
 
     @Test

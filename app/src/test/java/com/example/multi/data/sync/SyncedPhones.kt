@@ -121,7 +121,7 @@ internal class SyncedPhone(
     val firebase = FakePushMessages()
     val jobs = FakeFileJobs()
 
-    /** What Android does once there's a connection, which it keeps when the app ends: see [connect]. */
+    /** What Android was asked to do, which it keeps when the app ends: see [startJob]. */
     val outbox = FakeSyncOutbox()
     var isOnline = true
     val assistant = FakeAssistant()
@@ -140,7 +140,10 @@ internal class SyncedPhone(
         private set
 
     /** The app ends, whatever it's doing. */
-    fun end() = background.cancelChildren()
+    fun end() {
+        background.cancelChildren()
+        waiting.cancelChildren()
+    }
 
     /** The app starts again, with only what the database and the storage kept. */
     fun restart() {
@@ -149,6 +152,14 @@ internal class SyncedPhone(
         tasks = newTasks()
         files = newFiles()
         sync = newSync()
+    }
+
+    /** The app has ended, and Android starts it. It knows what the phone keeps, and nobody has asked who is signed in yet. */
+    fun startAgain() {
+        end()
+        restart()
+        account.saved = account.status.value
+        account.status.value = null
     }
 
     /** What is in the folder of the attached files, by name. */
@@ -190,9 +201,14 @@ internal class SyncedPhone(
         messagePause = 100L,
     )
 
-    /** There's a connection. Android sends what waits, if it was asked to, and does it again later if that didn't work. */
+    /** There's a connection, which is what Android was waiting for. */
     suspend fun connect() {
         isOnline = true
+        startJob()
+    }
+
+    /** Android sends what waits, if it was asked to, and does it again later if that didn't work. */
+    suspend fun startJob() {
         if (outbox.isWaiting) outbox.isWaiting = !sync.sendWaiting()
         settle()
     }
@@ -205,13 +221,15 @@ internal class SyncedPhone(
         } while (started.isNotEmpty())
     }
 
+    /** The app hears of what was written just now: the database first finds out that something changed, then asks what. */
+    fun noticeChanges() = repeat(2) {
+        queries.submit { }.get()
+        clock.runCurrent()
+    }
+
     /** Lets [millis] go by with the app open, and waits until what that started is over. */
     suspend fun wait(millis: Long) {
-        // What was written just now counts from now: the database first finds out that something changed, then asks what.
-        repeat(2) {
-            queries.submit { }.get()
-            clock.runCurrent()
-        }
+        noticeChanges() // So they count from now.
         clock.advanceTimeBy(millis)
         do {
             clock.runCurrent()

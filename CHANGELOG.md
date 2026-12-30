@@ -610,6 +610,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **What you change right before you swipe the app away reaches AI Multi too**
+  (#1002). A change made within three seconds of closing the app in Recents waited
+  on the phone until you opened the app again. Now it goes by itself, normally
+  within a few minutes.
 * **Chats has your chats as soon as you sign in there** (#902). After signing in
   over it, the page said "Couldn't load your chats" until you tapped Try again,
   and a chat that was open kept loading.

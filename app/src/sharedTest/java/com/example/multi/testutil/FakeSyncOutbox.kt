@@ -2,7 +2,7 @@ package com.example.multi.testutil
 
 import com.example.multi.data.sync.SyncOutbox
 
-/** Android for tests. It only remembers whether it has something to do once there's a connection: the test does that. */
+/** Android for tests. It only remembers whether it was asked to have the app send what waits: the test does that. */
 class FakeSyncOutbox : SyncOutbox {
 
     @Volatile
