@@ -16,7 +16,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -167,7 +166,6 @@ interface AiMultiSync {
  * @param outbox what sends the changes that couldn't go, once there's a connection, and those that the app didn't live to send.
  * @param lock held during each sync, so there's one at a time. [files] holds it while it changes something on AI Multi.
  * @param scope outlives the screens, so leaving the app doesn't stop a sync.
- * @param messagePause how long a message waits for the ones right behind it, so they all lead to one sync.
  */
 internal class RoomAiMultiSync(
     private val database: EventDatabase,
@@ -182,7 +180,6 @@ internal class RoomAiMultiSync(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
-    private val messagePause: Long = 2_000L,
 ) : AiMultiSync {
 
     private data class Progress(val running: Boolean = false, val problem: SyncProblem? = null)
@@ -328,7 +325,6 @@ internal class RoomAiMultiSync(
     override suspend fun onChanged(sentAt: Long) {
         if (!isNews(sentAt)) return
         scope.launch {
-            delay(messagePause)
             syncUnless { !isNews(sentAt) }
             // Android lets the app run for the message until this returns, and there may be a file to get (#864).
             files.settle()
@@ -960,8 +956,8 @@ internal class RoomAiMultiSync(
     private companion object {
         const val TAG = "AiMultiSync"
 
-        /** Coming back this soon after a sync goes on with the same visit. */
-        const val A_MOMENT_MS = 15_000L
+        /** Coming back this soon after a sync, as from signing in, goes on with the same visit. */
+        const val A_MOMENT_MS = 3_000L
 
         /**
          * One request's worth, well under the 4.5 MB that Vercel takes. An item with more bytes than that doesn't

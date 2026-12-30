@@ -619,6 +619,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   (#1002). A change made within three seconds of closing the app in Recents waited
   on the phone until you opened the app again. Now it goes by itself, normally
   within a few minutes.
+* **What changes on the web shows on the phone sooner** (#1006). A task deleted on
+  the web leaves the phone as soon as AI Multi says that something changed: the app
+  waited two more seconds each time. And the app asks AI Multi each time you open
+  it. Within 15 seconds of the last sync it didn't, so a task you had just deleted
+  could still be there for half a minute.
 * **Chats has your chats as soon as you sign in there** (#902). After signing in
   over it, the page said "Couldn't load your chats" until you tapped Try again,
   and a chat that was open kept loading.

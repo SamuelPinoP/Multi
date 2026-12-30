@@ -25,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.system.measureTimeMillis
 
 /** The phone's database and repositories, kept the same as AI Multi's side by the real sync over real HTTP. */
 @RunWith(RobolectricTestRunner::class)
@@ -1071,9 +1072,28 @@ class AiMultiSyncTest {
         assertEquals(2, server.syncs.size)
 
         phone.sync.onLeave()
-        phone.sync.onOpen() // Back within seconds.
+        phones.later(2_000)
+        phone.sync.onOpen() // Back in a moment, as from signing in.
         phone.settle()
         assertEquals(2, server.syncs.size)
+    }
+
+    /** Someone who deletes a task on the web looks at the phone, deletes another one and looks again (#1006). */
+    @Test
+    fun aTaskDeletedOnTheWeb_isGoneWhenTheAppOpens_alsoSecondsAfterTheLastSync() = runBlocking {
+        server.put("task", "t1", "title" to "Pay the bill")
+        phone.sync.onOpen()
+        phone.settle()
+        assertNotNull(phone.task("Pay the bill"))
+        phone.sync.onLeave()
+        phone.settle()
+
+        server.trash("task", "t1")
+        phones.later(5_000)
+        phone.sync.onOpen()
+        phone.settle()
+
+        assertTrue(phone.tasks.observeTasks().first().isEmpty())
     }
 
     @Test
@@ -1317,6 +1337,20 @@ class AiMultiSyncTest {
 
         assertNull(phone.problem())
         assertFalse(phone.status().push)
+    }
+
+    /** AI Multi has bundled what changed close together by then, so there is nothing to wait for (#1006). */
+    @Test
+    fun aTaskDeletedOnTheWeb_leavesThePhone_asSoonAsItsMessageComes() = runBlocking {
+        server.put("task", "t1", "title" to "Pay the bill")
+        phone.sync.sync()
+        assertNotNull(phone.task("Pay the bill"))
+
+        server.trash("task", "t1")
+        val took = measureTimeMillis { phone.sync.onChanged(phone.now()) }
+
+        assertTrue(phone.tasks.observeTasks().first().isEmpty())
+        assertTrue("It took $took ms, and used to wait 2 seconds", took < 2_000)
     }
 
     @Test
