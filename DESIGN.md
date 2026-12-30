@@ -83,7 +83,7 @@ On its own, the phone adds tasks, and the bar's placeholder says so: "Add a task
    - The AI bar's text clears only once what it makes is saved, Edit has handed it to its editor, or AI Multi's assistant has answered it.
 3. **The AI bar never covers a field being typed in, or a list's last row.**
    - Every page that has it ends 72 dp above the tabs, or 76 dp with the ✦ button, so its last row, its fields and its buttons stay above the bar.
-   - While the keyboard is up for any other field, the tabs and the AI bar step aside.
+   - While the keyboard is up for any other field, the tabs and the AI bar step aside. It comes up over them and uncovers them as it goes, so they never move, and a page's own box stops above them ([#1005](https://github.com/SamuelPinoP/Multi/issues/1005)).
    - Sheets and the menu cover the bar, and it comes back when they close.
 4. **Events have a day, and can have a start time.**
    - An event has a date or a weekly repeat ("Every Monday", "Every other Thursday"), an address, a linked note and a reminder (`Event.kt`).

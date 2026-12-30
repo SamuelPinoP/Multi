@@ -610,6 +610,11 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **The tabs and the + stay where they are while the keyboard comes and goes**
+  (#1005), as in a phone's browser. On the AI page and in a project's chat, the
+  box fell to the bottom of the screen as the keyboard closed, and jumped up again
+  when the tabs came back a moment later. Now the keyboard slides over the tabs
+  and away from them, and the box stops above them. Home's AI bar stays too.
 * **What you change right before you swipe the app away reaches AI Multi too**
   (#1002). A change made within three seconds of closing the app in Recents waited
   on the phone until you opened the app again. Now it goes by itself, normally
