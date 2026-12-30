@@ -490,6 +490,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   covers navigation, the AI bar's states, the rules, color, type, shapes,
   motion, components, where today's 13 screens go, and accessibility, with
   mockups of every screen in light and dark in `docs/design/screens/`.
+* **Pull requests that change many tests wait about 14 minutes for their
+  checks, not 24** (#999). CI shares the emulator tests out by how long each one
+  took in its last runs, so its emulators finish at about the same time. A pull
+  request that repeats many tests gets up to twelve emulators instead of six,
+  and a changed test repeats on five different ones. Every test still runs as
+  often as before: a new last step counts them, and fails the check when one ran
+  too little.
 * **A merge reaches the phone in about 4 minutes, not 11 to 27** (#973). CI
   doesn't test it a second time when exactly its code has just passed on the
   pull request, as for 61 of the last 69 merges. When it hasn't, every check

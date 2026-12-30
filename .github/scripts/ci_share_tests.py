@@ -14,14 +14,14 @@ Before the emulators start,
 writes down what each part runs, and prints the parts, such as [1, 2, 3, 4, 5, 6].
 On each emulator,
 
-    python3 .github/scripts/ci_share_tests.py run --plan plan.json --part 1 --ran part-1.json
+    python3 .github/scripts/ci_share_tests.py run --plan plan.json --part 1 --ran part-1/ran.json
 
 runs one part, and writes down which tests ran. After the last one,
 
-    python3 .github/scripts/ci_share_tests.py check --plan plan.json --ran reports --times times.json
+    python3 .github/scripts/ci_share_tests.py check --plan plan.json --ran . --times times.json
 
-fails when a test ran less often than it has to, and writes down how long each
-took, for the runs to come.
+reads every ran.json in the folder and fails when a test ran less often than it
+has to. It writes down how long each took, for the runs to come.
 
 Standard library only, so the runner's Python needs nothing installed. GitHub is
 asked through its own command, gh, which the runners have.
@@ -64,7 +64,7 @@ ROUNDS = {
 # on the phone fails there.
 REPEATS = 5
 
-# A part needs 4 to 5 minutes before its first test, for the build and for the
+# A part needs 3 to 5 minutes before its first test, for the build and for the
 # emulator, so more parts than the work needs would only take machines away. With
 # six, the runs of two pull requests at once fit in the 20 jobs that a free
 # account can run at a time. One run with twelve does too.
@@ -73,9 +73,9 @@ MOST_PARTS = 12
 # So many seconds of tests for each part, unless that takes more than the most.
 GOAL = 330
 
-# Measured on CI in the runs before #999.
+# Measured on CI with the 79 tests that #996 changed.
 ROUND_SECONDS = 10  # from Gradle's start to a round's first test
-LATE_FACTOR = 1.8  # how much longer a test takes with the background work late
+LATE_FACTOR = 1.9  # how much longer a test takes with the background work late
 UNKNOWN_SECONDS = 4.0  # a test, when no run has written down how long any takes
 
 # The artifact in which a run writes down how long its tests took, and how many

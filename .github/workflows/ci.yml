@@ -254,7 +254,7 @@ jobs:
     needs: [tested, share-tests]
     if: ${{ !cancelled() && needs.share-tests.result == 'success' }}
     runs-on: ubuntu-latest
-    # A part takes 8 to 13 minutes, and about 25 on a pull request that changes
+    # A part takes 8 to 14 minutes, and about 25 on a pull request that changes
     # something every test class shares, and so repeats every test.
     timeout-minutes: 45
     strategy:
