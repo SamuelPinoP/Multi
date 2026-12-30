@@ -829,7 +829,9 @@ the screens, and only at these moments:
   seconds after the request before it ([below](#changes-while-the-app-is-open),
   #856).
 * **The person leaves it:** from `onStop()`, and only if the phone has
-  something that AI Multi doesn't.
+  something that AI Multi doesn't. When that ended the app, as swiping it away
+  in Recents does, Android sees to it a little later
+  ([below](#changes-without-a-connection), #1002).
 * **The person signs in,** or adds what is
   [only on the phone](#what-is-only-on-the-phone) to their account (#743).
 * **AI Multi says something changed there,** in a
@@ -918,29 +920,39 @@ What the person changes offline goes by itself once the phone is online again
 (#998), also when the app is closed by then or the phone was restarted. Android
 sees to that: `SyncSendService` is a job that needs a connection and is kept
 while the phone is off. `RoomAiMultiSync` asks for it through `SyncOutbox`
-(`SyncSendService.Outbox` in the app, `FakeSyncOutbox` in tests).
+(`SyncSendService.Outbox` in the app, `FakeSyncOutbox` in tests). With a
+connection, the same job sends what the app didn't live to send (#1002).
 
-* **There's a job only while something can't go.** Each sync says so at its end:
-  if it failed, or the phone is offline by now, and `findChanges()` still has
-  something, it asks for the job. Otherwise it cancels it. So with nothing
-  waiting there's no job and no request, and one sync takes along all that waits.
+* **There's a job only while something isn't there yet.** Each sync says so at
+  its end: if it failed, or the phone is offline by now, and `findChanges()`
+  still has something, it asks for the job. Otherwise it cancels it, but for what
+  has changed meanwhile and waits for its bundle. So with nothing waiting there's
+  no job and no request, and one sync takes along all that waits.
 * **Only what may go counts.** `findChanges()` leaves out what the person hasn't
   agreed to and what is [only on the phone](#what-is-only-on-the-phone), and
   nothing may go on a connection that only reads. After logging out, or once AI
   Multi ended the sign-in, nothing may either, so that ends the job too.
 * **Two moments don't wait for a sync to fail,** as the app may not live to see
-  it. When something changes offline, the job is asked for at once: an app that
-  is swiped away in Recents ends within milliseconds. When the person leaves with
-  something to send, a request can take longer than Android lets the app run.
+  it. When something changes, the job is asked for at once: an app that is swiped
+  away in Recents ends within milliseconds. When the person leaves with something
+  to send, a request can take longer than Android lets the app run.
+* **While the app is open, the job adds no request.** With a connection it waits
+  30 seconds, and the app's own request goes out after three and cancels it. If it
+  comes all the same, because someone writes for longer without a pause or AI
+  Multi takes its time, `sendWaiting()` leaves the change to the app
+  (`ChangeBundles.isWaiting`) and Android comes back later. The app asks once and
+  not for each change: Android stops listening to one that asks more than about
+  250 times a minute.
 * **Offline, a sync ends at once** (`SyncServer.isOnline`), with
   `SyncProblem.Unreachable`, instead of waiting for its time limit.
 * **A job asked for offline goes as soon as there's a connection,** within
   seconds. From Android 12 it's an expedited one, so that a closed app doesn't
   wait for others to go with. An app gets only so many of those in a day, and
   after that it's a plain job, for which Android picks the moment.
-* **When AI Multi doesn't answer, it's left alone for 30 seconds,** then for twice
-  as long each time, up to 5 hours. A sync that fails meanwhile doesn't start that
-  over, unless the phone is offline: then there's nothing to spare AI Multi.
+* **When AI Multi doesn't answer, it's left alone for a while.** The job comes 30
+  seconds after it was asked for, then after a minute, then after twice as long
+  each time, up to 5 hours. A sync that fails meanwhile doesn't start that over,
+  unless the phone is offline: then there's nothing to spare AI Multi.
 
 #### The first upload
 
@@ -1966,8 +1978,9 @@ screens, receivers and the widget all go through a repository.
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, version 24 adds empty tables for files, version 25 adds empty chat tables, version 26 gives no event a start time but the ones that have it on AI Multi, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
 | `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, whose ID it knows, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
-| `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, and nothing once the person left |
+| `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, whether a change still waits, and nothing once the person left |
 | `OfflineChangesTest` | the same as `AiMultiSyncTest` | what changes without a connection (#998): all of it in one request once there is one, no request with nothing to send, the app closed, left or swiped away right after the change, each way that AI Multi doesn't answer and the tries after it, what another sync took along, the files, nothing that the person hasn't agreed to, a connection that may only look, logging out and a sign-in that AI Multi ended with another account after it, and a note that changed on both sides |
+| `SwipedAwayTest` | the same as `AiMultiSyncTest` | what changes with a connection right before the app ends (#1002): it goes by itself, also what changed while a request was under way or after minutes of writing. An ordinary change still makes one request, someone who writes on makes none, and Android's job adds none to one that is under way |
 | `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before the person signed in: the lists as they were until the first sync is done, also when it stops halfway, the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, a new account without a question, another account, the same one again, and a connection that may only look |
 | `ApartWorkTest` | the same as `AiMultiSyncTest` | what is only on the phone (#908): left out and kept over a restart, out of the lists, with its reminders off, added later, all of it or one item with what it needs, deleted with its recording and files, back once nobody is signed in but not when AI Multi ends the sign-in, and two accounts on one phone, whose work never mixes and is all back once its account is |
 | `LogOutTest` | the same, with the files and the chats of the same phone | logging out (#909), with every table of the database checked for leftovers: with everything sent nothing of the account is left, nor its recordings, files, reminders, drafts, chats and notifications; what waits goes first, also what was made and deleted since the person signed in; what can't go or was refused, the recordings, the reminders to come and the files that only this phone has, counted before anything leaves, then staying logged in or losing them; what stays: what was left out, another account's, what can't go there, what was made on a connection that only reads, and the phone's own trash; an AI Multi that takes too long, an app that ends partway, a sign-in that AI Multi ended; and everything back once, after logging in again |

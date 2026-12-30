@@ -45,14 +45,6 @@ class OfflineChangesTest {
         phone.settle()
     }
 
-    /** The app has ended, and Android starts it. It knows what the phone keeps, and nobody has asked who is signed in yet. */
-    private fun startAgain() {
-        phone.end()
-        phone.restart()
-        phone.account.saved = phone.account.status.value
-        phone.account.status.value = null
-    }
-
     private suspend fun addTask(title: String) = phone.tasks.insert(Task(title = title))
 
     /** The titles on AI Multi. */
@@ -105,7 +97,7 @@ class OfflineChangesTest {
         phone.isOnline = false
         addTask("Call Mom")
         leaveTheApp()
-        startAgain()
+        phone.startAgain()
 
         phone.connect()
 
@@ -124,7 +116,7 @@ class OfflineChangesTest {
         }
         assertEquals("It hasn't tried yet", null, phone.problem())
         assertEquals("Not for each change", 1, phone.outbox.timesAsked)
-        startAgain()
+        phone.startAgain()
 
         phone.connect()
 
@@ -143,7 +135,7 @@ class OfflineChangesTest {
         }
         phone.sync.sync()
         assertEquals(setOf("Call Mom"), there())
-        startAgain()
+        phone.startAgain()
 
         phone.connect()
 
@@ -157,16 +149,14 @@ class OfflineChangesTest {
         openTheApp()
         val answers = CountDownLatch(1)
         server.whileAnswering = { answers.await(10, TimeUnit.SECONDS) }
-        addTask("Call Mom")
-        val sending = async { phone.wait(3_000) }
-        withTimeout(10_000) { while (server.syncs.size < 2) delay(10) }
-        assertFalse("While the app is open, it sees to that itself", phone.outbox.isWaiting)
+        addTask("Call Mom") // A page saves what was typed last as it closes, so the app hasn't heard of it yet.
+        assertFalse(phone.outbox.isWaiting)
 
         phone.sync.onLeave()
-        withTimeout(10_000) { while (!phone.outbox.isWaiting) delay(10) }
+        withTimeout(10_000) { while (server.syncs.size < 2) delay(10) }
+        assertTrue("Before AI Multi has answered", phone.outbox.isWaiting)
 
         answers.countDown()
-        sending.await()
         phone.settle()
         assertFalse("It's there", phone.outbox.isWaiting)
         assertEquals(2, server.syncs.size)

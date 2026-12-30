@@ -77,7 +77,8 @@ sealed interface FirstUpload {
  * something in it (#856), when they leave it with something to send, right
  * after they connect, when they let what was on the phone before go up (#743),
  * when AI Multi says something changed there (#742), and when there's a
- * connection again for what couldn't go (#998).
+ * connection again for what couldn't go (#998), or the app has ended before it
+ * sent something (#1002).
  *
  * What is on the phone but not in the account, such as what the person leaves
  * out of it, is [apart] from the account's work: the app's lists don't have it
@@ -145,7 +146,8 @@ interface AiMultiSync {
 
     /**
      * There's a connection for what waits here ([SyncOutbox], #998). Sends it, and returns once that's over, with whether
-     * nothing waits any more. If something does, Android calls this again later.
+     * nothing waits any more. If something does, Android calls this again later. While the app is open and about to send
+     * it itself, this only says so (#1002).
      */
     suspend fun sendWaiting(): Boolean
 }
@@ -162,7 +164,7 @@ interface AiMultiSync {
  *
  * @param files goes on with the files on tasks and notes (#864) after each sync, which says whether there's news about them.
  * @param bundles when what the person changes while the app is open goes to AI Multi.
- * @param outbox what sends the changes that couldn't go, once there's a connection.
+ * @param outbox what sends the changes that couldn't go, once there's a connection, and those that the app didn't live to send.
  * @param lock held during each sync, so there's one at a time. [files] holds it while it changes something on AI Multi.
  * @param scope outlives the screens, so leaving the app doesn't stop a sync.
  * @param messagePause how long a message waits for the ones right behind it, so they all lead to one sync.
@@ -340,12 +342,14 @@ internal class RoomAiMultiSync(
     override suspend fun sendChanges(): SyncProblem? = syncUnless { !hasSomethingToSend() }
 
     override suspend fun sendWaiting(): Boolean {
+        // The app is open and sends it itself: it's at it, or will be once the person stops writing.
+        if (bundles.isWaiting || visiting && progress.value.running) return false
         scope.launch {
             // Android is at work on it, and hears at the end whether to come back. The outbox would stop it here.
             lock.withLock { run(unless = { !hasSomethingToSend() }) }
             files.settle()
         }.join()
-        return lock.withLock { !isStuck() }
+        return lock.withLock { !isStuck() } && !bundles.isWaiting
     }
 
     /**
@@ -393,17 +397,23 @@ internal class RoomAiMultiSync(
     private suspend fun isStuck(): Boolean = (progress.value.problem != null || !server.isOnline()) && hasSomethingToSend()
 
     /**
-     * What changes without a connection is left to Android at once: an app
-     * that is swiped away ends before [onLeave] gets anything done (#998).
+     * What changes is left to Android at once: an app that is swiped away ends before [onLeave] gets anything done (#998).
+     * With a connection, the app has sent it itself before Android would, unless it has ended by then (#1002).
      */
     private fun onChangeHere() {
-        if (server.isOnline() || outbox.isWaiting) return
-        scope.launch { if (hasSomethingToSend()) outbox.sendWhenConnected() }
+        // Someone who writes changes a note with every letter, so this isn't for the main thread.
+        scope.launch(io) { if (!outbox.isWaiting && hasSomethingToSend()) outbox.sendWhenConnected() }
     }
 
     /** One sync at a time, unless there's [no need][unneeded] for this one. Then Android sends what couldn't go, once it can (#998). */
     private suspend fun syncUnless(unneeded: suspend () -> Boolean): SyncProblem? = lock.withLock {
-        run(unneeded).also { if (isStuck()) outbox.sendWhenConnected() else outbox.cancel() }
+        run(unneeded).also {
+            when {
+                isStuck() -> outbox.sendWhenConnected()
+                // What has changed meanwhile is left to Android until it has gone too (#1002).
+                !bundles.isWaiting -> outbox.cancel()
+            }
+        }
     }
 
     /** A sync, with why it didn't finish, or null if it did or there was none. */

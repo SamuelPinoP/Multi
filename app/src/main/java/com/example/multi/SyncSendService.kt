@@ -19,8 +19,9 @@ import kotlinx.coroutines.launch
 /**
  * Android starts this once there's a connection for what the person changed
  * without one (#998), also when they have closed the app or restarted the
- * phone since. If AI Multi doesn't have all of it then, Android starts this
- * again later, after a longer pause each time. [Outbox] asks for it.
+ * phone since, and for what they changed right before the app ended (#1002).
+ * If AI Multi doesn't have all of it then, Android starts this again later,
+ * after a longer pause each time. [Outbox] asks for it.
  */
 class SyncSendService : JobService() {
 
@@ -54,7 +55,7 @@ class SyncSendService : JobService() {
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)
             if (context.isOnline()) {
-                // The app is trying it right now, or just did. One that waits for its next try goes on waiting.
+                // The app sends it itself in a few seconds, or just tried to. One that waits for its next try goes on waiting.
                 if (isWaiting) return
                 job.setMinimumLatency(FIRST_PAUSE_MS).setBackoffCriteria(2 * FIRST_PAUSE_MS, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -72,7 +73,7 @@ class SyncSendService : JobService() {
         /** By the issue it's for, as the numbers of [ChatSendService] and AttachmentJobService are. */
         const val JOB_ID = 998
 
-        /** How long AI Multi is left alone after a request that it didn't answer. Each pause after that is twice as long. */
+        /** How long the app gets to send something itself, or AI Multi to be there again. Each pause after that is twice as long. */
         const val FIRST_PAUSE_MS = 30_000L
     }
 }
