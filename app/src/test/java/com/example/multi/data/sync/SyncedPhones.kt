@@ -30,6 +30,7 @@ import com.example.multi.testutil.FakeFileJobs
 import com.example.multi.testutil.FakeGoogleAccounts
 import com.example.multi.testutil.FakeProjectChats
 import com.example.multi.testutil.FakePushMessages
+import com.example.multi.testutil.FakeSyncOutbox
 import com.example.multi.testutil.FakeSyncServer
 import com.example.multi.testutil.count
 import com.example.multi.testutil.rows
@@ -119,6 +120,10 @@ internal class SyncedPhone(
     val reminders = FakeEventReminders()
     val firebase = FakePushMessages()
     val jobs = FakeFileJobs()
+
+    /** What Android does once there's a connection, which it keeps when the app ends: see [connect]. */
+    val outbox = FakeSyncOutbox()
+    var isOnline = true
     val assistant = FakeAssistant()
     val googleAccounts = FakeGoogleAccounts()
     val drafts = FakeDraftStore()
@@ -173,16 +178,24 @@ internal class SyncedPhone(
     fun newSync(): AiMultiSync = RoomAiMultiSync(
         database = db,
         account = account,
-        server = SyncServer(origin),
+        server = SyncServer(origin, isOnline = { isOnline }),
         messages = firebase,
         reminders = reminders,
         files = files,
         bundles = ChangeBundles(CoroutineScope(StandardTestDispatcher(clock) + waiting)),
+        outbox = outbox,
         lock = changes,
         scope = CoroutineScope(Dispatchers.Unconfined + background),
         now = now,
         messagePause = 100L,
     )
+
+    /** There's a connection. Android sends what waits, if it was asked to, and does it again later if that didn't work. */
+    suspend fun connect() {
+        isOnline = true
+        if (outbox.isWaiting) outbox.isWaiting = !sync.sendWaiting()
+        settle()
+    }
 
     /** Waits until what [AiMultiSync.onOpen], [AiMultiSync.onLeave] and the like started is over, with what that led to. */
     suspend fun settle() {

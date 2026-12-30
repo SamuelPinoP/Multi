@@ -3,6 +3,7 @@ package com.example.multi.testutil
 import com.example.multi.data.attachments.AiMultiFiles
 import com.example.multi.data.attachments.FilesException
 import com.example.multi.data.attachments.FilesStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The files on tasks and notes for tests, without AI Multi: it only notes what it was asked. */
@@ -19,6 +20,9 @@ class FakeAiMultiFiles : AiMultiFiles {
 
     /** The files that stay when the person removes them from the phone, since they are the last ones. */
     var last: Set<String> = emptySet()
+
+    /** Holds [settle] until it completes, as files on their way do. */
+    var gate: CompletableDeferred<Unit>? = null
 
     /** Why AI Multi can't say whether another device has a file, or null when it can. */
     var problem: FilesException? = null
@@ -37,6 +41,7 @@ class FakeAiMultiFiles : AiMultiFiles {
 
     override suspend fun settle() {
         asked += "settle"
+        gate?.await()
     }
 
     override fun get(uuid: String) {

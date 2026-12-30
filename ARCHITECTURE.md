@@ -834,9 +834,12 @@ the screens, and only at these moments:
   [only on the phone](#what-is-only-on-the-phone) to their account (#743).
 * **AI Multi says something changed there,** in a
   [push message](#push-messages) (#742).
+* **The phone is online again with something that couldn't go,** also while the
+  app is closed ([below](#changes-without-a-connection), #998).
 
-It never runs on a timer, and a sync that fails isn't tried again by itself:
-what it didn't get done waits for the next one.
+It never runs on a timer. After a sync that fails, Android calls the app again
+only if something here still has to go. Anything else waits for the next of
+these moments.
 
 ```mermaid
 sequenceDiagram
@@ -902,11 +905,44 @@ when one goes out, and nothing but a change leads to one.
   goes with the next bundle instead of in this sync. When the app isn't open, a
   sync goes on until nothing is left to send.
 * **Leaving the app sends the rest at once**, and ends the waiting. A request
-  that is under way goes on.
+  that is under way goes on. In case Android stops the app before the answer is
+  there, it's [left to Android](#changes-without-a-connection) as well.
 * **It costs little.** Someone who changes a few things and leaves makes one
   request, as before: it goes out while the app is open, and there is nothing
   left to send on leaving. Someone who keeps changing things makes one for each
   bundle, at most six a minute.
+
+#### Changes without a connection
+
+What the person changes offline goes by itself once the phone is online again
+(#998), also when the app is closed by then or the phone was restarted. Android
+sees to that: `SyncSendService` is a job that needs a connection and is kept
+while the phone is off. `RoomAiMultiSync` asks for it through `SyncOutbox`
+(`SyncSendService.Outbox` in the app, `FakeSyncOutbox` in tests).
+
+* **There's a job only while something can't go.** The end of every sync says
+  so: if it failed, or the phone is offline by now, and `findChanges()` still has
+  something, the job is asked for, and otherwise it's cancelled. So nothing
+  waiting means no job and no request, and one sync takes along whatever waits.
+* **It knows no more than a sync does.** `findChanges()` leaves out what the
+  person hasn't agreed to and what is [only on the
+  phone](#what-is-only-on-the-phone), and nothing goes on a connection that only
+  reads. Logging out and a sign-in that AI Multi ended leave nothing to send, so
+  the job goes with the next sync, which has no account to ask.
+* **It's also asked for before a sync has failed,** where the app may not live to
+  see that: when something changes offline, since an app that is swiped away in
+  Recents ends within milliseconds, and when the person leaves with something to
+  send, since a request can take longer than Android lets the app run.
+* **Offline, a sync ends at once** (`SyncServer.isOnline`), with
+  `SyncProblem.Unreachable`, instead of waiting for its time limit.
+* **When AI Multi doesn't answer, Android tries again** after 30 seconds, then
+  after a pause that doubles each time, up to 5 hours. A sync that fails
+  meanwhile leaves that pause alone. Without a connection there's nothing to
+  spare AI Multi: a new job goes as soon as there is one.
+* **Android decides the moment.** With the app open it's a few seconds after the
+  connection is back. From Android 12, the job is an expedited one, so that a
+  closed app doesn't wait for others to go with. An app gets only so many of
+  those in a day, and after that a plain job takes its place.
 
 #### The first upload
 
@@ -986,6 +1022,7 @@ sheet closes or the person leaves the app.
    holds the lock that a sync holds, so none brings anything back meanwhile.
 3. **Then the phone signs out,** and `MainActivity` starts over, with nothing of
    the screens there were: the app opens on the offer to sign in, as a new one.
+   No [job](#changes-without-a-connection) is left that would send anything.
    It keeps its window, in which Android 15 would lay out the screens as in an old
    app, between its bars (`keepReachingUnderTheBars()`).
    Until then, what the screens say about the account stays (`heldDuring()`): a
@@ -1932,6 +1969,7 @@ screens, receivers and the widget all go through a repository.
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
 | `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, whose ID it knows, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
 | `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, and nothing once the person left |
+| `OfflineChangesTest` | the same as `AiMultiSyncTest` | what changes without a connection (#998): all of it in one request once there is one, no request with nothing to send, the app closed, left or swiped away right after the change, each way that AI Multi doesn't answer and the tries after it, what another sync took along, the files, nothing that the person hasn't agreed to, a connection that may only look, logging out and a sign-in that AI Multi ended with another account after it, and a note that changed on both sides |
 | `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before the person signed in: the lists as they were until the first sync is done, also when it stops halfway, the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, a new account without a question, another account, the same one again, and a connection that may only look |
 | `ApartWorkTest` | the same as `AiMultiSyncTest` | what is only on the phone (#908): left out and kept over a restart, out of the lists, with its reminders off, added later, all of it or one item with what it needs, deleted with its recording and files, back once nobody is signed in but not when AI Multi ends the sign-in, and two accounts on one phone, whose work never mixes and is all back once its account is |
 | `LogOutTest` | the same, with the files and the chats of the same phone | logging out (#909), with every table of the database checked for leftovers: with everything sent nothing of the account is left, nor its recordings, files, reminders, drafts, chats and notifications; what waits goes first, also what was made and deleted since the person signed in; what can't go or was refused, the recordings, the reminders to come and the files that only this phone has, counted before anything leaves, then staying logged in or losing them; what stays: what was left out, another account's, what can't go there, what was made on a connection that only reads, and the phone's own trash; an AI Multi that takes too long, an app that ends partway, a sign-in that AI Multi ended; and everything back once, after logging in again |
@@ -1951,6 +1989,7 @@ screens, receivers and the widget all go through a repository.
 | `RoomProjectChatsFilesTest` | Robolectric + in-memory Room + a stand-in for AI Multi and one for R2 over real HTTP | files in the box, over a restart too, and why some aren't taken; a message with files sent once, offline too, with nothing sent twice and the token never sent to R2; what AI Multi lost going again; a message edited or taken back while its files go, and a big file that holds no other chat; files of others coming once, their links asked for together, and what a file says that doesn't come; and what is deleted with a message, a project, the account and at the next start |
 | `ChatFilesTest` | pure JVM + a real folder | the files that weren't opened for longest going past the limit, no half files, a file that is deleted while it comes, one that Android took away, and IDs that aren't names |
 | `ChatRowsTest`, `ChatViewModelTest` | pure JVM; Robolectric | a chat's days, authors and the "New messages" line, times in the list and what TalkBack reads; what is typed staying until it's sent, files in the box going with it, editing in the same box, older messages asked for once, and the list coming once the person signs in over it |
+| `SyncSendServiceTest` | Robolectric | how Android is asked to send what waits (#998): one job that needs a connection, is kept over a restart and has no timer, a plain one once the app has used up its expedited ones, a pause between tries that stays unless the phone is offline, and another try only while something waits |
 | `ChatNotifierTest`, `ChatSendServiceTest` | Robolectric | one notification for each chat, which opens it, on a channel of its own; and what waits going out once there's a connection, also after a restart, and later again when it doesn't work |
 | `ServiceLocatorTest` | Robolectric | a test that puts another account in gets sync, files, the assistant and chats made with that one, not those of the test before (#902) |
 | `PushMessageServiceTest` | Robolectric, with the same stand-in | a "changed" message starts exactly one sync and shows no notification, one about a chat goes to the chats and starts none, other messages do nothing, the phone's address goes to sync and is kept, a build without Firebase's settings just has no messages, and Firebase isn't asked anything when the app starts |
@@ -1977,6 +2016,7 @@ screens, receivers and the widget all go through a repository.
 | `AppMenuTest` | instrumented, on an Android 15 emulator in CI | the menu by itself: its parts in the web's places and sizes; a long list of projects scrolling between a top and a bottom that stay in place; who is signed in, nobody, and a build without accounts; nothing yet; and its words whole on 320 dp and with text up to twice as large |
 | `WhoIsSignedInTest` | instrumented, on an Android 15 emulator in CI | the picture on every page with the menu, or Sign in, opening the account sheet over the page in front, Home too, and so does the menu's last row; the theme picked there; what waits or wasn't accepted, opened from the sheet with the reason; signing in there, which goes back to the page, also when Android ended the app meanwhile; Home's card about the work that is only on this phone, until Not now, for good, or signing in; the same on Chats and the AI page; the question about what was on the phone before, on the page they signed in on; the logo opening Home; a sign-in that AI Multi ended, while the app was open or closed, told once with Sign in, above the tools on a note, until they sign in again |
 | `SignInQuestionTest` | instrumented, on an Android 15 emulator in CI | signing in from start to end (#908), with the app's own sync and `FakeSyncServer` on the phone: the line while the work comes, over the page the person is on, the question, nothing sent before the answer, Add with what it says then, the question again after it was closed, Leave it out, the "Only on this phone" page with an item read, added and deleted, and no connection, then Try again |
+| `SendingOfflineChangesTest` | the same | what changed offline going out through Android's own job (#998): the account sheet from "Offline: 1 change waiting" to "Up to date", and with the app closed |
 | `LoggingOutTest` | the same | logging out from the account sheet (#909): "Logging out…" until AI Multi has everything, then the offer to sign in, laid out as in a new app, Home as a new app has it, a widget that opens the empty list, and nothing left in the database; without a connection the question, Stay logged in, which changes nothing, and Log out and lose them; what was left out back in the lists; and the app in the background meanwhile |
 | `LogOutDialogTest` | the same | the question on its own: what would be lost, both buttons, one thing or more, and Back. `LogOutWordsTest`, pure JVM, has its words for each case |
 | `TabBarTest` | instrumented, on an Android 15 emulator in CI | the tabs and the + in the web's order, places and sizes, the current one bold in the accent, and the bar growing with the phone's text |

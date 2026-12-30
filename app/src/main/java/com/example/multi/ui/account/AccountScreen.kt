@@ -76,7 +76,7 @@ fun AccountScreen(
                             },
                             style = MultiTheme.typography.body,
                         )
-                        SyncLines(state.sync)
+                        SyncLines(state.sync, status.canWrite)
                         if (state.isPhoneFull) {
                             Text(
                                 "This phone is almost full, so new files on your tasks and notes don't come to it. Free up some space, " +
@@ -127,11 +127,10 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
             )
             sync.problem == SyncProblem.Unavailable -> Unit
             status.canWrite -> Hint(
-                if (sync.push) {
-                    "$whatSyncs sync when you open the app, a few seconds after you change something, and when something changes on AI Multi."
-                } else {
-                    "$whatSyncs sync when you open the app, and a few seconds after you change something."
-                }
+                "$whatSyncs sync when you open the app, " +
+                    (if (sync.push) "" else "and ") + "a few seconds after you change something" +
+                    (if (sync.push) ", and when something changes on AI Multi. " else ". ") +
+                    "What you change offline goes to AI Multi once you're online again."
             )
             else -> Hint(
                 "$whatSyncs come from AI Multi when you open the app" +
@@ -149,9 +148,10 @@ internal fun Hint(text: String) = Text(text, style = MultiTheme.typography.secon
 
 /** When the phone last synced, and what is going on or went wrong since. Nothing before the first sync. */
 @Composable
-private fun SyncLines(sync: SyncStatus) {
+private fun SyncLines(sync: SyncStatus, canWrite: Boolean) {
     val colors = MultiTheme.colors
     val problem = sync.problem
+    val isWaiting = canWrite && (sync.waiting.isNotEmpty() || sync.firstUpload is FirstUpload.Started)
     val synced = sync.syncedAt?.let { syncedText(LocalContext.current, it) + "." }
     Column(
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -161,8 +161,8 @@ private fun SyncLines(sync: SyncStatus) {
         when {
             // The card under this one says how far an upload is.
             sync.running -> if (sync.firstUpload !is FirstUpload.Started) Hint("Syncing…")
-            problem == SyncProblem.Unavailable -> Hint(problem.text())
-            problem != null -> Text(problem.text(), style = MultiTheme.typography.secondary, color = colors.danger)
+            problem == SyncProblem.Unavailable -> Hint(problem.text(isWaiting))
+            problem != null -> Text(problem.text(isWaiting), style = MultiTheme.typography.secondary, color = colors.danger)
         }
     }
 }
@@ -223,15 +223,21 @@ internal fun syncedText(context: Context, time: Long): String {
     return "Synced on ${DateUtils.formatDateTime(context, time, DateUtils.FORMAT_SHOW_DATE)} at $hour"
 }
 
-private fun SyncProblem.text() = when (this) {
-    SyncProblem.Unavailable -> "This AI Multi doesn't sync with the app yet. Your work stays on this phone."
-    SyncProblem.Unreachable -> "Couldn't reach AI Multi. $TRIES_AGAIN"
-    SyncProblem.Busy -> "AI Multi is busy. $TRIES_AGAIN"
-    SyncProblem.Unauthorized -> "AI Multi didn't accept this phone's sign-in. Log out, then sign in again."
-    SyncProblem.OtherAccount, SyncProblem.Expired, SyncProblem.Failed -> "Something went wrong while syncing. $TRIES_AGAIN"
+/** @param isWaiting whether something here still has to go. Then the app sees to it, also when it's closed (#998). */
+private fun SyncProblem.text(isWaiting: Boolean): String {
+    val next = if (isWaiting) {
+        "Your changes are safe here, and the app tries again by itself."
+    } else {
+        "The app tries again when you change something or open it."
+    }
+    return when (this) {
+        SyncProblem.Unavailable -> "This AI Multi doesn't sync with the app yet. Your work stays on this phone."
+        SyncProblem.Unreachable -> "Couldn't reach AI Multi. $next"
+        SyncProblem.Busy -> "AI Multi is busy. $next"
+        SyncProblem.Unauthorized -> "AI Multi didn't accept this phone's sign-in. Log out, then sign in again."
+        SyncProblem.OtherAccount, SyncProblem.Expired, SyncProblem.Failed -> "Something went wrong while syncing. $next"
+    }
 }
-
-private const val TRIES_AGAIN = "Your changes are safe here, and the app tries again when you change something or open it."
 
 @Preview(name = "Light", showBackground = true, backgroundColor = 0xFFF6F8F7)
 @Preview(name = "Dark", showBackground = true, backgroundColor = 0xFF0A0F0E, uiMode = Configuration.UI_MODE_NIGHT_YES)

@@ -155,8 +155,10 @@ internal class SyncAnswer(
  * the phone and answers with what changed there. ARCHITECTURE.md describes it.
  *
  * @param origin AI Multi's address, such as `https://ai-multi.example`.
+ * @param isOnline whether the phone has a network. Without one, a request over a
+ * connection from before would only wait for its time limit (#998).
  */
-internal class SyncServer(private val origin: String) {
+internal class SyncServer(private val origin: String, val isOnline: () -> Boolean = { true }) {
 
     private val address = URL(origin).authority
 
@@ -165,6 +167,7 @@ internal class SyncServer(private val origin: String) {
      * @throws SyncException when AI Multi doesn't answer with what it has.
      */
     fun sync(accessToken: String, account: String?, cursor: String?, changes: List<Change>, push: String?): SyncAnswer {
+        if (!isOnline()) throw SyncException(SyncProblem.Unreachable, "The phone is offline")
         val request = JSONObject()
             .put("account", account ?: JSONObject.NULL)
             .put("cursor", cursor ?: JSONObject.NULL)
