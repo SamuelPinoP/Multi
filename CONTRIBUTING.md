@@ -119,7 +119,8 @@ fails there, before it reaches `master`. Repeating them is CI's job, as in
 larger projects: on a PC it took about 45 minutes of one session (#814). CI
 repeats only the `@Test` functions that the pull request adds or changes, or
 their whole class when it changes something they share, such as a helper or
-`@Before`, and splits the work over six emulators at once (#832, #973).
+`@Before`, and [shares the work out](#how-the-emulator-tests-are-shared-out)
+over 6 to 12 emulators at once (#832, #999).
 
 ```bash
 ./gradlew connectedDebugAndroidTest \
@@ -252,14 +253,14 @@ with `--es type chat --es projectId <the project's ID>` instead.
 
 [`ci.yml`](.github/workflows/ci.yml) runs four checks on every pull request, and
 again after a merge [when its code is new](#after-a-merge). Each one shows up on
-its own on the pull request, and the emulator tests also show their six parts:
+its own on the pull request, and the emulator tests also show their parts:
 
 | Check | What it runs | It fails when |
 | --- | --- | --- |
 | **Unit tests** | `testDebugUnitTest`, and the tests of the CI scripts in `.github/scripts` and of the [side-by-side check](#side-by-side-with-the-web) | a unit test fails, or the tests run over 10 minutes because one hangs: the log then shows where each of their threads was; or a CI script's test fails |
 | **Android Lint** | `lintDebug` | lint finds an error that isn't in the baseline |
 | **Build debug APK** | `assembleDebug` | the app doesn't build, or the database changed without its exported schema in `app/schemas/` (see [Room schema changes](#room-schema-changes)) |
-| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` in six parts at once, each on a fresh emulator ([`ci_emulator_tests.sh`](.github/scripts/ci_emulator_tests.sh)). Each part runs a sixth of all the tests once. On a pull request, it first runs its share of the tests that the pull request adds or changes, once with the app's background work late and then five times. Those are the changed `@Test` functions, or every test of their class when the pull request changes something they share: a helper, `@Before` or `@After`, a rule, a field, or an import that other code uses ([`ci_changed_tests.py`](.github/scripts/ci_changed_tests.py)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs, or a part is cancelled or runs out of time |
+| **Emulator tests (Android 15)** | `connectedDebugAndroidTest` in 6 to 12 parts at once, each on a fresh emulator ([how](#how-the-emulator-tests-are-shared-out)). Together they run every test once. On a pull request, they first run the tests that it adds or changes, once with the app's background work late and then five times. Those are the changed `@Test` functions, or every test of their class when the pull request changes something they share: a helper, `@Before` or `@After`, a rule, a field, or an import that other code uses ([`ci_changed_tests.py`](.github/scripts/ci_changed_tests.py)) | an instrumented test fails, for example because the app crashes at start, or a new or changed one fails in any of its runs, or a test ran less often than it has to, or a part is cancelled or runs out of time |
 
 Each run's summary page lists the test results, those of each part of the
 emulator tests on their own, and any new lint findings, and
@@ -275,8 +276,8 @@ that Robolectric runs the unit tests on comes the same way, as the
 `robolectricAndroid` dependency, so nothing in CI downloads from Maven Central
 around Gradle and its cache.
 
-The emulator and its Android come from Google. A download that comes broken is
-tried up to three times more
+The emulator and its Android come from Google, while the app builds. A download
+that comes broken is tried up to three times more
 ([`ci_get_emulator.sh`](.github/scripts/ci_get_emulator.sh)), and each one shows
 as a warning on the run's summary page.
 
@@ -288,6 +289,35 @@ otherwise pull requests wait for a check that never reports. The emulator
 tests' parts aren't in the ruleset: the job named "Emulator tests (Android 15)"
 passes only when all of them do, so adding or removing a part needs no change
 there.
+
+### How the emulator tests are shared out
+
+The slowest emulator sets the wait. So before they start, the **Share out the
+emulator tests** job decides which part runs what
+([`ci_share_tests.py`](.github/scripts/ci_share_tests.py), #999):
+
+- **By time.** Every run that passes keeps how long each test took, in the
+  artifact `emulator-test-times`. The job takes the middle one of each test's
+  times in the last five runs, and gives every part about as much to do. A new
+  test counts as the average of its class.
+- **6 to 12 parts.** Only a pull request that repeats many tests gets more than
+  six. With its other checks, a run with twelve takes 15 of the
+  [20 jobs](https://docs.github.com/en/actions/reference/limits) that GitHub's
+  free plan runs at a time, so a second big one waits for machines.
+- **Repeats on different emulators.** A changed test runs with the background
+  work late on one emulator, then five more times on five. One of those is the
+  same emulator right after, so a test that leaves something behind on the phone
+  fails too.
+
+The job's summary shows how much each part has to do, and the artifact
+`emulator-test-plan` has every name. Which tests run together changes a little
+with their times: when one fails only after another, the plan says which ones
+ran before it.
+
+No test depends on the script knowing about it. The last part runs everything
+that no other part does, and when all have passed, "Emulator tests (Android 15)"
+counts how often each test ran, and fails when one ran less often than it has
+to. Without times from earlier runs the parts are less even, and that's all.
 
 ### After a merge
 
