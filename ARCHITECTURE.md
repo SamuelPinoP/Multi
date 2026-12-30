@@ -823,7 +823,7 @@ Multi's while the phone is connected (#741). One sync runs at a time, outside
 the screens, and only at these moments:
 
 * **The app opens:** once per visit, from `MainActivity.onStart()`, unless a
-  sync finished in the last 15 seconds and there is nothing to send.
+  sync finished in the last three seconds and there is nothing to send.
 * **Something changes while it is open:** three seconds after the last change,
   so what changes close together goes in one request, and never less than ten
   seconds after the request before it ([below](#changes-while-the-app-is-open),
@@ -1389,22 +1389,21 @@ sequenceDiagram
   own. The phone does nothing with a `type` it doesn't know. To Firebase, it is:
 
   ```json
-  {"message": {"fid": "<the address>", "data": {"type": "changed"}, "android": {"collapse_key": "changed"}}}
+  {"message": {"fid": "<the address>", "data": {"type": "changed"}}}
   ```
-
-  With the collapse key, a phone that was off gets one message, not all that it
-  missed.
 * **The address is the phone's Firebase installation ID**, which replaced
   Firebase's registration tokens in 2026. `PushMessages` (`FirebasePushMessages`
   in the app, `FakePushMessages` in tests) keeps it between runs of the app, so
   every request has it and sync never waits for Firebase. The first sync of each
   run asks Firebase again, and one more request tells AI Multi when the address
   is new. Until a phone is connected, Firebase isn't asked anything.
-* **Several messages in a row lead to one sync.** The first one waits two
-  seconds for the others. After that, a message from before the last sync has
-  nothing new, also when the person opened the app before it came:
-  `AiMultiSync.onChanged()` compares when Firebase got it with the `time` of AI
-  Multi's answer.
+* **A message starts its sync at once** (#1006). AI Multi has already bundled
+  what changed close together: it tells a phone of a change right away, and of
+  later ones only once in a while (`PHONE_PUSH_WINDOW_MS` in its `push-core.ts`).
+* **Several messages in a row lead to one sync,** as when a phone was off and
+  gets all that it missed. A message from before the last sync has nothing new,
+  also when the person opened the app before it came: `AiMultiSync.onChanged()`
+  compares when Firebase got it with the `time` of AI Multi's answer.
 * **Logging out ends the messages.** AI Multi forgets the address together with
   the connection, and the phone tells Firebase. If it was offline, it does that
   when the app opens next, or when the next message comes.
@@ -1977,7 +1976,7 @@ screens, receivers and the widget all go through a repository.
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
 | `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, version 24 adds empty tables for files, version 25 adds empty chat tables, version 26 gives no event a start time but the ones that have it on AI Multi, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
-| `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, whose ID it knows, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
+| `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, whose ID it knows, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, a task deleted on the web leaving the phone as soon as its message comes, or when the app opens, also seconds after the last sync (#1006), several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
 | `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, whether a change still waits, and nothing once the person left |
 | `OfflineChangesTest` | the same as `AiMultiSyncTest` | what changes without a connection (#998): all of it in one request once there is one, no request with nothing to send, the app closed, left or swiped away right after the change, each way that AI Multi doesn't answer and the tries after it, what another sync took along, the files, nothing that the person hasn't agreed to, a connection that may only look, logging out and a sign-in that AI Multi ended with another account after it, and a note that changed on both sides |
 | `SwipedAwayTest` | the same as `AiMultiSyncTest` | what changes with a connection right before the app ends (#1002): it goes by itself, also what changed while a request was under way or after minutes of writing. An ordinary change still makes one request, someone who writes on makes none, and Android's job adds none to one that is under way |

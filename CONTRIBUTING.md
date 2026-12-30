@@ -238,7 +238,7 @@ AI Multi sends the messages with a key of the same Firebase project, so a phone
 only gets them from an AI Multi that has it
 (SamuelPinoP/AI-Multi-Task-Management#689). You can also hand one to a debug
 build yourself, with or without the settings. If the app is connected to AI
-Multi, it syncs two seconds later:
+Multi, it syncs at once:
 
 ```bash
 adb shell run-as com.example.multi am broadcast --user 0 \

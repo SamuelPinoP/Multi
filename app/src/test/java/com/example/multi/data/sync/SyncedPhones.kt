@@ -198,7 +198,6 @@ internal class SyncedPhone(
         lock = changes,
         scope = CoroutineScope(Dispatchers.Unconfined + background),
         now = now,
-        messagePause = 100L,
     )
 
     /** There's a connection, which is what Android was waiting for. */
