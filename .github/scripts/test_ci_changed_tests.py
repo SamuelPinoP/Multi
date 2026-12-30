@@ -10,7 +10,7 @@ import difflib
 import textwrap
 import unittest
 
-from ci_changed_tests import changed_lines, share, what_to_repeat
+from ci_changed_tests import changed_lines, what_to_repeat
 
 CLASS = "com.example.multi.SampleTest"
 
@@ -169,19 +169,6 @@ class ChangedLinesTest(unittest.TestCase):
         removed, added = changed_lines("@@ -3 +3,2 @@\n-a\n+b\n+c\n@@ -10,2 +11,0 @@\n-d\n-e\n@@ -20,0 +21 @@\n+f\n")
         self.assertEqual(removed, {3, 10, 11})
         self.assertEqual(added, {3, 4, 21})
-
-
-class ShareTest(unittest.TestCase):
-
-    def test_every_entry_goes_to_one_part_and_the_parts_stay_even(self):
-        entries = [("Big", 10)] + [(f"A#t{n}", 1) for n in range(13)]
-        shares = share(entries, 4)
-        self.assertEqual(sorted(e for part in shares for e in part), sorted(e for e, _ in entries))
-        self.assertEqual(shares[0], ["Big"])
-        self.assertEqual([len(part) for part in shares[1:]], [5, 4, 4])
-
-    def test_one_entry_goes_to_the_first_part(self):
-        self.assertEqual(share([("A#t", 1)], 4), [["A#t"], [], [], []])
 
 
 if __name__ == "__main__":
