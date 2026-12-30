@@ -102,6 +102,7 @@ class AccountScreenTest {
         val offline = SyncStatus(syncedAt = 1_800_000_000_000L, problem = SyncProblem.Unreachable)
         show(offline)
         assertAbsent("Waiting to go")
+        assertShown("Couldn't reach AI Multi. The app tries again when you change something or open it.")
 
         val changes = listOf(
             WaitingItem("task", "Water the plants", isNew = true),
@@ -110,7 +111,7 @@ class AccountScreenTest {
             WaitingItem("task", "", isDeleted = true),
         )
         show(offline.copy(waiting = changes))
-        assertShown("Couldn't reach AI Multi.")
+        assertShown("Couldn't reach AI Multi. Your changes are safe here, and the app tries again by itself.")
         assertShown("Waiting to go to AI Multi")
         assertShown("These changes are safe on this phone until then.")
         listOf("Water the plants", "New task", "Untitled", "Changed note", "Dentist", "Deleted event", "Deleted for good", "Deleted task")
@@ -174,8 +175,8 @@ class AccountScreenTest {
         )
 
         assertShown("The upload isn't finished")
-        assertShown("112 notes and 1 event aren't on AI Multi yet.")
-        assertShown("Couldn't reach AI Multi.")
+        assertShown("112 notes and 1 event aren't on AI Multi yet. They're safe on this phone, and the app goes on by itself.")
+        assertShown("Couldn't reach AI Multi. Your changes are safe here, and the app tries again by itself.")
         tap("Try again")
         assertEquals(1, uploads)
 
@@ -195,6 +196,7 @@ class AccountScreenTest {
     fun itSaysThatFilesSyncToo_onceAiMultiHasThem_andWhenThePhoneIsAlmostFull() {
         show(SyncStatus(syncedAt = 1_800_000_000_000L))
         assertShown("Notes, tasks, labels, projects and one-day events sync")
+        assertShown("What you change offline goes to AI Multi once you're online again.")
         assertShown("Weekly goals, reminders, files on notes and tasks, recordings")
         assertAbsent("almost full")
 

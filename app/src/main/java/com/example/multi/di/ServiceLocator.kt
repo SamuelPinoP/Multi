@@ -6,6 +6,7 @@ import com.example.multi.BuildConfig
 import com.example.multi.ChatNotifier
 import com.example.multi.ChatSendService
 import com.example.multi.ServiceRecordingForeground
+import com.example.multi.SyncSendService
 import com.example.multi.data.AlarmEventReminders
 import com.example.multi.data.AndroidAudioRecorder
 import com.example.multi.data.AndroidSpeechToText
@@ -364,11 +365,12 @@ object ServiceLocator {
         return RoomAiMultiSync(
             database = EventDatabase.getInstance(context),
             account = account,
-            server = SyncServer(BuildConfig.AI_MULTI_URL),
+            server = SyncServer(BuildConfig.AI_MULTI_URL, isOnline = context::isOnline),
             messages = FirebasePushMessages(context),
             reminders = provideEventReminders(context),
             files = checkNotNull(provideAiMultiFiles(context)),
             bundles = ChangeBundles(scope),
+            outbox = SyncSendService.Outbox(context),
             lock = aiMultiChanges,
             scope = scope,
         )

@@ -51,6 +51,7 @@ import com.example.multi.di.ServiceLocator
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakePushMessages
+import com.example.multi.testutil.FakeSyncOutbox
 import com.example.multi.testutil.FakeSyncServer
 import com.example.multi.testutil.rows
 import com.example.multi.util.LastVisitedPreferences
@@ -133,7 +134,8 @@ class LoggingOutTest {
         ServiceLocator.setAiMultiAccount(account)
         ServiceLocator.setAiMultiFiles(files)
         sync = RoomAiMultiSync(
-            database, account, SyncServer(BuildConfig.AI_MULTI_URL), FakePushMessages(), reminders, files, ChangeBundles(scope), lock, scope,
+            database, account, SyncServer(BuildConfig.AI_MULTI_URL), FakePushMessages(), reminders, files, ChangeBundles(scope), FakeSyncOutbox(),
+            lock, scope,
         )
         val chats = RoomProjectChats(
             database, account, ChatServer(BuildConfig.AI_MULTI_URL, isOnline = { true }), drafts, ChatNotifier(context),

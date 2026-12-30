@@ -33,6 +33,7 @@ import com.example.multi.di.ServiceLocator
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakePushMessages
+import com.example.multi.testutil.FakeSyncOutbox
 import com.example.multi.testutil.FakeSyncServer
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -102,7 +103,8 @@ class SignInQuestionTest {
         ServiceLocator.setAiMultiAccount(account)
         ServiceLocator.setAiMultiFiles(files)
         sync = RoomAiMultiSync(
-            database, account, SyncServer(BuildConfig.AI_MULTI_URL), FakePushMessages(), reminders, files, ChangeBundles(scope), Mutex(), scope,
+            database, account, SyncServer(BuildConfig.AI_MULTI_URL), FakePushMessages(), reminders, files, ChangeBundles(scope), FakeSyncOutbox(),
+            Mutex(), scope,
         )
         ServiceLocator.setAiMultiSync(sync)
         ServiceLocator.setApartWork(RoomApartWork(database, recordings, attachedFiles, reminders))

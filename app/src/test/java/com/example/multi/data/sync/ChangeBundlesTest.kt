@@ -25,9 +25,12 @@ class ChangeBundlesTest {
     private val started = mutableListOf<Long>()
     private val ended = mutableListOf<Long>()
 
+    /** When it said that something changed. */
+    private val told = mutableListOf<Long>()
+
     /** The app is opened. Each request then takes [answerMs]. */
     private fun TestScope.open(bundles: ChangeBundles = ChangeBundles(backgroundScope), answerMs: Long = 500): ChangeBundles {
-        bundles.start(changes) {
+        bundles.start(changes, onChange = { told += currentTime }) {
             started += currentTime
             backgroundScope.launch {
                 delay(answerMs)
@@ -76,6 +79,7 @@ class ChangeBundlesTest {
         changeAt(0, 1_000, 3_500, 6_499, 9_000)
         goTo(DAY)
         assertEquals(listOf(12_000L), started)
+        assertEquals("Each is heard of at once", listOf(0L, 1_000L, 3_500L, 6_499L, 9_000L), told)
     }
 
     @Test

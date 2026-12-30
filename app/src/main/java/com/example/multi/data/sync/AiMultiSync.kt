@@ -76,7 +76,8 @@ sealed interface FirstUpload {
  * it runs when the person opens the app, a few seconds after they change
  * something in it (#856), when they leave it with something to send, right
  * after they connect, when they let what was on the phone before go up (#743),
- * and when AI Multi says something changed there (#742).
+ * when AI Multi says something changed there (#742), and when there's a
+ * connection again for what couldn't go (#998).
  *
  * What is on the phone but not in the account, such as what the person leaves
  * out of it, is [apart] from the account's work: the app's lists don't have it
@@ -141,6 +142,12 @@ interface AiMultiSync {
      * work, or null if it did or there was nothing to send.
      */
     suspend fun sendChanges(): SyncProblem?
+
+    /**
+     * There's a connection for what waits here ([SyncOutbox], #998). Sends it, and returns once that's over, with whether
+     * nothing waits any more. If something does, Android calls this again later.
+     */
+    suspend fun sendWaiting(): Boolean
 }
 
 /**
@@ -155,6 +162,7 @@ interface AiMultiSync {
  *
  * @param files goes on with the files on tasks and notes (#864) after each sync, which says whether there's news about them.
  * @param bundles when what the person changes while the app is open goes to AI Multi.
+ * @param outbox what sends the changes that couldn't go, once there's a connection.
  * @param lock held during each sync, so there's one at a time. [files] holds it while it changes something on AI Multi.
  * @param scope outlives the screens, so leaving the app doesn't stop a sync.
  * @param messagePause how long a message waits for the ones right behind it, so they all lead to one sync.
@@ -167,6 +175,7 @@ internal class RoomAiMultiSync(
     private val reminders: EventReminders,
     private val files: AiMultiFiles,
     private val bundles: ChangeBundles,
+    private val outbox: SyncOutbox,
     private val lock: Mutex,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -248,14 +257,18 @@ internal class RoomAiMultiSync(
     override fun onOpen() {
         if (visiting) return
         visiting = true
-        bundles.start(changesSince(now())) { scope.launch { sendChanges() } }
-        scope.launch { lock.withLock { run(unless = { justSynced() && !hasSomethingToSend() }) } }
+        bundles.start(changesSince(now()), onChange = ::onChangeHere) { scope.launch { sendChanges() } }
+        scope.launch { syncUnless { justSynced() && !hasSomethingToSend() } }
     }
 
     override fun onLeave() {
         visiting = false
         bundles.stop()
-        scope.launch { sendChanges() }
+        scope.launch {
+            // An answer can take longer than Android lets the app run from now on. Then Android does it (#998).
+            if (hasSomethingToSend()) outbox.sendWhenConnected()
+            sendChanges()
+        }
     }
 
     override fun onConnect() {
@@ -314,17 +327,26 @@ internal class RoomAiMultiSync(
         if (!isNews(sentAt)) return
         scope.launch {
             delay(messagePause)
-            lock.withLock { run(unless = { !isNews(sentAt) }) }
+            syncUnless { !isNews(sentAt) }
             // Android lets the app run for the message until this returns, and there may be a file to get (#864).
             files.settle()
         }.join()
     }
 
     override suspend fun sync() {
-        lock.withLock { run(unless = { false }) }
+        syncUnless { false }
     }
 
-    override suspend fun sendChanges(): SyncProblem? = lock.withLock { run(unless = { !hasSomethingToSend() }) }
+    override suspend fun sendChanges(): SyncProblem? = syncUnless { !hasSomethingToSend() }
+
+    override suspend fun sendWaiting(): Boolean {
+        scope.launch {
+            // Android is at work on it, and hears at the end whether to come back. The outbox would stop it here.
+            lock.withLock { run(unless = { !hasSomethingToSend() }) }
+            files.settle()
+        }.join()
+        return lock.withLock { !isStuck() }
+    }
 
     /**
      * Says so each time the person changes something from [time] on. It says
@@ -355,9 +377,34 @@ internal class RoomAiMultiSync(
         return now() - syncedAt in 0 until A_MOMENT_MS
     }
 
-    private suspend fun hasSomethingToSend(): Boolean = canSend() && dao.getState() != null && findChanges().isNotEmpty()
+    /** In an app that Android has just started, nobody has asked yet who is signed in. */
+    private suspend fun hasSomethingToSend(): Boolean = try {
+        account.currentStatus()
+        canSend() && dao.getState() != null && findChanges().isNotEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        true // The phone can't tell, such as a full one. A sync says what's wrong.
+    }
 
     private fun canSend(): Boolean = (account.status.value as? AccountStatus.Connected)?.canWrite == true
+
+    /** Whether something here has to go and can't: the last sync didn't finish, or the phone is offline by now. */
+    private suspend fun isStuck(): Boolean = (progress.value.problem != null || !server.isOnline()) && hasSomethingToSend()
+
+    /**
+     * What changes without a connection is left to Android at once: an app
+     * that is swiped away ends before [onLeave] gets anything done (#998).
+     */
+    private fun onChangeHere() {
+        if (server.isOnline() || outbox.isWaiting) return
+        scope.launch { if (hasSomethingToSend()) outbox.sendWhenConnected() }
+    }
+
+    /** One sync at a time, unless there's [no need][unneeded] for this one. Then Android sends what couldn't go, once it can (#998). */
+    private suspend fun syncUnless(unneeded: suspend () -> Boolean): SyncProblem? = lock.withLock {
+        run(unneeded).also { if (isStuck()) outbox.sendWhenConnected() else outbox.cancel() }
+    }
 
     /** A sync, with why it didn't finish, or null if it did or there was none. */
     private suspend fun run(unless: suspend () -> Boolean): SyncProblem? = withContext(io) {

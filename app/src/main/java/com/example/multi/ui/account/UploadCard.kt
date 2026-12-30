@@ -48,7 +48,7 @@ internal fun UploadCard(upload: FirstUpload.Started, isSyncing: Boolean, onUploa
                 val left = upload.left.inWords().ifEmpty { "What was in the trash" }
                 val (arent, theyre) = if (upload.left.total <= 1) "isn't" to "It's" else "aren't" to "They're"
                 Text(
-                    "$left $arent on AI Multi yet. $theyre safe on this phone, and the app goes on when you open it again.",
+                    "$left $arent on AI Multi yet. $theyre safe on this phone, and the app goes on by itself.",
                     style = MultiTheme.typography.body,
                 )
                 WideButton("Try again", onUpload)

@@ -11,8 +11,8 @@ import kotlinx.coroutines.launch
  * When what a person changes while the app is open goes to AI Multi (#856): in
  * one request once nothing has changed for [quietMs], and never less than
  * [apartMs] after the one before, because every request uses up some of AI
- * Multi's free plan. Only a change leads to a request, so one that failed
- * isn't tried again until the next change.
+ * Multi's free plan. Only a change leads to a request: what one that failed
+ * was about goes with the next change, or once Android says so ([SyncOutbox]).
  *
  * @param scope where it waits, on one thread. It outlives the screens.
  */
@@ -26,12 +26,16 @@ internal class ChangeBundles(
     /** Over once the last request is, and once [apartMs] have gone by since it started. */
     private var last: Job? = null
 
-    /** From now on, [send] starts a request for each bundle of [changes]. It returns the request's job. */
-    fun start(changes: Flow<Unit>, send: () -> Job) {
+    /**
+     * From now on, [send] starts a request for each bundle of [changes], and
+     * returns the request's job. [onChange] hears of each change at once.
+     */
+    fun start(changes: Flow<Unit>, onChange: () -> Unit = {}, send: () -> Job) {
         stop()
         watching = scope.launch {
             // The next change starts the wait over, but doesn't stop a request that is under way.
             changes.collectLatest {
+                onChange()
                 delay(quietMs)
                 last?.join()
                 val request = send()

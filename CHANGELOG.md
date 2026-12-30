@@ -6,6 +6,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **What you change offline goes to AI Multi by itself** (#998). Once the phone is
+  online again, everything that waited goes together: within seconds while the
+  app is open, and normally within a few minutes when it's closed, also after the
+  phone was restarted. Before, it waited until you opened the app or changed
+  something else. If AI Multi can't be reached, the app tries again later, with a
+  longer pause each time. The AI Multi page says so too.
 * **Logging out takes your AI Multi work off the phone** (#909), as on the web.
   First the app sends what AI Multi doesn't have yet. Then your account's tasks,
   notes, events, projects, chats, files, recordings, reminders and drafts leave

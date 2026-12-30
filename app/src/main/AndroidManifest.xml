@@ -139,6 +139,11 @@
             android:name=".ChatSendService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Sends what was changed without a connection to AI Multi once there is one (#998). -->
+        <service
+            android:name=".SyncSendService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Goes on with the files on tasks and notes while the app is closed (#864). Only Android can start it. -->
         <service
             android:name=".AttachmentJobService"
