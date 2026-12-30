@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -36,6 +38,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +53,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -318,10 +322,12 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     // Whether a field of the page in front has the focus: then the keyboard, if it's up, is the page's own.
     var pageHasFocus by remember { mutableStateOf(false) }
     val inFront by controller.currentBackStackEntryAsState()
-    // While the page's keyboard is up, the tabs and the AI bar step aside (DESIGN.md, rule 3). A sheet or a dialog
-    // covers them with its own. And isImeVisible alone can be true with no keyboard at all: it's so until Android first says
-    // where the keyboard is (#818, #908).
-    val stepAside = WindowInsets.isImeVisible && pageHasFocus
+    // Also while the keyboard comes and goes. isImeVisible alone can be true with no keyboard at all: it's so until Android
+    // first says where the keyboard is (#818, #908).
+    val isTyping = WindowInsets.isImeVisible && pageHasFocus
+    // The tabs and the AI bar step aside for the page's keyboard (DESIGN.md, rule 3), but only once it covers them: it comes
+    // up over them and uncovers them as it goes, as in a phone's browser (#1005). A sheet or a dialog covers them with its own.
+    val stepAside = isTyping && isKeyboardAllTheWayUp()
     val barPlace = if (stepAside) AiBarPlace.HIDDEN else aiBarPlace
     // The tabs and the AI bar come and go in the same frame as the page they're on. So they're there for the page in
     // front and for the one that's still on the screen, and show with that one.
@@ -480,7 +486,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val logOutStep by shell.logOutStep.collectAsStateWithLifecycle()
     // What happens to the work that is only on this phone (#908), over the page in front. It waits while another sheet or
     // the menu is open, while the page's keyboard is up, while a voice note records, and while the person logs out.
-    val isBusy = isAccountOpen.value || taskSheetOpen || aiBarState.isOpen || drawerState.isOpen || stepAside ||
+    val isBusy = isAccountOpen.value || taskSheetOpen || aiBarState.isOpen || drawerState.isOpen || isTyping ||
         inFront?.destination?.route == ScreenTypes.audioNote.pattern || logOutStep != LogOutStep.None
     AddWorkSheet(
         question = arrival.question.takeUnless { isBusy },
@@ -703,6 +709,18 @@ private val NavBackStackEntry.hasTabs: Boolean
 
 private val NavBackStackEntry.hasAiBar: Boolean
     get() = hasTabs && !hasOwnBox
+
+/** Whether the keyboard is all the way up: not while it comes or goes, nor when it takes no room, as a floating one. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun isKeyboardAllTheWayUp(): Boolean {
+    val keyboard = WindowInsets.ime
+    val goesTo = WindowInsets.imeAnimationTarget // Android says so before the keyboard's first step.
+    val density = LocalDensity.current
+    return remember(keyboard, goesTo, density) {
+        derivedStateOf { goesTo.getBottom(density) > 0 && keyboard.getBottom(density) >= goesTo.getBottom(density) }
+    }.value
+}
 
 /** Takes no room, and isn't there, unless [isThere]. It's asked as the screen is laid out, so in the same frame as what it depends on changes. */
 private fun Modifier.takesRoomWhile(isThere: () -> Boolean): Modifier = layout { measurable, constraints ->

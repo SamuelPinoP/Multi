@@ -49,8 +49,8 @@ internal fun ComposeTestRule.waitForTheKeyboard() {
 }
 
 /**
- * Closes the keyboard, as Back does while it's up, and waits until it's gone: only then do the tabs and the AI bar come
- * back, on a page that has them.
+ * Closes the keyboard, as Back does while it's up, and waits until it's gone: it covers the tabs and the AI bar until
+ * then, on a page that has them.
  */
 internal fun ComposeTestRule.closeTheKeyboard() {
     waitForTheKeyboard()

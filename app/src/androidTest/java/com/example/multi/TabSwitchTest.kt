@@ -28,20 +28,12 @@ import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.RoomWeeklyGoalsRepository
 import com.example.multi.data.SharedDraftStore
-import com.example.multi.data.assistant.Assistant
-import com.example.multi.data.assistant.AssistantState
-import com.example.multi.data.assistant.Availability
-import com.example.multi.data.assistant.ChatSummary
-import com.example.multi.data.assistant.Notice
-import com.example.multi.data.assistant.Proposal
-import com.example.multi.data.assistant.Sent
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.util.LastCalendarPreferences
 import com.example.multi.util.LastVisitedPreferences
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -97,21 +89,6 @@ class TabSwitchTest {
             isClosed = false
             while (true) execute(waiting.poll() ?: break)
         }
-    }
-
-    /** An assistant that nobody asks anything, so that the menu has the AI page. */
-    private class QuietAssistant : Assistant {
-        override val state = MutableStateFlow(AssistantState(Availability.ON, canWrite = true))
-        override suspend fun send(question: String, agreesTo: Notice?) = Sent.NOT_ANSWERED
-        override fun dismissProblem() = Unit
-        override fun startNewChat() = Unit
-        override suspend fun forgetAccount() = Unit
-        override suspend fun chats() = emptyList<ChatSummary>()
-        override suspend fun open(chatId: String) = Unit
-        override suspend fun rename(title: String) = Unit
-        override suspend fun delete() = Unit
-        override suspend fun apply(proposal: Proposal, steps: List<Int>) = Unit
-        override suspend fun cancel(proposal: Proposal) = Unit
     }
 
     /** A page by its name, with something that's only there once the page has its list, and a way to [open] it. */
