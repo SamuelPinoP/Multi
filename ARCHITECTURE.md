@@ -920,29 +920,27 @@ sees to that: `SyncSendService` is a job that needs a connection and is kept
 while the phone is off. `RoomAiMultiSync` asks for it through `SyncOutbox`
 (`SyncSendService.Outbox` in the app, `FakeSyncOutbox` in tests).
 
-* **There's a job only while something can't go.** The end of every sync says
-  so: if it failed, or the phone is offline by now, and `findChanges()` still has
-  something, the job is asked for, and otherwise it's cancelled. So nothing
-  waiting means no job and no request, and one sync takes along whatever waits.
-* **It knows no more than a sync does.** `findChanges()` leaves out what the
-  person hasn't agreed to and what is [only on the
-  phone](#what-is-only-on-the-phone), and nothing goes on a connection that only
-  reads. Logging out and a sign-in that AI Multi ended leave nothing to send, so
-  the job goes with the next sync, which has no account to ask.
-* **It's also asked for before a sync has failed,** where the app may not live to
-  see that: when something changes offline, since an app that is swiped away in
-  Recents ends within milliseconds, and when the person leaves with something to
-  send, since a request can take longer than Android lets the app run.
+* **There's a job only while something can't go.** Each sync says so at its end:
+  if it failed, or the phone is offline by now, and `findChanges()` still has
+  something, it asks for the job. Otherwise it cancels it. So with nothing
+  waiting there's no job and no request, and one sync takes along all that waits.
+* **Only what may go counts.** `findChanges()` leaves out what the person hasn't
+  agreed to and what is [only on the phone](#what-is-only-on-the-phone), and
+  nothing may go on a connection that only reads. After logging out, or once AI
+  Multi ended the sign-in, nothing may either, so that ends the job too.
+* **Two moments don't wait for a sync to fail,** as the app may not live to see
+  it. When something changes offline, the job is asked for at once: an app that
+  is swiped away in Recents ends within milliseconds. When the person leaves with
+  something to send, a request can take longer than Android lets the app run.
 * **Offline, a sync ends at once** (`SyncServer.isOnline`), with
   `SyncProblem.Unreachable`, instead of waiting for its time limit.
-* **When AI Multi doesn't answer, Android tries again** after 30 seconds, then
-  after a pause that doubles each time, up to 5 hours. A sync that fails
-  meanwhile leaves that pause alone. Without a connection there's nothing to
-  spare AI Multi: a new job goes as soon as there is one.
-* **Android decides the moment.** With the app open it's a few seconds after the
-  connection is back. From Android 12, the job is an expedited one, so that a
-  closed app doesn't wait for others to go with. An app gets only so many of
-  those in a day, and after that a plain job takes its place.
+* **A job asked for offline goes as soon as there's a connection,** within
+  seconds. From Android 12 it's an expedited one, so that a closed app doesn't
+  wait for others to go with. An app gets only so many of those in a day, and
+  after that it's a plain job, for which Android picks the moment.
+* **When AI Multi doesn't answer, it's left alone for 30 seconds,** then for twice
+  as long each time, up to 5 hours. A sync that fails meanwhile doesn't start that
+  over, unless the phone is offline: then there's nothing to spare AI Multi.
 
 #### The first upload
 
