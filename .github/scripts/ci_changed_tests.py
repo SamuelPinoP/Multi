@@ -1,18 +1,11 @@
 #!/usr/bin/env python3
 """Finds the instrumented tests that a pull request adds or changes.
 
-CI runs them once with the app's background work late and five more times
-(ci_emulator_tests.sh), so a test that fails only now and then fails on the
-pull request that brings it (#804, #814). Repeating the changed @Test
-functions instead of their whole classes keeps that wait short (#832).
-
-    python3 .github/scripts/ci_changed_tests.py --base HEAD^1 --head HEAD --part 1 --parts 4
-
-prints the test runner's class filter for one part of CI's emulator job, such
-as com.example.multi.NavigationTest#aTest,com.example.multi.HomeTest, or
-nothing when that part has none to repeat. Every part gets its own share, and
-the shares together hold every test to repeat. Why each one repeats goes to
-stderr, for the log.
+CI runs them once with the app's background work late and five more times, so a
+test that fails only now and then fails on the pull request that brings it
+(#804, #814). Repeating the changed @Test functions instead of their whole
+classes keeps that wait short (#832). ci_share_tests.py deals them out to CI's
+emulators, and says in its log why each one repeats.
 
 A changed @Test function repeats on its own. Everything else in a test class
 is shared by its tests (a helper, @Before or @After, a rule, a field, the
@@ -27,10 +20,8 @@ Standard library only, so the runner's Python needs nothing installed.
 
 from __future__ import annotations
 
-import argparse
 import re
 import subprocess
-import sys
 from dataclasses import dataclass, field
 
 TEST_ROOT = "app/src/androidTest/java/"
@@ -416,39 +407,3 @@ def changed_classes(base: str, head: str) -> list[Repeat]:
         diff = git("diff", "-U0", "--no-renames", base, head, "--", path)
         repeats.append(what_to_repeat(classname, old_src, new_src, diff))
     return repeats
-
-
-def share(entries: list[tuple[str, int]], parts: int) -> list[list[str]]:
-    """Deals the entries to the parts, the biggest first, each to the part with the least so far."""
-    shares: list[list[str]] = [[] for _ in range(parts)]
-    loads = [0] * parts
-    for entry, weight in sorted(entries, key=lambda e: -e[1]):  # sorted() keeps the order of equals
-        part = loads.index(min(loads))
-        shares[part].append(entry)
-        loads[part] += weight
-    return shares
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--base", default="HEAD^1", help="the commit the pull request goes into")
-    parser.add_argument("--head", default="HEAD", help="the pull request merged into it")
-    parser.add_argument("--part", type=int, default=1, help="which part of the job, from 1")
-    parser.add_argument("--parts", type=int, default=1, help="how many parts the job has")
-    args = parser.parse_args()
-    if not 1 <= args.part <= args.parts:
-        parser.error("--part must be from 1 to --parts")
-
-    entries: list[tuple[str, int]] = []
-    for repeat in changed_classes(args.base, args.head):
-        tests = f" ({len(repeat.tests)}: {', '.join(repeat.tests)})" if repeat.tests else ""
-        print(f"{repeat.classname} repeats {repeat.why}{tests}", file=sys.stderr)
-        entries += repeat.entries()
-    mine = share(entries, args.parts)[args.part - 1]
-    print(f"Part {args.part} of {args.parts} repeats {len(mine)} of the {len(entries)} entries.", file=sys.stderr)
-    print(",".join(mine))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
