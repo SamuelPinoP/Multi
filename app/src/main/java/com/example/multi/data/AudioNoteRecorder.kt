@@ -2,6 +2,9 @@ package com.example.multi.data
 
 import android.os.SystemClock
 import com.example.multi.Note
+import com.example.multi.data.attachments.AttachedFiles
+import com.example.multi.data.attachments.NewRecording
+import com.example.multi.data.attachments.WordsEnd
 import com.example.multi.util.capitalizeSentences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -9,13 +12,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -85,18 +85,6 @@ sealed interface AudioNoteState {
     data class Failed(val problem: RecordingProblem? = null, val speechError: SpeechError? = null) : AudioNoteState
 }
 
-/** How far the words of a recording are (#905). */
-enum class RecordingWords {
-    /** They're in its note's text, or were never asked for. */
-    WRITTEN,
-
-    /** The recording ended, and the last ones are still coming in. */
-    WRITING,
-
-    /** They couldn't be written, or not all of them. */
-    MISSING,
-}
-
 /** Keeps the app in the foreground while a note records, so recording goes on with the screen off (#737). */
 fun interface RecordingForeground {
     /** Called when recording starts, while Multi is on screen. The service leaves once nothing records. */
@@ -106,13 +94,14 @@ fun interface RecordingForeground {
 /**
  * Makes voice notes (#737), one at a time: records into a new file from
  * [files] with [recorder], or in [RecordingMode.TEXT] only listens with
- * [speech], then saves the note through [notes], with its recording and what
- * was said as its text. The recording can also go to a note there is already.
+ * [speech], then saves the note through [notes], with its recording, which is
+ * one of its files (#907), and what was said as its text. The recording can
+ * also go to a note there is already.
  *
  * The sound is saved first (#905): as soon as the file is finished, the note
  * is there with the words so far. The last ones, which can take a few seconds,
- * then join it, and [wordsOf] tells when they're in, or that they couldn't be
- * written, which [preferences] remember.
+ * then join it. Until then the recording stays on the phone, and [onFinished]
+ * says that it can go to the person's other devices.
  *
  * It lives as long as the app rather than a screen, so the recording goes on
  * when the screen turns off or Multi goes to the background, kept alive by
@@ -125,7 +114,7 @@ fun interface RecordingForeground {
 class AudioNoteRecorder(
     private val recorder: AudioRecorder,
     private val speech: SpeechToText,
-    private val files: AudioFiles,
+    private val files: AttachedFiles,
     private val notes: NotesRepository,
     private val preferences: AudioNotePreferences,
     private val foreground: RecordingForeground,
@@ -133,6 +122,7 @@ class AudioNoteRecorder(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val now: () -> Long = System::currentTimeMillis,
+    private val onFinished: () -> Unit = {},
 ) {
 
     private val _state = MutableStateFlow<AudioNoteState>(AudioNoteState.Idle)
@@ -142,13 +132,6 @@ class AudioNoteRecorder(
 
     /** How loud the person speaks now, from 0 in silence to 1 (#905). 0 while nothing records. */
     val level: StateFlow<Float> = _level.asStateFlow()
-
-    private val _writing = MutableStateFlow(emptySet<String>())
-
-    /** The recordings, by name, whose last words are coming in (#905). */
-    val writing: StateFlow<Set<String>> = _writing.asStateFlow()
-
-    private val withoutWords by lazy { MutableStateFlow(preferences.withoutWords) }
 
     /** Whether a note records or saves now. */
     val isMakingNote: Boolean get() = _state.value.let { it is AudioNoteState.Recording || it is AudioNoteState.Saving }
@@ -167,9 +150,14 @@ class AudioNoteRecorder(
         }
     }
 
+    private val _writing = MutableStateFlow(emptySet<String>())
+
+    /** The recordings whose last words are coming in (#905), which needs the app a moment longer. */
+    val writing: StateFlow<Set<String>> = _writing.asStateFlow()
+
     private var job: Job? = null
     private var stopRequested = false
-    private var leftovers: Job? = null
+    private var tidying: Job? = null
 
     /**
      * Starts a new voice note in [mode]. Nothing happens while another one records or saves.
@@ -183,10 +171,10 @@ class AudioNoteRecorder(
         val start = AudioNoteState.Recording(mode, noteId = noteId, before = before.trim())
         _state.value = start
         foreground.start()
-        val cleaning = leftovers
+        val tidying = tidying
         job = scope.launch {
-            // A new recording's file mustn't look like a leftover.
-            cleaning?.join()
+            // A new recording mustn't look like one that the last run of the app left.
+            tidying?.join()
             if (mode == RecordingMode.TEXT) listenForText(start) else record(start)
         }
     }
@@ -202,24 +190,27 @@ class AudioNoteRecorder(
     }
 
     /**
-     * Deletes the recordings no note keeps: what a recording that the app's
-     * end interrupted left, which can't be played. Done once, while nothing
-     * records; a recording that starts meanwhile waits for it.
+     * Finishes the recordings that the last run of the app left unfinished
+     * ([NotesRepository.finishRecordings]). Done once, while nothing records; a
+     * recording that starts meanwhile waits for it. What was recorded of one
+     * that the app's end interrupted can't be played, and is gone already
+     * ([AttachedFiles]).
      */
-    fun deleteLeftovers() {
-        if (leftovers != null || _state.value !is AudioNoteState.Idle) return
-        leftovers = scope.launch {
+    fun finishLeftovers() {
+        if (tidying != null || _state.value !is AudioNoteState.Idle) return
+        tidying = scope.launch {
             try {
-                withContext(ioDispatcher) {
-                    val kept = notes.recordings().toSet()
-                    files.list().filterNot { it in kept }.forEach(files::delete)
-                    val known = preferences.withoutWords
-                    if (!kept.containsAll(known)) preferences.withoutWords = known intersect kept
+                val isNews = withContext(ioDispatcher) {
+                    val withoutWords = preferences.withoutWords
+                    notes.finishRecordings(withoutWords, writesWords = recorder.transcribesWhileRecording()).also {
+                        if (withoutWords.isNotEmpty()) preferences.withoutWords = emptySet()
+                    }
                 }
+                if (isNews) onFinished()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // They're only taking space: the next time the app starts tries again.
+                // They play anyway, and the next time the app starts tries again.
             }
         }
     }
@@ -276,15 +267,6 @@ class AudioNoteRecorder(
         else -> 0L
     }
 
-    /** How far the words of the recording [audioFile] are (#905). */
-    fun wordsOf(audioFile: String): Flow<RecordingWords> = combine(_writing, withoutWords) { writing, without ->
-        when (audioFile) {
-            in writing -> RecordingWords.WRITING
-            in without -> RecordingWords.MISSING
-            else -> RecordingWords.WRITTEN
-        }
-    }.distinctUntilChanged()
-
     private fun elapsed(recording: AudioNoteState.Recording): Long =
         recording.recorded + (recording.runningSince?.let { (clock() - it).coerceAtLeast(0L) } ?: 0L)
 
@@ -294,8 +276,9 @@ class AudioNoteRecorder(
     }
 
     private suspend fun record(start: AudioNoteState.Recording) {
-        val name = try {
-            withContext(ioDispatcher) { files.create() }
+        val uuid = newUuid()
+        val file = try {
+            withContext(ioDispatcher) { files.start(uuid) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -307,10 +290,14 @@ class AudioNoteRecorder(
         var saved = ""
         var words = start.before
         var wordsStopped = false
-        try {
-            recorder.record(files.file(name), transcribe = start.mode == RecordingMode.AUDIO_AND_TEXT).collect { event ->
+        var madeAt = now()
+        val end = try {
+            recorder.record(file, transcribe = start.mode == RecordingMode.AUDIO_AND_TEXT).collect { event ->
                 when (event) {
-                    RecordingEvent.Started -> microphoneOn()
+                    RecordingEvent.Started -> {
+                        madeAt = now()
+                        microphoneOn()
+                    }
                     is RecordingEvent.Level -> if (note == null) showLevel(event.level)
                     is RecordingEvent.Words -> {
                         words = joinWords(start.before, joinWords(event.said, event.changing))
@@ -328,31 +315,46 @@ class AudioNoteRecorder(
                             _level.value = 0f
                         }
                         saved = asText(words)
-                        val writing = start.mode == RecordingMode.AUDIO_AND_TEXT && !wordsStopped
-                        // Until the last ones are in, in case the app ends first; and when this phone can't write them.
-                        if (start.mode == RecordingMode.AUDIO_AND_TEXT || modes.size == 1) setWithoutWords(name, true)
-                        if (writing) _writing.update { it + name }
-                        note = save(saved, name, start.noteId).also { _state.value = AudioNoteState.Saved(it) }
+                        _writing.update { it + uuid }
+                        // The note first: a file that no note has can be deleted.
+                        val kept = notes.addVoiceNote(start.noteId, saved, NewRecording(uuid, event.duration / 1_000, madeAt))
+                        note = kept
+                        withContext(ioDispatcher) { files.finish(uuid) }
+                        _state.value = AudioNoteState.Saved(kept)
                     }
                 }
             }
-            val kept = checkNotNull(note) { "The recording ended without its file" }
-            if (start.mode == RecordingMode.AUDIO_AND_TEXT) {
-                notes.finishWords(kept.id, from = saved, to = asText(words))
-                if (!wordsStopped) setWithoutWords(name, false)
+            checkNotNull(note) { "The recording ended without its file" }
+            when {
+                start.mode != RecordingMode.AUDIO_AND_TEXT -> WordsEnd.NOT_ASKED
+                wordsStopped -> WordsEnd.STOPPED
+                else -> WordsEnd.ALL_IN
             }
-        } catch (e: CancellationException) {
-            // Discarded: the recording goes. One that a note has stays, whatever was cancelled.
-            if (note == null) withContext(NonCancellable + ioDispatcher) { files.delete(name) }
-            throw e
         } catch (e: Exception) {
-            // With the sound safe, only its last words are missing.
-            if (note == null) {
-                withContext(NonCancellable + ioDispatcher) { files.delete(name) }
+            val kept = note
+            if (kept == null) {
+                // Discarded, or there's nothing to keep: the recording goes.
+                _writing.update { it - uuid }
+                withContext(NonCancellable + ioDispatcher) { files.cancel(uuid) }
+                if (e is CancellationException) throw e
                 _state.value = AudioNoteState.Failed(problem = (e as? RecordingException)?.problem)
+                return
             }
-        } finally {
-            _writing.update { it - name }
+            // The note is there, with the sound, whatever failed or was cancelled. Only the last words are missing.
+            if (_state.value is AudioNoteState.Saving) _state.value = AudioNoteState.Saved(kept)
+            WordsEnd.STOPPED
+        }
+        note?.let { kept -> withContext(NonCancellable) { finishWords(kept, uuid, saved, asText(words), end) } }
+        _writing.update { it - uuid }
+    }
+
+    /** No more words come of the recording [uuid]. If that can't be saved now, such as on a full phone, the next start of the app does it. */
+    private suspend fun finishWords(note: Note, uuid: String, from: String, to: String, end: WordsEnd) {
+        try {
+            notes.finishWords(note.id, uuid, from, to, end)
+            onFinished()
+        } catch (e: Exception) {
+            // It plays anyway, and says that its words are being written until then.
         }
     }
 
@@ -395,7 +397,7 @@ class AudioNoteRecorder(
         val words = asText(joinWords(start.before, said))
         try {
             _state.value = when {
-                words.isNotEmpty() -> AudioNoteState.Saved(save(words, audioFile = null, start.noteId))
+                words.isNotEmpty() -> AudioNoteState.Saved(notes.addVoiceNote(start.noteId, words))
                 else -> AudioNoteState.Failed(speechError = problem ?: SpeechError.NOTHING_HEARD)
             }
         } catch (e: CancellationException) {
@@ -431,20 +433,6 @@ class AudioNoteRecorder(
             is AudioNoteState.Saving -> current.copy(transcript = start.copy(said = said, changing = changing).transcript)
             else -> current
         }
-    }
-
-    private fun setWithoutWords(name: String, without: Boolean) {
-        val names = withoutWords.value.let { if (without) it + name else it - name }
-        withoutWords.value = names
-        preferences.withoutWords = names
-    }
-
-    /** Saves [text] and the recording [audioFile] in the note [noteId], or, when that can't have it, in a new one. */
-    private suspend fun save(text: String, audioFile: String?, noteId: Long?): Note {
-        noteId?.let { notes.addVoiceNote(it, text, audioFile) }?.let { return it }
-        val time = now()
-        val note = Note(header = "", content = text, created = time, lastOpened = time, audioFile = audioFile)
-        return note.copy(id = notes.insert(note))
     }
 
     private companion object {

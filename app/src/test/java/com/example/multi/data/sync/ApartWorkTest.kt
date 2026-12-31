@@ -5,6 +5,7 @@ import com.example.multi.Note
 import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.testutil.FakeSyncServer
+import com.example.multi.testutil.record
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -190,8 +191,9 @@ class ApartWorkTest {
 
     @Test
     fun deleting_takesItOffThePhone_andAiMultiNeverHearsOfIt() = runBlocking {
-        phone.audio.names += "memo.m4a"
-        phone.notes.insert(Note(header = "Groceries", content = "", audioFile = "memo.m4a"))
+        val groceries = phone.notes.insert(Note(header = "Groceries", content = ""))
+        phone.notes.record(phone.attachedFiles, on = groceries)
+        assertEquals(1, phone.stored().size)
         phone.notes.insert(Note(header = "Ideas", content = ""))
         phone.events.insert(
             Event(title = "Dentist", description = "", date = "2027-03-01", notificationHour = 9, notificationMinute = 0, notificationEnabled = true),
@@ -202,7 +204,7 @@ class ApartWorkTest {
         phone.apartWork.delete(listOf(uuidOf("Groceries"), uuidOf("Dentist"), "unknown"))
 
         assertEquals(mapOf("Ideas" to ASKED), phone.apart())
-        assertEquals(listOf("memo.m4a"), phone.audio.deleted)
+        assertEquals("Its recording went with it", emptySet<String>(), phone.stored().keys)
         assertTrue(phone.reminders.scheduled.isEmpty())
         assertEquals("Nothing is left of them", 1 to 0, phone.count("notes") to phone.count("events"))
         phone.upload()

@@ -46,7 +46,7 @@ fun LogOutDialog(lost: LostWork, onStay: () -> Unit, onLogOut: () -> Unit) {
     )
 }
 
-private val LostWork.total: Int get() = changes + recordings + reminders + files.size + unsureFiles.size
+private val LostWork.total: Int get() = changes + reminders + files.size + unsureFiles.size
 
 /** How many changes AI Multi doesn't have, or that something else is only here. */
 internal fun LostWork.title(): String = when (changes) {
@@ -56,7 +56,7 @@ internal fun LostWork.title(): String = when (changes) {
 }
 
 internal fun LostWork.explanation(): String {
-    val onlyHere = listOfNotNull(counted(recordings, "recording"), counted(reminders, "reminder")) + files.named()
+    val onlyHere = listOfNotNull(counted(reminders, "reminder")) + files.named()
     return listOfNotNull(
         "Logging out takes your AI Multi work off this phone. It comes back when you log in again, but what is only here is lost for good.",
         if (onlyHere.isEmpty()) null else "Only this phone has ${onlyHere.listed()}.",
@@ -89,5 +89,5 @@ private const val NAMES_SHOWN = 3
 @Preview(name = "Narrow, with large text", widthDp = 320, fontScale = 2f)
 @Composable
 private fun LogOutDialogPreview() {
-    MultiTheme { LogOutDialog(LostWork(changes = 3, recordings = 2, files = listOf("plan.pdf")), onStay = {}, onLogOut = {}) }
+    MultiTheme { LogOutDialog(LostWork(changes = 3, reminders = 2, files = listOf("Voice note.m4a", "plan.pdf")), onStay = {}, onLogOut = {}) }
 }

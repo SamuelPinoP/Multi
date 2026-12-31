@@ -44,7 +44,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RecordingEvent
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
@@ -52,6 +51,7 @@ import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.SharedDraftStore
 import com.example.multi.data.SpeechError
 import com.example.multi.data.SpeechEvent
+import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.aibar.AiBarDock
 import com.example.multi.ui.aibar.AiBarPlace
@@ -337,10 +337,10 @@ class AiBarMicrophoneTest {
     @Test
     fun voiceNote_goesOnWithWhatWasSaid_asANoteOfItsOwn() {
         val folder = File(context.cacheDir, "ai-bar-voice-note")
-        val files = PrivateAudioFiles(folder)
-        val notes = RoomNotesRepository(database, files, ServiceLocator.provideAttachedFiles(context))
+        val files = PrivateAttachedFiles(folder)
+        val notes = RoomNotesRepository(database, files)
         val recorder = ScriptedAudioRecorder()
-        ServiceLocator.setAudioFiles(files)
+        ServiceLocator.setAttachedFiles(files)
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setAudioRecorder(recorder)
         try {
@@ -376,7 +376,7 @@ class AiBarMicrophoneTest {
         } finally {
             ServiceLocator.setAudioRecorder(null)
             ServiceLocator.setNotesRepository(null)
-            ServiceLocator.setAudioFiles(null)
+            ServiceLocator.setAttachedFiles(null)
             folder.deleteRecursively()
         }
     }

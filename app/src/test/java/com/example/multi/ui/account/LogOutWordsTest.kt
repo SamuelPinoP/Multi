@@ -12,7 +12,7 @@ class LogOutWordsTest {
 
     @Test
     fun theTitle_countsWhatIsntOnAiMulti() {
-        assertEquals("3 changes aren't on AI Multi yet", LostWork(changes = 3, recordings = 2).title())
+        assertEquals("3 changes aren't on AI Multi yet", LostWork(changes = 3, reminders = 2).title())
         assertEquals("1 change isn't on AI Multi yet", LostWork(changes = 1).title())
         assertEquals("Some of your work is only on this phone", LostWork(reminders = 1).title())
     }
@@ -20,10 +20,10 @@ class LogOutWordsTest {
     @Test
     fun theText_namesWhatNeverGoesThere_andTheFilesThatNoOtherDeviceHas() {
         assertEquals(always, LostWork(changes = 3).explanation())
-        assertEquals("$always\n\nOnly this phone has 1 recording.", LostWork(recordings = 1).explanation())
+        assertEquals("$always\n\nOnly this phone has 1 reminder.", LostWork(reminders = 1).explanation())
         assertEquals(
-            "$always\n\nOnly this phone has 2 recordings, 3 reminders and “plan.pdf”.",
-            LostWork(changes = 1, recordings = 2, reminders = 3, files = listOf("plan.pdf")).explanation(),
+            "$always\n\nOnly this phone has 3 reminders, “Voice note.m4a” and “plan.pdf”.",
+            LostWork(changes = 1, reminders = 3, files = listOf("Voice note.m4a", "plan.pdf")).explanation(),
         )
         assertEquals(
             "$always\n\nOnly this phone has “a.jpg”, “b.pdf”, “c.zip” and 1 more file.",

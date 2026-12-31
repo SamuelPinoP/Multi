@@ -29,7 +29,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
 import com.example.multi.data.SharedDraftStore
@@ -115,7 +114,7 @@ class AttachmentsTest {
         otherFolder.mkdirs()
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         tasks = RoomTasksRepository(database, files)
-        notes = RoomNotesRepository(database, PrivateAudioFiles(File(otherFolder, "audio")), files)
+        notes = RoomNotesRepository(database, files)
         ServiceLocator.setTasksRepository(tasks)
         context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
         ServiceLocator.setDraftStore(SharedDraftStore(context, DRAFTS_FILE))

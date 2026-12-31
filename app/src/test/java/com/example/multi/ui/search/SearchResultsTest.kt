@@ -127,7 +127,7 @@ class SearchResultsTest {
         val notes = listOf(
             Note(id = 1, header = "Groceries", content = "Milk", updatedAt = 5),
             Note(id = 2, header = " ", content = "\n Milk and eggs\nBread"),
-            Note(id = 3, content = "", audioFile = "milk.m4a"),
+            Note(id = 3, content = "", recordingSeconds = 36),
             Note(id = 4, header = "milk.pdf", content = "", attachmentUri = "content://files/4"),
             Note(id = 5, header = "Milkman", content = "", attachmentUri = "event:4"),
         )

@@ -31,45 +31,36 @@ data class NoteItem(
     val event: LinkedEvent?,
     /** Whether the note is a file imported from the phone, which opens in another app. */
     val isFile: Boolean,
-    /** How many files are on the note (#865). */
+    /** How many files are on the note (#865), besides its recordings. */
     val files: Int = 0,
-    /** How long its recording is, in milliseconds, or null when it has none or that isn't known (#905). */
-    val length: Long? = null,
-    /** Whether the last words of its recording are still coming in (#905). */
-    val isWriting: Boolean = false,
 ) {
     val id: Long get() = note.id
 
     /** Whether the note has a recording: it's a voice note (#737). */
-    val isAudio: Boolean get() = note.audioFile != null
+    val isAudio: Boolean get() = note.hasRecording
+
+    /** How long its recordings are together, in milliseconds, or null when it has none or that isn't known (#905). */
+    val length: Long? get() = note.recordingSeconds?.takeIf { it > 0 }?.times(1_000)
+
+    /** Whether the last words of its recording are still coming in (#905). */
+    val isWriting: Boolean get() = note.isWriting
 
     /** When the note's title or text last changed. */
     val edited: Long get() = note.updatedAt
 }
 
-/**
- * [note] as the list shows it, with its event's title from [eventTitles], by event ID, how many [files] it has, and how
- * long its recording is from [lengths], by the recording's name; [writing] has the recordings whose words are coming in.
- */
-fun noteItem(
-    note: Note,
-    eventTitles: Map<Long, String> = emptyMap(),
-    files: Int = 0,
-    lengths: Map<String, Long> = emptyMap(),
-    writing: Set<String> = emptySet(),
-): NoteItem {
+/** [note] as the list shows it, with its event's title from [eventTitles], by event ID, and how many [files] it has. */
+fun noteItem(note: Note, eventTitles: Map<Long, String> = emptyMap(), files: Int = 0): NoteItem {
     val lines = note.content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
     val eventId = note.attachmentUri?.let(::eventIdOf)
     return NoteItem(
         note = note,
-        title = noteTitle(note.header, note.content, isAudio = note.audioFile != null),
+        title = noteTitle(note.header, note.content, isAudio = note.hasRecording),
         preview = preview(if (note.header.isBlank()) lines.drop(1) else lines),
         words = TextMetrics.wordCount(note.content),
         event = eventId?.let { LinkedEvent(it, eventTitles[it]) },
         isFile = note.attachmentUri != null && eventId == null,
         files = files,
-        length = note.audioFile?.let(lengths::get),
-        isWriting = note.audioFile in writing,
     )
 }
 

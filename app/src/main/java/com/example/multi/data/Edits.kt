@@ -66,10 +66,23 @@ internal class RebasedNote(val note: Note, val lostText: String?)
 internal fun Note.rebased(from: Note, onto: Note): RebasedNote {
     fun String.rebasedText(from: String, onto: String) = if (sameNoteText(this, from) && !sameNoteText(this, onto)) onto else this
     val bothWrote = !sameNoteText(content, from.content) && !sameNoteText(onto.content, from.content)
+    val added = if (bothWrote) onto.content.addedTo(from.content) else null
     return RebasedNote(
-        note = copy(header = header.rebasedText(from.header, onto.header), content = content.rebasedText(from.content, onto.content)),
-        lostText = if (bothWrote) lostText(onto.content, winner = content) else null,
+        note = copy(
+            header = header.rebasedText(from.header, onto.header),
+            content = if (added != null) content.withParagraph(added) else content.rebasedText(from.content, onto.content),
+        ),
+        lostText = if (bothWrote && added == null) lostText(onto.content, winner = content) else null,
     )
+}
+
+/**
+ * The paragraphs that this text of a note has after all of [from], or null when that isn't all that changed. The words of a
+ * recording come in like this, also while the person writes (#907).
+ */
+private fun String.addedTo(from: String): String? {
+    val before = if (from.isBlank()) "" else from.trimEnd() + "\n\n"
+    return if (startsWith(before)) removePrefix(before) else null
 }
 
 /** Whether a note's two titles or texts are the same to a person. */
@@ -100,22 +113,30 @@ internal fun hasOnlyOldCapitals(text: String, from: String): Boolean {
 /** The [text] of a note that the [winner] replaces, to keep it, or null if all of it is in there. */
 internal fun lostText(text: String, winner: String): String? = text.trim().takeIf { it !in winner }
 
-/** This text of a note with [words] after it, as a paragraph of their own (#905). */
-internal fun String.withParagraph(words: String): String = when {
-    words.isBlank() -> this
-    isBlank() -> words
-    else -> trimEnd() + "\n\n" + words
+/**
+ * This text of a note with [words] after it, as a paragraph of their own (#905), under the [heading] that the words of a
+ * note's second recording and of the ones after it have (#907).
+ */
+internal fun String.withParagraph(words: String, heading: String? = null): String {
+    val paragraph = if (heading == null) words else "$heading\n$words"
+    return when {
+        words.isBlank() -> this
+        isBlank() -> paragraph
+        else -> trimEnd() + "\n\n" + paragraph
+    }
 }
 
 /**
  * This text of a note with all the words of its recording, [to], in place of
  * the ones it was saved with, [from], before the last ones were in (#905). If
  * those were changed meanwhile, they stay as they are, and what came after
- * them goes at the end.
+ * them goes at the end. Words that are the first of theirs go there too, under
+ * their [heading].
  */
-internal fun String.withLastWords(from: String, to: String): String {
+internal fun String.withLastWords(from: String, to: String, heading: String? = null): String {
     if (to.isBlank() || to == from) return this
-    val start = if (from.isBlank()) -1 else lastIndexOf(from)
+    if (from.isBlank()) return withParagraph(to, heading)
+    val start = lastIndexOf(from)
     return if (start >= 0) replaceRange(start, start + from.length, to) else withParagraph(to.removePrefix(from).trim())
 }
 

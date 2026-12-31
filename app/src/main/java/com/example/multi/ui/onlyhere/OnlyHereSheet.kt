@@ -90,7 +90,7 @@ internal fun OnlyHereSheet(
 private fun Details(open: OpenItem, onOpenMaps: (address: String) -> Unit) {
     val colors = MultiTheme.colors
     val (note, event, task, project, labels) = open.details
-    val title = note?.let { noteTitle(it.header, it.content, isAudio = it.audioFile != null) } ?: open.item.name
+    val title = note?.let { noteTitle(it.header, it.content, isAudio = it.hasRecording) } ?: open.item.name
     // The first line of a note without a title is its title already.
     val text = note?.content?.takeUnless { it.trim() == title } ?: event?.description ?: task?.description
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
@@ -99,7 +99,7 @@ private fun Details(open: OpenItem, onOpenMaps: (address: String) -> Unit) {
         if (!text.isNullOrBlank()) Text(text, style = MultiTheme.typography.body, color = colors.ink)
     }
     val today = LocalDate.now()
-    if (note?.audioFile != null) DetailRow(Icons.Outlined.Mic, "A recording")
+    if (note?.hasRecording == true) DetailRow(Icons.Outlined.Mic, "A recording")
     if (event != null) EventDetails(event.date, event.startTime, event.address, today, onOpenMaps)
     if (task != null) TaskDetails(task, project, labels, today)
 }

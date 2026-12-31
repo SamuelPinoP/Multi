@@ -9,7 +9,6 @@ import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.newUuid
 import com.example.multi.data.sync.SyncItemEntity
 import com.example.multi.testutil.FakeAiMultiFiles
-import com.example.multi.testutil.FakeAudioFiles
 import com.example.multi.testutil.FakeMailbox
 import com.example.multi.testutil.FakePickedFiles
 import com.example.multi.testutil.attach
@@ -78,7 +77,7 @@ class RoomAttachmentsRepositoryTest {
         db.close()
     }
 
-    private val notes by lazy { RoomNotesRepository(db, FakeAudioFiles(), files) }
+    private val notes by lazy { RoomNotesRepository(db, files) }
 
     private suspend fun addNote(header: String): FilesOf = checkNotNull(notes.filesOf(notes.insert(Note(header = header, content = "Roses"))))
 

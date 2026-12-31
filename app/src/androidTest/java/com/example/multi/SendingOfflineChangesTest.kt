@@ -86,7 +86,7 @@ class SendingOfflineChangesTest {
         ServiceLocator.setAiMultiAccount(account)
         ServiceLocator.setAiMultiFiles(files)
         ServiceLocator.setAiMultiSync(sync)
-        ServiceLocator.setNotesRepository(RoomNotesRepository(database, ServiceLocator.provideAudioFiles(context), attachedFiles))
+        ServiceLocator.setNotesRepository(RoomNotesRepository(database, attachedFiles))
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setTasksRepository(RoomTasksRepository(database, attachedFiles))
     }

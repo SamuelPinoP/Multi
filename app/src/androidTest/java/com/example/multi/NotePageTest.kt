@@ -26,13 +26,21 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
+import com.example.multi.data.attachments.ContentPickedFiles
+import com.example.multi.data.attachments.PrivateAttachedFiles
+import com.example.multi.data.attachments.RoomAttachmentsRepository
+import com.example.multi.data.attachments.SmallPreviews
 import com.example.multi.di.ServiceLocator
+import com.example.multi.testutil.record
 import com.example.multi.ui.events.eventBox
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkIntent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -56,7 +64,9 @@ class NotePageTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
-    private val recordings = File(context.cacheDir, "note-page-test")
+    private val folder = File(context.cacheDir, "note-page-test")
+    private val files = PrivateAttachedFiles(folder)
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var database: EventDatabase
     private lateinit var notes: RoomNotesRepository
     private lateinit var events: RoomEventsRepository
@@ -70,14 +80,16 @@ class NotePageTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
-        recordings.deleteRecursively()
+        folder.deleteRecursively()
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        val files = PrivateAudioFiles(recordings)
-        notes = RoomNotesRepository(database, files, ServiceLocator.provideAttachedFiles(context))
+        notes = RoomNotesRepository(database, files)
         events = RoomEventsRepository(database)
+        ServiceLocator.setAttachedFiles(files)
+        ServiceLocator.setAttachmentsRepository(
+            RoomAttachmentsRepository(database, files, ContentPickedFiles(context), SmallPreviews(), sync = null, background)
+        )
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setEventsRepository(events)
-        ServiceLocator.setAudioFiles(files)
         ServiceLocator.setSpeechToText(ScriptedSpeech())
         ServiceLocator.setAudioRecorder(ScriptedAudioRecorder())
     }
@@ -86,14 +98,19 @@ class NotePageTest {
     fun tearDown() {
         ServiceLocator.setNotesRepository(null)
         ServiceLocator.setEventsRepository(null)
-        ServiceLocator.setAudioFiles(null)
         ServiceLocator.setSpeechToText(null)
         ServiceLocator.setAudioRecorder(null)
+        ServiceLocator.setAttachmentsRepository(null)
+        ServiceLocator.setAttachedFiles(null)
+        background.cancel()
         database.close()
-        recordings.deleteRecursively()
+        folder.deleteRecursively()
     }
 
     private fun insert(note: Note): Long = runBlocking { notes.insert(note) }
+
+    /** The same, with a recording. */
+    private fun insertVoiceNote(note: Note): Long = insert(note).also { runBlocking { notes.record(files, on = it) } }
 
     private fun open(screen: Screen) = ActivityScenario.launch<MainActivity>(linkIntent(context, screen))
 
@@ -201,15 +218,15 @@ class NotePageTest {
         }
     }
 
-    /** A note with a recording opens to be heard, without the keyboard. */
+    /** A note with a recording opens to be heard, without the keyboard, and can have another one (#907). */
     @Test
-    fun withoutTheKeyboard_theToolsAreAtTheBottom_andANoteWithARecordingHasNoVoiceNote() {
-        val id = insert(Note(header = "Ideas", content = "Ask Leo.", audioFile = "ideas.m4a"))
+    fun withoutTheKeyboard_theToolsAreAtTheBottom_andANoteWithARecordingHasVoiceNoteToo() {
+        val id = insertVoiceNote(Note(header = "Ideas", content = "Ask Leo."))
         open(Screen.Note(id)).use {
             waitFor(hasText("Ask Leo."))
             waitForTheToolsAtTheBottom()
             composeRule.onNode(hasContentDescription("Speak to type")).assertExists()
-            composeRule.onNode(voiceNote).assertDoesNotExist()
+            composeRule.onNode(voiceNote).assertExists()
         }
     }
 
@@ -217,7 +234,7 @@ class NotePageTest {
     @Test
     fun aLongVoiceNote_opensAtItsTop_withItsPlayer() {
         val lines = (1..80).joinToString("\n") { "Line $it" }
-        val id = insert(Note(header = "Ideas", content = lines, scroll = 1_500, cursor = lines.length, audioFile = "ideas.m4a"))
+        val id = insertVoiceNote(Note(header = "Ideas", content = lines, scroll = 1_500, cursor = lines.length))
         open(Screen.Note(id)).use {
             waitFor(hasText(lines))
             composeRule.waitForIdle()

@@ -5,6 +5,7 @@ import com.example.multi.data.account.askAiMulti
 import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.objects
 import com.example.multi.data.sync.optText
+import com.example.multi.data.sync.toIso
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -137,7 +138,10 @@ internal class AttachmentServer(private val origin: String) {
     fun namesOnlyHere(accessToken: String): List<String> =
         ask(DEVICE, accessToken, "GET") { answer -> answer.objects("files").map { it.getString("name") } }
 
-    /** Attaches [file], which is on this phone, to its task or note. Asking again answers the same. */
+    /**
+     * Attaches [file], which is on this phone, to its task or note, and says of a recording how long it is and what became of
+     * its words (#907). Asking again answers the same.
+     */
     fun attach(accessToken: String, file: AttachmentEntity): AttachAnswer {
         val asked = JSONObject()
             .put("id", file.uuid)
@@ -146,6 +150,11 @@ internal class AttachmentServer(private val origin: String) {
             .put("size", file.size)
             .put("checksum", file.checksum)
             .put("preview", file.preview ?: JSONObject.NULL)
+        if (file.recordingSeconds != null) {
+            asked.put("recordingSeconds", file.recordingSeconds)
+                .put("recordingWords", (file.recordingWords ?: RecordingWords.PENDING).name)
+                .put("createdAt", file.recordedAt?.toIso() ?: JSONObject.NULL)
+        }
         return ask(FILES, accessToken, "POST", asked) { answer ->
             val attached = answer.getJSONObject("attachment")
             AttachAnswer(
@@ -156,6 +165,10 @@ internal class AttachmentServer(private val origin: String) {
             )
         }
     }
+
+    /** Says what became of the words of the recording [uuid], which AI Multi has. Saying less than it knows changes nothing. */
+    fun sayWords(accessToken: String, uuid: String, words: RecordingWords) =
+        ask("$FILES/$uuid", accessToken, "PATCH", JSONObject().put("recordingWords", words.name)) { }
 
     /** Deletes the file [uuid] for everyone. */
     fun delete(accessToken: String, uuid: String) = ask("$FILES/$uuid", accessToken, "DELETE") { }

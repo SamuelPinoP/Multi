@@ -24,7 +24,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
@@ -127,7 +126,6 @@ class LoggingOutTest {
         ProxySelector.setDefault(InsteadOfThePc(server))
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val attachedFiles = ServiceLocator.provideAttachedFiles(context)
-        val recordings = PrivateAudioFiles(File(folder, "recordings"))
         val reminders = ServiceLocator.provideEventReminders(context)
         val files = FakeAiMultiFiles()
         val lock = Mutex()
@@ -149,13 +147,13 @@ class LoggingOutTest {
         ServiceLocator.setProjectChats(chats)
         ServiceLocator.setAssistant(assistant)
         ServiceLocator.setDraftStore(drafts)
-        ServiceLocator.setApartWork(RoomApartWork(database, recordings, attachedFiles, reminders))
-        ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings, attachedFiles))
+        ServiceLocator.setApartWork(RoomApartWork(database, attachedFiles, reminders))
+        ServiceLocator.setNotesRepository(RoomNotesRepository(database, attachedFiles))
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setTasksRepository(RoomTasksRepository(database, attachedFiles))
         ServiceLocator.setLogOut(
             AiMultiLogOut(
-                account, NoGoogle, sync, files, chats, assistant, SyncedWork(database, recordings, attachedFiles, reminders), lock,
+                account, NoGoogle, sync, files, chats, assistant, SyncedWork(database, attachedFiles, reminders), lock,
                 forgetUse = { forgetUse(context, drafts) }, scope, sendingLimit = 2 * LOG_OUT_MS,
             ),
         )

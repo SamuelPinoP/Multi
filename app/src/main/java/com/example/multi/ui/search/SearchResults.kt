@@ -142,14 +142,14 @@ internal fun noteGroup(found: FoundNotes, words: SearchWords): SearchGroup =
     SearchGroup(kind = SearchKind.NOTES, results = found.notes.map { noteResult(it, words) }, count = found.count)
 
 private fun noteResult(note: Note, words: SearchWords): NoteResult {
-    val title = noteTitle(note.header, note.content, isAudio = note.audioFile != null)
+    val title = noteTitle(note.header, note.content, isAudio = note.hasRecording)
     // Without a title of its own, the note's first line is its title: what comes after it says more.
     val rest = if (note.header.isBlank()) note.content.substringAfter(title) else note.content
     return NoteResult(
         id = note.id,
         title = title,
         edited = note.updatedAt,
-        isAudio = note.audioFile != null,
+        isAudio = note.hasRecording,
         fileUri = note.fileUri,
         excerpt = excerpt(rest, words, title) ?: excerpt(note.content, words, title),
     )

@@ -8,7 +8,12 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.multi.data.attachments.AttachmentEntity
+import com.example.multi.data.attachments.PrivateAttachedFiles
+import com.example.multi.data.attachments.RecordingWords
+import com.example.multi.data.attachments.checksum
 import com.example.multi.testutil.UUID_V4
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -18,8 +23,10 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 
 /**
  * Proves that updating the app keeps people's notes, events and goals.
@@ -37,6 +44,9 @@ class EventDatabaseMigrationTest {
         InstrumentationRegistry.getInstrumentation(),
         EventDatabase::class.java,
     )
+
+    @get:Rule
+    val temporary = TemporaryFolder()
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -283,6 +293,75 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate28To29_putsEveryRecordingAmongTheFilesOfItsNote_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 28).use { db -> insertRows(db, version28Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 29, true, EventDatabase.MIGRATION_28_29).use { db ->
+            assertRowsUnchanged(db, version28Rows, except = "attachments")
+            val files = version28Rows.filter { it.table == "attachments" }
+            val fileColumns = files.first().values.keys
+            assertEquals(
+                "Every file as it was, and none of them a recording",
+                files.map { it.values.values.toList() + listOf(null, null, null, null) },
+                db.query(
+                    "SELECT ${fileColumns.joinToString()}, recordedAt, recordingSeconds, recordingWords, wordsHere FROM attachments " +
+                        "WHERE recordingSeconds IS NULL ORDER BY uuid"
+                ).toRows(),
+            )
+            // Every note that had one, in use or in the trash, after the files it had. What is in the file is read later.
+            val afterItsFiles = mapOf(10L to 2L)
+            assertEquals(
+                version28Rows.filter { it.table == "notes" && it["audioFile"] != null && it["purged"] == 0L }.map {
+                    listOf(
+                        (it["audioFile"] as String).removeSuffix(".m4a"), "note", it["uuid"], afterItsFiles[it["id"]] ?: 0L,
+                        "Voice note.m4a", "audio/mp4", 0L, "", null, null, 0L, null, 0L, 0L, 0L, null, it["created"], 0L, null, null,
+                    )
+                },
+                db.query(
+                    "SELECT ${fileColumns.joinToString()}, recordedAt, recordingSeconds, recordingWords, wordsHere FROM attachments " +
+                        "WHERE recordingSeconds IS NOT NULL ORDER BY (SELECT id FROM notes WHERE notes.uuid = itemUuid)"
+                ).toRows(),
+            )
+        }
+    }
+
+    /**
+     * The whole way of the recordings that are on phones today (#907): the app opens the database of the version before, takes
+     * the sounds to the other files and looks at them, and then every note that could be played can be.
+     */
+    @Test
+    fun afterTheUpdate_everyVoiceNoteHasItsSound_andAiMultiCanHaveIt() {
+        val storage = temporary.newFolder("files")
+        val sounds = version28Rows.filter { it.table == "notes" && it["purged"] == 0L }
+            .mapNotNull { it["audioFile"] as String? }.associateWith { "sound of $it" }
+        File(storage, "audio").mkdir()
+        sounds.forEach { (name, sound) -> File(storage, "audio/$name").writeText(sound) }
+        helper.createDatabase(TEST_DB, 28).use { db -> insertRows(db, version28Rows) }
+
+        val database = EventDatabase.build(context, TEST_DB)
+        try {
+            val files = PrivateAttachedFiles(File(storage, "attachments"), oldRecordings = File(storage, "audio"))
+            val notes = RoomNotesRepository(database, files, Dispatchers.Unconfined, readLength = { 36_400 })
+            runBlocking {
+                assertTrue(notes.finishRecordings(withoutWords = emptySet(), writesWords = true))
+
+                val dao = database.attachmentDao()
+                val recordings = sounds.keys.map { checkNotNull(dao.getFile(it.removeSuffix(".m4a"))) }
+                assertEquals(sounds.values.toList(), recordings.map { files.file(it.uuid).readText() })
+                assertEquals(setOf(36L to RecordingWords.WRITTEN), recordings.map { it.recordingSeconds to it.recordingWords }.toSet())
+                recordings.forEach { assertEquals(files.file(it.uuid).run { checksum() to length() }, it.checksum to it.size) }
+                val plumber = notes.getNotes().single { it.content == "Call the plumber on Monday." }
+                assertEquals(36L to false, plumber.recordingSeconds to plumber.isWriting)
+                assertEquals(listOf("notes.Txt"), notes.observeTrash().first().filter { it.hasRecording }.map { it.content.takeLast(9) })
+                assertEquals("None of them waits for more words", emptyList<AttachmentEntity>(), dao.getUnfinishedRecordings())
+            }
+            assertEquals("Nothing is left behind", false, File(storage, "audio").exists())
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -301,7 +380,7 @@ class EventDatabaseMigrationTest {
         val database = EventDatabase.build(context, TEST_DB)
         try {
             runBlocking {
-                val note = database.noteDao().getNotes().single()
+                val note = database.noteDao().getNotes().single().note
                 assertEquals("Groceries" to "Milk, eggs", note.header to note.content)
                 assertTrue(note.uuid, UUID_V4.matches(note.uuid))
                 assertEquals(note.lastOpened, note.updatedAt)
@@ -310,7 +389,7 @@ class EventDatabaseMigrationTest {
                 assertEquals("C-C----", goal.dayStates)
                 val record = database.weeklyGoalRecordDao().getRecords().single()
                 assertEquals("CC-C---" to 0, record.dayStates to record.overageCount)
-                assertEquals("Old draft", database.noteDao().observeTrash().first().single().header)
+                assertEquals("Old draft", database.noteDao().observeTrash().first().single().note.header)
                 assertEquals("Cancelled trip", database.eventDao().observeTrash().first().single().title)
                 val completion = database.dailyCompletionDao().getCompletionsForDate("2026-11-30").single()
                 assertEquals(3L to goal.uuid, completion.goalId to completion.goalUuid)
@@ -656,6 +735,18 @@ class EventDatabaseMigrationTest {
         syncedNote(38, "Not opened yet", "see https://example.com", """{"title":"Not opened yet","content":"see https://example.com"}""") +
         syncedNote(39, "", "", """{"title":"3.5 km","content":"3.5 km","deleted":false}""", deletedAt = 1_700_001_400_000L, purged = true)
 
+    /** Version 28's rows, which are version 27's, and files on the voice note: one that AI Multi has and one that waits for it. */
+    private val version28Rows = version27Rows + listOf(
+        attachedFile("0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d61", position = 0, "roses.jpg", "image/jpeg", attached = 1),
+        attachedFile("0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d62", position = 1, "plan.pdf", "application/pdf", attached = 0),
+    )
+
+    private fun attachedFile(uuid: String, position: Long, name: String, type: String, attached: Long) = Row(
+        "attachments", "uuid" to uuid, "kind" to "note", "itemUuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d18", "position" to position,
+        "name" to name, "type" to type, "size" to 2_048L, "checksum" to "c0ffee", "previewType" to "image/webp", "preview" to "UklGRg==",
+        "attached" to attached, "formerUuid" to null, "wanted" to 0L, "removed" to 0L, "deleted" to 0L, "problem" to null,
+    )
+
     /** A note with this [header] and [content], and what sync knows of it: the note as AI Multi last had it, or null while it isn't there. */
     private fun syncedNote(id: Long, header: String, content: String, copy: String?, deletedAt: Long? = null, purged: Boolean = false): List<Row> {
         val uuid = "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d$id"
@@ -663,7 +754,8 @@ class EventDatabaseMigrationTest {
             Row(
                 "notes", "id" to id, "header" to header, "content" to content, "created" to 1_700_001_350_000L,
                 "lastOpened" to 1_700_001_390_000L, "scroll" to 40L, "cursor" to 9L, "attachmentUri" to null, "uuid" to uuid,
-                "updatedAt" to 1_700_001_380_000L, "deletedAt" to deletedAt, "purged" to if (purged) 1L else 0L, "audioFile" to "$id.m4a",
+                "updatedAt" to 1_700_001_380_000L, "deletedAt" to deletedAt, "purged" to if (purged) 1L else 0L,
+                "audioFile" to "3d2f6c1a-8b7e-4f5d-9a0b-1c2d3e4f5a$id.m4a",
             ),
             Row(
                 "sync_items", "kind" to "note", "uuid" to uuid, "version" to copy?.let { "v$id" }, "copy" to copy, "sent" to null,
@@ -687,9 +779,9 @@ class EventDatabaseMigrationTest {
         }
     }
 
-    /** Checks that every table has exactly its [rows], every column as it was. */
-    private fun assertRowsUnchanged(db: SupportSQLiteDatabase, rows: List<Row>) {
-        rows.groupBy { it.table }.forEach { (table, tableRows) ->
+    /** Checks that every table, but for one called [except], has exactly its [rows], every column as it was. */
+    private fun assertRowsUnchanged(db: SupportSQLiteDatabase, rows: List<Row>, except: String? = null) {
+        rows.groupBy { it.table }.minus(except).forEach { (table, tableRows) ->
             val columns = tableRows.first().values.keys.joinToString { "`$it`" }
             val key = when (table) {
                 "sync_items", "apart_items" -> "uuid"

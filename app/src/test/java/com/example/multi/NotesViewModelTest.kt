@@ -2,7 +2,6 @@ package com.example.multi
 
 import com.example.multi.data.attachments.FilesOf
 import com.example.multi.testutil.FakeAttachmentsRepository
-import com.example.multi.testutil.FakeAudioFiles
 import com.example.multi.testutil.FakeEventsRepository
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.ui.notes.LinkedEvent
@@ -10,7 +9,6 @@ import com.example.multi.ui.notes.NotesViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -33,11 +31,8 @@ class NotesViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val events = FakeEventsRepository()
     private val attachments = FakeAttachmentsRepository()
-    private val recordings = FakeAudioFiles()
-    private val writing = MutableStateFlow(emptySet<String>())
 
-    private fun viewModel(repo: FakeNotesRepository) =
-        NotesViewModel(repo, events, attachments, recordings, writing, itemsDispatcher = dispatcher, ioDispatcher = dispatcher)
+    private fun viewModel(repo: FakeNotesRepository) = NotesViewModel(repo, events, attachments, itemsDispatcher = dispatcher)
 
     private fun note(id: Long, header: String = "n$id") =
         Note(id = id, header = header, content = "body $id", created = id, lastOpened = id)
@@ -221,29 +216,16 @@ class NotesViewModelTest {
         assertEquals(null, vm.uiState.value.errorMessage)
     }
 
-    /** The list doesn't wait for the lengths, which are read from the files (#905). */
-    @Test
-    fun aVoiceNote_showsAtOnce_andThenHowLongItsSoundIs() = runTest(dispatcher) {
-        recordings.realLengths = mapOf("a.m4a" to 36_400L)
-        val vm = viewModel(FakeNotesRepository(listOf(note(1).copy(audioFile = "a.m4a"), note(2).copy(audioFile = "gone.m4a"), note(3))))
-        val lengths = mutableListOf<List<Long?>>()
-        backgroundScope.launch { vm.uiState.collect { state -> if (!state.isLoading) lengths += state.items.map { it.length } } }
-
-        advanceUntilIdle()
-
-        assertEquals(listOf(null, null, null), lengths.first())
-        assertEquals(listOf(36_400L, null, null), lengths.last())
-    }
-
     @Test
     fun aVoiceNoteWhoseLastWordsAreComing_saysSo_untilTheyAreIn() = runTest(dispatcher) {
-        writing.value = setOf("a.m4a")
-        val vm = viewModel(FakeNotesRepository(listOf(note(1).copy(audioFile = "a.m4a"), note(2))))
+        val repo = FakeNotesRepository(listOf(note(1).copy(recordingSeconds = 36, isWriting = true), note(2)))
+        val vm = viewModel(repo)
         vm.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
+        assertEquals(listOf(36_000L, null), vm.uiState.value.items.map { it.length })
         assertEquals(listOf(true, false), vm.uiState.value.items.map { it.isWriting })
 
-        writing.value = emptySet()
+        repo.sync(1) { copy(isWriting = false) }
         advanceUntilIdle()
 
         assertEquals(listOf(false, false), vm.uiState.value.items.map { it.isWriting })

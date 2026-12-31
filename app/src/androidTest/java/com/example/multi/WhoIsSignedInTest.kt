@@ -28,7 +28,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
@@ -62,7 +61,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
  * Who is signed in to AI Multi, in the top bar of the app's own pages, or a way to sign in (#895), and the account sheet
@@ -152,8 +150,7 @@ class WhoIsSignedInTest {
         LastVisitedPreferences.forget(context)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val attachedFiles = ServiceLocator.provideAttachedFiles(context)
-        val recordings = PrivateAudioFiles(File(context.cacheDir, "who-is-signed-in-test"))
-        ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings, attachedFiles))
+        ServiceLocator.setNotesRepository(RoomNotesRepository(database, attachedFiles))
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setTasksRepository(RoomTasksRepository(database, attachedFiles))
         ServiceLocator.setAiMultiAccount(account)

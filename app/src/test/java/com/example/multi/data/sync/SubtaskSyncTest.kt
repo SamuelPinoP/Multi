@@ -62,7 +62,7 @@ class SubtaskSyncTest {
         assertEquals(Triple("t1", "p1", "m2"), Triple(hotel.parentUuid, hotel.projectUuid, hotel.assigneeId))
         assertEquals(
             "It says what it knows",
-            "[\"subtasks\",\"assignees\",\"attachments\",\"startTimes\"]", server.syncs.single().getJSONArray("knows").toString(),
+            "[\"subtasks\",\"assignees\",\"attachments\",\"startTimes\",\"recordings\"]", server.syncs.single().getJSONArray("knows").toString(),
         )
     }
 

@@ -23,7 +23,6 @@ import com.example.multi.data.chats.ProjectChats
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakeAssistant
-import com.example.multi.testutil.FakeAudioFiles
 import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakeEventReminders
 import com.example.multi.testutil.FakeFileJobs
@@ -104,7 +103,6 @@ internal class SyncedPhone(
 
     /** The phone's storage, how much of it is left, and the files attached to tasks and notes in it. */
     private val folder = Files.createTempDirectory("attachments").toFile()
-    val audio = FakeAudioFiles()
     var freeSpace = Long.MAX_VALUE
     var attachedFiles = PrivateAttachedFiles(folder) { freeSpace }
         private set
@@ -165,7 +163,7 @@ internal class SyncedPhone(
     /** What is in the folder of the attached files, by name. */
     fun stored(): Map<String, ByteArray> = folder.listFiles().orEmpty().associate { it.name to it.readBytes() }
 
-    private fun newNotes() = RoomNotesRepository(db, audio, attachedFiles, Dispatchers.Unconfined, now)
+    private fun newNotes() = RoomNotesRepository(db, attachedFiles, Dispatchers.Unconfined, now)
 
     private fun newTasks() = RoomTasksRepository(db, attachedFiles, Dispatchers.Unconfined, now)
 
@@ -256,7 +254,7 @@ internal class SyncedPhone(
     }
 
     /** What the account's work is, and what of it would be lost. */
-    val syncedWork: SyncedWork get() = SyncedWork(db, audio, attachedFiles, reminders, Dispatchers.Unconfined, now)
+    val syncedWork: SyncedWork get() = SyncedWork(db, attachedFiles, reminders, Dispatchers.Unconfined, now)
 
     /** Logging out as a new run of the app has it. */
     fun newLogOut(chats: ProjectChats = FakeProjectChats(), sendingLimit: Long = 10_000L): LogOut = AiMultiLogOut(
@@ -299,7 +297,7 @@ internal class SyncedPhone(
     }
 
     /** Reads and deletes what is only on the phone. */
-    val apartWork: ApartWork = RoomApartWork(db, audio, attachedFiles, reminders, Dispatchers.Unconfined)
+    val apartWork: ApartWork = RoomApartWork(db, attachedFiles, reminders, Dispatchers.Unconfined)
 
     /** What is on the phone but not in the account, by title: whether the person is asked about it, left it out, or neither. */
     suspend fun apart(): Map<String, Int> = sync.apart.first().associate { it.title to it.why }

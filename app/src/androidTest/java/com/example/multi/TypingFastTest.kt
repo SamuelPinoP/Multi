@@ -32,7 +32,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.SharedDraftStore
 import com.example.multi.di.ServiceLocator
@@ -51,7 +50,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
  * Typing faster than the app draws loses no letter (#766), also in a note,
@@ -83,10 +81,8 @@ class TypingFastTest {
         context.getSharedPreferences(DRAFTS_FILE, 0).edit().clear().commit()
         ServiceLocator.setDraftStore(drafts)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        val recordings = PrivateAudioFiles(File(context.cacheDir, "typing-fast-test"))
-        notes = RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context))
+        notes = RoomNotesRepository(database, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setNotesRepository(notes)
-        ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
     }
 
@@ -95,7 +91,6 @@ class TypingFastTest {
         app.close()
         ServiceLocator.setDraftStore(null)
         ServiceLocator.setNotesRepository(null)
-        ServiceLocator.setAudioFiles(null)
         ServiceLocator.setAudioRecorder(null)
         AiBarPreferences.setPlace(context, placeBefore)
         LastVisitedPreferences.forget(context) // So the next test's app opens on the home screen.

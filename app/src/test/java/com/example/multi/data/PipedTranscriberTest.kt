@@ -615,6 +615,10 @@ class PipedTranscriberTest {
         var closed = false
             private set
 
+        /** How much of the sound the recognizer hasn't taken yet. */
+        @Volatile
+        override var queuedBytes = 0
+
         fun audio(): ByteArray = chunks.fold(ByteArray(0)) { all, chunk -> all + chunk }
 
         override fun offer(chunk: ByteArray) {

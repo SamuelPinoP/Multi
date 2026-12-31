@@ -2,7 +2,6 @@ package com.example.multi.data.sync
 
 import androidx.room.withTransaction
 import com.example.multi.Event
-import com.example.multi.data.AudioFiles
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.EventReminders
 import com.example.multi.data.attachments.AttachedFiles
@@ -17,14 +16,12 @@ import kotlinx.coroutines.withContext
  * lose it for good (#909).
  *
  * @property changes what the person made, changed or deleted, one for each item, file and chat message.
- * @property recordings the recordings of voice notes, which never leave the phone.
- * @property reminders the events' reminders that are still to ring, which don't either.
- * @property files the names of the files on tasks and notes that no other device has.
+ * @property reminders the events' reminders that are still to ring, which never leave the phone.
+ * @property files the names of the files on tasks and notes that no other device has, such as a voice note's recording.
  * @property unsureFiles the names of the ones that another device may have, when AI Multi couldn't say.
  */
 data class LostWork(
     val changes: Int = 0,
-    val recordings: Int = 0,
     val reminders: Int = 0,
     val files: List<String> = emptyList(),
     val unsureFiles: List<String> = emptyList(),
@@ -40,7 +37,6 @@ data class LostWork(
  */
 internal class SyncedWork(
     private val database: EventDatabase,
-    private val audioFiles: AudioFiles,
     private val attachedFiles: AttachedFiles,
     private val reminders: EventReminders,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -52,7 +48,7 @@ internal class SyncedWork(
     private val chats = database.chatDao()
 
     /** The items that stay although nobody left them out, what belongs to the ones that leave, and what would be lost with them. */
-    private class Found(val staying: List<ApartItemEntity>, val recordings: List<NoteRecording>, val events: List<Event>, val lost: LostWork)
+    private class Found(val staying: List<ApartItemEntity>, val events: List<Event>, val lost: LostWork)
 
     /**
      * Has the next sync also send what the person made and deleted before AI Multi had it, which otherwise only the phone's
@@ -73,9 +69,8 @@ internal class SyncedWork(
 
     /**
      * Removes the account's work from the phone, all or nothing, with its
-     * recordings, files and reminders, and what sync knows about it. What
-     * stays is back in the app's lists, as no account is left to keep it apart
-     * from. The chats go with [com.example.multi.data.chats.ProjectChats.forgetAccount].
+     * files and reminders, and what sync knows about it. What stays is back in
+     * the app's lists, as no account is left to keep it apart from. The chats go with [com.example.multi.data.chats.ProjectChats.forgetAccount].
      *
      * If something would be lost, it changes nothing, unless the person logs
      * out [anyway]. The caller holds the lock that a sync holds.
@@ -105,8 +100,7 @@ internal class SyncedWork(
             found
         }
         if (!isGone) return@withContext found.lost
-        // Once the rows are gone for sure: if this fails, or the app ends here, no note is without its recording.
-        found.recordings.forEach { audioFiles.delete(it.name) }
+        // Once the rows are gone for sure: if this fails, or the app ends here, no note is without its files.
         files.forEach(attachedFiles::delete)
         found.events.forEach(reminders::cancel)
         reminders.clearShown()
@@ -117,18 +111,16 @@ internal class SyncedWork(
     private suspend fun find(canWrite: Boolean, filesOnlyHere: List<String>?, filesHere: Set<String>): Found {
         val staying = dao.getOnlyOnPhone(canWrite)
         val stays = staying.mapTo(HashSet()) { it.uuid }
-        val recordings = dao.getRecordings().filterNot { it.uuid in stays }
         val events = dao.getEventsWithReminder().filterNot { it.uuid in stays }.map { it.toModel() }.filter { it.hasValidNotificationTime() }
         val lost = LostWork(
             changes = countChanges(stays) + attachments.countDeletedOnlyHere() + chats.countUnsent(),
-            recordings = recordings.count { !it.isDeleted },
             reminders = events.count { !it.isReminderPast(now()) },
             files = filesOnlyHere.orEmpty() + attachments.getUnattachedInAccount().filterNot { it.itemUuid in stays }.map { it.name },
             unsureFiles = if (filesOnlyHere != null) emptyList() else {
                 attachments.getAttachedInAccount().filter { it.storedAs(filesHere) != null }.map { it.name }
             },
         )
-        return Found(staying, recordings, events, lost)
+        return Found(staying, events, lost)
     }
 
     /** How many of the account's items AI Multi doesn't have as they are here. */

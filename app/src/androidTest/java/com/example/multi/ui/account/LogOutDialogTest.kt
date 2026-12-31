@@ -25,7 +25,7 @@ class LogOutDialogTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private var lost by mutableStateOf(LostWork(changes = 3, recordings = 2, files = listOf("plan.pdf")))
+    private var lost by mutableStateOf(LostWork(changes = 3, reminders = 2, files = listOf("plan.pdf")))
     private val pressed = mutableListOf<String>()
 
     @Before
@@ -38,7 +38,7 @@ class LogOutDialogTest {
     @Test
     fun itSaysWhatWouldBeLost_andLogsOutOnlyWhenThePersonSaysSo() {
         shown("3 changes aren't on AI Multi yet")
-        shown("Only this phone has 2 recordings and “plan.pdf”.")
+        shown("Only this phone has 2 reminders and “plan.pdf”.")
         shown("Stay logged in").performClick()
         shown("Log out and lose them").performClick()
         composeRule.runOnIdle { assertEquals(listOf("stay", "log out"), pressed) }

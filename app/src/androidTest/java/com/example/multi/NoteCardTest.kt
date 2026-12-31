@@ -49,12 +49,10 @@ class NoteCardTest {
         note: Note,
         eventTitles: Map<Long, String> = emptyMap(),
         files: Int = 0,
-        lengths: Map<String, Long> = emptyMap(),
-        writing: Set<String> = emptySet(),
     ) = composeRule.setContent {
         MultiTheme {
             NoteCard(
-                item = noteItem(note, eventTitles, files, lengths, writing),
+                item = noteItem(note, eventTitles, files),
                 now = now,
                 selectionMode = false,
                 selected = false,
@@ -86,10 +84,7 @@ class NoteCardTest {
 
     @Test
     fun aVoiceNotesCard_saysHowLongItsSoundIs_inPlaceOfItsWords() {
-        show(
-            Note(id = 4, header = "", content = "Call the plumber about the sink", audioFile = "a.m4a", updatedAt = now - 30_000),
-            lengths = mapOf("a.m4a" to 36_400L),
-        )
+        show(Note(id = 4, header = "", content = "Call the plumber about the sink", recordingSeconds = 36, updatedAt = now - 30_000))
 
         composeRule.onNode(card("Call the plumber about the sink"))
             .assert(hasContentDescription("Voice note, 36 seconds") and hasText("Edited just now"))
@@ -97,10 +92,17 @@ class NoteCardTest {
 
     @Test
     fun aNewVoiceNotesCard_saysThatItsWordsAreComing_untilItHasSome() {
-        show(Note(id = 4, content = "", audioFile = "a.m4a", updatedAt = now - 30_000), writing = setOf("a.m4a"))
+        show(Note(id = 4, content = "", recordingSeconds = 36, isWriting = true, updatedAt = now - 30_000))
 
-        // Its length isn't read yet.
-        composeRule.onNode(card("Voice note")).assert(hasText("Writing the words…") and hasContentDescription("Voice note"))
+        composeRule.onNode(card("Voice note")).assert(hasText("Writing the words…") and hasContentDescription("Voice note, 36 seconds"))
+    }
+
+    /** One that is from before the files had it, and that nobody has looked at yet (#907). */
+    @Test
+    fun aVoiceNoteWithoutItsLength_isStillOne() {
+        show(Note(id = 4, header = "Ideas", content = "Ask Leo.", recordingSeconds = 0, updatedAt = now - 30_000), files = 1)
+
+        composeRule.onNode(card("Ideas")).assert(hasContentDescription("Voice note") and hasText("1 file") and hasText("Edited just now"))
     }
 
     @Test

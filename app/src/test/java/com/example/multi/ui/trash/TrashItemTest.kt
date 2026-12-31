@@ -16,8 +16,8 @@ class TrashItemTest {
     private val day = 24L * 60 * 60 * 1000
     private val hour = 60L * 60 * 1000
 
-    private fun note(id: Long, deleted: Long = 0, header: String = "Note $id", content: String = "", audioFile: String? = null) =
-        TrashedNote(id = id, header = header, content = content, created = 0, deleted = deleted, audioFile = audioFile)
+    private fun note(id: Long, deleted: Long = 0, header: String = "Note $id", content: String = "", recordingSeconds: Long? = null) =
+        TrashedNote(id = id, header = header, content = content, created = 0, deleted = deleted, recordingSeconds = recordingSeconds)
 
     private fun event(id: Long, deleted: Long = 0) =
         TrashedEvent(id = id, title = "Event $id", description = "", date = null, deleted = deleted)
@@ -50,7 +50,7 @@ class TrashItemTest {
 
         assertEquals("Summer recipes", title(note(1, header = " Summer recipes ", content = "Gazpacho")))
         assertEquals("Gazpacho", title(note(1, header = "", content = "\n  Gazpacho\nPaella")))
-        assertEquals("Voice note", title(note(1, header = "", audioFile = "1.m4a")))
+        assertEquals("Voice note", title(note(1, header = "", recordingSeconds = 36)))
         assertEquals("Untitled note", title(note(1, header = " ", content = " \n ")))
     }
 

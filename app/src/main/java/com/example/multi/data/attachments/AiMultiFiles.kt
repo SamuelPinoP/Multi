@@ -6,6 +6,7 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.AuthServerException
 import com.example.multi.data.sync.ATTACHMENTS
+import com.example.multi.data.sync.RECORDINGS
 import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.toSyncProblem
 import kotlinx.coroutines.CancellationException
@@ -344,6 +345,7 @@ internal class RoomAiMultiFiles(
             if ((account.status.value as? AccountStatus.Connected)?.canWrite == true) {
                 delete()
                 attach()
+                sayWords()
             }
             while (isDue()) checkIn()
         } catch (e: FilesException) {
@@ -357,7 +359,10 @@ internal class RoomAiMultiFiles(
     }
 
     /** Whether AI Multi has files for the app, and the phone has read which ones. */
-    private suspend fun hasFiles(): Boolean = ATTACHMENTS in database.syncDao().getState()?.known.orEmpty()
+    private suspend fun hasFiles(): Boolean = ATTACHMENTS in known()
+
+    /** What AI Multi knows and the phone has read, by the names in `SyncKind.kt`. */
+    private suspend fun known(): Set<String> = database.syncDao().getState()?.known.orEmpty()
 
     /** Remembers what's left for later, and has Android start the app for it. */
     private suspend fun finish() {
@@ -471,13 +476,15 @@ internal class RoomAiMultiFiles(
 
     /** Attaches the files that AI Multi doesn't have yet to their tasks and notes, and sends them where it says. */
     private suspend fun attach() {
+        val takesRecordings = RECORDINGS in known()
         for (file in dao.getToAttach()) {
+            if (file.recordingSeconds != null && !takesRecordings) continue
             // One that was just added is in the database before it's here.
             if (file.uuid in withoutItem || withContext(io) { files.isStarted(file.uuid) }) continue
             hasAsked = true
             val answer = try {
                 changes.withLock {
-                    ask { server.attach(it, file) }.also { dao.setAttached(file.uuid, it.name, it.type) }
+                    ask { server.attach(it, file) }.also { dao.setAttached(file.uuid, it.name, it.type, file.recordingWords) }
                 }
             } catch (e: FilesException) {
                 when {
@@ -490,6 +497,24 @@ internal class RoomAiMultiFiles(
             answer.send?.let(::upload)
             // A check-in says when there may be room.
             if (answer.noRoom) isDueAnyway = true
+        }
+    }
+
+    /** Says what became of the words of the recordings that this phone wrote them of (#907), so that no other device does it too. */
+    private suspend fun sayWords() {
+        for (file in dao.getWordsToSay()) {
+            val words = file.recordingWords ?: continue
+            hasAsked = true
+            try {
+                changes.withLock {
+                    ask { server.sayWords(it, file.uuid, words) }
+                    dao.setWordsSaid(file.uuid, words)
+                }
+            } catch (e: FilesException) {
+                if (e.words == null) throw e
+                // It's gone there, and the next sync says so.
+                dao.setWordsSaid(file.uuid, words)
+            }
         }
     }
 

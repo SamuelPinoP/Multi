@@ -86,7 +86,7 @@ fun plannerSuggestions(
         notes.filter { it.updatedAt >= weekAgo }.mapTo(this) { note ->
             PlannerSuggestion.OfNote(
                 noteId = note.id,
-                title = "Turn note into action: " + noteTitle(note.header, note.content, isAudio = note.audioFile != null),
+                title = "Turn note into action: " + noteTitle(note.header, note.content, isAudio = note.hasRecording),
                 reason = "Recently updated note may contain decisions or next steps worth converting into work.",
             )
         }

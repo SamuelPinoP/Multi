@@ -197,12 +197,13 @@ class AccountScreenTest {
         show(SyncStatus(syncedAt = 1_800_000_000_000L))
         assertShown("Notes, tasks, labels, projects and one-day events sync")
         assertShown("What you change offline goes to AI Multi once you're online again.")
-        assertShown("Weekly goals, reminders, files on notes and tasks, recordings")
+        assertShown("Weekly goals, reminders, files on notes and tasks, and events that repeat or have no day stay on this phone.")
         assertAbsent("almost full")
 
         show(sync.copy(files = true))
         assertShown("Notes and tasks with their files, labels, projects and one-day events sync")
-        assertShown("Weekly goals, reminders, recordings, and events")
+        assertShown("Weekly goals, reminders, and events that repeat or have no day stay on this phone.")
+        assertAbsent("recordings")
 
         isPhoneFull = true
         composeRule.waitForIdle()

@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
         // What was on the screens of whoever logged out doesn't come back (#909), also when Android had saved it before they did.
         super.onCreate(if (intent.getBooleanExtra(STARTS_OVER, false)) null else savedInstanceState)
         LastVisitedPreferences.forgetOnCrash(this)
+        // The recordings that the last run of the app left unfinished can go to the other devices once this has finished them (#907).
+        ServiceLocator.provideAudioNoteRecorder(this)
         scheduleDailyActivityReminder(this)
         enableEdgeToEdge()
         keepReachingUnderTheBars()

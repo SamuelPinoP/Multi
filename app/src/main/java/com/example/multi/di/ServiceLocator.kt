@@ -1,6 +1,7 @@
 package com.example.multi.di
 
 import android.content.Context
+import android.text.format.DateFormat
 import androidx.core.net.toUri
 import com.example.multi.BuildConfig
 import com.example.multi.ChatNotifier
@@ -9,8 +10,8 @@ import com.example.multi.ServiceRecordingForeground
 import com.example.multi.SyncSendService
 import com.example.multi.data.AlarmEventReminders
 import com.example.multi.data.AndroidAudioRecorder
+import com.example.multi.data.AndroidRecordingListener
 import com.example.multi.data.AndroidSpeechToText
-import com.example.multi.data.AudioFiles
 import com.example.multi.data.AudioNotePreferences
 import com.example.multi.data.AudioNoteRecorder
 import com.example.multi.data.AudioPlayer
@@ -21,7 +22,8 @@ import com.example.multi.data.EventReminders
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.MediaAudioPlayer
 import com.example.multi.data.NotesRepository
-import com.example.multi.data.PrivateAudioFiles
+import com.example.multi.data.RecordedWords
+import com.example.multi.data.RecordingListener
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
@@ -70,6 +72,7 @@ import com.example.multi.data.sync.SyncServer
 import com.example.multi.data.sync.SyncedWork
 import com.example.multi.util.forgetUse
 import com.example.multi.util.isOnline
+import com.example.multi.util.timeOfDay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -83,9 +86,9 @@ import kotlinx.coroutines.sync.Mutex
  * implementations in tests — without the Hilt/Dagger build cost. Overrides
  * (see [setNotesRepository], [setEventsRepository], [setEventReminders],
  * [setWeeklyGoalsRepository], [setWeeklyGoalsPreferences],
- * [setTasksRepository], [setSpeechToText], [setAudioFiles],
- * [setAttachedFiles], [setAttachmentsRepository], [setAudioRecorder],
- * [setAudioPlayer], [setAiMultiAccount], [setGoogleAccounts],
+ * [setTasksRepository], [setSpeechToText], [setAttachedFiles],
+ * [setAttachmentsRepository], [setAudioRecorder], [setAudioPlayer],
+ * [setAiMultiAccount], [setGoogleAccounts],
  * [setAiMultiSync], [setAiMultiFiles], [setAssistant], [setProjectChats],
  * [setLogOut] and [setDraftStore]) let instrumentation tests substitute fakes.
  */
@@ -125,12 +128,6 @@ object ServiceLocator {
     private var speechToTextOverride: SpeechToText? = null
 
     @Volatile
-    private var audioFilesOverride: AudioFiles? = null
-
-    @Volatile
-    private var audioFilesInstance: AudioFiles? = null
-
-    @Volatile
     private var attachedFilesOverride: AttachedFiles? = null
 
     @Volatile
@@ -150,6 +147,12 @@ object ServiceLocator {
 
     @Volatile
     private var audioPlayerOverride: (() -> AudioPlayer)? = null
+
+    @Volatile
+    private var recordingListenerOverride: RecordingListener? = null
+
+    @Volatile
+    private var recordedWordsInstance: RecordedWords? = null
 
     @Volatile
     private var aiMultiAccountOverride: AiMultiAccount? = null
@@ -212,8 +215,10 @@ object ServiceLocator {
     }
 
     private fun createNotesRepository(context: Context): NotesRepository {
+        val app = context.applicationContext
         return RoomNotesRepository(
-            EventDatabase.getInstance(context.applicationContext), provideAudioFiles(context), provideAttachedFiles(context),
+            EventDatabase.getInstance(app), provideAttachedFiles(app),
+            timeOf = { timeOfDay(it, is24Hour = DateFormat.is24HourFormat(app)) },
         )
     }
 
@@ -258,15 +263,10 @@ object ServiceLocator {
     fun provideSpeechToText(context: Context): SpeechToText =
         speechToTextOverride ?: AndroidSpeechToText(context.applicationContext)
 
-    /** Where voice notes keep their recordings: `files/audio/` in the app's private storage. */
-    fun provideAudioFiles(context: Context): AudioFiles {
-        audioFilesOverride?.let { return it }
-        return audioFilesInstance ?: synchronized(this) {
-            audioFilesInstance ?: PrivateAudioFiles(context.applicationContext).also { audioFilesInstance = it }
-        }
-    }
-
-    /** Where the files attached to tasks and notes are (#864): `files/attachments/` in the app's private storage. */
+    /**
+     * Where the files attached to tasks and notes are (#864), voice notes' recordings among them (#907):
+     * `files/attachments/` in the app's private storage.
+     */
     fun provideAttachedFiles(context: Context): AttachedFiles {
         attachedFilesOverride?.let { return it }
         return attachedFilesInstance ?: synchronized(this) {
@@ -295,7 +295,8 @@ object ServiceLocator {
 
     /**
      * The voice note being recorded, one for the whole app, since recording
-     * goes on when its screen closes (#737).
+     * goes on when its screen closes (#737). The first time, it also finishes
+     * the recordings that the last run of the app left unfinished.
      */
     fun provideAudioNoteRecorder(context: Context): AudioNoteRecorder {
         return audioNoteRecorderInstance ?: synchronized(this) {
@@ -308,14 +309,30 @@ object ServiceLocator {
     private fun createAudioNoteRecorder(context: Context) = AudioNoteRecorder(
         recorder = audioRecorderOverride ?: AndroidAudioRecorder(context),
         speech = provideSpeechToText(context),
-        files = provideAudioFiles(context),
+        files = provideAttachedFiles(context),
         notes = provideNotesRepository(context),
         preferences = provideAudioNotePreferences(context),
         foreground = ServiceRecordingForeground(context),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    ).also { it.deleteLeftovers() }
+        onFinished = { provideAiMultiFiles(context)?.onChanged() },
+    ).also { it.finishLeftovers() }
 
-    /** A player for one screen's recording. */
+    /** What has this phone write the words of recordings that have none (#907), one for the whole app, since it goes on when the note closes. */
+    fun provideRecordedWords(context: Context): RecordedWords {
+        return recordedWordsInstance ?: synchronized(this) {
+            recordedWordsInstance ?: createRecordedWords(context.applicationContext).also { recordedWordsInstance = it }
+        }
+    }
+
+    private fun createRecordedWords(context: Context) = RecordedWords(
+        listener = recordingListenerOverride ?: AndroidRecordingListener(context),
+        notes = provideNotesRepository(context),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        check = { provideAiMultiSync(context)?.sync() },
+        onWritten = { provideAiMultiFiles(context)?.onChanged() },
+    )
+
+    /** A player for one of a note's recordings. */
     fun provideAudioPlayer(): AudioPlayer = audioPlayerOverride?.invoke() ?: MediaAudioPlayer()
 
     fun provideAudioNotePreferences(context: Context): AudioNotePreferences =
@@ -379,7 +396,7 @@ object ServiceLocator {
     /** What is on the phone but not in the account (#908), to read and to delete. */
     fun provideApartWork(context: Context): ApartWork =
         apartWorkOverride ?: RoomApartWork(
-            EventDatabase.getInstance(context), provideAudioFiles(context), provideAttachedFiles(context), provideEventReminders(context),
+            EventDatabase.getInstance(context), provideAttachedFiles(context), provideEventReminders(context),
         )
 
     /**
@@ -467,9 +484,7 @@ object ServiceLocator {
         files = checkNotNull(provideAiMultiFiles(context)),
         chats = checkNotNull(provideProjectChats(context)),
         assistant = checkNotNull(provideAssistant(context)),
-        work = SyncedWork(
-            EventDatabase.getInstance(context), provideAudioFiles(context), provideAttachedFiles(context), provideEventReminders(context),
-        ),
+        work = SyncedWork(EventDatabase.getInstance(context), provideAttachedFiles(context), provideEventReminders(context)),
         lock = aiMultiChanges,
         forgetUse = { forgetUse(context, provideDraftStore(context)) },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -483,10 +498,7 @@ object ServiceLocator {
         }
     }
 
-    /**
-     * Test hook: force a specific repository implementation. Set [setAudioFiles]
-     * with it: the notes list deletes the recordings that its notes don't keep.
-     */
+    /** Test hook: force a specific repository implementation. */
     fun setNotesRepository(repository: NotesRepository?) {
         notesRepositoryOverride = repository
     }
@@ -521,11 +533,6 @@ object ServiceLocator {
         speechToTextOverride = speechToText
     }
 
-    /** Test hook: keep recordings somewhere else, for example in a test's own folder. */
-    fun setAudioFiles(files: AudioFiles?) {
-        audioFilesOverride = files
-    }
-
     /** Test hook: keep attached files somewhere else, for example in a test's own folder. */
     fun setAttachedFiles(files: AttachedFiles?) {
         attachedFilesOverride = files
@@ -540,6 +547,12 @@ object ServiceLocator {
     fun setAudioRecorder(recorder: AudioRecorder?) {
         audioRecorderOverride = recorder
         audioNoteRecorderInstance = null
+    }
+
+    /** Test hook: have recordings listened to by [listener] instead of Android's speech recognition. */
+    fun setRecordingListener(listener: RecordingListener?) {
+        recordingListenerOverride = listener
+        recordedWordsInstance = null
     }
 
     /** Test hook: play recordings with players from [player] instead of Android's MediaPlayer. */
@@ -614,14 +627,14 @@ object ServiceLocator {
         tasksRepositoryOverride = null
         tasksRepositoryInstance = null
         speechToTextOverride = null
-        audioFilesOverride = null
-        audioFilesInstance = null
         attachedFilesOverride = null
         attachedFilesInstance = null
         attachmentsRepositoryOverride = null
         attachmentsRepositoryInstance = null
         audioRecorderOverride = null
         audioNoteRecorderInstance = null
+        recordingListenerOverride = null
+        recordedWordsInstance = null
         audioPlayerOverride = null
         aiMultiAccountOverride = null
         aiMultiAccountInstance = null

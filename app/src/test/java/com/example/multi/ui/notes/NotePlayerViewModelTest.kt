@@ -2,16 +2,9 @@ package com.example.multi.ui.notes
 
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import com.example.multi.data.AudioFiles
-import com.example.multi.data.PrivateAudioFiles
-import com.example.multi.data.RecordingWords
-import com.example.multi.testutil.FakeAudioFiles
 import com.example.multi.testutil.FakeAudioPlayer
-import java.io.ByteArrayOutputStream
-import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -27,24 +20,25 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
 
-/**
- * The player on a voice note: opening the recording, play and pause, seeking, the speed, the end, copies of the sound, and a
- * recording that isn't there.
- */
+/** The player of a recording: opening it, play and pause, seeking, the speed, the end, copies of the sound, and one after the other. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotePlayerViewModelTest {
 
-    private val files = FakeAudioFiles()
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val recording = File("recordings", "3d2f6c1a-8b7e-4f5d-9a0b-1c2d3e4f5a6b")
     private val player = FakeAudioPlayer(duration = 65_000L)
-    private lateinit var name: String
 
     @Before
     fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
-        name = files.create()
     }
 
     @After
@@ -52,10 +46,8 @@ class NotePlayerViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private val words = MutableStateFlow(RecordingWords.WRITTEN)
-
-    private fun TestScope.playerFor(audioFile: String = name, files: AudioFiles = this@NotePlayerViewModelTest.files) =
-        NotePlayerViewModel(audioFile, files, { player }, words, StandardTestDispatcher(testScheduler))
+    private fun TestScope.playerFor(file: File = recording, player: FakeAudioPlayer = this@NotePlayerViewModelTest.player) =
+        NotePlayerViewModel(file, { player }, StandardTestDispatcher(testScheduler))
 
     @Test
     fun opensTheRecording_readyToPlayFromTheStart() = runTest {
@@ -65,17 +57,31 @@ class NotePlayerViewModelTest {
         advanceUntilIdle()
 
         assertEquals(PlayerState.Ready(duration = 65_000L), viewModel.state.value)
-        assertEquals(File("recordings", name), player.opened)
+        assertEquals(recording, player.opened)
     }
 
+    /** A note can have several (#907). */
     @Test
-    fun aRecordingNotOnThePhone_isMissing() = runTest {
-        val viewModel = playerFor("gone.m4a")
-
+    fun startingARecording_pausesTheOneThatPlays_whereItIs() = runTest {
+        val otherPlayer = FakeAudioPlayer(duration = 5_000L)
+        val first = playerFor()
+        val second = playerFor(player = otherPlayer)
         advanceUntilIdle()
+        first.toggle()
+        player.playTo(1_200L)
 
-        assertEquals(PlayerState.Missing, viewModel.state.value)
-        assertNull(player.opened)
+        second.toggle()
+
+        assertFalse(player.playing)
+        assertTrue(otherPlayer.playing)
+        assertEquals(PlayerState.Ready(65_000L, position = 1_200L), first.state.value)
+        assertEquals(PlayerState.Ready(5_000L, playing = true), second.state.value)
+
+        first.toggle()
+
+        assertTrue(player.playing)
+        assertFalse(otherPlayer.playing)
+        first.pause()
     }
 
     @Test
@@ -158,7 +164,7 @@ class NotePlayerViewModelTest {
         val store = ViewModelStore()
         val viewModel = ViewModelProvider(
             store,
-            NotePlayerViewModel.factory(name, files, words, StandardTestDispatcher(testScheduler)) { player },
+            NotePlayerViewModel.factory(recording) { player },
         )[NotePlayerViewModel::class.java]
         advanceUntilIdle()
         viewModel.toggle()
@@ -196,43 +202,23 @@ class NotePlayerViewModelTest {
     }
 
     @Test
-    fun itsWords_areAsTheRecorderSays() = runTest {
-        words.value = RecordingWords.WRITING
-        val viewModel = playerFor()
-        advanceUntilIdle()
-        assertEquals(RecordingWords.WRITING, viewModel.words.value)
-
-        words.value = RecordingWords.MISSING
-        advanceUntilIdle()
-
-        assertEquals(RecordingWords.MISSING, viewModel.words.value)
-    }
-
-    @Test
     fun aCopyOfTheSound_goesWhereThePersonChose_andTheyAreTold() = runTest {
-        val folder = createTempDirectory().toFile()
-        try {
-            val recordings = PrivateAudioFiles(folder) { null }
-            val recording = recordings.create()
-            recordings.file(recording).writeBytes(byteArrayOf(1, 2, 3))
-            val viewModel = playerFor(recording, recordings)
-            val copy = ByteArrayOutputStream()
+        val file = folder.newFile().apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val viewModel = playerFor(file)
+        val copy = ByteArrayOutputStream()
 
-            viewModel.saveCopy { copy }
-            advanceUntilIdle()
-            assertArrayEquals(byteArrayOf(1, 2, 3), copy.toByteArray())
-            assertEquals("Sound saved", viewModel.message.value)
+        viewModel.saveCopy(file) { copy }
+        advanceUntilIdle()
+        assertArrayEquals(byteArrayOf(1, 2, 3), copy.toByteArray())
+        assertEquals("Sound saved", viewModel.message.value)
 
-            viewModel.consumeMessage()
-            assertNull(viewModel.message.value)
+        viewModel.consumeMessage()
+        assertNull(viewModel.message.value)
 
-            // The folder it was to go to is gone.
-            viewModel.saveCopy { null }
-            advanceUntilIdle()
-            assertEquals("The sound couldn’t be saved", viewModel.message.value)
-        } finally {
-            folder.deleteRecursively()
-        }
+        // The folder it was to go to is gone.
+        viewModel.saveCopy(file) { null }
+        advanceUntilIdle()
+        assertEquals("The sound couldn’t be saved", viewModel.message.value)
     }
 
     @Test

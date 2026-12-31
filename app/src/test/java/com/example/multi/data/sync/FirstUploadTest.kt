@@ -5,6 +5,8 @@ import com.example.multi.Note
 import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.data.account.AccountStatus
+import com.example.multi.data.attachments.NewRecording
+import com.example.multi.data.newUuid
 import com.example.multi.testutil.FakeSyncServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -57,7 +59,7 @@ class FirstUploadTest {
         phone.notes.moveToTrash(listOf(phone.note("Old")))
         phone.notes.insert(Note(header = "Gone", content = ""))
         phone.notes.delete(phone.note("Gone"))
-        phone.notes.insert(Note(header = "", content = "\n", audioFile = "memo.m4a")) // A voice note without words.
+        phone.notes.addVoiceNote(null, "", NewRecording(newUuid(), seconds = 36, madeAt = 5)) // Its words are still coming in.
         phone.events.insert(Event(title = "Dentist", description = "", date = "2026-12-20"))
         phone.events.insert(Event(title = "Gym", description = "", date = "Every Monday"))
         phone.events.insert(Event(title = "Some day", description = ""))
@@ -73,7 +75,7 @@ class FirstUploadTest {
         assertEquals(ItemCounts(notes = 2, events = 1, tasks = 2, projects = 1, labels = 1, inTrash = 2), offered())
         assertEquals(
             "The lists have the account's work, and what AI Multi can't have",
-            setOf("Their project", "Bills", "\n", "Gym", "Some day"), phone.listed(),
+            setOf("Their project", "Bills", "", "Gym", "Some day"), phone.listed(),
         )
         assertEquals("The phone's trash is as it was", listOf("Old"), phone.notes.observeTrash().first().map { it.header })
         phone.sync.sync()

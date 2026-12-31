@@ -6,7 +6,7 @@ import com.example.multi.data.AudioRecorder
 import com.example.multi.data.RecordingMode
 import com.example.multi.data.RecordingProblem
 import com.example.multi.data.SpeechError
-import com.example.multi.testutil.FakeAudioFiles
+import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.testutil.FakeAudioNotePreferences
 import com.example.multi.testutil.FakeAudioRecorder
 import com.example.multi.testutil.FakeNotesRepository
@@ -30,7 +30,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** The recording page: the choice of how to make the note, remembered, the time while it records, and what it says. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -38,7 +40,10 @@ class AudioNoteViewModelTest {
 
     private val recorder = FakeAudioRecorder()
     private val speech = FakeSpeechToText()
-    private val files = FakeAudioFiles()
+
+    @get:Rule
+    val folder = TemporaryFolder()
+    private val files by lazy { PrivateAttachedFiles(folder.root) }
     private val notes = FakeNotesRepository()
     private val preferences = FakeAudioNotePreferences()
 
@@ -157,14 +162,15 @@ class AudioNoteViewModelTest {
         viewModel.discard()
         advanceUntilIdle()
         assertEquals(AudioNoteState.Idle, viewModel.state.value)
-        assertEquals(listOf("recording-1.m4a"), files.deleted)
+        assertEquals(emptyList<String>(), folder.root.list().orEmpty().toList())
 
         viewModel.record()
         runCurrent()
         viewModel.stop()
         recorder.finish()
         advanceUntilIdle()
-        assertEquals("recording-2.m4a", (viewModel.state.value as AudioNoteState.Saved).note.audioFile)
+        assertTrue((viewModel.state.value as AudioNoteState.Saved).note.hasRecording)
+        assertEquals(1, files.list().size)
 
         viewModel.acknowledge()
         assertEquals(AudioNoteState.Idle, viewModel.state.value)

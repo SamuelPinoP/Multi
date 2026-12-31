@@ -146,11 +146,12 @@ class AttachmentsViewModel(private val repository: AttachmentsRepository) : View
         question.value = DeleteQuestion(file, last = false)
     }
 
-    /** Deletes [file] for everyone: the person said yes to the [AttachmentsUiState.question]. */
-    fun delete(file: Attachment) {
+    /** Deletes [file] for everyone: the person said yes to the [AttachmentsUiState.question]. [then] runs once it's gone. */
+    fun delete(file: Attachment, then: () -> Unit = {}) {
         question.value = null
         tell("Couldn't delete “${file.name}”. Try again.") {
             repository.delete(file.uuid)
+            then()
             null
         }
     }

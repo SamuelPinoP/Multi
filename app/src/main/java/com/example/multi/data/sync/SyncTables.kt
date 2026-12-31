@@ -95,8 +95,8 @@ data class SyncStateEntity(
     /** Whether the phone is reading everything again, to find out what AI Multi no longer has. */
     @ColumnInfo(defaultValue = "0") val full: Boolean = false,
     /**
-     * Which of [SUBTASKS], [ASSIGNEES], [ATTACHMENTS] and [START_TIMES] AI Multi syncs, with a space between them: the
-     * phone has read those up to [cursor], and sends them.
+     * Which of [SUBTASKS], [ASSIGNEES], [ATTACHMENTS], [START_TIMES] and [RECORDINGS] AI Multi syncs, with a space between
+     * them: the phone has read those up to [cursor], and sends them.
      */
     @ColumnInfo(defaultValue = "") val knows: String = "",
     /** How many items AI Multi has got since the person let them go up, until the app has told them (#908). */
@@ -134,9 +134,6 @@ data class ApartItem(val uuid: String, val kind: String, val title: String, val 
 
 /** An item that AI Multi may not have as it is here. */
 data class MaybeUnsent(val kind: String, val uuid: String)
-
-/** A voice note's recording, by its [name] among the recordings, and whether the note [uuid] is in the trash. */
-data class NoteRecording(val uuid: String, val name: String, val isDeleted: Boolean)
 
 /** How many of these items there are of each kind. */
 internal fun List<ApartItem>.counts(): ItemCounts {
@@ -280,6 +277,17 @@ interface SyncDao {
             ") WHERE uuid NOT IN (SELECT uuid FROM apart_items)"
     )
     suspend fun makeEverythingWait()
+
+    /**
+     * The item [uuid] waits for the person's answer too, once AI Multi can have it: it was here before they signed in, or from
+     * before the app could send it (#907). Nothing changes for one that sync knows about already, nor for a phone that
+     * nobody signed in on, where everything waits once somebody does.
+     */
+    @Query(
+        "INSERT OR IGNORE INTO sync_items (kind, uuid, waiting) SELECT :kind, :uuid, $WAITING FROM sync_state " +
+            "WHERE :uuid NOT IN (SELECT uuid FROM apart_items)"
+    )
+    suspend fun waitForAnAnswer(kind: String, uuid: String)
 
     /** Everything that waits goes up with the next sync. */
     @Query("UPDATE sync_items SET waiting = $GOING_UP WHERE waiting = $WAITING")
@@ -433,9 +441,6 @@ interface SyncDao {
             "(sync.rowUpdatedAt IS NOT item.updatedAt OR sync.problem IS NOT NULL OR NOT item.canBeSent)"
     )
     suspend fun getMaybeUnsent(): List<MaybeUnsent>
-
-    @Query("SELECT uuid, audioFile AS name, deletedAt IS NOT NULL AS isDeleted FROM notes WHERE audioFile IS NOT NULL AND $NOT_APART")
-    suspend fun getRecordings(): List<NoteRecording>
 
     /** The account's events that can have a reminder. */
     @Query("SELECT * FROM events WHERE notificationHour IS NOT NULL AND $IN_USE")

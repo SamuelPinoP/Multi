@@ -39,6 +39,8 @@ import com.example.multi.WeeklyGoalRecord
 import com.example.multi.data.attachments.AttachmentDao
 import com.example.multi.data.attachments.AttachmentEntity
 import com.example.multi.data.attachments.AttachmentStateEntity
+import com.example.multi.data.attachments.IS_RECORDING
+import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.data.chats.ChatDao
 import com.example.multi.data.chats.ChatEntity
 import com.example.multi.data.chats.ChatMessageEntity
@@ -81,9 +83,9 @@ import java.util.UUID
  * - `purged`: true once the row is deleted for good, by "Delete forever",
  *   "Empty trash", the 30-day purge, or deleting it without the trash. The row
  *   is then a tombstone: it keeps its `uuid` and `deletedAt`, its `updatedAt`
- *   is when it became one, its text, attachment link and recording are
- *   cleared, and nothing shows it. Sync removes it once AI Multi knows about
- *   the delete, or if AI Multi never had the item.
+ *   is when it became one, its text and attachment link are cleared, and
+ *   nothing shows it. Sync removes it once AI Multi knows about the delete, or
+ *   if AI Multi never had the item.
  *
  * So every list, count and reminder reads only rows that aren't deleted
  * ([NOT_DELETED]), the trash reads [IN_TRASH], and every write checks where
@@ -106,8 +108,9 @@ import java.util.UUID
  * it: the phone doesn't change who is in a project.
  *
  * What sync itself remembers is in tables of its own: see `SyncTables.kt`. So
- * are the files attached to tasks and notes, which AI Multi lists with their
- * item but which come and go by themselves: see `AttachmentTables.kt`. So is
+ * are the files attached to tasks and notes, a voice note's recordings among
+ * them (#907), which AI Multi lists with their item but which come and go by
+ * themselves: see `AttachmentTables.kt`. So is
  * the phone's copy of AI Multi's project chats, which don't sync: see
  * `ChatTables.kt`.
  */
@@ -131,9 +134,8 @@ internal const val IN_USE = "$NOT_DELETED AND $NOT_APART"
 private const val IN_TRASH = "$TRASHED AND uuid NOT IN (SELECT uuid FROM apart_items WHERE why = $OF_ANOTHER_ACCOUNT)"
 
 /**
- * Makes a note a tombstone: clears its text, its attachment link, its
- * recording's name and where it was scrolled to. [RoomNotesRepository]
- * deletes the recording itself.
+ * Makes a note a tombstone: clears its text, its attachment link and where it
+ * was scrolled to. [RoomNotesRepository] deletes the files on it.
  */
 private const val NOTE_TOMBSTONE =
     "header = '', content = '', attachmentUri = NULL, audioFile = NULL, scroll = 0, cursor = 0, purged = 1"
@@ -215,8 +217,20 @@ data class NoteEntity(
     val updatedAt: Long,
     val deletedAt: Long? = null,
     @ColumnInfo(defaultValue = "0") val purged: Boolean = false,
-    /** A voice note's recording: its name among [AudioFiles], or null for other notes (#737). */
+    /** The recording of a voice note from before version 29, which is one of the note's files by now (#907). Nothing reads this any more. */
     val audioFile: String? = null,
+)
+
+/**
+ * A note, and what there is to say of its recordings (#907), which are among
+ * the files on it.
+ */
+data class NoteRow(
+    @Embedded val note: NoteEntity,
+    /** How many seconds they're long together, or null when it has none. */
+    val recordingSeconds: Long?,
+    /** Whether the words of one are still coming in. */
+    val isWriting: Boolean,
 )
 
 /**
@@ -402,35 +416,46 @@ interface WeeklyGoalRecordDao {
     suspend fun delete(id: Long, time: Long)
 }
 
+/** The recordings on the note of a [NOTE_ROWS]. */
+private const val RECORDINGS_ON_NOTE = "FROM attachments WHERE $IS_RECORDING AND itemUuid = notes.uuid AND deleted = 0"
+
+/** Notes as [NoteRow]s. */
+private const val NOTE_ROWS = "SELECT *, (SELECT SUM(recordingSeconds) $RECORDINGS_ON_NOTE) AS recordingSeconds, " +
+    "EXISTS (SELECT 1 $RECORDINGS_ON_NOTE AND checksum = '' AND recordingWords IS NOT NULL) AS isWriting FROM notes"
+
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes WHERE $IN_USE ORDER BY lastOpened DESC")
-    suspend fun getNotes(): List<NoteEntity>
+    @Query("$NOTE_ROWS WHERE $IN_USE ORDER BY lastOpened DESC")
+    suspend fun getNotes(): List<NoteRow>
 
-    @Query("SELECT * FROM notes WHERE $IN_USE ORDER BY lastOpened DESC")
-    fun observeNotes(): Flow<List<NoteEntity>>
+    @Query("$NOTE_ROWS WHERE $IN_USE ORDER BY lastOpened DESC")
+    fun observeNotes(): Flow<List<NoteRow>>
 
     /** The [limit] notes whose title or text changed last, the latest first. */
-    @Query("SELECT * FROM notes WHERE $IN_USE ORDER BY updatedAt DESC, id DESC LIMIT :limit")
-    fun observeLastEdited(limit: Int): Flow<List<NoteEntity>>
+    @Query("$NOTE_ROWS WHERE $IN_USE ORDER BY updatedAt DESC, id DESC LIMIT :limit")
+    fun observeLastEdited(limit: Int): Flow<List<NoteRow>>
 
     /** The IDs of the notes a [query] of [SearchWords.query] finds, in its order (#765). */
-    @RawQuery(observedEntities = [NoteEntity::class, ApartItemEntity::class])
+    @RawQuery(observedEntities = [NoteEntity::class, ApartItemEntity::class, AttachmentEntity::class])
     fun search(query: SupportSQLiteQuery): Flow<List<Long>>
 
     /** Those of the notes [ids] that are in use, in no particular order. */
-    @Query("SELECT * FROM notes WHERE id IN (:ids) AND $IN_USE")
-    suspend fun getNotes(ids: List<Long>): List<NoteEntity>
+    @Query("$NOTE_ROWS WHERE id IN (:ids) AND $IN_USE")
+    suspend fun getNotes(ids: List<Long>): List<NoteRow>
 
     @Query("SELECT COUNT(*) FROM notes WHERE $IN_USE")
     fun observeCount(): Flow<Int>
 
     /** The note with this [id], or null if there is none or it is deleted. */
-    @Query("SELECT * FROM notes WHERE id = :id AND $NOT_DELETED")
-    suspend fun getNote(id: Long): NoteEntity?
+    @Query("$NOTE_ROWS WHERE id = :id AND $NOT_DELETED")
+    suspend fun getNote(id: Long): NoteRow?
 
-    @Query("SELECT * FROM notes WHERE id = :id AND $NOT_DELETED")
-    fun observeNote(id: Long): Flow<NoteEntity?>
+    @Query("$NOTE_ROWS WHERE id = :id AND $NOT_DELETED")
+    fun observeNote(id: Long): Flow<NoteRow?>
+
+    /** The note [uuid], in use, in the trash or a tombstone, or null if there is none. */
+    @Query("$NOTE_ROWS WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): NoteRow?
 
     /** The uuid of the note [id], in use or in the trash, or null if there is none any more. */
     @Query("SELECT uuid FROM notes WHERE id = :id AND purged = 0")
@@ -451,8 +476,8 @@ interface NoteDao {
     suspend fun delete(id: Long, time: Long)
 
     /** The trash, most recently deleted first. */
-    @Query("SELECT * FROM notes WHERE $IN_TRASH ORDER BY deletedAt DESC")
-    fun observeTrash(): Flow<List<NoteEntity>>
+    @Query("$NOTE_ROWS WHERE $IN_TRASH ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<NoteRow>>
 
     /** Takes the note [id] out of the trash as opened at [time]. */
     @Query("UPDATE notes SET deletedAt = NULL, lastOpened = :time, updatedAt = :time WHERE id = :id AND $IN_TRASH")
@@ -465,22 +490,6 @@ interface NoteDao {
     /** Deletes for good every note in the trash that was deleted before [deletedBefore]. */
     @Query("UPDATE notes SET $NOTE_TOMBSTONE, updatedAt = :time WHERE $IN_TRASH AND deletedAt < :deletedBefore")
     suspend fun purgeTrash(deletedBefore: Long, time: Long)
-
-    /** The recording of the note [id] in use, which [delete] would delete, or null. */
-    @Query("SELECT audioFile FROM notes WHERE id = :id AND $NOT_DELETED")
-    suspend fun recordingInUse(id: Long): String?
-
-    /** The recording of the note [id] in the trash, which [purge] would delete, or null. */
-    @Query("SELECT audioFile FROM notes WHERE id = :id AND $IN_TRASH")
-    suspend fun recordingInTrash(id: Long): String?
-
-    /** Every recording a note keeps, in use or in the trash. */
-    @Query("SELECT audioFile FROM notes WHERE audioFile IS NOT NULL")
-    suspend fun recordings(): List<String>
-
-    /** The recordings of the notes [purgeTrash] would delete. */
-    @Query("SELECT audioFile FROM notes WHERE $IN_TRASH AND deletedAt < :deletedBefore AND audioFile IS NOT NULL")
-    suspend fun recordingsInTrash(deletedBefore: Long): List<String>
 }
 
 @Dao
@@ -690,7 +699,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 28
+        const val LATEST_VERSION = 29
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -867,10 +876,38 @@ abstract class EventDatabase : RoomDatabase() {
 
         internal val MIGRATION_27_28: Migration = Migration27To28()
 
+        /**
+         * Version 29 has the recordings of voice notes among the files on them
+         * (#907), so that they sync like those. Every note with a recording
+         * gets a file for it, after the ones it has, which AI Multi doesn't
+         * have yet. The file has no checksum so far, so nothing sends it
+         * before [RoomNotesRepository.finishRecordings] has looked at the sound
+         * itself, how long it is and what became of its words, which only the
+         * phone's storage and settings know. Every other file stays as it was, and so
+         * does `audioFile`, which nothing reads any more.
+         *
+         * [PrivateAttachedFiles] takes the sound itself to the other files, under
+         * the same uuid, which is the one it was recorded with.
+         */
+        internal val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `attachments` ADD COLUMN `recordedAt` INTEGER")
+                db.execSQL("ALTER TABLE `attachments` ADD COLUMN `recordingSeconds` INTEGER")
+                db.execSQL("ALTER TABLE `attachments` ADD COLUMN `recordingWords` TEXT")
+                db.execSQL("ALTER TABLE `attachments` ADD COLUMN `wordsHere` TEXT")
+                db.execSQL(
+                    "INSERT INTO `attachments` (`uuid`, `kind`, `itemUuid`, `position`, `name`, `type`, `size`, `checksum`, " +
+                        "`recordedAt`, `recordingSeconds`) SELECT SUBSTR(`audioFile`, 1, 36), 'note', `uuid`, " +
+                        "(SELECT IFNULL(MAX(`position`) + 1, 0) FROM `attachments` WHERE `kind` = 'note' AND `itemUuid` = `notes`.`uuid`), " +
+                        "'Voice note.m4a', 'audio/mp4', 0, '', `created`, 0 FROM `notes` WHERE `audioFile` IS NOT NULL AND `purged` = 0"
+                )
+            }
+        }
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
-            MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28,
+            MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29,
         )
 
         fun getInstance(context: Context): EventDatabase {
@@ -1118,25 +1155,24 @@ fun WeeklyGoalRecord.toEntity(uuid: String, updatedAt: Long) = WeeklyGoalRecordE
     id, header, completed, frequency, weekStart, weekEnd, dayStates, overageCount, uuid, updatedAt
 )
 
-fun NoteEntity.toModel() =
-    Note(id, header, content, created, lastOpened, scroll, cursor, attachmentUri, audioFile, updatedAt)
+fun NoteRow.toModel() = with(note) {
+    Note(id, header, content, created, lastOpened, scroll, cursor, attachmentUri, recordingSeconds, isWriting, updatedAt)
+}
 
 /**
  * The row for this note, with the [uuid] and [updatedAt] its repository gives
- * it, [deletedAt] if it is going to the trash, and its recording, [audioFile],
- * which the repository keeps as saved once the note has one.
+ * it, and [deletedAt] if it is going to the trash.
  */
-fun Note.toEntity(uuid: String, updatedAt: Long, deletedAt: Long? = null, audioFile: String? = this.audioFile) =
-    NoteEntity(
-        id, header, content, created, lastOpened, scroll, cursor, attachmentUri, uuid, updatedAt, deletedAt,
-        audioFile = audioFile,
-    )
+fun Note.toEntity(uuid: String, updatedAt: Long, deletedAt: Long? = null) =
+    NoteEntity(id, header, content, created, lastOpened, scroll, cursor, attachmentUri, uuid, updatedAt, deletedAt)
 
 /** This note in the trash. Only for rows in the trash, which always have a `deletedAt`. */
-fun NoteEntity.toTrashedNote() = TrashedNote(
-    id, header, content, created, deleted = checkNotNull(deletedAt) { "Note $id isn't deleted" }, attachmentUri,
-    audioFile,
-)
+fun NoteRow.toTrashedNote() = with(note) {
+    TrashedNote(
+        id, header, content, created, deleted = checkNotNull(deletedAt) { "Note $id isn't deleted" }, attachmentUri,
+        recordingSeconds,
+    )
+}
 
 /** This task, with the uuids of its [labelUuids]. */
 fun TaskEntity.toModel(labelUuids: Collection<String> = emptyList()) = Task(
