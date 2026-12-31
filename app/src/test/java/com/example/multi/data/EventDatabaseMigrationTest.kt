@@ -269,6 +269,20 @@ class EventDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate27To28_givesNotesThatWereOnlyOpenedTheirLinksBack_andKeepsEveryRow() {
+        helper.createDatabase(TEST_DB, 27).use { db -> insertRows(db, version27Rows) }
+
+        helper.runMigrationsAndValidate(TEST_DB, 28, true, EventDatabase.MIGRATION_27_28).use { db ->
+            val lettersBack = mapOf(
+                30L to listOf("header" to "5 km run", "content" to "See https://docs.python.org/3/library/os.path.html.\nIt's 3.5 km"),
+                31L to listOf("content" to "The file is called notes.txt"),
+                32L to listOf("content" to "See https://example.com/map.html"),
+            )
+            assertRowsUnchanged(db, version27Rows.map { row -> lettersBack[row.values["id"]].orEmpty().fold(row) { note, text -> note.with(text) } })
+        }
+    }
+
+    @Test
     fun everyMigratableVersion_reachesTheLatestSchema() {
         for (version in EventDatabase.FIRST_MIGRATABLE_VERSION until EventDatabase.LATEST_VERSION) {
             helper.createDatabase(TEST_DB, version).close()
@@ -612,6 +626,52 @@ class EventDatabaseMigrationTest {
         )
     }
 
+    /**
+     * Version 27's rows: version 25's, with no start times, a note that is only on the phone, and notes that sync, each with
+     * the copy of it that sync kept. The first three have the capitals that opening a note put in its links until #1004: one
+     * as it is on AI Multi but for those, one in the trash and without a title, and one with a new title that waits to be
+     * sent. The others are as someone wrote them, here or on AI Multi.
+     */
+    private val version27Rows = version25Rows.map { row ->
+        when (row.table) {
+            "events" -> row.with("startTime" to null)
+            "sync_state" -> row.with("added" to 0L)
+            else -> row
+        }
+    } + Row("apart_items", "uuid" to "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d02", "kind" to "note", "why" to 2L) +
+        syncedNote(
+            30, "5 Km run", "See https://docs.Python.Org/3/library/os.Path.Html.\nIt's 3.5 Km",
+            """{"title":"5 km run","content":"see https://docs.python.org/3/library/os.path.html.\nit's 3.5 km","deleted":false}""",
+        ) +
+        syncedNote(
+            31, "", "The file is called notes.Txt",
+            """{"title":null,"content":"the file is called notes.txt","deleted":true}""", deletedAt = 1_700_001_400_000L,
+        ) +
+        syncedNote(32, "New map", "See https://example.Com/map.Html", """{"title":"Map","content":"see https://example.com/map.html"}""") +
+        syncedNote(33, "Changed here", "See https://example.Com. Bring water", """{"title":"Changed here","content":"see https://example.com"}""") +
+        syncedNote(34, "The same there", "See https://example.Com", """{"title":"The same there","content":"See https://example.Com"}""") +
+        syncedNote(35, "notes.Txt", "Not there yet", copy = null) +
+        syncedNote(36, "Half a copy", "It's 3.5 Km", """{"title":"Half a co""") +
+        syncedNote(37, "", "Milk. Eggs ", """{"title":null,"content":"milk. eggs","deleted":false}""") +
+        syncedNote(38, "Not opened yet", "see https://example.com", """{"title":"Not opened yet","content":"see https://example.com"}""") +
+        syncedNote(39, "", "", """{"title":"3.5 km","content":"3.5 km","deleted":false}""", deletedAt = 1_700_001_400_000L, purged = true)
+
+    /** A note with this [header] and [content], and what sync knows of it: the note as AI Multi last had it, or null while it isn't there. */
+    private fun syncedNote(id: Long, header: String, content: String, copy: String?, deletedAt: Long? = null, purged: Boolean = false): List<Row> {
+        val uuid = "0b6b2a1e-6f4e-4a8e-9c1d-2f3a4b5c6d$id"
+        return listOf(
+            Row(
+                "notes", "id" to id, "header" to header, "content" to content, "created" to 1_700_001_350_000L,
+                "lastOpened" to 1_700_001_390_000L, "scroll" to 40L, "cursor" to 9L, "attachmentUri" to null, "uuid" to uuid,
+                "updatedAt" to 1_700_001_380_000L, "deletedAt" to deletedAt, "purged" to if (purged) 1L else 0L, "audioFile" to "$id.m4a",
+            ),
+            Row(
+                "sync_items", "kind" to "note", "uuid" to uuid, "version" to copy?.let { "v$id" }, "copy" to copy, "sent" to null,
+                "rowUpdatedAt" to copy?.let { 1_700_001_380_000L }, "waiting" to if (copy == null) 1L else 0L, "seen" to 1L, "problem" to null,
+            ),
+        )
+    }
+
     private fun insertRows(db: SupportSQLiteDatabase, rows: List<Row>) {
         rows.forEach { row ->
             val values = ContentValues()
@@ -632,7 +692,7 @@ class EventDatabaseMigrationTest {
         rows.groupBy { it.table }.forEach { (table, tableRows) ->
             val columns = tableRows.first().values.keys.joinToString { "`$it`" }
             val key = when (table) {
-                "sync_items" -> "uuid"
+                "sync_items", "apart_items" -> "uuid"
                 "project_members" -> "memberId"
                 else -> "id"
             }

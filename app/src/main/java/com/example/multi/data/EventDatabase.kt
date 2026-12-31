@@ -690,7 +690,7 @@ abstract class EventDatabase : RoomDatabase() {
          * [Migration] to [ALL_MIGRATIONS], committing the schema Room exports to
          * app/schemas/, and testing the migration (see CONTRIBUTING.md).
          */
-        const val LATEST_VERSION = 27
+        const val LATEST_VERSION = 28
 
         /** The oldest version a migration exists from; older databases start over. */
         internal const val FIRST_MIGRATABLE_VERSION = 15
@@ -865,10 +865,12 @@ abstract class EventDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_27_28: Migration = Migration27To28()
+
         /** Every migration, oldest first. The app's builder and the migration tests both use this list. */
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
-            MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27,
+            MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28,
         )
 
         fun getInstance(context: Context): EventDatabase {
@@ -1009,6 +1011,55 @@ internal class Migration25To26 : Migration(25, 26) {
     } catch (e: JSONException) {
         // The app has to open, whatever is in there.
         null
+    }
+}
+
+/**
+ * Version 28 gives notes their links back (#1010). It changes no table.
+ *
+ * Until #1004, opening a note put a capital after every period in it, also
+ * inside a link, and saved that on the phone only. Sync keeps each note as AI
+ * Multi last had it. Where those capitals are all that sets a title or a text
+ * apart from that, it gets AI Multi's letters back, with a capital where a
+ * sentence starts, as if it was opened only now. The note's `updatedAt` stays:
+ * the person changed nothing, so there is nothing to send.
+ */
+internal class Migration27To28 : Migration(27, 28) {
+
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Every uuid is read first, so no row changes while the query is still reading. The notes come one at a time, as
+        // their texts may not all fit in memory.
+        val uuids = db.query("SELECT `uuid` FROM `sync_items` WHERE `kind` = 'note' AND `copy` IS NOT NULL").use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        uuids.forEach { uuid ->
+            try {
+                db.putLettersBack(uuid)
+            } catch (e: Exception) {
+                // The app has to open, whatever is in there: half a copy, or a text that is too long to read.
+            }
+        }
+    }
+
+    private fun SupportSQLiteDatabase.putLettersBack(uuid: String) {
+        val copy = JSONObject(textIn("SELECT `copy` FROM `sync_items` WHERE `kind` = 'note' AND `uuid` = ?", uuid) ?: return)
+        for ((column, field) in TEXTS) {
+            if (copy.isNull(field)) continue
+            val text = textIn("SELECT `$column` FROM `notes` WHERE `uuid` = ?", uuid) ?: return
+            val opened = noteTextKey(copy.getString(field))
+            if (text.trim() != opened && hasOnlyOldCapitals(text, from = opened)) {
+                execSQL("UPDATE `notes` SET `$column` = ? WHERE `uuid` = ?", arrayOf<Any?>(opened, uuid))
+            }
+        }
+    }
+
+    /** The text that [query] finds for the note [uuid], or null when there is none. */
+    private fun SupportSQLiteDatabase.textIn(query: String, uuid: String): String? =
+        query(query, arrayOf<Any?>(uuid)).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+    private companion object {
+        /** The columns with a note's texts, and AI Multi's names for them. */
+        val TEXTS = listOf("header" to "title", "content" to "content")
     }
 }
 
