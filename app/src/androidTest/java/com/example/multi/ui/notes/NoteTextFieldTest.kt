@@ -76,6 +76,20 @@ class NoteTextFieldTest {
         box.assertTextEquals("Hello there. ")
     }
 
+    /** Here too, as Android's regular expressions aren't the ones of the PC that `TextUtilsTest` runs on (#1004). */
+    @Test
+    fun aLink_showsAndIsCopied_asItWasTyped() {
+        show()
+        val link = "https://docs.python.org/3/library/os.path.html"
+        val box = composeRule.onNode(hasSetTextAction())
+        box.performTextInput("$link is long. ana@example.com wrote notes.txt; it's 3.5 km. see $link")
+        box.assertTextEquals("$link is long. ana@example.com wrote notes.txt; It's 3.5 km. See $link")
+
+        box.performTextInputSelection(TextRange(0, link.length))
+        box.performSemanticsAction(SemanticsActions.CopyText)
+        composeRule.runOnIdle { assertEquals(link, clipboard.getText()?.text) }
+    }
+
     @Test
     fun aNoteInTheTrash_showsAsItIs() {
         value = TextFieldValue("milk. eggs")

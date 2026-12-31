@@ -37,7 +37,7 @@ internal class Merged(val fields: Fields, val deleted: Boolean, val unsent: Bool
  */
 internal fun SyncKind.changes(copy: ItemCopy?, phone: Fields): Fields {
     if (copy == null) return phone
-    return groups.filter { it.first() in phone && !same(it, copy.fields, phone) }.flatten().associateWith { phone[it] }
+    return groups.filter { it.first() in phone && !isUnchanged(it, copy.fields, phone) }.flatten().associateWith { phone[it] }
 }
 
 /**
@@ -67,7 +67,8 @@ internal fun SyncKind.merge(copy: ItemCopy?, sent: ItemCopy?, phone: Side, serve
             fields += fromPhone
             continue
         }
-        val phoneChanged = base == null || !same(group, base.fields, phone.fields)
+        // Without a copy, what differs is the phone's change, unless it's only the capitals that opening a note once added.
+        val phoneChanged = !isUnchanged(group, base?.fields ?: server.fields, phone.fields)
         // What AI Multi doesn't take stays on the phone, and is no change to the item.
         val isTaken = field !in phone.notTaken
         changedByPhone = changedByPhone || (phoneChanged && isTaken)

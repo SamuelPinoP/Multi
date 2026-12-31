@@ -82,6 +82,21 @@ internal fun sameNoteText(one: String, other: String): Boolean = noteTextKey(one
  */
 internal fun noteTextKey(text: String): String = text.trim().capitalizeSentences()
 
+/**
+ * Whether [text] is [from] with nothing but the capitals that opening a note put in it until #1004: one after every
+ * period, `!`, `?` and `;`, also inside a link ("https://docs.Python.Org") and after a number ("3.5 Km"). Opening isn't a
+ * change, so AI Multi never got those.
+ */
+internal fun hasOnlyOldCapitals(text: String, from: String): Boolean {
+    var startsSentence = true
+    val opened = from.trim().map { c ->
+        val starts = startsSentence && c.isLetter()
+        startsSentence = (startsSentence && !starts) || c in ".!?;\n"
+        if (starts) c.uppercaseChar() else c
+    }
+    return text.trim() == opened.joinToString("")
+}
+
 /** The [text] of a note that the [winner] replaces, to keep it, or null if all of it is in there. */
 internal fun lostText(text: String, winner: String): String? = text.trim().takeIf { it !in winner }
 

@@ -1002,6 +1002,34 @@ class NoteEditorViewModelTest {
         assertEquals("Plans. And lists" to "Hello there. Next one", repository.currentNotes.single().run { header to content })
     }
 
+    /** The steps in #1004: the app made "https://docs.Python.Org/3/library/os.Path.Html" of it, a page that isn't there. */
+    @Test
+    fun aLink_staysAsItWasWritten_whenItsNoteIsOpenedAndChanged() = runTest(dispatcher) {
+        val link = "https://docs.python.org/3/library/os.path.html"
+        val repository = repositoryWith(groceries.copy(header = "5 km. notes.txt", content = "see $link"))
+        val viewModel = openEditor(repository, argsFor(groceries))
+        assertEquals("5 km. notes.txt" to "See $link", repository.currentNotes.single().run { header to content })
+
+        viewModel.onContentChange("${viewModel.content} today\n$link", 0)
+        advanceUntilIdle()
+
+        assertEquals("See $link today\n$link", repository.currentNotes.single().content)
+        assertEquals("See $link today\n$link", viewModel.currentNote().content)
+    }
+
+    @Test
+    fun aLinkThatIsPutRight_isAnEdit() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries.copy(content = "See https://example.Com/map.Html", updatedAt = 150))
+        val viewModel = openEditor(repository, argsFor(groceries))
+        assertEquals("Opening it isn't one", 150L, viewModel.edited.value)
+
+        viewModel.onContentChange("See https://example.com/map.html", 0)
+        advanceUntilIdle()
+
+        assertEquals("See https://example.com/map.html", repository.currentNotes.single().content)
+        assertEquals(openedAt, viewModel.edited.value)
+    }
+
     @Test
     fun aTrashedNote_isSharedAsItIs() = runTest(dispatcher) {
         val old = TrashedNote(id = 4, header = "old list", content = "milk. eggs", created = 100, deleted = 50)
