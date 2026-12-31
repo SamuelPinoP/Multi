@@ -610,14 +610,19 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **Links work again in notes from AI Multi that you had already opened**
+  (#1010). The app had put capitals in them (#1004), and the next word you wrote
+  in such a note on the phone broke the link on the web too. The first time you
+  open the updated app, it puts back the letters that AI Multi has. A link that
+  has the capitals on AI Multi too, or that is only on the phone, keeps them
+  until you put it right.
 * **Links in your notes keep their small letters** (#1004), so they still open.
   The app took every period for the end of a sentence, so
   "https://docs.python.org/3/library/os.path.html" became
   "https://docs.Python.Org/3/library/os.Path.Html", which leads nowhere. Now a
   capital comes only where a sentence starts. Email addresses, file names
   ("notes.txt") and what follows a number ("3.5 km", "5 km run") stay as you
-  write them too, also when you say them in a voice note. A link that was saved
-  with capitals keeps them until you change it.
+  write them too, also when you say them in a voice note.
 * **The tabs and the + stay where they are while the keyboard comes and goes**
   (#1005), as in a phone's browser. On the AI page and in a project's chat, the
   box fell to the bottom of the screen as the keyboard closed, and jumped up again
