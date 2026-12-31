@@ -2,7 +2,7 @@
  * Fills the side-by-side check's own database (Multi#896) with made-up data and signs three people in:
  *
  * - `full`: Maya, whose demo workspace AI Multi keeps for its own pictures (demo-workspace.ts), with a
- *   little more on top for the pages that it leaves empty: labels, subtasks, goals and the trash;
+ *   little more on top for the pages that it leaves empty: labels, subtasks, goals, a voice note and the trash;
  * - `empty`: a new account with nothing in it;
  * - `signed-out`: what a phone's browser has without an account, a guest's workspace, also empty, as the
  *   app is without one.
@@ -35,9 +35,13 @@ const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
 const { maya, jordan } = DEMO_PEOPLE;
 const { website } = DEMO_PROJECTS;
 
+type MadeUp = {
+  goals: { title: string }[];
+  voiceNote: { title: string; content: string; recordings: { id: string; name: string; type: string; seconds: number; madeAt: string }[] };
+};
+
 /** What the demo workspace doesn't have. */
-async function addToTheDemo() {
-  const madeUp = JSON.parse(readFileSync(madeUpFile, "utf8")) as { goals: { title: string }[] };
+async function addToTheDemo({ goals, voiceNote }: MadeUp) {
   // AI Multi's notice about its assistant can be newer than the demo's answer to it, and the AI page would show it again.
   await prisma.user.update({ where: { id: maya.id }, data: { aiNoticeAcceptedAt: hoursAgo(1) } });
 
@@ -68,7 +72,7 @@ async function addToTheDemo() {
     ],
   });
   await prisma.weeklyGoal.createMany({
-    data: madeUp.goals.map(({ title }, index) => ({
+    data: goals.map(({ title }, index) => ({
       id: `side-goal-${index + 1}`,
       title,
       targetWeek: weekKeyOf(now),
@@ -76,6 +80,29 @@ async function addToTheDemo() {
       createdAt: hoursAgo(50 - index),
       updatedAt: hoursAgo(50 - index),
     })),
+  });
+
+  const { recordings, ...text } = voiceNote;
+  await prisma.note.create({
+    data: {
+      ...text,
+      id: "side-note-recordings",
+      userId: maya.id,
+      createdAt: hoursAgo(240),
+      updatedAt: hoursAgo(230),
+      // AI Multi has only what there is to know about a sound. web.mjs and phone.mjs put the sound itself in the browser and on the phone.
+      attachments: {
+        create: recordings.map(({ seconds, madeAt, ...recording }) => ({
+          ...recording,
+          userId: maya.id,
+          size: 1,
+          checksum: "0".repeat(64),
+          createdAt: new Date(madeAt),
+          recordingSeconds: seconds,
+          recordingWords: "WRITTEN" as const,
+        })),
+      },
+    },
   });
 
   const inTheTrash = (hours: number) => ({ userId: maya.id, deletedById: maya.id, deletedAt: hoursAgo(hours), createdAt: hoursAgo(400), updatedAt: hoursAgo(hours) });
@@ -114,8 +141,9 @@ async function addPerson(person: { id: string; name: string | null; email: strin
 }
 
 async function fill() {
+  const madeUp = JSON.parse(readFileSync(madeUpFile, "utf8")) as MadeUp;
   const full = await seedDemoWorkspace(prisma, DEMO_TIME_ZONE);
-  await addToTheDemo();
+  await addToTheDemo(madeUp);
   const empty = await addPerson({ id: "side-user-robin", name: "Robin Vale", email: "robin@example.test" });
   const signedOut = await addPerson({ id: "side-user-guest", name: "Guest Workspace", email: "side-by-side@guest.ai-multi-task.local", isGuest: true });
 
@@ -126,6 +154,7 @@ async function fill() {
       timeZone: DEMO_TIME_ZONE,
       cookies: { session: SESSION_COOKIE_NAME, timeZone: TIME_ZONE_COOKIE },
       sessions: { full, empty, "signed-out": signedOut },
+      sounds: { person: maya.id, recordings: madeUp.voiceNote.recordings.map(({ id, seconds }) => ({ id, seconds })) },
     }),
   );
 }

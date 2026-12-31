@@ -105,6 +105,7 @@ class AudioNoteTest {
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         repository = RoomNotesRepository(database, files)
         ServiceLocator.setAttachedFiles(files)
+        ServiceLocator.setAiMultiFiles(aiMulti) // The app's own deletes the files that aren't in the app's own database.
         ServiceLocator.setAttachmentsRepository(
             RoomAttachmentsRepository(database, files, ContentPickedFiles(context), SmallPreviews(), aiMulti, background)
         )
@@ -117,13 +118,7 @@ class AudioNoteTest {
 
     @After
     fun tearDown() {
-        ServiceLocator.setNotesRepository(null)
-        ServiceLocator.setSpeechToText(null)
-        ServiceLocator.setAudioRecorder(null)
-        ServiceLocator.setRecordingListener(null)
-        ServiceLocator.setAudioPlayer(null)
-        ServiceLocator.setAttachmentsRepository(null)
-        ServiceLocator.setAttachedFiles(null)
+        ServiceLocator.reset()
         background.cancel()
         database.close()
         folder.deleteRecursively()
@@ -373,7 +368,8 @@ class AudioNoteTest {
             tap(hasText("Delete the sound") and hasAnyAncestor(isDialog()) and hasClickAction())
             waitUntilGone(pause or play)
             composeRule.onNode(hasText("Ask Leo.") and hasSetTextAction()).assertIsDisplayed()
-            composeRule.waitUntil(TIMEOUT_MS) { recordings().isEmpty() }
+            // What keeps the files in step with AI Multi, which is made up here, deletes it from the phone.
+            composeRule.waitUntil(TIMEOUT_MS) { "changed" in aiMulti.asked }
         }
         assertEquals(listOf("Ask Leo." to false), notes().map { it.content to it.hasRecording })
     }
@@ -452,7 +448,7 @@ class AudioNoteTest {
             composeRule.onNode(play).assertIsDisplayed()
         }
         assertEquals(listOf("Ideas" to "Ask Leo about the apartment"), notes().map { it.header to it.content })
-        assertEquals("AI Multi hears of it", listOf("changed"), aiMulti.asked)
+        assertTrue("AI Multi hears of it", "changed" in aiMulti.asked)
     }
 
     @Test
@@ -489,7 +485,7 @@ class AudioNoteTest {
             waitFor("Not on this phone yet. Tap to get it")
             composeRule.onNode(play).assertDoesNotExist()
             tap(hasContentDescription("Get the recording"))
-            composeRule.waitUntil(TIMEOUT_MS) { aiMulti.asked == listOf("get $recording") }
+            composeRule.waitUntil(TIMEOUT_MS) { "get $recording" in aiMulti.asked }
             aiMulti.status.value = FilesStatus(coming = mapOf(recording to 0.45f))
             waitFor("Getting the recording… 45%")
 

@@ -80,6 +80,7 @@ class SideBySideTest {
         fitTheScreen(plan.getInt("width"), plan.getInt("height"), plan.getInt("dpi"))
         plan.optString("session").takeIf { it.isNotEmpty() }?.let { signIn(plan, it) }
         addGoals(plan.getJSONArray("goals"))
+        addSounds(plan.getJSONArray("sounds"))
 
         val problems = JSONObject()
         plan.getJSONArray("pictures").objects().forEach { page ->
@@ -317,13 +318,25 @@ class SideBySideTest {
         }
     }
 
+    /** The sounds of the recordings in a voice note, as if they had come from another device: AI Multi keeps none itself. */
+    private fun addSounds(sounds: JSONArray) {
+        val files = ServiceLocator.provideAttachedFiles(context)
+        sounds.objects().forEach { sound ->
+            val uuid = sound.getString("id")
+            files.start(uuid).writeBytes(read("cat ${sound.getString("file")}"))
+            files.finish(uuid)
+        }
+    }
+
     /** Sets the phone to the date and time that the web's pages show. It goes on from there. */
     private fun setClock(plan: JSONObject) {
         shell("cmd alarm set-time ${plan.getLong("now")}")
     }
 
-    private fun shell(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+    private fun shell(command: String): String = read(command).decodeToString()
+
+    private fun read(command: String): ByteArray =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
 
     private fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 

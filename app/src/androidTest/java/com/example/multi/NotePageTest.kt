@@ -33,6 +33,7 @@ import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.data.attachments.RoomAttachmentsRepository
 import com.example.multi.data.attachments.SmallPreviews
 import com.example.multi.di.ServiceLocator
+import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.record
 import com.example.multi.ui.events.eventBox
 import com.example.multi.ui.navigation.Screen
@@ -85,6 +86,7 @@ class NotePageTest {
         notes = RoomNotesRepository(database, files)
         events = RoomEventsRepository(database)
         ServiceLocator.setAttachedFiles(files)
+        ServiceLocator.setAiMultiFiles(FakeAiMultiFiles()) // The app's own deletes the files that aren't in the app's own database.
         ServiceLocator.setAttachmentsRepository(
             RoomAttachmentsRepository(database, files, ContentPickedFiles(context), SmallPreviews(), sync = null, background)
         )
@@ -96,12 +98,7 @@ class NotePageTest {
 
     @After
     fun tearDown() {
-        ServiceLocator.setNotesRepository(null)
-        ServiceLocator.setEventsRepository(null)
-        ServiceLocator.setSpeechToText(null)
-        ServiceLocator.setAudioRecorder(null)
-        ServiceLocator.setAttachmentsRepository(null)
-        ServiceLocator.setAttachedFiles(null)
+        ServiceLocator.reset()
         background.cancel()
         database.close()
         folder.deleteRecursively()

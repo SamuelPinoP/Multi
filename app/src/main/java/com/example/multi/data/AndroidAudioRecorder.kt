@@ -434,8 +434,7 @@ class AndroidRecordingListener(
             withContext(Dispatchers.IO) {
                 try {
                     readSound(recording) { sound ->
-                        if (!transcriber.awaitTurn()) throw ListeningException("The words stopped: $problem")
-                        transcriber.write(sound, sound.size)
+                        if (!transcriber.writeFromFile(sound)) throw ListeningException("The words stopped: $problem")
                     }
                 } catch (e: IOException) {
                     throw ListeningException("The sound can't be read", e)
@@ -528,6 +527,9 @@ internal class PipedTranscriber(
     /** What was said while no session listened, for the next one. */
     private val missed = KeptAudio(MAX_KEPT_BYTES)
 
+    /** When a file's next piece can go to the recognizer. Only for [writeFromFile]. */
+    private var nextTurnAt = clock()
+
     // On the main thread only.
     private var kind = 0
     private var recognizer: SpeechRecognizer? = null
@@ -596,17 +598,22 @@ internal class PipedTranscriber(
     }
 
     /**
-     * Waits until a recognizer listens that has taken nearly all that it was given (#907): a file is read far faster than
-     * anyone speaks, and what a recognizer can't take in time is left out.
+     * Hands it all of [pcm], the next piece of a file (#907), once it's its turn. A file is read far faster than anyone
+     * speaks, and recognizers leave out what they can't listen to in time, without a word about it. So they get it no more
+     * than [FILE_SPEED] times as fast as it was said, and only while one listens. From one coroutine.
      *
-     * @return false when the words have stopped, so none of what comes would be heard.
+     * @return false when the words have stopped, so nothing of it would be heard.
      */
-    suspend fun awaitTurn(): Boolean {
-        while (true) {
+    suspend fun writeFromFile(pcm: ByteArray): Boolean {
+        delay(nextTurnAt - clock())
+        while (synchronized(lock) { !open || (pipe?.queuedBytes ?: 0) > AHEAD_BYTES }) {
             if (finished.isCompleted) return false
-            if (synchronized(lock) { open && (pipe?.queuedBytes ?: 0) < AHEAD_BYTES }) return true
             delay(TURN_MS)
         }
+        // A delay ends a little late each time, which the next one makes up for.
+        nextTurnAt = maxOf(nextTurnAt, clock() - TURN_MS) + pcm.size * 1_000L / (BYTES_PER_SECOND * FILE_SPEED)
+        write(pcm, pcm.size)
+        return true
     }
 
     override fun pause() {
@@ -864,6 +871,9 @@ internal class PipedTranscriber(
 
         /** How long the last words may take once the recording ends. */
         const val FINISH_TIMEOUT_MS = 5_000L
+
+        /** How many times as fast as it was said a file goes to the recognizer, which has to keep up on a slow phone too. */
+        const val FILE_SPEED = 2
 
         /** How much sound of a file may wait for the recognizer: a quarter of a second. */
         const val AHEAD_BYTES = BYTES_PER_SECOND / 4

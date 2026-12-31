@@ -3,5 +3,13 @@
     { "title": "Publish the launch announcement", "timesAWeek": 1, "done": [] },
     { "title": "Go for a run", "timesAWeek": 3, "done": ["MONDAY"] },
     { "title": "Read before bed", "timesAWeek": 5, "done": ["SUNDAY", "TUESDAY"] }
-  ]
+  ],
+  "voiceNote": {
+    "title": "Trip to Lisbon",
+    "content": "Ask Leo about the apartment near the river. The train leaves at nine, so we go on Tuesday morning.\n\nRecording 2, 3:15 PM\nLeo says the apartment is free from Friday.",
+    "recordings": [
+      { "id": "5f0a4f2e-6c1b-4a57-9d3e-0f6b7c8d9e01", "name": "Voice note.m4a", "type": "audio/mp4", "seconds": 36, "madeAt": "2026-11-08T14:41:00.000Z" },
+      { "id": "5f0a4f2e-6c1b-4a57-9d3e-0f6b7c8d9e02", "name": "Recording 2.webm", "type": "audio/webm", "seconds": 24, "madeAt": "2026-11-08T20:15:00.000Z" }
+    ]
+  }
 }

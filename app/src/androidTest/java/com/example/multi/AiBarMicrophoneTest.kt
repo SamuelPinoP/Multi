@@ -53,6 +53,7 @@ import com.example.multi.data.SpeechError
 import com.example.multi.data.SpeechEvent
 import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.di.ServiceLocator
+import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.ui.aibar.AiBarDock
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
@@ -341,6 +342,7 @@ class AiBarMicrophoneTest {
         val notes = RoomNotesRepository(database, files)
         val recorder = ScriptedAudioRecorder()
         ServiceLocator.setAttachedFiles(files)
+        ServiceLocator.setAiMultiFiles(FakeAiMultiFiles()) // The app's own deletes the files that aren't in the app's own database.
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setAudioRecorder(recorder)
         try {
@@ -377,6 +379,7 @@ class AiBarMicrophoneTest {
             ServiceLocator.setAudioRecorder(null)
             ServiceLocator.setNotesRepository(null)
             ServiceLocator.setAttachedFiles(null)
+            ServiceLocator.setAiMultiFiles(null)
             folder.deleteRecursively()
         }
     }

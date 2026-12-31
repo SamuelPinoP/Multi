@@ -12,6 +12,7 @@ import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakeMailbox
 import com.example.multi.testutil.FakePickedFiles
 import com.example.multi.testutil.attach
+import com.example.multi.testutil.record
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -80,6 +81,8 @@ class RoomAttachmentsRepositoryTest {
     private val notes by lazy { RoomNotesRepository(db, files) }
 
     private suspend fun addNote(header: String): FilesOf = checkNotNull(notes.filesOf(notes.insert(Note(header = header, content = "Roses"))))
+
+    private val noteId: Long get() = runBlocking { notes.getNotes().single().id }
 
     private suspend fun AttachmentsRepository.filesNow(item: FilesOf = note) = observeFilesOn(item).first()
 
@@ -252,6 +255,53 @@ class RoomAttachmentsRepositoryTest {
         // One that the person deleted makes room at once.
         repository.delete(repository.filesNow().first().uuid)
         assertEquals(emptyList<String>(), repository.add(note, listOf(picked.put("last.jpg"))))
+    }
+
+    /** A voice note's sound is one of its files (#907). */
+    @Test
+    fun aRecording_isOneOfThe20Files() = runBlocking {
+        notes.record(files, on = noteId)
+        val more = List(20) { picked.put("$it.txt") }
+
+        val refusals = repository.add(note, more)
+
+        assertEquals(listOf(tooMany("19.txt")), refusals)
+        assertEquals(20, repository.filesNow().size)
+    }
+
+    @Test
+    fun aRecording_saysHowFarItsWordsAre() = runBlocking {
+        suspend fun news(uuid: String) = checkNotNull(repository.filesNow().single { it.uuid == uuid }.recording).news
+        val all = notes.record(files, "Roses need water.", on = noteId, seconds = 24, madeAt = 1_800_000_000_000L)
+        assertEquals(Recording(madeAt = 1_800_000_000_000L, seconds = 24, news = null), repository.filesNow().single().recording)
+
+        assertEquals("None were heard", null, news(notes.record(files, on = noteId)))
+        assertEquals(WordsNews.NOT_WRITTEN, news(notes.record(files, on = noteId, end = WordsEnd.NOT_ASKED)))
+        assertEquals(WordsNews.MISSING, news(notes.record(files, on = noteId, end = WordsEnd.STOPPED)))
+        val some = notes.record(files, "Roses", on = noteId, end = WordsEnd.STOPPED)
+        assertEquals(WordsNews.SOME_MISSING, news(some))
+
+        // Written later, by this phone.
+        assertTrue(notes.writeWords(some, "Roses need sun"))
+        assertNull(news(some))
+        assertNull(news(all))
+    }
+
+    /** The recording shows in the note as soon as it stops, before all of it is in its file and its last words are in. */
+    @Test
+    fun aRecordingThatJustStopped_isThere_alsoWhenFilesAreAddedMeanwhile() = runBlocking {
+        val recording = NewRecording(newUuid(), seconds = 24, madeAt = 1_800_000_000_000L)
+        files.start(recording.uuid).writeText("sound")
+        notes.addVoiceNote(noteId, "Roses", recording)
+
+        repository.add(note, listOf(picked.put("roses.jpg")))
+        files.finish(recording.uuid)
+
+        val sound = repository.filesNow().single { it.recording != null }
+        assertEquals("sound", sound.file!!.readText())
+        assertEquals(WordsNews.WRITING, sound.recording!!.news)
+        notes.finishWords(noteId, recording.uuid, from = "Roses", to = "Roses need water.", WordsEnd.ALL_IN)
+        assertNull(repository.filesNow().single { it.recording != null }.recording!!.news)
     }
 
     @Test
