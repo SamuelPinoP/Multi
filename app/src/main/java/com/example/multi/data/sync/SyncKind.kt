@@ -1,5 +1,6 @@
 package com.example.multi.data.sync
 
+import com.example.multi.data.hasOnlyOldCapitals
 import com.example.multi.data.noteTextKey
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,6 +55,15 @@ internal enum class SyncKind(val key: String, val hasTrash: Boolean, val groups:
      */
     fun same(group: List<String>, one: Fields, other: Fields): Boolean =
         comparable(group.first(), one) == comparable(group.first(), other)
+
+    /**
+     * Whether the [phone] still has the [group] as it is in [synced], AI Multi's version of the item: the [same], or a
+     * note's title or text that was only opened before #1004 ([hasOnlyOldCapitals]).
+     */
+    fun isUnchanged(group: List<String>, synced: Fields, phone: Fields): Boolean {
+        val field = group.first()
+        return same(group, synced, phone) || (this == NOTE && hasOnlyOldCapitals(phone.text(field), from = synced.text(field)))
+    }
 
     private fun comparable(field: String, fields: Fields): Any? = when (val value = fields[field]) {
         is String -> when {

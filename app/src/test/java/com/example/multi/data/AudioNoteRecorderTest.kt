@@ -615,6 +615,20 @@ class AudioNoteRecorderTest {
     }
 
     @Test
+    fun theText_startsItsSentencesWithACapital_andLeavesNumbersAndLinksAsTheyAre() = runTest {
+        val audio = audioNotes()
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        recorder.startMicrophone()
+        recorder.say("it's 3.5 km to example.com; really. 2 hours")
+        audio.stop()
+        recorder.finish()
+        advanceUntilIdle()
+
+        assertEquals("It's 3.5 km to example.com; Really. 2 hours", notes.currentNotes.single().content)
+    }
+
+    @Test
     fun whatWasSaidBefore_isSaved_evenWhenNothingMoreIs() = runTest {
         val older = FakeAudioRecorder(transcribes = false)
         for (mode in listOf(RecordingMode.AUDIO, RecordingMode.TEXT)) {

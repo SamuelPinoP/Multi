@@ -239,6 +239,12 @@ text fields and `NoteEditorViewModel` keep each letter as typed. `NoteTextField`
 puts the capitals in what it draws and in what is copied, and `currentNote()` in
 what is saved and shared.
 
+`capitalizeSentences()` knows where a sentence starts: at the start of the text,
+on a new line, and after `.`, `!`, `?` or `;` with a space after it. One that
+starts with a number, a link, an email address or a file name keeps its small
+letters, so a link still leads where it did (#1004). The words of a voice note
+get their capitals from it too.
+
 The page scrolls as a whole (#906). `NotePageLayout` puts the title, the event,
 the files and the player over the text, which takes at least the rest of the
 page, so that a tap under its last line goes on writing. `LineInView` keeps the
@@ -867,7 +873,9 @@ When nothing changed, a sync is this one request.
   [only on the phone](#what-is-only-on-the-phone). The
   [files on tasks and notes](#files-on-tasks-and-notes) have two more.
 * **Only changes move.** `SyncKind.changes()` compares the item with its copy
-  and sends the fields that differ. A note that was only opened has none.
+  and sends the fields that differ. A note that was only opened has none, also
+  when an app from before #1004 opened it and put capitals in its links:
+  `isUnchanged()` knows those, and AI Multi keeps the link that works.
 * **Nothing is lost if the app ends at any moment.** An item counts as sent
   once AI Multi says that it has it, and the cursor moves in the transaction
   that saves what came before it. A change that was never answered goes out
@@ -1950,7 +1958,7 @@ screens, receivers and the widget all go through a repository.
 | `SharedWeeklyGoalsPreferencesTest` | Robolectric | the screen's preferences stay in the files and keys it has always used |
 | `SharedDraftStoreTest` | Robolectric, on a fixed clock | a draft kept for its box until it's dropped, also for the app started again; new fields in place of the old ones, a deleted text kept as empty, and nothing kept as no draft; a draft and an open box kept for 7 days from their last change, reading not counting as one, then dropped; the box open on each screen; the first use dropping every old or unreadable entry and leaving the rest; and dropping all but some boxes, which logging out does. `ForgetUseTest` covers what else it forgets, such as the last screen, and what stays, such as the theme |
 | `NotificationReceiverTest` | Robolectric | the daily reminder shows while a goal has days left, and not once every goal is done; and reminders at the same moment all show |
-| `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, and which events fall on a day, across month and year boundaries, in the order they start |
+| `TextMetricsTest`, `TextUtilsTest`, `DateUtilsTest`, `EventUtilsTest`, `WeeklyGoalUtilsTest` | pure JVM | date/word/recurrence utilities, where a sentence starts, with links, addresses, file names and numbers left as they are, and which events fall on a day, across month and year boundaries, in the order they start |
 | `DictationViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the listening states with a fake recognizer: idle, listening once the microphone is on, the words so far, the text until the editor puts it in, a second tap or the editor leaving keeping what was heard, dropping it before the microphone is on or when the editor closes, a message for every problem, listening again after one, how loud the person speaks only while it listens, and the words that came the same twice |
 | `VoiceCommandTest`, `SpanishVoiceCommandTest` | pure JVM, table-driven, on a fixed day | more than 100 sentences, in English and in Spanish: what to make, days said every way, times, titles and descriptions, a weekday that doesn't match its day of the month and the note in each language, words that look like dates or times but aren't, and sentences it can't understand; and `VoiceWordsForTest`, Spanish for a Spanish phone and English for any other |
 | `ScreenTest` | Robolectric | every screen has a destination, and its route gives back the same arguments, text with slashes, accents and question marks included, and each of Home's numbers its list; a kept route gives back its screen, and anything else gives none |
@@ -2056,7 +2064,7 @@ screens, receivers and the widget all go through a repository.
 | `GoalCardsTest` | instrumented, on an Android 15 emulator in CI | what TalkBack finds on a goal's card, a mindset's and a past week's, and what a tap does on each of their parts: the goal opening from its card, its check marking only today, a day asking whether it was done or missed, a long description unfolding, the days of a past week only showing, and 48 dp to tap |
 | `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | with a scripted microphone: a voice note saved before its last words are in, then listed with its length; Discard, which asks after a few seconds and leaves no note and no file; a problem that says why; Pause, and a call that takes the microphone; words that can't be written, which the note says; the switch of an older phone, which comes first and is remembered; the player's speed, and its sound deleted while the words stay; and a voice note added to a note |
 | `AttachmentsTest` | instrumented, on an Android 15 emulator in CI | with Android's pickers and other apps answering as they would: a photo added to a task, opened over the whole screen and deleted after asking; a video that plays in the app; a file on a new note, opened in its app, with the note called after it; and a note's files staying while its keyboard is up |
-| `NoteTextFieldTest` | instrumented, on an Android 15 emulator in CI | what is copied or cut from a note having the capitals that show, and a note in the trash showing as it is |
+| `NoteTextFieldTest` | instrumented, on an Android 15 emulator in CI | what is copied or cut from a note having the capitals that show, a link that shows and is copied as it was typed, and a note in the trash showing as it is |
 | `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; a voice note's length in place of its words, "Writing the words…" until it has some, and how many files a note has; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
 | `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, those that share or delete the notes selected, and those that add files and open a file's menu, have their name and their click for TalkBack |
 | `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, the pages, numbers and projects in the menu, the rows of Trash and its filter, a chat in the list and a message with what can be done with it, a label in "Edit labels", the quick add line and Now, Next and Suggested next on Home, the text fields of the label picker and the AI bar, a change of the assistant's to confirm, and the files on a task, with their section's title; and that each still has its click, its heading, and whether it's selected or folded |

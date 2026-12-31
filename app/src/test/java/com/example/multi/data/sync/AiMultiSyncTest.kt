@@ -155,6 +155,34 @@ class AiMultiSyncTest {
         assertEquals("Milk", phone.note("Groceries").content)
     }
 
+    /** Before #1004, opening a note also put capitals in its links, which AI Multi never heard of. */
+    @Test
+    fun aLinkFromTheWeb_staysWholeThere_whenItsNoteWasOpenedBefore1004_andChangesNow() = runBlocking {
+        server.put("note", "n1", "title" to "Paths", "content" to "see https://docs.python.org/3/library/os.path.html")
+        phone.sync.sync()
+        phone.edit(phone.note("Paths")) { copy(content = "See https://docs.Python.Org/3/library/os.Path.Html") }
+
+        phone.edit(phone.note("Paths")) { copy(header = "Paths in Python") }
+        phone.sync.sync()
+
+        assertEquals(listOf("note" to setOf("title")), lastSent())
+        assertEquals("see https://docs.python.org/3/library/os.path.html", server.item("note", "n1")!!["content"])
+    }
+
+    @Test
+    fun aLinkThatIsPutRightOnOneSide_isRightOnTheOther() = runBlocking {
+        server.put("note", "n1", "title" to "Map", "content" to "See https://example.Com/map.Html")
+        phone.sync.sync()
+
+        phone.edit(phone.note("Map")) { copy(content = "See https://example.com/map.Html") }
+        phone.sync.sync()
+        assertEquals("See https://example.com/map.Html", server.item("note", "n1")!!["content"])
+
+        server.put("note", "n1", "content" to "See https://example.com/map.html")
+        phone.sync.sync()
+        assertEquals("See https://example.com/map.html", phone.note("Map").content)
+    }
+
     @Test
     fun whatChangesOnAiMulti_arrives_andWhatOnlyThePhoneKnowsStays() = runBlocking {
         server.put("note", "n1", "title" to "Groceries", "content" to "Milk")

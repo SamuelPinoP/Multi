@@ -110,6 +110,41 @@ class SyncMergeTest {
         assertNull(merged.lostText)
     }
 
+    /** Until #1004, opening a note also put capitals in its links and after its numbers. AI Multi never got those. */
+    @Test
+    fun capitalsFromBefore1004_inANoteThatWasOnlyOpened_arentAChange() {
+        val written = mapOf(TITLE to "5 km run", CONTENT to "see https://example.com/map.html", CREATED_AT to null)
+        val opened = mapOf(TITLE to "5 Km run", CONTENT to "See https://example.Com/map.Html", CREATED_AT to null)
+
+        assertEquals(emptyMap<String, Any?>(), SyncKind.NOTE.changes(copy(written), opened))
+        assertEquals("Only the title", mapOf(TITLE to "6 km run"), SyncKind.NOTE.changes(copy(written), opened + (TITLE to "6 km run")))
+
+        // Whatever AI Multi changes in the note, its link is whole again on the phone too, also when nobody knows what both had.
+        val renamed = written + (TITLE to "6 km run")
+        for ((onAiMulti, known) in listOf(renamed to copy(written), written to null)) {
+            val merged = SyncKind.NOTE.merge(known, null, later(opened), earlier(onAiMulti))
+            assertEquals(onAiMulti, merged.fields)
+            assertFalse(merged.unsent)
+            assertNull(merged.lostText)
+        }
+    }
+
+    @Test
+    fun aLinkThatIsPutRightOnOneSide_isRightOnTheOther() {
+        val broken = note + (CONTENT to "See https://example.Com/map.Html")
+        val right = note + (CONTENT to "See https://example.com/map.html")
+
+        assertEquals(mapOf(CONTENT to right[CONTENT]), SyncKind.NOTE.changes(copy(broken), right))
+        val onThePhone = SyncKind.NOTE.merge(copy(broken), null, earlier(right), later(broken + (TITLE to "Map")))
+        assertEquals(right + (TITLE to "Map"), onThePhone.fields)
+        assertTrue(onThePhone.unsent)
+
+        val onAiMulti = SyncKind.NOTE.merge(copy(broken), null, later(broken), earlier(right))
+        assertEquals(right, onAiMulti.fields)
+        assertFalse(onAiMulti.unsent)
+        assertNull(onAiMulti.lostText)
+    }
+
     @Test
     fun aStatusKeepsTheTimeItWasDone() {
         val donePhone = task + mapOf(STATUS to "DONE", COMPLETED_AT to "2026-12-09T10:00:00Z")
