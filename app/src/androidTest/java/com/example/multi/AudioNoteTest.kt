@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
@@ -436,6 +437,8 @@ class AudioNoteTest {
             tap(writeTheWords)
             waitFor(writing)
             composeRule.onNode(writeTheWords).assertDoesNotExist()
+            // Lines stand there for the words that come.
+            composeRule.onNodeWithText("Start writing").assertDoesNotExist()
             listener.fail()
             waitFor("Its words couldn’t be written.")
 
@@ -481,6 +484,24 @@ class AudioNoteTest {
             composeRule.onNode(play).assertIsDisplayed()
         }
         assertEquals(listOf("Ideas" to ""), notes().map { it.header to it.content })
+    }
+
+    /** As a recording of more than 10 MB, which is about 40 minutes of it. */
+    @Test
+    fun aRecordingThatAiMultiDidntTake_saysWhy_andCanGoAgain() {
+        val id = insertVoiceNote("Ideas", "Ask Leo.")
+        val recording = recordings().single()
+        val why = "“Voice note.m4a” is 12 MB. It can be up to 10 MB."
+        runBlocking { database.attachmentDao().setProblem(recording, why) }
+        open(Screen.Note(id)).use {
+            waitFor(why)
+            composeRule.onNode(play).assertIsDisplayed()
+            tap(hasContentDescription("More for the sound"))
+            tap("Try again")
+            waitUntilGone(hasText(why))
+            composeRule.onNode(play).assertIsDisplayed()
+        }
+        assertTrue("It goes to AI Multi again", "changed" in aiMulti.asked)
     }
 
     /** It was made on another device, and its sound hasn't come yet (#907). */

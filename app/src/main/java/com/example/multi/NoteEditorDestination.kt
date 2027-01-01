@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
+import com.example.multi.data.WordsWriting
 import com.example.multi.data.attachments.Attachment
 import com.example.multi.data.attachments.MAX_FILES
 import com.example.multi.data.attachments.WordsNews
@@ -404,7 +405,8 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                         lineHeight = (textSize * 26f / 16.5f).sp,
                     )
                     Box(margins.padding(top = 16.dp, bottom = 32.dp), propagateMinConstraints = true) {
-                        if (text.isEmpty() && !isWriting) {
+                        // While a recording's words are written, lines stand there for them.
+                        if (text.isEmpty() && !isWriting && recordings.none { wordsWriting[it.uuid] == WordsWriting.WRITING }) {
                             Text(text = "Start writing", style = textStyle.copy(color = colors.muted))
                         }
                         NoteTextField(
