@@ -141,6 +141,29 @@
     "app": { "screen": "notes", "steps": [{ "tap": "Trip to Lisbon" }, { "wait": "Recording 2 · 3:15 PM" }] }
   },
   {
+    "id": "note-menu",
+    "name": "A note's ⋯",
+    "states": ["full"],
+    "web": { "path": "/notes", "steps": [{ "tap": "Weekly review" }, { "tap": "More" }] },
+    "app": { "screen": "notes", "steps": [{ "tap": "Weekly review" }, { "tap": "More options" }] }
+  },
+  {
+    "id": "recording-menu",
+    "name": "A recording's ⋯",
+    "states": ["full"],
+    "sounds": true,
+    "web": { "path": "/notes", "steps": [{ "tap": "Trip to Lisbon" }, { "wait": "Recording 2 · 3:15 PM" }, { "tap": "More for the sound" }] },
+    "app": { "screen": "notes", "steps": [{ "tap": "Trip to Lisbon" }, { "wait": "Recording 2 · 3:15 PM" }, { "tap": "More for the sound" }] }
+  },
+  {
+    "id": "recording-delete",
+    "name": "The question before a recording's sound is deleted",
+    "states": ["full"],
+    "sounds": true,
+    "web": { "path": "/notes", "steps": [{ "tap": "Trip to Lisbon" }, { "wait": "Recording 2 · 3:15 PM" }, { "tap": "More for the sound" }, { "tap": "Delete the sound" }] },
+    "app": { "screen": "notes", "steps": [{ "tap": "Trip to Lisbon" }, { "wait": "Recording 2 · 3:15 PM" }, { "tap": "More for the sound" }, { "tap": "Delete the sound" }] }
+  },
+  {
     "id": "projects",
     "name": "Projects",
     "states": ["full", "empty", "signed-out"],
