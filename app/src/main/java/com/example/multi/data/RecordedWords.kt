@@ -92,7 +92,9 @@ class RecordedWords(
     private suspend fun listen(recording: String, file: File): WordsWriting? {
         val words = listener.listenTo(file)
         check()
-        if (notes.writeWords(recording, words)) onWritten()
+        // When another device was first, what it heard is in the note, and there's nothing left to say.
+        if (!notes.writeWords(recording, words)) return null
+        onWritten()
         return if (words.isBlank()) WordsWriting.NONE_HEARD else null
     }
 }

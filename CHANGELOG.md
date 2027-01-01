@@ -6,6 +6,19 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+* **A voice note made on the phone plays on the web and on your other phones**
+  (#907), and theirs play here. Recordings go along with their notes, as the other
+  files on them do. A note can have several: each has its name and its time over
+  its player, "Recording 2 · 3:15 PM", and the words of each new one go at the end
+  of the text, under its name. One that came without its words, such as from a
+  phone's browser, has Write the words under its player: the phone listens to it
+  and writes them, for free and without a limit. That needs Android 13, and an
+  older phone says where they can be written instead. While a sound isn't on the
+  phone yet, its player says so, and a tap gets it. Deleting one deletes it
+  everywhere, and its words stay. The recordings you have keep working. Those on
+  notes that are in your account go there once the app is updated, and a voice
+  note without a title and a text, which never could go, waits for your answer
+  first. Database version 29 puts them among the files of their notes.
 * **What you change offline goes to AI Multi by itself** (#998). Once the phone is
   online again, everything that waited goes together: within seconds while the
   app is open, and normally within a few minutes when it's closed, also after the
@@ -18,10 +31,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   the phone, and the app opens as a new one does. Logging in again brings your
   work back. If something would be lost, nothing leaves until you say so: "3
   changes aren't on AI Multi yet", with Stay logged in and Log out and lose them.
-  Your recordings and your reminders are never on AI Multi, so the app asks about
-  them too. What was only on the phone stays: what you left out of your account,
-  your weekly goals, and events that repeat. When AI Multi signs the phone out by
-  itself, everything stays, and signing in again goes on where it was.
+  Your reminders are never on AI Multi, so the app asks about them too. What was
+  only on the phone stays: what you left out of your account, your weekly goals,
+  and events that repeat. When AI Multi signs the phone out by itself, everything
+  stays, and signing in again goes on where it was.
 * **Signing in opens your work right where you are, and asks one question** (#908).
   Wherever you sign in, the app stays on that page, with a thin "Getting your
   work…" line until everything is there. If the phone has work that isn't in your
@@ -275,8 +288,8 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   the rows that were only kept for that go once AI Multi has them. An editor
   that is open while sync runs saves only what the person changed. The AI Multi
   page says when the phone last synced, what went wrong and what AI Multi
-  can't have as it is. Weekly goals, reminders, attachments, recordings and
-  repeating events stay on the phone. It starts once AI Multi has its half
+  can't have as it is. Weekly goals, reminders and repeating events stay on the
+  phone. It starts once AI Multi has its half
   (SamuelPinoP/AI-Multi-Task-Management#688).
   Database version 22 adds two tables for it and changes nothing else.
 * **The first upload to AI Multi** (#743). What was on the phone before you
@@ -610,6 +623,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **A file that comes to a note while it's open shows in it, whatever came before**
+  (#907). Once another device had changed the text of an open note, files that it
+  put on the note after that, or took off it, didn't show until you opened the
+  note again.
 * **Links work again in notes from AI Multi that you had already opened**
   (#1010). The app had put capitals in them (#1004), and the next word you wrote
   in such a note on the phone broke the link on the web too. The first time you

@@ -295,7 +295,7 @@ private fun UnderPlayer(
         recording.problem != null -> PlayerNote(recording.problem, colors.warning)
         state is FileState.Here && state.waitsForRoom -> PlayerNote(WAITS_FOR_ROOM, colors.muted)
     }
-    if (writing == WordsWriting.NONE_HEARD) return PlayerNote("No words were heard in it.", colors.muted)
+    if (writing == WordsWriting.NONE_HEARD) return PlayerNote("No words heard.", colors.muted)
     val text = when {
         news == null -> return
         writing == WordsWriting.FAILED || news == WordsNews.MISSING -> "Its words couldn’t be written."

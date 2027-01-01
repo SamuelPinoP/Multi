@@ -85,7 +85,9 @@ Speak instead of typing: a microphone in the AI bar on every page, in the note e
 
 Android's own speech recognition, on the phone when it can, in the phone's language
 
-Voice notes: record from the AI bar, the notes list or inside a note, and keep the recording on the phone, with what you said as the note's text. Play it back at 1×, 1.5× or 2×, share it, or delete it and keep the words
+Voice notes: record from the AI bar, the notes list or inside a note, as often as you like, and keep the recording, with what you said as the note's text. Play it back at 1×, 1.5× or 2×, share it, or delete it and keep the words
+
+Signed in to AI Multi, a voice note made on the phone plays on the web and on your other phones, and theirs play here. One that came without its words, such as from a phone's browser, gets them with Write the words, on the phone itself (Android 13 and later)
 
 Recording goes on with the screen off, waits while a call has the microphone, and recordings stay out of Google Drive backups
 

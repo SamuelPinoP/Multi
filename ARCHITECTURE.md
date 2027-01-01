@@ -251,7 +251,10 @@ page, so that a tap under its last line goes on writing. `LineInView` keeps the
 line with the cursor on the page as the text grows, as the cursor moves and as
 the keyboard comes up; where the person scrolls to meanwhile, the page stays.
 A note opens where it was left, and one with a recording at its top, where its
-player is.
+players are. What the page remembers anew for each `revision` of the note goes by
+`remember(revision)`, never by a `key(revision) { … }` of its own: once the key
+of one changed, Compose 1.7 drew what comes after it with the files that the note
+had before (#907).
 `NoteTools` is under the page, right above the keyboard. The shell shows neither
 the tabs nor the AI bar on a note (`hasTabs` in `MultiApp.kt`), and puts its
 snackbars above the tools.
@@ -276,8 +279,8 @@ The files on the note have a ViewModel of their own, `AttachmentsViewModel`: see
 uuid, which `NoteEditorViewModel.filesOf` has once the note is saved, so a new
 note is saved as soon as files are picked for it (`saveForFiles()`). A note with
 files and nothing typed in it stays, and when the person leaves it's called
-after the first one, "Photo" or a file's name without its ending: AI Multi only
-takes notes with a title or a text.
+after the first one, "Photo" or a file's name without its ending, or "Voice note"
+when one is a recording: AI Multi only takes notes with a title or a text.
 
 A note can be open in two editors at once: the widget opens it over the screen
 in front, also when an editor that has the note already is there or below
@@ -607,16 +610,20 @@ the way to add something without it: "Add it on this phone instead".
 
 ### Voice notes
 
-A voice note keeps its recording on the phone, with what was said as its text
-(#737, #905). The recording is AAC in an `.m4a` file of its own in the app's
-private `files/audio/` folder, which Google Drive backups leave out
-(`backup_rules.xml` and `data_extraction_rules.xml`); the note's `audioFile`
-column names it, and its text is backed up with the note. Migration 20 → 21
-added that column, empty for every note it found. `AudioFiles`
-(`PrivateAudioFiles` in the app, `FakeAudioFiles` in tests) makes, lists and
-deletes the files, and never touches one whose name isn't a recording's. It
-also reads how long each one is, once, for the notes list. In the code, the
-classes keep the name they were made with, "audio note".
+A voice note keeps its recording, with what was said as its text (#737, #905).
+The recording is one of its note's [files](#files-on-tasks-and-notes) (#907), so
+it goes to the person's other devices, is kept, deleted and brought back as those
+are, and plays on all of them. The app makes AAC in an `.m4a` file, and a browser
+makes WebM. What makes a file a recording is in its row in `attachments`: when it
+was started (`recordedAt`), how long it is (`recordingSeconds`) and what became
+of its words (`recordingWords`). In the code, the classes keep the name they were
+made with, "audio note".
+
+Migration 28 → 29 added those columns, with a row for the recording of each note
+that had one. Only the file says how long a recording is, so the next start of the
+app fills in the rest (`finishRecordings()`), and the first look at the storage
+brings the files from `files/audio/`, where they were before. Nothing reads the
+`audioFile` column of `notes` any more.
 
 `AudioNoteRecorder`, one for the app, makes a note in a way that depends on
 the phone:
@@ -639,7 +646,7 @@ the phone:
 * Without a microphone, there's no button for it.
 
 A Voice note button is in the AI bar's listening panel, in the Notes header and
-among the tools of a note without a recording. On a phone with one way to make a note,
+among the tools of a note. On a phone with one way to make a note,
 `startAtOnce()` starts it with that tap. The page only shows the recording,
 which belongs to the app: opening the page never starts one, not even from a
 link, a widget or a restart.
@@ -649,15 +656,22 @@ link, a widget or a restart.
   saved right then, with the words so far, and opens. The recognizer's last
   words come after it: `finishWords()` puts them in place of the ones the note
   was saved with, or at the end if those were changed meanwhile, and until then
-  the editor doesn't take typing. If the app ends in between, the note has its
-  sound and the first words.
-* **`wordsOf(audioFile)`** says whether a recording's words are written, still
-  coming, or missing, so the note can say so under its player. Which ones are
-  missing is kept in `AudioNotePreferences`, by the file's name.
+  the editor doesn't take typing and the recording stays on the phone: its row has
+  no `checksum` yet. If the app ends in between, the note has its sound and the
+  first words, and the next start of the app finishes the row.
+* **What became of the words** is AI Multi's `PENDING`, `NONE_HEARD` or `WRITTEN`,
+  which only goes on in that order, so a device that says it late undoes nothing.
+  `WordsHere` is what only this phone knows, such as that it couldn't write them.
+  `Recording.news` is what the note says about it under the player.
 * **In a note that is there already,** `addVoiceNote()` gives it the recording,
   and its words go in a paragraph of their own at the end of the text. The note
   is saved before the recording page opens. If it's gone by the time the
-  recording stops, or has a recording by then, the voice note is a new note.
+  recording stops, or has 20 files by then, the voice note is a new note.
+* **A note can have several,** each with a number that it keeps when another one is
+  deleted. It's in the file's name, "Recording 2.m4a", and from the second one on
+  over its words: "Recording 2, 3:15 PM". `Recordings.kt` has AI Multi's own rules
+  for both (its `src/lib/voice-notes/core.ts`), so a note is the same wherever
+  it's opened.
 * **Pause and a call.** The person can pause it. While a call or another app
   has the microphone, Android gives silence
   (`AudioRecordingConfiguration.isClientSilenced`, from Android 10), so nothing
@@ -666,21 +680,40 @@ link, a widget or a restart.
   service of type `microphone`, whose notification counts the time and can stop
   it. It stays until the last words are in.
 
-Discard, a problem, or a note that can't be saved deletes the file. A recording
-that the app's end interrupted leaves a file no note names, and the recorder
-deletes those once it is made, before anything records.
+Discard, a problem, or a note that can't be saved deletes the file. What was
+recorded when the app's end interrupted it can't be played: it's in a `.part` file,
+which the next run of the app deletes.
+
+**Write the words** is for a recording that came without them, such as one made in
+a phone's browser (#907). `RecordedWords`, one for the app, has a
+`RecordingListener` listen to the file, and puts the words at the end of the note's
+text, all at once.
+
+* **It needs Android 13,** as typing while recording does. `AndroidRecordingListener`
+  decodes the file (`readSound()`) and hands the sound to the same
+  `PipedTranscriber`. An older phone says where the words can be written instead.
+* **The recognizer gets the sound at most twice as fast as it was said**
+  (`FILE_SPEED`), so a minute takes half a minute. A file can be read far faster,
+  but recognizers leave out what they can't listen to in time, whole sentences at
+  once, and don't say so.
+* **Nothing is written twice.** The phone asks AI Multi for what changed before it
+  saves the words, and `writeWords()` keeps the first ones: if another device wrote
+  them meanwhile, that one's stay. Then AI Multi gets the text, and after it that the
+  words are written.
+* **Only the phone's memory knows that it's writing.** If the app ends, the
+  recording is as it was, and the person can ask again.
 
 | ViewModel | Used by | Owns |
 | --- | --- | --- |
 | `AudioNoteViewModel` | `AudioNoteDestination` | the ways this phone can make a note and the one chosen, the recorder's state (idle, recording with its words, saving, or what went wrong), how loud the voice is, and the time it shows, once a second |
-| `NotePlayerViewModel` | `NoteEditorDestination`, for a note with a recording | the player: opening the recording, or saying it's missing or can't be played; play, pause, the position while it plays, seeking and the speed; whether its words are written; and saving a copy of the sound where the person picks |
+| `NotePlayerViewModel` | `NoteEditorDestination`, for each recording of the note that is on the phone | the player: opening the recording, or saying that it can't be played; play, which pauses the one that plays, pause, the position while it plays, seeking and the speed; and saving a copy of the sound where the person picks |
 
-The repository keeps the recording through edits, the trash and back, and
-deletes the file once the note is deleted for good: Delete forever, Empty
-trash, the 30-day purge, or deleting without the trash. Delete the sound
-(`deleteRecording()`) deletes only the file, and the text stays. A voice note
-whose title and text were emptied stays, with its recording. Share the sound
-hands other apps the file through the app's `FileProvider`, for that share only.
+The recording stays through edits, the trash and back, and goes once the note is
+deleted for good: Delete forever, Empty trash, the 30-day purge, or deleting
+without the trash. Delete the sound deletes only the recording, for everyone who
+has the note, and the text stays. A voice note whose title and text were emptied
+stays, with its recording, as "Voice note". Share the sound hands other apps the
+file through the app's `FileProvider`, for that share only.
 
 ### AI Multi account
 
@@ -1035,8 +1068,8 @@ sheet closes or the person leaves the app.
 1. **What waits goes first:** changes, files, chat messages, and what the person
    made and deleted since they signed in, which goes to AI Multi's trash.
 2. **Then the work leaves the phone** (`SyncedWork.remove()`), all of it or
-   nothing: every item that AI Multi has, what sync knows, and the recordings,
-   files and reminders of those items. The chats, the assistant's chat, the
+   nothing: every item that AI Multi has, what sync knows, and the files and
+   reminders of those items. The chats, the assistant's chat, the
    drafts, the notifications and the last screen go right after (`forgetUse()`).
    The widget has no note of its own: a tap opens the list once there is none. It
    holds the lock that a sync holds, so none brings anything back meanwhile.
@@ -1051,9 +1084,9 @@ sheet closes or the person leaves the app.
 * **Nothing leaves that AI Multi doesn't have,** unless the person says so. If
   something would be lost, everything stays, and `LogOutDialog` says what
   (`LostWork`): changes that couldn't go or that AI Multi refused, files that no
-  other device has, or that AI Multi can't say it about, and recordings and
-  reminders to come, which are never on AI Multi. After 20 seconds of sending, it
-  asks too, and the sending goes on unless they log out.
+  other device has, a voice note's recording among them, or that AI Multi can't say
+  it about, and reminders to come, which are never on AI Multi. After 20 seconds of
+  sending, it asks too, and the sending goes on unless they log out.
 * **What isn't in the account stays:** what they left out of it, which is back in
   the lists, another account's, which stays apart, what [can't
   go](#what-maps-to-what), such as weekly goals and an event that repeats, what
@@ -1083,7 +1116,7 @@ whichever side made it.
 | Task: its parent, by ID | `parentUuid` |
 | Task: its assignee, by ID | `assigneeId` |
 | Note: title, text | `header`, `content` |
-| Task and note: their files, in order | `attachments`, which a sync only reads. A file that is added or deleted on the phone has a request of its own: see [Files on tasks and notes](#files-on-tasks-and-notes) |
+| Task and note: their files, in order | `attachments`, which a sync only reads. A file that is added or deleted on the phone has a request of its own: see [Files on tasks and notes](#files-on-tasks-and-notes). A note's recordings are among them, with their length, their time and what became of their words |
 | Event: title, description, location | `title`, `description`, `address` |
 | Event: the day of `startTime` | `date` |
 | Event: its time, with `hasStartTime` | `startTime`, which AI Multi [takes from the phone](#what-each-side-knows) only with `startTimes` |
@@ -1092,8 +1125,8 @@ Some things have no match, so they stay where they were made, and sync never
 clears them:
 
 * **On the phone:** weekly goals, reminders, the file an old note was imported
-  from (`attachmentUri`), recordings, where a note was read to, events without a
-  day, and events that repeat ("Every Monday").
+  from (`attachmentUri`), where a note was read to, events without a day, and
+  events that repeat ("Every Monday").
 * **On AI Multi:** events that last for days or repeat, and what else its tasks,
   notes and events have, such as a task's section or an event's end time.
 
@@ -1132,9 +1165,9 @@ phone whose clock is wrong doesn't win or lose because of it.
 
 The first version of sync had no subtasks and no assignees (#855), and an AI
 Multi from then would take a subtask for a task of its own. Files came later
-still (#864), and so did the start times of the phone's events (#769). So each
-side says what it knows, by the names `subtasks`, `assignees`, `attachments` and
-`startTimes`:
+still (#864), and so did the start times of the phone's events (#769) and voice
+notes' recordings (#907). So each side says what it knows, by the names
+`subtasks`, `assignees`, `attachments`, `startTimes` and `recordings`:
 
 * **The phone says it in every request,** and AI Multi answers with the ones it
   knows too. An app that says nothing gets the answers of the first version.
@@ -1145,6 +1178,8 @@ side says what it knows, by the names `subtasks`, `assignees`, `attachments` and
   sends that part again once AI Multi knows it. A subtask that went by then is a
   task of its own. Without `attachments`, the phone makes no request about
   files, and a file added on the phone stays on it.
+* **Without `recordings`, voice notes' recordings stay on the phone,** and only
+  their text goes: that AI Multi would take a recording for any other file.
 * **Without `startTimes`, start times go one way.** AI Multi says when its
   events start, and the phone takes that. A time set on the phone stays on it
   until the time changes on AI Multi: it isn't sent, and doesn't count as a
@@ -1169,8 +1204,9 @@ arrives (#861).
 `SyncServer` is the phone's side of `POST /api/mobile/sync`, with the access
 token as a bearer token. AI Multi's side is
 SamuelPinoP/AI-Multi-Task-Management#688, with subtasks and assignees in
-SamuelPinoP/AI-Multi-Task-Management#742 and files in
-SamuelPinoP/AI-Multi-Task-Management#748, and `FakeSyncServer` stands in for it
+SamuelPinoP/AI-Multi-Task-Management#742, files in
+SamuelPinoP/AI-Multi-Task-Management#748 and recordings in
+SamuelPinoP/AI-Multi-Task-Management#783, and `FakeSyncServer` stands in for it
 in tests. It's in `app/src/sharedTest`, with the other fakes that both the unit
 tests and the emulator tests use. AI Multi doesn't take the phone's start times
 yet: that waits on SamuelPinoP/AI-Multi-Task-Management#722, which has to answer
@@ -1183,7 +1219,7 @@ yet: that waits on SamuelPinoP/AI-Multi-Task-Management#722, which has to answer
   "changes": [
     {"kind": "task", "id": "…", "version": "7", "deletedAt": null, "fields": {"title": "Call Ana"}}
   ],
-  "knows": ["subtasks", "assignees", "attachments", "startTimes"],
+  "knows": ["subtasks", "assignees", "attachments", "startTimes", "recordings"],
   "push": "the phone's address for push messages, left out if it has none"
 }
 ```
@@ -1204,7 +1240,7 @@ answer:
   ],
   "cursor": "…",
   "more": false,
-  "knows": ["subtasks", "assignees", "attachments", "startTimes"],
+  "knows": ["subtasks", "assignees", "attachments", "startTimes", "recordings"],
   "files": "the version of all the files, for the phone to compare",
   "push": true
 }
@@ -1227,12 +1263,15 @@ answer:
   * `task` and `note` also have `attachments`, which the phone only reads: their
     files in order, or `[]`, each with `id`, `name`, `type`, `size`, `checksum`,
     `previewType` and `preview` (at most 8 KB, in base64). An answer that gets
-    too long leaves out some of the previews
+    too long leaves out some of the previews. A voice note's recording also has
+    `createdAt`, when it was started, `recordingSeconds`, which is null for any
+    other file, and `recordingWords`: `PENDING`, `NONE_HEARD` or `WRITTEN`
 * **`knows`** is what this app syncs besides what the first version did, and the
   answer has the ones AI Multi knows too: see
   [What each side knows](#what-each-side-knows). `parentId` needs `subtasks`,
-  `members` and `assigneeId` need `assignees`, and the items' `attachments` and
-  the answer's `files` need `attachments`. AI Multi says `startTime` to every
+  `members` and `assigneeId` need `assignees`, the items' `attachments` and the
+  answer's `files` need `attachments`, and what makes one of those a recording
+  needs `recordings`. AI Multi says `startTime` to every
   app, but takes it only with `startTimes`. To an app that doesn't say
   `subtasks`, a subtask is a task that is gone (`fields` null). An item's
   `version` covers all that this app gets of it, so a task and a project have
@@ -1325,6 +1364,9 @@ sequenceDiagram
   has the old one until the file has its new name.
 * **Changes to files take turns with the sync,** in one `Mutex`: an answer of
   the sync from before a file was attached would take it away again.
+* **A [voice note](#voice-notes)'s recording is one of its note's files** (#907),
+  and goes once its last words are in, after the text that has them. It's the only
+  kind of file of which something changes later: what became of its words.
 * **[Logging out](#logging-out) takes the files off the phone,** with their tasks
   and notes. It first asks AI Multi which of them no other device has, and names
   those.
@@ -1358,14 +1400,15 @@ time for `AttachmentsSection`, in the task sheet, and for the note editor.
   device has the file. Delete is for every device of everyone, and for this phone
   alone when AI Multi doesn't have the file.
 
-The requests of `AiMultiFiles`, all but the last two with the access token
+The requests of `AiMultiFiles`, all but those to a link with the access token
 (`AttachmentServer`):
 
 | Request | What it does |
 | --- | --- |
 | `POST /api/mobile/attachments/device` | The check-in. It says `held`, every file that is here, and what happened since the last one: `sent`, `wanted`, `removed` and `damaged`. The answer has the new `version`, and what to do: `get` and `send` with links, `drop`, `noRoom`, `gone` (of the wanted ones, those that no device has any more), `last` (of the removed ones, those that stay because no other device has them) and `again`, in how many seconds to check in anyway |
 | `GET /api/mobile/attachments/device` | The files that only this phone has, before logging out |
-| `POST /api/mobile/attachments` | Attaches a file to a task or a note that AI Multi has. The answer can have a link to send it to |
+| `POST /api/mobile/attachments` | Attaches a file to a task or a note that AI Multi has. A recording says when it was started, how long it is and what became of its words. The answer can have a link to send it to |
+| `PATCH /api/mobile/attachments/{id}` | Says what became of a recording's words, when this phone wrote them later |
 | `DELETE /api/mobile/attachments/{id}` | Deletes a file for everyone |
 | `GET` and `PUT` on a link | The file itself, straight from or to R2. A link works for about 10 minutes and says all there is to say, so these never have the token |
 
@@ -1887,7 +1930,7 @@ was deleted:
   title and text were emptied, a new event whose reminder couldn't be set, a
   label, a goal or a past week, which have no trash). The row is then a tombstone: it
   keeps its `uuid` and `deletedAt`, its `updatedAt` is when it became one, and
-  its text, attachment link and recording's name are cleared.
+  its text and its attachment link are cleared.
 
 Every list, count, calendar and reminder reads only the rows in use, the
 [Trash](#trash) reads the deleted ones, and nothing shows a tombstone. Each
@@ -1909,8 +1952,8 @@ more build cost than value; the service locator still gives a single wiring
 point, and `setNotesRepository()`, `setEventsRepository()`,
 `setEventReminders()`, `setWeeklyGoalsRepository()`,
 `setWeeklyGoalsPreferences()`, `setTasksRepository()`, `setSpeechToText()`,
-`setAudioFiles()`, `setAttachedFiles()`, `setAttachmentsRepository()`,
-`setAudioRecorder()`, `setAudioPlayer()`, `setAiMultiAccount()`,
+`setAttachedFiles()`, `setAttachmentsRepository()`, `setAudioRecorder()`,
+`setRecordingListener()`, `setAudioPlayer()`, `setAiMultiAccount()`,
 `setGoogleAccounts()`, `setAiMultiSync()`, `setApartWork()`,
 `setAiMultiFiles()`, `setAssistant()`, `setProjectChats()`, `setLogOut()` and
 `setDraftStore()` seams for
@@ -1924,10 +1967,10 @@ screens, receivers and the widget all go through a repository.
 | Test | Type | What it proves |
 | --- | --- | --- |
 | `NotesViewModelTest` | pure JVM + `kotlinx-coroutines-test` | state transitions, trash/import intents, an imported file on its note or left where it is, how many files each note has, error handling, one-shot trash purge, each note's title, preview, words and when it was edited, its event's title as it is now, and events that can't be read |
-| `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled notes, a voice note with its length and while its words are written, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
-| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, a voice note opened from its top, emptied notes deleted, the note's event as it is now, until it's gone, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, a voice note emptied of its title and text kept with its recording and one with files with those, small letters kept as typed, and saved and shared with a capital where a sentence starts, a new note saved for its files, gone when none was taken and called after them, and what sync changes or deletes while the note is open, when the note was last edited and whether its last save failed, and a recording added to the note, its last words while it's open, and its sound deleted |
+| `NoteItemTest` | pure JVM, on a fixed clock | a note's title, preview and words in the list, untitled notes, a voice note with how long all its recordings are and while its words are written, a long note's preview, events and files, and "Edited just now", "today", "yesterday", the day and the year |
+| `NoteEditorViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening marks the note opened and saves it, a new note inserted once however fast you type, cursor and scroll positions, a voice note opened from its top, emptied notes deleted, the note's event as it is now, until it's gone, moving to the trash, a note in the trash restored or deleted forever, saving on leaving even as the screen closes, error messages, an editor brought back after the process ends, also to a note that is gone by then, an editor come back to after another one changed, emptied or deleted its note, a voice note emptied of its title and text kept with its recording and one with files with those, small letters kept as typed, and saved and shared with a capital where a sentence starts, a new note saved for its files, gone when none was taken and called after them, and what sync changes or deletes while the note is open, when the note was last edited and whether its last save failed, and a recording added to the note, its last words while it's open, words that come in while the person types, and one of its sounds deleted |
 | `NoteEventChipTest` | pure JVM | the day of a note's event under its title: yesterday, today, tomorrow, the weekday for the rest of the week, then the date, with the year when it's another one, and the next day of one that repeats |
-| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the notes edited last (#904), the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, a voice note's recording kept through edits, the trash and back, deleted with the note for good or alone, one added to a note with its words at the end, the last words in place of the first ones, the recordings notes keep, the files on a note staying while it can come back, how many there are and whether a note has any, and an edit put on top of what sync saved meanwhile |
+| `RoomNotesRepositoryTest` | Robolectric + in-memory Room | SQL ordering, the notes edited last (#904), the trash as `deletedAt` + timestamp, 30-day retention purge, marking a note opened, the count, deleting without the trash, restore with the note's ID, delete forever, empty, tombstones that nothing shows, a deleted note left as it is by later writes, a new uuid for each note that it keeps through the trash and back, `updatedAt` on every write, moving to the trash all or nothing, a voice note's recording kept through edits, the trash and back, gone with the note for good, one added to a note with its words at the end, under its name from the second one on, or to a new note when that one is gone or full, the last words in place of the first ones, a note with nothing else called "Voice note", what became of a recording's words, those written later, and only once, and a recording that the app's end left unfinished (#907), the files on a note staying while it can come back, how many there are and whether a note has any, and an edit put on top of what sync saved meanwhile |
 | `HomeViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the next event today and the one after it (#826), as the clock and the events change, the first task of Focus as what to do now and what the planner suggests after it, a task, then a note, a project or a chat, and the band empty only with no event today and no open task (#904), Home's numbers and each day's bar, what was done on Saturday still counted on Sunday (#903), Focus's open tasks and empty only once none is open, no sorting again while typing on the quick add line, a subtask in Focus by itself with what it's part of, this week's goals capped at their target in Weekly Goals' order, last week's goals at none, everything following changes elsewhere and the clock, the welcome for a new person, that the work is only on this phone for someone who isn't signed in, until Not now, for good (#902), a slice that can't be read, the quick add line reading a day, picks winning over it, what it keeps, a task it can't save, the keyboard's late words (#818), and the words Home and TalkBack say |
 | `HomeSummaryTest` | pure JVM | the rules of Focus and Home's numbers with AI Multi's own examples (#903): the order by date, priority and age, six at most, each of the last seven days' count, the tasks overdue at the end of each in the phone's time zone, how tall the bars are, and the words TalkBack reads |
 | `NowAndNextTest` | pure JVM | Home's Now, Next and Suggested next with AI Multi's own examples (#904): the event that's on and the one that starts next, the first task of Focus when none is on, the first suggestion that Now doesn't show, and when the band is empty; the event after the next one, the time left to the nearest minute, in hours and minutes and right on a day when the clocks change, and the words Home and TalkBack say |
@@ -1978,30 +2021,33 @@ screens, receivers and the widget all go through a repository.
 | `LastScreenPreferencesTest` | Robolectric | the last route and its section are kept without what was typed, and forgotten when the app crashes, the calendar's last view, and the calendar a phone kept before #761 opening on its view |
 | `DictationTest` | pure JVM | where spoken words go: at the cursor or in place of the selection, with spaces and a capital where a sentence starts; the latest words in the panel; which words came the same twice; whether a tap listens, says why or points to Settings |
 | `AndroidSpeechToTextTest` | Robolectric | the on-device recognizer first, in the phone's language, with the words so far and offline preferred; the regular recognizer offline, then online, when one can't serve, keeping the ones tried until listening ends; nothing said, a problem after words and a problem after stopping ending there; how loud the person speaks, which never costs a word; Android's error codes |
-| `PrivateAudioFilesTest` | pure JVM | a new, empty `.m4a` file for each recording in the audio folder, listing and deleting them, how long each one is, read once, and a name that isn't a recording's never reaching a file |
-| `AudioNoteRecorderTest` | pure JVM + `kotlinx-coroutines-test` | the ways to make a note on each kind of phone, and starting at once where there is one; a recording's time, level and words; the note saved as soon as its file can be played, and its last words after it; a recording added to a note, or a new note when that one is gone; what was said before; pause, and a microphone that another app takes; words that stop, or never come, while the recording goes on, and the note that says so; Discard, a problem, a recording too short and a note that can't be saved leaving no file; words only listening again after each pause; whether a note is being made; and the recordings no note keeps deleted before anything records |
+| `AudioNoteRecorderTest` | pure JVM + `kotlinx-coroutines-test` | the ways to make a note on each kind of phone, and starting at once where there is one; a recording's time, level and words; the note saved as soon as its file can be played, and its last words after it; a recording added to a note, also one with a recording, or a new note when that one is gone; what was said before; pause, and a microphone that another app takes; words that stop, or never come, while the recording goes on, and the note that says so; Discard, a problem, a recording too short and a note that can't be saved leaving no file; words only listening again after each pause; whether a note is being made; and what the last run of the app left unfinished, finished before anything records, and only then free to go to the other devices |
 | `AudioNoteViewModelTest` | pure JVM + `kotlinx-coroutines-test` | the choice on older phones, remembered; recording the chosen way; the time each second while recording, and standing still while paused; what was said before and the note it's for; a note saved with no page open not shown again, a recording still going shown by a new page; what each problem says |
-| `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; nothing heard while paused; letting every recognizer go |
-| `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying it's missing or can't be played; play, pause and the position while playing; seeking within the recording; back to the start at the end; the speed, kept from one play to the next; whether its words are written; a copy of the sound saved, or why not; letting the player go when the editor closes |
+| `PipedTranscriberTest` | Robolectric | the recording through a pipe to the on-device recognizer first; segments and the words still being recognized; the next recognizer getting the audio from the start; listening again after a session ends or goes quiet, without taking a late report for the new session's; a problem after words stopping only the words; the last words once the recording ends; nothing heard while paused; a file's sound (#907) no more than twice as fast as it was said, and only while a recognizer listens; letting every recognizer go |
+| `RecordedWordsTest` | pure JVM + `kotlinx-coroutines-test` | Write the words (#907): the words in the note after a look at what other devices did, and not when one of them wrote them meanwhile; nothing heard; what goes wrong said, and another try; one recording after the other; and a phone that can't |
+| `SpeechSoundTest` | pure JVM | the sound of any recording as a recognizer takes it: 16,000 samples a second from more or fewer, one channel from several, and whole numbers from decimal ones, with a second staying a second from one piece to the next |
+| `RecordingsTest` and `VoiceNoteWordsTest` | pure JVM | AI Multi's rules for recordings (#907): a number that each one keeps and no other one gets, what its file is called and its type, and its words at the end of the text, under its name from the second one on |
+| `NotePlayerViewModelTest` | pure JVM + `kotlinx-coroutines-test` | opening the recording, or saying that it can't be played; play, pause and the position while playing; one recording pausing the other; seeking within the recording; back to the start at the end; the speed, kept from one play to the next; a copy of the sound saved, or why not, and its name; letting the player go when the editor closes |
 | `DurationsTest` | pure JVM | times as the timer and the player show them, and as TalkBack reads them |
-| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, version 24 adds empty tables for files, version 25 adds empty chat tables, version 26 gives no event a start time but the ones that have it on AI Multi, version 28 gives the notes that were only opened before #1004 their links back, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
+| `EventDatabaseMigrationTest` | Robolectric + Room `MigrationTestHelper` | every migration keeps every row, version 17 gives every row a unique, well-formed uuid and the right `updatedAt`, version 18 moves the trash into notes and events with the time each was deleted, version 19 adds an empty tasks table, version 20 adds empty labels and projects and puts every task in no project, version 21 gives every note no recording, version 22 adds empty sync tables, version 23 makes every task a task of its own for nobody and keeps what sync knew, version 24 adds empty tables for files, version 25 adds empty chat tables, version 26 gives no event a start time but the ones that have it on AI Multi, version 28 gives the notes that were only opened before #1004 their links back, version 29 puts every recording among its note's files, and the app started after it still has all of them and sends them, the app registers every migration, databases from before version 15 start over, and a newer database is never erased |
 | `SyncMergeTest` | pure JVM | each case of [When both sides changed](#when-both-sides-changed), and what counts as a change |
 | `AiMultiSyncTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | what moves each way and what doesn't, one request when nothing changed, paging and batches, deletes and tombstones, both sides changing, answers that never come, edits made during a sync, every error, a renewed token, a connection that may only look, another account, whose ID it knows, an expired cursor, what AI Multi refuses, reminders that follow, when a sync runs, what changes while the app is open going out in one request, with none after reading, after what a sync brings or again after one that failed, telling AI Multi where to send push messages, a task deleted on the web leaving the phone as soon as its message comes, or when the app opens, also seconds after the last sync (#1006), several messages leading to one sync, a message about what the phone has already leading to none, and signing out ending them |
 | `ChangeBundlesTest` | pure JVM + `kotlinx-coroutines-test` | when changes go out while the app is open, by a clock that the test moves on: three seconds after the last one, ten seconds apart, never without a change, a slow request neither stopped nor overtaken, whether a change still waits, and nothing once the person left |
 | `OfflineChangesTest` | the same as `AiMultiSyncTest` | what changes without a connection (#998): all of it in one request once there is one, no request with nothing to send, the app closed, left or swiped away right after the change, each way that AI Multi doesn't answer and the tries after it, what another sync took along, the files, nothing that the person hasn't agreed to, a connection that may only look, logging out and a sign-in that AI Multi ended with another account after it, and a note that changed on both sides |
 | `SwipedAwayTest` | the same as `AiMultiSyncTest` | what changes with a connection right before the app ends (#1002): it goes by itself, also what changed while a request was under way or after minutes of writing. An ordinary change still makes one request, someone who writes on makes none, and Android's job adds none to one that is under way |
 | `FirstUploadTest` | the same as `AiMultiSyncTest` | what was on the phone before the person signed in: the lists as they were until the first sync is done, also when it stops halfway, the counts, nothing sent before the person's yes, everything added beside what AI Multi has, the trash with its delete times, how far it is, an upload that stops going on without making anything twice, what AI Multi refuses, a new account without a question, another account, the same one again, and a connection that may only look |
-| `ApartWorkTest` | the same as `AiMultiSyncTest` | what is only on the phone (#908): left out and kept over a restart, out of the lists, with its reminders off, added later, all of it or one item with what it needs, deleted with its recording and files, back once nobody is signed in but not when AI Multi ends the sign-in, and two accounts on one phone, whose work never mixes and is all back once its account is |
-| `LogOutTest` | the same, with the files and the chats of the same phone | logging out (#909), with every table of the database checked for leftovers: with everything sent nothing of the account is left, nor its recordings, files, reminders, drafts, chats and notifications; what waits goes first, also what was made and deleted since the person signed in; what can't go or was refused, the recordings, the reminders to come and the files that only this phone has, counted before anything leaves, then staying logged in or losing them; what stays: what was left out, another account's, what can't go there, what was made on a connection that only reads, and the phone's own trash; an AI Multi that takes too long, an app that ends partway, a sign-in that AI Multi ended; and everything back once, after logging in again |
+| `ApartWorkTest` | the same as `AiMultiSyncTest` | what is only on the phone (#908): left out and kept over a restart, out of the lists, with its reminders off, added later, all of it or one item with what it needs, deleted with its files, back once nobody is signed in but not when AI Multi ends the sign-in, and two accounts on one phone, whose work never mixes and is all back once its account is |
+| `LogOutTest` | the same, with the files and the chats of the same phone | logging out (#909), with every table of the database checked for leftovers: with everything sent nothing of the account is left, nor its recordings, files, reminders, drafts, chats and notifications; what waits goes first, also what was made and deleted since the person signed in; what can't go or was refused, the reminders to come and the files that only this phone has, a recording among them, counted before anything leaves, then staying logged in or losing them; what stays: what was left out, another account's, what can't go there, what was made on a connection that only reads, and the phone's own trash; an AI Multi that takes too long, an app that ends partway, a sign-in that AI Multi ended; and everything back once, after logging in again |
 | `SubtaskSyncTest` | the same | subtasks, project members and assignees both ways, the parent first, both sides changing, moving and deleting a parent, someone leaving the project, an AI Multi that doesn't know subtasks yet and one that learns, parents that AI Multi doesn't have or refuses, and a task that moves, is deleted for good or comes back around a sync, with its subtasks in the same place on both sides |
 | `StartTimeSyncTest` | the same | when events start, both ways: AI Multi's times and the phone's, both sides changing, an AI Multi that doesn't take the phone's yet, which stay on the phone and bring nothing back that was deleted there, and one that learns to, which gets the ones set before |
 | `SyncConvergenceTest` | the same | random stories of two phones and AI Multi, with a first upload from each phone, the app open or not, lost answers, edits during a sync, wrong clocks and expired cursors, end with the same items everywhere and no text lost |
 | `AiMultiFilesTest` | the same, with a stand-in for the storage that files wait in | files on tasks and notes: one check-in after the first sync and none without news; an AI Multi that doesn't know files yet; a photo that is here once the push message is over; one picked on this phone that is on the other's page; the token never going to the storage; downloads that stop halfway, come damaged or are gone, and when Android starts the app for them; videos on Wi-Fi; a phone that is almost full; files that another device needs, also from an app that was closed; what AI Multi refuses or has no room for; files deleted on either side, removed from this phone only, of a project the person left, and of a note that goes back as a new one; signing out and another account |
-| `PrivateAttachedFilesTest` | pure JVM | a file that is there only once all of it is, what stops halfway leaving nothing, another name for a file, room for everything else on the phone, and a name that isn't an ID never reaching a file |
+| `RecordingSyncTest` | the same | voice notes on a phone, another phone and the web (#907): a recording from each of them that plays on the others, with its name, its length and what became of its words; words that come later going after their text, from one device only; one without words, whose note is "Voice note"; what goes to an AI Multi that doesn't know recordings yet, and once it does; one deleted alone, in the trash, back from it and gone for good; and the recordings from before, which go along with a note that is in the account and wait for the person's answer on one that isn't |
+| `PrivateAttachedFilesTest` | pure JVM | a file that is there only once all of it is, what stops halfway leaving nothing, another name for a file, room for everything else on the phone, a name that isn't an ID never reaching a file, and the recordings taken from the folder they had before #907, also when the app ends halfway |
 | `FileRulesTest` | pure JVM | which files AI Multi takes, by their extension, size and number, and the words for the ones it doesn't; names cleaned, given the extension of their type and cut; and sizes as a person reads them |
 | `ContentPickedFilesTest` | Robolectric + a stand-in for another app | a picked file's name, size and bytes, what an app doesn't say about it, and one that can't be read any more |
 | `PicturesTest` | Robolectric with Android's own graphics | a photo's preview: small, in its shape, at most 8 KB however many details it has, white where it's see-through, and none for a broken photo or another file |
-| `RoomAttachmentsRepositoryTest` | Robolectric + in-memory Room + a real folder | files added in the order picked, showing at once and never going away meanwhile; what isn't taken refused with nothing left behind, 20 on a note also when two pages add at once, a phone that is almost full; the app ending or the note deleted while one is added; each state a file can have; getting, removing and deleting one; and all of it without AI Multi |
+| `RoomAttachmentsRepositoryTest` | Robolectric + in-memory Room + a real folder | files added in the order picked, showing at once and never going away meanwhile; what isn't taken refused with nothing left behind, 20 on a note also when two pages add at once, its recordings among them, a phone that is almost full; the app ending or the note deleted while one is added; each state a file can have; getting, removing and deleting one; and all of it without AI Multi |
 | `AttachmentsViewModelTest`, `AttachmentWordsTest` | pure JVM + `kotlinx-coroutines-test` | only the files of the page in front, adding them and what the refused ones say, asking before one is deleted and when it's the last copy, what fails; and the words for each state, a note called after its first file |
 | `ZoomTest` | pure JVM | a photo zoomed in around the fingers, up to 5 times, moved no further than its edges, and whole again in the middle |
 | `RoomProjectChatsTest` | Robolectric + in-memory Room + a stand-in for AI Multi over real HTTP | the list and a chat as they come and as the phone keeps them, offline too; asking only for what changed; which messages notify, also in an app that Android just started, and what they ask; a message sent once whatever happens to its answer, waiting offline, in its order, refused, edited and deleted; what leaves the phone when the person leaves a project or logs out, and what stays and goes on when AI Multi ends the sign-in; and an open chat coming once they sign in again over it |
@@ -2042,7 +2088,7 @@ screens, receivers and the widget all go through a repository.
 | `LogOutDialogTest` | the same | the question on its own: what would be lost, both buttons, one thing or more, and Back. `LogOutWordsTest`, pure JVM, has its words for each case |
 | `TabBarTest` | instrumented, on an Android 15 emulator in CI | the tabs and the + in the web's order, places and sizes, the current one bold in the accent, and the bar growing with the phone's text |
 | `NoteEditorDictationTest`, `TaskSheetDictationTest` | instrumented, on an Android 15 emulator in CI | the microphone shows only where speech to text works, the words show while the person speaks, what was said goes in at the cursor of the field last typed in, also in the middle of the text, where the cursor follows it, also after the note was changed in another editor, closing the task sheet stops listening, and the sheet says to check a guessed date |
-| `NotePageTest` | instrumented, on an Android 15 emulator in CI | the note page as the web has it (#906): the bar's and the tools' places and sizes; the tools right above the keyboard, with the line being typed over them, also in the biggest letters and after sync changed the note, and at the bottom without it; a long voice note opening at its player; ⋯ saying when the note was edited, with the text sizes and Delete; and the note's event under its title, opening in the calendar until it's gone |
+| `NotePageTest` | instrumented, on an Android 15 emulator in CI | the note page as the web has it (#906): the bar's and the tools' places and sizes; the tools right above the keyboard, with the line being typed over them, also in the biggest letters and after sync changed the note, and at the bottom without it; the files that come and go while the note is open, also after its text came from another device (#907); a long voice note opening at its player; ⋯ saying when the note was edited, with the text sizes and Delete; and the note's event under its title, opening in the calendar until it's gone |
 | `NoteToolsTest` | instrumented, on an Android 15 emulator in CI | a note's tools by themselves: on one line and as tall as the web's, with no word cut and nothing over anything else on phones from 320 to 412 dp wide and with text up to twice the size, every target 48 dp; and none that the phone can't do |
 | `AiBarMicrophoneTest` | instrumented, on an Android 15 emulator in CI | with a scripted recognizer: the round button being the microphone until there is text, on every page and in the open bar; the words showing as they are said, then waiting in the bar until they are sent and saved; Stop, Cancel and Back; why nothing was heard, over the page and in the open bar; what TalkBack says; a refused permission; the gray arrow on a phone that can't turn speech into text; what was said kept, once, when Android makes the activity again; a voice note that goes on with what was said; and an event said in English and in Spanish, edited in its sheet, where a guessed date's note goes once the event repeats on weekdays |
 | `AiBarTest` | instrumented, on an Android 15 emulator in CI | the owner's test: on Calendar, the bar open with half a sentence opens again so after the app is closed; one text on every tab, kept by Back and ⌄; Send showing the task, kept after the app is closed, and Save making it and only then emptying the bar; the task's open calendar still there after Android makes the activity again; Edit opening New task filled in; the ✦ and hiding the bar, kept after the app is closed, and Settings bringing it back; the bar stepping aside for the page's keyboard; and no bar on a note |
@@ -2064,10 +2110,11 @@ screens, receivers and the widget all go through a repository.
 | `TrashTest` | instrumented, on an Android 15 emulator in CI | the Trash from the menu: notes, events and tasks in one list, the last one deleted first, with their days left; each restored, until it's empty; the filter, whose button deletes only what shows; a deleted task and event opened to read, also after Android makes the activity again, and deleted forever only after asking; a deleted note restored or deleted forever from its page; and, from the notes list, only the notes at first |
 | `SegmentedControlTest` | instrumented, on an Android 15 emulator in CI | the segments as wide as each other, and no word cut with the biggest font on a small phone |
 | `GoalCardsTest` | instrumented, on an Android 15 emulator in CI | what TalkBack finds on a goal's card, a mindset's and a past week's, and what a tap does on each of their parts: the goal opening from its card, its check marking only today, a day asking whether it was done or missed, a long description unfolding, the days of a past week only showing, and 48 dp to tap |
-| `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | with a scripted microphone: a voice note saved before its last words are in, then listed with its length; Discard, which asks after a few seconds and leaves no note and no file; a problem that says why; Pause, and a call that takes the microphone; words that can't be written, which the note says; the switch of an older phone, which comes first and is remembered; the player's speed, and its sound deleted while the words stay; and a voice note added to a note |
+| `AudioNoteTest` | instrumented, on an Android 15 emulator in CI | with a scripted microphone: a voice note saved before its last words are in, then listed with its length; Discard, which asks after a few seconds and leaves no note and no file; a problem that says why; Pause, and a call that takes the microphone; words that can't be written, which the note says; the switch of an older phone, which comes first and is remembered; the player's speed, and its sound deleted while the words stay; a voice note added to a note, and a second one with a player of its own (#907); Write the words, with what it says while it does and when it can't; a recording that isn't here yet, that AI Multi didn't take, or that another device deletes while the note is open; and a note that has no room for one |
+| `RecordingsOnAndroidTest` | instrumented, on an Android 15 emulator in CI | what only Android can show of recordings (#907): the sound in this app's files and in a browser's read as it was heard, a file without sound, and its connections taking the request that says what became of the words |
 | `AttachmentsTest` | instrumented, on an Android 15 emulator in CI | with Android's pickers and other apps answering as they would: a photo added to a task, opened over the whole screen and deleted after asking; a video that plays in the app; a file on a new note, opened in its app, with the note called after it; and a note's files staying while its keyboard is up |
 | `NoteTextFieldTest` | instrumented, on an Android 15 emulator in CI | what is copied or cut from a note having the capitals that show, a link that shows and is copied as it was typed, and a note in the trash showing as it is |
-| `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; a voice note's length in place of its words, "Writing the words…" until it has some, and how many files a note has; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
+| `NoteCardTest` | instrumented, on an Android 15 emulator in CI | a note's card in the list as one button for TalkBack, with its title, text, when it was edited and its words, and "Select" on a long press; its event a button of its own that opens the event; a voice note's length in place of its words, or only the sound bars when it isn't known, "Writing the words…" until it has some, and how many files a note has; and while notes are selected, a checkbox that says whether it's checked, where a long press is a tap |
 | `ButtonNamesTest` | instrumented, on an Android 15 emulator in CI | the buttons that start a note, a project or a task, those that share or delete the notes selected, and those that add files and open a file's menu, have their name and their click for TalkBack |
 | `ReadOnceTest` | instrumented, on an Android 15 emulator in CI | what TalkBack says where it isn't just the text on the screen, each word once: a project, the section titles on Tasks and Projects, the filters on Tasks, the pages, numbers and projects in the menu, the rows of Trash and its filter, a chat in the list and a message with what can be done with it, a label in "Edit labels", the quick add line and Now, Next and Suggested next on Home, the text fields of the label picker and the AI bar, a change of the assistant's to confirm, and the files on a task, with their section's title; and that each still has its click, its heading, and whether it's selected or folded |
 

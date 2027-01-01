@@ -87,18 +87,22 @@ class RecordedWordsTest {
 
     @Test
     fun wordsThatAnotherDeviceWroteMeanwhile_arentWrittenTwice() = runTest {
-        val note = record("a")
-        check = { notes.writeWords("a", "Ask Leo.") }
         val words = recordedWords()
+        // What this phone hears in it, which can be nothing.
+        for ((recording, heard) in listOf("a" to "Ask Theo", "b" to "")) {
+            val note = record(recording)
+            check = { notes.writeWords(recording, "Ask Leo.") }
+            steps.clear()
 
-        words.write("a", File("a"))
-        runCurrent()
-        listener.say("Ask Theo")
-        advanceUntilIdle()
+            words.write(recording, File(recording))
+            runCurrent()
+            listener.say(heard)
+            advanceUntilIdle()
 
-        assertEquals("Ask Leo.", text(note))
-        assertEquals("There's nothing to tell", listOf("listens to a", "checks"), steps)
-        assertEquals(emptyMap<String, WordsWriting>(), words.progress.value)
+            assertEquals("Ask Leo.", text(note))
+            assertEquals("There's nothing to tell", listOf("listens to $recording", "checks"), steps)
+            assertEquals("Nor to say", emptyMap<String, WordsWriting>(), words.progress.value)
+        }
     }
 
     @Test

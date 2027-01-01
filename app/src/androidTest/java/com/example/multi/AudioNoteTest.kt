@@ -479,7 +479,7 @@ class AudioNoteTest {
             tap(writeTheWords)
             waitFor(writing)
             listener.hear("")
-            waitFor("No words were heard in it.")
+            waitFor("No words heard.")
             composeRule.onNode(writeTheWords).assertDoesNotExist()
             composeRule.onNode(play).assertIsDisplayed()
         }

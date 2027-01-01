@@ -17,6 +17,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
@@ -28,10 +29,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
+import com.example.multi.data.attachments.AttachmentEntity
 import com.example.multi.data.attachments.ContentPickedFiles
 import com.example.multi.data.attachments.PrivateAttachedFiles
 import com.example.multi.data.attachments.RoomAttachmentsRepository
 import com.example.multi.data.attachments.SmallPreviews
+import com.example.multi.data.newUuid
 import com.example.multi.di.ServiceLocator
 import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.record
@@ -212,6 +215,30 @@ class NotePageTest {
             waitFor(hasText("Our plan"))
             composeRule.onNode(isFocused() and hasSetTextAction()).performTextInput("\nOne more\nAnd another\nAnd the last")
             composeRule.waitUntil(TIMEOUT_MS) { showsTheCursor() }
+        }
+    }
+
+    /** Once its text has come from another device, what is over the text goes on showing what changes there (#907). */
+    @Test
+    fun afterSyncChangedTheText_theTitleAndTheFiles_goOnShowingWhatChanges() {
+        val id = insert(Note(header = "Plan", content = "Ask Leo."))
+        open(Screen.Note(id)).use {
+            waitFor(hasText("Ask Leo."))
+            runBlocking {
+                val saved = checkNotNull(notes.getNote(id))
+                notes.update(saved.copy(content = "Ask Leo and Ana."), from = saved)
+            }
+            waitFor(hasText("Ask Leo and Ana."))
+
+            composeRule.onNode(hasText("Plan") and hasSetTextAction()).performTextReplacement("Our plan")
+            waitFor(hasText("Our plan"))
+
+            val note = checkNotNull(runBlocking { database.noteDao().getNote(id) }).note.uuid
+            val map = AttachmentEntity(newUuid(), "note", note, position = 0, name = "map.pdf", type = "application/pdf", size = 5, checksum = "c0ffee", attached = true)
+            runBlocking { database.attachmentDao().save(listOf(map)) }
+            waitFor(hasText("map.pdf", substring = true))
+            runBlocking { database.attachmentDao().forget(map.uuid) }
+            composeRule.waitUntil(TIMEOUT_MS) { !shows(hasText("map.pdf", substring = true)) }
         }
     }
 
