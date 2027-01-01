@@ -151,17 +151,18 @@ class PopUpsTest {
 
     /** Left to Compose, its window starts under the status bar and ends as far below the screen, so the question was too low. */
     @Test
-    fun aQuestion_isInTheMiddleOfWhatAndroidsBarsLeave() {
+    fun aQuestion_isInTheMiddleOfWhatAndroidsBarsAndTheCameraLeave() {
         askToDelete()
         val page = composeRule.activity.window.decorView
         val window = composeRule.onNode(isDialog()).fetchSemanticsNode()
         assertEquals("the window's place", Offset.Zero, window.positionOnScreen)
         assertEquals("the window's size", page.width to page.height, window.size.width to window.size.height)
 
-        val bars = insetsOf(page, WindowInsetsCompat.Type.systemBars())
+        // On CI's emulator, the camera's hole reaches further down than the status bar.
+        val taken = insetsOf(page, WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
         val question = composeRule.onNode(card).fetchSemanticsNode()
-        val over = question.positionOnScreen.y - bars.top
-        val under = page.height - bars.bottom - question.positionOnScreen.y - question.size.height
+        val over = question.positionOnScreen.y - taken.top
+        val under = page.height - taken.bottom - question.positionOnScreen.y - question.size.height
         assertEquals("the room over and under it", over, under, 1f)
     }
 

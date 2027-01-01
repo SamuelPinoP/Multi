@@ -110,6 +110,13 @@ swiftshader_indirect`, and give it the buttons with `adb shell cmd overlay
 enable-exclusive --category com.android.internal.systemui.navbar.threebutton`;
 `gestural` in place of `threebutton` undoes it.
 
+It also has a hole for the camera that reaches further down than its status bar:
+128 px against 63. On a real phone the bar is at least as tall as the hole. So a
+test that measures the room at the top goes by both, as the app does
+(`systemBars() or displayCutout()`, #915). `adb shell cmd overlay enable
+com.android.internal.emulation.pixel_6` gives yours the hole, and `disable` in
+place of `enable` undoes it.
+
 Before you open a pull request, run new and changed tests twice: once with
 [`SlowBackgroundWork`](app/src/androidTest/java/com/example/multi/SlowBackgroundWork.kt),
 which makes the database and the files late, so a test that doesn't wait for
