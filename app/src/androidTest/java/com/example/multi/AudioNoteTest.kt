@@ -451,6 +451,24 @@ class AudioNoteTest {
         assertTrue("AI Multi hears of it", "changed" in aiMulti.asked)
     }
 
+    /** Its player would stay, over a sound that isn't there any more. */
+    @Test
+    fun aSoundThatAnotherDeviceDeletes_leavesThePage_alsoAfterThisPhoneWroteItsWords() {
+        val id = insertVoiceNote("Ideas", end = WordsEnd.NOT_ASKED)
+        open(Screen.Note(id)).use {
+            tap(writeTheWords)
+            waitFor(writing)
+            listener.hear("ask Leo about the apartment")
+            waitUntilGone(writing)
+            waitFor(hasText("Ask Leo about the apartment") and hasSetTextAction())
+
+            val recording = recordings().single()
+            runBlocking { database.attachmentDao().forget(recording) }
+            files.delete(recording)
+            waitUntilGone(play)
+        }
+    }
+
     @Test
     fun aRecordingInWhichNothingIsHeard_saysSo_andStays() {
         val id = insertVoiceNote("Ideas", end = WordsEnd.NOT_ASKED)

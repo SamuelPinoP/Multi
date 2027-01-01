@@ -2,6 +2,7 @@ package com.example.multi
 
 import android.os.Bundle
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -267,7 +267,9 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         // An editor that Android or the person brought back shows its note once it has read it again.
         if (!ready) return@SegmentPage
         val scope = rememberCoroutineScope()
-        val scrollState = key(revision) { rememberScrollState(initial = viewModel.scroll) }
+        // Not rememberScrollState() in a key(): once its key changed, Compose 1.7 went on drawing what comes after it with the
+        // files that the note had before (#907).
+        val scrollState = rememberSaveable(revision, saver = ScrollState.Saver) { ScrollState(viewModel.scroll) }
         val headerBringIntoView = remember { BringIntoViewRequester() }
         val headerState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.header, TextRange(viewModel.header.length))) }
         val textState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
