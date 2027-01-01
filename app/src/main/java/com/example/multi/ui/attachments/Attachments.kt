@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +51,7 @@ import com.example.multi.data.attachments.MAX_FILES
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.MultiMenu
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.theme.MultiTheme
 
 /**
@@ -89,7 +91,7 @@ internal fun AttachmentsSection(item: FilesOf, viewModel: AttachmentsViewModel) 
                     )
                 }
             }
-            AddFiles(pickers, align = Alignment.End) { onClick ->
+            AddFiles(pickers, align = Alignment.End) { _, onClick ->
                 TextButton(onClick = onClick) {
                     Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(17.dp))
                     Text("Add files")
@@ -184,8 +186,8 @@ internal fun rememberFilePickers(most: Int = MAX_FILES, onOpen: () -> Unit = {},
 /** A paperclip that adds files to a page, for one that has no room for the words. It's at the page's left. */
 @Composable
 internal fun AddFilesButton(pickers: FilePickers, modifier: Modifier = Modifier) {
-    AddFiles(pickers, align = Alignment.Start) { onClick ->
-        IconButton(onClick = onClick, modifier = modifier) {
+    AddFiles(pickers, align = Alignment.Start) { isOpen, onClick ->
+        IconButton(onClick = onClick, modifier = modifier.menuGround(isOpen, DpSize(46.dp, 46.dp))) {
             Icon(painterResource(R.drawable.ic_paperclip), contentDescription = "Add files", tint = MultiTheme.colors.muted, modifier = Modifier.size(20.dp))
         }
     }
@@ -193,14 +195,14 @@ internal fun AddFilesButton(pickers: FilePickers, modifier: Modifier = Modifier)
 
 /** A [button] with a menu that asks where the files are: among the phone's photos, or in its folders and apps. */
 @Composable
-private fun AddFiles(pickers: FilePickers, align: Alignment.Horizontal, button: @Composable (onClick: () -> Unit) -> Unit) {
+private fun AddFiles(pickers: FilePickers, align: Alignment.Horizontal, button: @Composable (isOpen: Boolean, onClick: () -> Unit) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     fun pick(open: () -> Unit) {
         expanded = false
         open()
     }
     Box {
-        button { expanded = true }
+        button(expanded) { expanded = true }
         MultiMenu(expanded = expanded, onDismiss = { expanded = false }, align = align) {
             MenuItem("Photos and videos", icon = R.drawable.ic_image, onClick = { pick(pickers.pickPhotos) })
             MenuItem("Files", icon = R.drawable.ic_folder, onClick = { pick(pickers.pickFiles) })

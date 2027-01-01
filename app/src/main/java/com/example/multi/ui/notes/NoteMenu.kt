@@ -19,6 +19,7 @@ import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.MenuLabel
 import com.example.multi.ui.components.MenuSeparator
 import com.example.multi.ui.components.MultiMenu
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.theme.MultiTheme
 
 /**
@@ -52,7 +53,7 @@ internal fun NoteMenu(
         action()
     }
     Box {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp).menuGround(expanded)) {
             Icon(painterResource(R.drawable.ic_ellipsis), contentDescription = "More options", tint = colors.ink, modifier = Modifier.size(21.dp))
         }
         MultiMenu(expanded = expanded, onDismiss = { expanded = false }) {

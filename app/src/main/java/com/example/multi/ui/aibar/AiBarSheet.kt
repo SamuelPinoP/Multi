@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -80,6 +81,7 @@ import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.MultiSheet
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.components.rememberTyped
 import com.example.multi.ui.tasks.DueDateChip
 import com.example.multi.ui.tasks.LINE_BREAK
@@ -227,7 +229,7 @@ private fun Header(
         }
         if (onNewChat != null) NewChatButton(onNewChat)
         Box {
-            IconButton(onClick = { menuOpen = true }) {
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.menuGround(menuOpen, DpSize(44.dp, 44.dp), corners = 8.dp)) {
                 Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = colors.muted)
             }
             MultiMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, width = 240.dp) {

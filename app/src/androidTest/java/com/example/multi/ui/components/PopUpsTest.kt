@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -32,6 +34,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -61,10 +64,12 @@ import com.example.multi.data.assistant.Chat
 import com.example.multi.pressBackIn
 import com.example.multi.ui.assistant.ChatHeader
 import com.example.multi.ui.events.ReminderTimeDialog
+import com.example.multi.ui.notes.NoteMenu
+import com.example.multi.ui.theme.LightMultiColors
 import com.example.multi.ui.theme.MultiTheme
-import com.example.multi.waitForTheKeyboard
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -90,7 +95,7 @@ class PopUpsTest {
 
     private fun show(fontScale: Float = 1f, content: @Composable () -> Unit) {
         setFontScale(fontScale)
-        composeRule.setContent { MultiTheme { content() } }
+        composeRule.setContent { MultiTheme(darkTheme = false) { content() } }
     }
 
     /** How large the phone's text is, which is what a window of its own goes by, whatever the page that opened it says. */
@@ -153,15 +158,15 @@ class PopUpsTest {
         assertEquals("the window's place", Offset.Zero, window.positionOnScreen)
         assertEquals("the window's size", page.width to page.height, window.size.width to window.size.height)
 
-        val bars = barsOver(page, WindowInsetsCompat.Type.systemBars())
+        val bars = insetsOf(page, WindowInsetsCompat.Type.systemBars())
         val question = composeRule.onNode(card).fetchSemanticsNode()
         val over = question.positionOnScreen.y - bars.top
         val under = page.height - bars.bottom - question.positionOnScreen.y - question.size.height
         assertEquals("the room over and under it", over, under, 1f)
     }
 
-    private fun barsOver(page: View, type: Int): Insets =
-        checkNotNull(composeRule.runOnIdle { ViewCompat.getRootWindowInsets(page) }).getInsets(type)
+    private fun insetsOf(window: View, type: Int): Insets =
+        checkNotNull(composeRule.runOnUiThread { ViewCompat.getRootWindowInsets(window) }).getInsets(type)
 
     @Test
     fun aQuestionsAnswer_closesItToo() {
@@ -218,12 +223,12 @@ class PopUpsTest {
         }
         composeRule.onNodeWithContentDescription("Chat options").performClick()
         composeRule.onNodeWithText("Rename").performClick()
-        composeRule.waitForTheKeyboard()
-
-        val dialog = composeRule.onNode(card).fetchSemanticsNode()
-        val page = composeRule.activity.window.decorView
-        val keyboard = page.height - barsOver(page, WindowInsetsCompat.Type.ime()).bottom
-        assertTrue("its buttons are behind the keyboard", dialog.positionOnScreen.y + dialog.size.height <= keyboard)
+        composeRule.waitUntil("the keyboard is up, and the whole dialog over it", TIMEOUT_MS) {
+            val dialog = composeRule.onNode(card).fetchSemanticsNode()
+            val window = (dialog.root as ViewRootForTest).view.rootView
+            val keyboard = insetsOf(window, WindowInsetsCompat.Type.ime()).bottom
+            keyboard > 0 && dialog.positionOnScreen.y + dialog.size.height <= window.height - keyboard
+        }
 
         val name = composeRule.onNode(hasSetTextAction())
         name.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(0, "Plan the launch".length)))
@@ -266,6 +271,21 @@ class PopUpsTest {
             val right = (button.positionOnScreen.x + button.size.width - first.positionOnScreen.x - first.size.width).toDp()
             right.assertIsEqualTo(5.dp, "the room at its right, in the menu", tolerance = 1.dp)
         }
+    }
+
+    @Test
+    fun aMenusButton_standsOnAGround_whileItsMenuIsOpen() {
+        show { NoteMenu({ null }, textSize = 16.5f, onTextSize = {}, onDelete = {}, onRestore = null, onDeleteForever = null) }
+        val button = composeRule.onNodeWithContentDescription("More options")
+        fun besideItsIcon() = button.captureToImage().toPixelMap().let { it[4, it.height / 2] }
+        assertNotEquals(LightMultiColors.hover, besideItsIcon())
+
+        button.performClick()
+        assertEquals(LightMultiColors.hover, besideItsIcon())
+
+        composeRule.onNodeWithText("Delete note").performClick()
+        composeRule.waitForIdle()
+        assertNotEquals(LightMultiColors.hover, besideItsIcon())
     }
 
     @Test
@@ -333,5 +353,9 @@ class PopUpsTest {
         val row = composeRule.onNode(hasText("Show tasks on the calendar") and hasClickAction())
         row.assertIsOff().assertWidthIsAtLeast(200.dp).performClick()
         row.assertIsOn()
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 10_000L
     }
 }

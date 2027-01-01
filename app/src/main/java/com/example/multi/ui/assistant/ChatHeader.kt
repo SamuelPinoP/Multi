@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.example.multi.R
 import com.example.multi.data.assistant.Chat
@@ -47,6 +48,7 @@ import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.NameField
 import com.example.multi.ui.components.TitledDialog
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.PickerDialog
 import com.example.multi.ui.theme.MultiTheme
@@ -95,7 +97,7 @@ internal fun ChatHeader(
             if (chat.turns.isNotEmpty()) NewChatButton(onNewChat)
             if (chat.id != null) {
                 Box {
-                    IconButton(onClick = { menuOpen = true }) {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.menuGround(menuOpen, DpSize(44.dp, 44.dp), corners = 8.dp)) {
                         Icon(Icons.Default.MoreHoriz, contentDescription = "Chat options", tint = colors.muted)
                     }
                     MultiMenu(expanded = menuOpen, onDismiss = { menuOpen = false }) {

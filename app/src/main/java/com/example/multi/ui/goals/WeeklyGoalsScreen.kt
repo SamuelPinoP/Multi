@@ -48,6 +48,7 @@ import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.QuietButton
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.theme.MultiTheme
 import org.burnoutcrew.reorderable.ReorderableItem
@@ -229,7 +230,7 @@ private fun Header(week: String, showsTitle: Boolean, actions: WeeklyGoalsAction
 private fun MoreOptions(onAddMindset: () -> Unit, onOpenCalendar: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.menuGround(expanded)) {
             Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = MultiTheme.colors.ink)
         }
         MultiMenu(expanded = expanded, onDismiss = { expanded = false }) {

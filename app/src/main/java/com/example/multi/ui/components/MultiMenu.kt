@@ -35,7 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -85,6 +88,17 @@ internal fun MultiMenu(
         modifier = if (width != null) Modifier.width(width) else Modifier.widthIn(192.dp, 288.dp).width(IntrinsicSize.Max),
         content = content,
     )
+}
+
+/** The `hover` ground that a button stands on while its menu [isOpen], as on the web: this [size], in the button's middle. */
+@Composable
+internal fun Modifier.menuGround(isOpen: Boolean, size: DpSize = DpSize(48.dp, 48.dp), corners: Dp = 12.dp): Modifier {
+    if (!isOpen) return this
+    val color = MultiTheme.colors.hover
+    return drawBehind {
+        val ground = size.toSize()
+        drawRoundRect(color, center - ground.center, ground, CornerRadius(corners.toPx()))
+    }
 }
 
 /** What a tap on a row of a [MultiMenu] does: [text] says it, after its [icon], in `danger` when it deletes. [trailing] is at its end. */

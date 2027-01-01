@@ -96,6 +96,7 @@ import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.QuietButton
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
@@ -358,7 +359,7 @@ internal fun NotesHeader(
 private fun MoreOptions(onImport: () -> Unit, onOpenTrash: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.menuGround(expanded)) {
             Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = MultiTheme.colors.ink)
         }
         MultiMenu(expanded = expanded, onDismiss = { expanded = false }) {
@@ -554,7 +555,7 @@ internal fun SelectionBar(
                 modifier = Modifier.weight(1f),
             )
             Box {
-                IconButton(onClick = { shareMenuExpanded = true }) {
+                IconButton(onClick = { shareMenuExpanded = true }, modifier = Modifier.menuGround(shareMenuExpanded)) {
                     Icon(Icons.Outlined.Share, contentDescription = "Share", tint = colors.ink)
                 }
                 MultiMenu(expanded = shareMenuExpanded, onDismiss = { shareMenuExpanded = false }) {

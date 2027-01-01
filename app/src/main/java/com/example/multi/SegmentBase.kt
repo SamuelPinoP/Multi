@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.ui.account.ComingWorkLine
 import com.example.multi.ui.aibar.LocalAiBarSpace
 import com.example.multi.ui.components.MultiMenu
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.TopBar
 import com.example.multi.ui.theme.MultiTheme
@@ -231,7 +232,7 @@ private fun BackAction(onBack: () -> Unit) {
 private fun OverflowAction(items: @Composable (onDismiss: () -> Unit) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.menuGround(expanded)) {
             Icon(Icons.Default.MoreHoriz, contentDescription = "More options")
         }
         MultiMenu(expanded = expanded, onDismiss = { expanded = false }) {

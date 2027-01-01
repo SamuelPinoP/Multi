@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -68,6 +69,7 @@ import com.example.multi.ui.attachments.words
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.RecordingMenu
 import com.example.multi.ui.components.RecordingMenuItem
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.components.shrinkToFit
 import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.theme.MultiTheme
@@ -356,7 +358,7 @@ private fun SoundMenu(
         action()
     }
     Box {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.width(40.dp)) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.width(40.dp).menuGround(expanded, DpSize(40.dp, 44.dp))) {
             Icon(painterResource(R.drawable.ic_ellipsis), contentDescription = "More for the sound", tint = colors.muted, modifier = Modifier.size(20.dp))
         }
         RecordingMenu(expanded = expanded, onDismiss = { expanded = false }) {
