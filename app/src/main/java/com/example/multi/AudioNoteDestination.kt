@@ -33,7 +33,6 @@ import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -73,7 +72,7 @@ import com.example.multi.data.RecordingMode
 import com.example.multi.data.RecordingPause
 import com.example.multi.data.joinWords
 import com.example.multi.di.ServiceLocator
-import com.example.multi.ui.components.MultiAlertDialog
+import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.notes.AudioNoteViewModel
@@ -527,12 +526,13 @@ private fun Problem(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun DiscardDialog(keepsSound: Boolean, onDiscard: () -> Unit, onKeep: () -> Unit) {
-    MultiAlertDialog(
-        onDismissRequest = onKeep,
-        title = { Text("Discard this recording?") },
-        text = { Text(if (keepsSound) "The sound and its words are deleted." else "The words are deleted.") },
-        confirmButton = { TextButton(onClick = onDiscard) { Text("Discard", color = MultiTheme.colors.danger) } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep recording") } },
+    DeleteForeverDialog(
+        title = "Discard this recording?",
+        detail = if (keepsSound) "The sound and its words are deleted." else "The words are deleted.",
+        confirmText = "Discard",
+        cancelText = "Keep recording",
+        onConfirm = onDiscard,
+        onDismiss = onKeep,
     )
 }
 

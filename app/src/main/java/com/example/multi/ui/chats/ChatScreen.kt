@@ -165,7 +165,7 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
     messages?.find { it.id == deleting }?.let { message ->
         DeleteForeverDialog(
             title = "Delete message?",
-            detail = "It goes for everyone in the project.",
+            detail = "This removes your message and hides its attachments from the project chat. This cannot be undone.",
             confirmText = "Delete message",
             onConfirm = { actions.onDelete(message) },
             onDismiss = { deleting = null },

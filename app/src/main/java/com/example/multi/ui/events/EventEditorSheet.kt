@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -33,7 +35,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,12 +48,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.Event
+import com.example.multi.ui.components.SwitchTrack
 import com.example.multi.ui.tasks.EditorSheet
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.OPEN_DELAY_MS
@@ -395,11 +399,14 @@ private fun ReminderRow(time: LocalTime?, is24Hour: Boolean, onPickTime: () -> U
             onClick = onPickTime,
             modifier = Modifier.weight(1f),
         )
-        Switch(
-            checked = time != null,
-            onCheckedChange = { on -> if (on) onPickTime() else onTurnOff() },
-            modifier = Modifier.semantics { contentDescription = "Reminder" },
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .toggleable(value = time != null, role = Role.Switch) { on -> if (on) onPickTime() else onTurnOff() }
+                .semantics { contentDescription = "Reminder" },
+        ) { SwitchTrack(on = time != null) }
     }
 }
 

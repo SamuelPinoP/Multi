@@ -1,5 +1,6 @@
 package com.example.multi.ui.chats
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -12,13 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -44,8 +39,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.multi.R
 import com.example.multi.data.chats.ChatMessage
 import com.example.multi.data.chats.MessageState
+import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.theme.MultiTheme
 
 /** What the person can do with a message. */
@@ -58,7 +56,7 @@ internal class MessageActions(
 )
 
 /** One of the choices for a message, in its menu and among TalkBack's actions. */
-private class Choice(val label: String, val icon: ImageVector, val onPick: () -> Unit)
+private class Choice(val label: String, @DrawableRes val icon: Int, val deletes: Boolean = false, val onPick: () -> Unit)
 
 /**
  * A message: the person's own on the right, and the others' on the left, under
@@ -81,10 +79,10 @@ internal fun MessageBubble(
     val message = row.message
     val side = if (message.isMine) Alignment.End else Alignment.Start
     val choices = buildList {
-        if (message.text.isNotEmpty()) add(Choice("Copy text", Icons.Outlined.ContentCopy) { actions.onCopy(message) })
+        if (message.text.isNotEmpty()) add(Choice("Copy text", R.drawable.ic_copy) { actions.onCopy(message) })
         if (message.isMine && canWrite) {
-            add(Choice("Edit", Icons.Outlined.Edit) { actions.onEdit(message) })
-            add(Choice("Delete", Icons.Outlined.Delete) { actions.onDelete(message) })
+            add(Choice("Edit", R.drawable.ic_pencil) { actions.onEdit(message) })
+            add(Choice("Delete", R.drawable.ic_trash_2, deletes = true) { actions.onDelete(message) })
         }
     }
     Column(
@@ -119,11 +117,12 @@ internal fun MessageBubble(
                         MessageFiles(message.id, message.files, files, isOnline, onHold, margin)
                     }
                 }
-                DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
+                MultiMenu(expanded = isMenuOpen, onDismiss = { isMenuOpen = false }, align = side) {
                     choices.forEach { choice ->
-                        DropdownMenuItem(
-                            text = { Text(choice.label) },
-                            leadingIcon = { Icon(choice.icon, contentDescription = null) },
+                        MenuItem(
+                            text = choice.label,
+                            icon = choice.icon,
+                            deletes = choice.deletes,
                             onClick = {
                                 isMenuOpen = false
                                 choice.onPick()

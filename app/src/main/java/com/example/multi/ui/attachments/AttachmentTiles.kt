@@ -38,13 +38,10 @@ import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -69,9 +65,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.multi.R
 import com.example.multi.data.attachments.Attachment
 import com.example.multi.data.attachments.FileState
 import com.example.multi.data.attachments.MissingReason
+import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.MenuLabel
+import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.theme.MultiTheme
 
 /** How high the files are, and how wide a photo is. */
@@ -351,42 +351,26 @@ private fun FileMenu(file: Attachment, actions: AttachmentActions, modifier: Mod
                 )
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        MultiMenu(expanded = open, onDismiss = { open = false }) {
             val isHere = file.state is FileState.Here
             if (file.problem != null) {
-                MenuNote(file.problem, colors.danger)
+                MenuLabel(file.problem, colors.danger)
                 // One that AI Multi has only wasn't deleted, and Delete tries that again.
-                DropdownMenuItem(
-                    text = { Text(if (file.isShared) "Hide this message" else "Try again") },
+                MenuItem(
+                    text = if (file.isShared) "Hide this message" else "Try again",
+                    icon = if (file.isShared) R.drawable.ic_eye_off else R.drawable.ic_refresh_cw,
                     onClick = { choose(actions::clearProblem) },
                 )
             } else if ((file.state as? FileState.Here)?.waitsForRoom == true) {
-                MenuNote(WAITS_FOR_ROOM, colors.muted)
+                MenuLabel(WAITS_FOR_ROOM)
             }
             // Without AI Multi, the copy here is the only one there is: that's Delete.
             if (isHere && file.isShared) {
-                DropdownMenuItem(text = { Text("Remove from this phone") }, onClick = { choose(actions::removeFromPhone) })
+                MenuItem("Remove from this phone", icon = R.drawable.ic_monitor_x, onClick = { choose(actions::removeFromPhone) })
             }
-            DropdownMenuItem(
-                text = { Text("Delete") },
-                colors = MenuDefaults.itemColors(textColor = colors.danger),
-                onClick = { choose(actions::askToDelete) },
-            )
+            MenuItem("Delete", icon = R.drawable.ic_trash_2, deletes = true, onClick = { choose(actions::askToDelete) })
         }
     }
-}
-
-/** Something to read at the top of a menu. */
-@Composable
-private fun MenuNote(text: String, color: Color) {
-    Text(
-        text = text,
-        style = MultiTheme.typography.secondary,
-        color = color,
-        modifier = Modifier
-            .width(260.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    )
 }
 
 @Preview(name = "Light", showBackground = true, backgroundColor = 0xFFFFFFFF, widthDp = 900)

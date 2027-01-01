@@ -46,8 +46,6 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,9 +69,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -88,10 +86,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.multi.R
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.attachments.filesCount
 import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.MultiCard
+import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.QuietButton
@@ -360,16 +361,18 @@ private fun MoreOptions(onImport: () -> Unit, onOpenTrash: () -> Unit) {
         IconButton(onClick = { expanded = true }) {
             Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = MultiTheme.colors.ink)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("Import a file") },
+        MultiMenu(expanded = expanded, onDismiss = { expanded = false }) {
+            MenuItem(
+                text = "Import a file",
+                icon = R.drawable.ic_folder,
                 onClick = {
                     expanded = false
                     onImport()
                 },
             )
-            DropdownMenuItem(
-                text = { Text("Trash") },
+            MenuItem(
+                text = "Trash",
+                icon = R.drawable.ic_trash_2,
                 onClick = {
                     expanded = false
                     onOpenTrash()
@@ -554,23 +557,14 @@ internal fun SelectionBar(
                 IconButton(onClick = { shareMenuExpanded = true }) {
                     Icon(Icons.Outlined.Share, contentDescription = "Share", tint = colors.ink)
                 }
-                DropdownMenu(expanded = shareMenuExpanded, onDismissRequest = { shareMenuExpanded = false }) {
+                MultiMenu(expanded = shareMenuExpanded, onDismiss = { shareMenuExpanded = false }) {
                     fun shareAs(share: (List<Note>) -> Unit) {
                         shareMenuExpanded = false
                         onShare(share)
                     }
-                    DropdownMenuItem(
-                        text = { Text("Word (.docx)") },
-                        onClick = { shareAs { shareNotesAsDocx(it, context) } },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Plain text (.txt)") },
-                        onClick = { shareAs { shareNotesAsTxt(it, context) } },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("PDF") },
-                        onClick = { shareAs { shareNotesAsPdf(it, context) } },
-                    )
+                    MenuItem("Word (.docx)", onClick = { shareAs { shareNotesAsDocx(it, context) } })
+                    MenuItem("Plain text (.txt)", onClick = { shareAs { shareNotesAsTxt(it, context) } })
+                    MenuItem("PDF", onClick = { shareAs { shareNotesAsPdf(it, context) } })
                 }
             }
             IconButton(onClick = onDelete) {

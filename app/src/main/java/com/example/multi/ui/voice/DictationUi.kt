@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +46,10 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.R
-import com.example.multi.ui.components.MultiAlertDialog
+import com.example.multi.ui.components.ButtonKind
+import com.example.multi.ui.components.MultiButton
+import com.example.multi.ui.components.QuestionDialog
+import com.example.multi.ui.components.QuestionTone
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.findActivity
 import kotlinx.coroutines.delay
@@ -249,20 +250,10 @@ private fun MicrophoneDialog(
     onDismiss: () -> Unit,
     note: String? = null,
 ) {
-    val colors = MultiTheme.colors
-    MultiAlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.Mic, contentDescription = null, tint = colors.accent) },
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text, style = MultiTheme.typography.body, color = colors.ink)
-                if (note != null) Text(note, style = MultiTheme.typography.small, color = colors.muted)
-            }
-        },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
-    )
+    QuestionDialog(icon = R.drawable.ic_mic, title = title, text = text, onDismissRequest = onDismiss, tone = QuestionTone.ACCENT, note = note) {
+        MultiButton(confirm, onClick = onConfirm, kind = ButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth())
+        MultiButton("Not now", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 /** How long a problem stays in the listening panel. */

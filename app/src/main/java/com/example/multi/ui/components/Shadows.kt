@@ -39,6 +39,9 @@ private val Raised = listOf(
 )
 private val RaisedInDark = listOf(SoftShadow(Color.Black.copy(alpha = 0.65f), down = 16.dp, blur = 40.dp, inset = 12.dp))
 
+/** How far the web's `shadow-raised` reaches past what it's under. Less room than this around it would cut it off. */
+internal val RaisedShadowRoom = 44.dp
+
 /** The web's small shadow, under something with these [corners]. */
 internal fun Modifier.smallShadow(corners: Dp): Modifier = shadow(Small, corners)
 
@@ -47,8 +50,24 @@ internal fun Modifier.smallShadow(corners: Dp): Modifier = shadow(Small, corners
 internal fun Modifier.cardShadow(corners: Dp): Modifier =
     if (MultiTheme.colors.canvas.luminance() < 0.5f) this else shadow(Card, corners)
 
-private fun Modifier.shadow(shadows: List<SoftShadow>, corners: Dp): Modifier = drawWithCache {
-    val around = ceil(6.dp.toPx())
+/** The web's shadow under what floats over the page with these [corners], such as a dialog. It reaches [RaisedShadowRoom]. */
+@Composable
+internal fun Modifier.raisedShadow(corners: Dp): Modifier =
+    shadow(if (MultiTheme.colors.canvas.luminance() < 0.5f) RaisedInDark else Raised, corners, room = RaisedShadowRoom)
+
+/** The web's `shadow-md` in 20% of [color], under a button that deletes. */
+internal fun Modifier.buttonShadow(color: Color, corners: Dp): Modifier = shadow(
+    listOf(
+        SoftShadow(color.copy(alpha = 0.2f), down = 4.dp, blur = 6.dp, inset = 1.dp),
+        SoftShadow(color.copy(alpha = 0.2f), down = 2.dp, blur = 4.dp, inset = 2.dp),
+    ),
+    corners,
+    room = 9.dp,
+)
+
+/** @param room how far the [shadows] reach past what they're under. */
+private fun Modifier.shadow(shadows: List<SoftShadow>, corners: Dp, room: Dp = 6.dp): Modifier = drawWithCache {
+    val around = ceil(room.toPx())
     val picture = draw(shadows, corners, from = Offset(-around, -around), to = Offset(size.width + around, size.height + around))
     onDrawBehind { drawImage(picture, Offset(-around, -around)) }
 }

@@ -30,13 +30,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,12 +54,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.multi.LABELS_PER_TASK_MAX
 import com.example.multi.LABEL_NAME_MAX
 import com.example.multi.Label
@@ -73,7 +68,12 @@ import com.example.multi.ProjectStatus
 import com.example.multi.cleanLabelName
 import com.example.multi.cleanProjectName
 import com.example.multi.labelNameKey
-import com.example.multi.ui.components.MultiAlertDialog
+import com.example.multi.ui.components.ButtonKind
+import com.example.multi.ui.components.DeleteForeverDialog
+import com.example.multi.ui.components.DialogButtonRow
+import com.example.multi.ui.components.DialogText
+import com.example.multi.ui.components.DialogTitle
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiDialog
 import com.example.multi.ui.components.labelColor
 import com.example.multi.ui.theme.MultiTheme
@@ -181,9 +181,9 @@ internal fun LabelPickerDialog(
             ErrorText(error)
         },
         buttons = {
-            TextButton(onClick = onEditLabels) { Text("Edit labels") }
+            MultiButton("Edit labels", onClick = onEditLabels)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Done") }
+            MultiButton("Done", onClick = onDismiss)
         },
     ) {
         items(shown, key = { it.uuid }) { label ->
@@ -223,7 +223,7 @@ internal fun LabelManagerDialog(
         onDismiss = onDismiss,
         buttons = {
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Done") }
+            MultiButton("Done", onClick = onDismiss)
         },
     ) {
         if (labels.isEmpty()) {
@@ -243,21 +243,15 @@ internal fun LabelManagerDialog(
         }
     }
     labels.find { it.uuid == deleting }?.let { label ->
-        MultiAlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete “${label.name}”?") },
-            text = { Text("Every task with this label loses it. The tasks themselves stay.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        organizer.deleteLabel(label.uuid)
-                        deleting = null
-                        editing = null
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MultiTheme.colors.danger),
-                ) { Text("Delete label") }
+        DeleteForeverDialog(
+            title = "Delete “${label.name}”?",
+            detail = "Every task with this label loses it. The tasks themselves stay.",
+            confirmText = "Delete label",
+            onConfirm = {
+                organizer.deleteLabel(label.uuid)
+                editing = null
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            onDismiss = { deleting = null },
         )
     }
 }
@@ -325,16 +319,11 @@ private fun LabelEditor(label: Label, organizer: TaskOrganizer, onDelete: () -> 
         )
         ErrorText(error)
         ColorSwatches(selected = color, onPick = { color = it }, modifier = Modifier.padding(top = 4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            TextButton(
-                onClick = onDelete,
-                colors = ButtonDefaults.textButtonColors(contentColor = MultiTheme.colors.danger),
-            ) { Text("Delete label") }
+        DialogButtonRow(Modifier.padding(vertical = 8.dp)) {
+            MultiButton("Delete label", onClick = onDelete, kind = ButtonKind.DANGER)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onClose) { Text("Cancel") }
-            Button(onClick = { save() }, enabled = !saving && cleanLabelName(name) != null, shape = MaterialTheme.shapes.small) {
-                Text("Save")
-            }
+            MultiButton("Cancel", onClick = onClose)
+            MultiButton("Save", onClick = { save() }, kind = ButtonKind.PRIMARY, enabled = !saving && cleanLabelName(name) != null)
         }
     }
 }
@@ -438,7 +427,7 @@ internal fun ProjectPickerDialog(
         },
         buttons = {
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            MultiButton("Cancel", onClick = onDismiss)
         },
     ) {
         if (query.isBlank()) {
@@ -476,7 +465,7 @@ internal fun AssigneePickerDialog(project: Project, selected: String?, onPick: (
         onDismiss = onDismiss,
         buttons = {
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            MultiButton("Cancel", onClick = onDismiss)
         },
     ) {
         item { OptionRow("Unassigned", checked = selected == null, single = true, onClick = { onPick(null) }) }
@@ -500,9 +489,9 @@ internal fun ProjectFilterDialog(
         subtitle = "Shows the tasks in any project you check.",
         onDismiss = onDismiss,
         buttons = {
-            if (selected.isNotEmpty()) TextButton(onClick = { onChange(emptySet()) }) { Text("Clear") }
+            if (selected.isNotEmpty()) MultiButton("Clear", onClick = { onChange(emptySet()) })
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Done") }
+            MultiButton("Done", onClick = onDismiss)
         },
     ) {
         item(key = "none") { OptionRow("No project", checked = null in selected, single = false, onClick = { toggle(null) }) }
@@ -533,9 +522,9 @@ internal fun LabelFilterDialog(
         subtitle = "Shows the tasks with any label you check.",
         onDismiss = onDismiss,
         buttons = {
-            if (selected.isNotEmpty()) TextButton(onClick = { onChange(emptySet()) }) { Text("Clear") }
+            if (selected.isNotEmpty()) MultiButton("Clear", onClick = { onChange(emptySet()) })
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Done") }
+            MultiButton("Done", onClick = onDismiss)
         },
     ) {
         if (labels.isEmpty()) {
@@ -570,47 +559,20 @@ internal fun PickerDialog(
     top: (@Composable () -> Unit)? = null,
     rows: LazyListScope.() -> Unit,
 ) {
-    val colors = MultiTheme.colors
     MultiDialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = colors.raised,
-            contentColor = colors.ink,
-            shadowElevation = 6.dp,
-        ) {
-            Column(Modifier.padding(top = 20.dp, bottom = 8.dp)) {
-                Text(
-                    text = title,
-                    style = MultiTheme.typography.cardTitle.copy(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight(650)),
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp)
-                        .semantics { heading() },
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MultiTheme.typography.secondary,
-                        color = colors.muted,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
-                    )
-                }
-                if (top != null) {
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { top() }
-                }
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(top = 8.dp),
-                    content = rows,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    content = buttons,
-                )
+        Column(Modifier.padding(vertical = 20.dp)) {
+            DialogTitle(title, Modifier.padding(horizontal = 20.dp))
+            if (subtitle != null) DialogText(subtitle, Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp))
+            if (top != null) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { top() }
             }
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(vertical = 8.dp),
+                content = rows,
+            )
+            DialogButtonRow(Modifier.padding(horizontal = 20.dp), buttons)
         }
     }
 }

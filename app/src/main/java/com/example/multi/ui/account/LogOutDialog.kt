@@ -1,23 +1,15 @@
 package com.example.multi.ui.account
 
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
+import com.example.multi.R
 import com.example.multi.data.sync.LostWork
-import com.example.multi.ui.components.MultiAlertDialog
+import com.example.multi.ui.components.ButtonKind
+import com.example.multi.ui.components.MultiButton
+import com.example.multi.ui.components.QuestionDialog
 import com.example.multi.ui.theme.MultiTheme
 
 /**
@@ -27,23 +19,15 @@ import com.example.multi.ui.theme.MultiTheme
  */
 @Composable
 fun LogOutDialog(lost: LostWork, onStay: () -> Unit, onLogOut: () -> Unit) {
-    MultiAlertDialog(
-        onDismissRequest = onStay,
-        title = { Text(lost.title()) },
-        text = { Text(lost.explanation(), Modifier.verticalScroll(rememberScrollState())) },
-        // Both here, as Material's own place for the second one is too low once its words take two lines, with large text.
-        confirmButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onStay, shape = MaterialTheme.shapes.small) { Text("Stay logged in") }
-                TextButton(
-                    onClick = onLogOut,
-                    shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MultiTheme.colors.danger),
-                ) { Text(if (lost.total == 1) "Log out and lose it" else "Log out and lose them", textAlign = TextAlign.End) }
-            }
-        },
-        dismissButton = {},
-    )
+    QuestionDialog(icon = R.drawable.ic_triangle_alert, title = lost.title(), text = lost.explanation(), onDismissRequest = onStay) {
+        MultiButton("Stay logged in", onClick = onStay, kind = ButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth())
+        MultiButton(
+            text = if (lost.total == 1) "Log out and lose it" else "Log out and lose them",
+            onClick = onLogOut,
+            kind = ButtonKind.DANGER,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 private val LostWork.total: Int get() = changes + reminders + files.size + unsureFiles.size

@@ -28,16 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,13 +69,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.example.multi.R
 import com.example.multi.TaskPriority
 import com.example.multi.ui.assistant.AssistantUiState
 import com.example.multi.ui.assistant.Bubble
 import com.example.multi.ui.assistant.ChatActions
 import com.example.multi.ui.assistant.ChatBody
 import com.example.multi.ui.assistant.NewChatButton
+import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.MultiCard
+import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.rememberTyped
 import com.example.multi.ui.tasks.DueDateChip
@@ -232,11 +230,11 @@ private fun Header(
             IconButton(onClick = { menuOpen = true }) {
                 Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = colors.muted)
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            MultiMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, width = 240.dp) {
                 if (onOpenPage != null) {
-                    DropdownMenuItem(
-                        text = { Text("Open on the AI page") },
-                        leadingIcon = { Icon(Icons.Outlined.OpenInFull, contentDescription = null) },
+                    MenuItem(
+                        text = "Open on the AI page",
+                        icon = R.drawable.ic_square_arrow_out_up_right,
                         onClick = {
                             menuOpen = false
                             onOpenPage()
@@ -244,18 +242,18 @@ private fun Header(
                     )
                 }
                 if (canMinimize) {
-                    DropdownMenuItem(
-                        text = { Text("Minimize to a button") },
-                        leadingIcon = { Icon(Icons.Outlined.CloseFullscreen, contentDescription = null) },
+                    MenuItem(
+                        text = "Minimize to a button",
+                        icon = R.drawable.ic_minimize_2,
                         onClick = {
                             menuOpen = false
                             onMinimize()
                         },
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text("Hide from pages") },
-                    leadingIcon = { Icon(Icons.Outlined.VisibilityOff, contentDescription = null) },
+                MenuItem(
+                    text = "Hide from pages",
+                    icon = R.drawable.ic_eye_off,
                     onClick = {
                         menuOpen = false
                         onHide()

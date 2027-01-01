@@ -52,9 +52,15 @@ internal fun FullScreen(onClose: () -> Unit, isSeeThrough: Boolean = false, cont
     }
 }
 
-/** @param page the window that stays in sight, or null when this one hides it. */
-private fun Window.coverScreen(page: Window?) {
+/**
+ * Makes this window as large as the screen, also behind Android's bars.
+ *
+ * @param page the window that stays in sight, or null when this one hides it.
+ */
+internal fun Window.coverScreen(page: Window?) {
     setLayout(MATCH_PARENT, MATCH_PARENT)
+    // From Android 12 on, those of Compose's dialogs would keep between the bars.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attributes = attributes.apply { fitInsetsTypes = 0 }
     if (page == null) {
         setWindowAnimations(android.R.style.Animation_Dialog)
     } else {
@@ -70,6 +76,8 @@ private fun Window.coverScreen(page: Window?) {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
     }
+    // Without it, which Compose's dialogs are, Android paints both bars black.
+    addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
     @Suppress("DEPRECATION") // From Android 15 on, they're see-through already.
     statusBarColor = Color.TRANSPARENT
     @Suppress("DEPRECATION")

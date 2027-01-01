@@ -12,7 +12,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -52,7 +51,7 @@ fun SwitchRow(
             Text(title, style = MultiTheme.typography.rowTitle, color = colors.ink)
             if (detail != null) Text(detail, style = MultiTheme.typography.secondary, color = colors.muted)
         }
-        Switch(checked = checked, onCheckedChange = null)
+        SwitchTrack(on = checked)
     }
 }
 
