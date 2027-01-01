@@ -265,7 +265,8 @@ class DesignTokensTest {
         val TOKENS = listOf(
             "canvas", "surface", "raised", "sunken", "hover", "ink", "muted", "line", "accent", "accent-ink",
             "accent-soft", "ai-from", "ai-to", "ai-spark", "danger", "danger-soft", "danger-ink", "alert", "alert-soft",
-            "alert-line", "warning", "warning-soft", "success", "success-soft", "success-ink", "scrim",
+            "alert-line", "warning", "warning-soft", "success", "success-soft", "success-ink", "switch-off",
+            "scrim",
         )
 
         fun MultiColors.token(name: String): Color = when (name) {
@@ -294,6 +295,7 @@ class DesignTokensTest {
             "success" -> success
             "success-soft" -> successSoft
             "success-ink" -> successInk
+            "switch-off" -> switchOff
             "scrim" -> scrim
             else -> throw AssertionError("DESIGN.md names a color MultiColors doesn't have: $name")
         }

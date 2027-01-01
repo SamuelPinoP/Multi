@@ -16,9 +16,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -77,12 +78,11 @@ class PageBehindTest {
     private val atTheEdgeOfTheSheet get() = onTheSheet.run { Rect(0, top, 20, bottom) }
 
     /**
-     * The top corners of the one dialog that's open, each with as much around it as its blur reaches. A picker has a shadow,
-     * which ends at its edges while it's blurred, and that shows further down.
+     * The top corners of the one dialog that's open, each with as much around it as its blur reaches.
      */
     private val topCorners: List<Rect>
         get() {
-            val dialog = composeRule.onNode(isDialog()).fetchSemanticsNode()
+            val dialog = composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Dialog")).fetchSemanticsNode()
             val (inside, around) = with(composeRule.density) { 12.dp.roundToPx() to 6.dp.roundToPx() }
             val (left, top) = dialog.positionOnScreen.run { x.roundToInt() to y.roundToInt() }
             val right = left + dialog.size.width
@@ -223,6 +223,19 @@ class PageBehindTest {
         composeRule.assertOneMoreOverlay(page, Rect(8, 2, 20, bars.top - 2), isBlurred = false)
         val behindTheGestureBar = composeRule.stillScreenshot(onTheSheet).run { getPixel(8, height - bars.bottom / 2) }
         assertEquals(LightMultiColors.raised.toArgb(), behindTheGestureBar)
+    }
+
+    /** Android painted both bars black, for a window over them that doesn't say that it draws there itself (#915). */
+    @Test
+    fun theShadeOfADialog_goesOnBehindBothBars() {
+        val page = showPage()
+        val insets = checkNotNull(composeRule.runOnIdle { ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView) })
+        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+        composeRule.runOnIdle { dialog = question }
+
+        // At the left edge of the screen, where the bars show nothing of their own.
+        composeRule.assertOneMoreOverlay(page, Rect(8, 2, 20, bars.top - 2), isBlurred = false)
+        composeRule.assertOneMoreOverlay(page, Rect(8, page.height - bars.bottom + 2, 20, page.height - 2), isBlurred = false)
     }
 
     @Test

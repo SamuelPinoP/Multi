@@ -472,7 +472,7 @@ class NavigationTest {
         composeRule.openLink(Screen.Note(note))
         waitFor(hasText("Gamma")) // Delete does nothing before the editor has read the note.
         composeRule.onNodeWithContentDescription("More options").tap()
-        composeRule.onNodeWithText("Delete").tap()
+        composeRule.onNodeWithText("Delete note").tap()
 
         waitFor(hasText("No notes yet"))
     }
