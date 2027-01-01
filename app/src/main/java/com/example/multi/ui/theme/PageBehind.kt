@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindowProvider
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -71,7 +70,6 @@ internal class OpenWindows {
 /** One of the [OpenWindows]. A sheet's is there before the sheet comes in, and until it has left: it [isOpen] in between. */
 internal class OpenWindow(var isOpen: Boolean) {
     private var root: View? = null
-    private var isDialog = false
     private var scrim = Color.Transparent
     private var shown = 0f
 
@@ -102,9 +100,8 @@ internal class OpenWindow(var isOpen: Boolean) {
         }
 
     /** Its content is there, in the window that [root] is all of. */
-    fun isIn(root: View, isDialog: Boolean, scrim: Color) {
+    fun isIn(root: View, scrim: Color) {
         this.root = root
-        this.isDialog = isDialog
         this.scrim = scrim
         draw()
     }
@@ -113,7 +110,7 @@ internal class OpenWindow(var isOpen: Boolean) {
     private fun draw() {
         val root = root ?: return
         val shade = scrim.copy(alpha = 1 - (1 - scrim.alpha).pow(shown))
-        root.shade(shade, blur = OverlayBlur.value * root.resources.displayMetrics.density * sqrt(shown), isDialog)
+        root.shade(shade, blur = OverlayBlur.value * root.resources.displayMetrics.density * sqrt(shown))
     }
 
     private companion object {
@@ -133,7 +130,7 @@ internal fun PageWindow(content: @Composable () -> Unit) {
     }
 }
 
-/** The window of the sheet or the dialog that is called next. [ShadedWindow] or [ShadedDialog] goes in it. */
+/** The window of the sheet or the dialog that is called next. [ShadedWindow] goes in it. */
 @Composable
 internal fun rememberOpenWindow(isOpen: Boolean): OpenWindow {
     val windows = LocalOpenWindows.current
@@ -148,27 +145,19 @@ internal fun rememberOpenWindow(isOpen: Boolean): OpenWindow {
 
 /** Goes in the [window]: while others are open over it, it looks as on the web. */
 @Composable
-internal fun ShadedWindow(window: OpenWindow, isDialog: Boolean = false) {
+internal fun ShadedWindow(window: OpenWindow) {
     val view = LocalView.current
     val scrim = MultiTheme.colors.scrim
-    SideEffect { window.isIn(view.rootView, isDialog, scrim) }
-}
-
-/** Goes in a dialog's [window], for which Android would dim those behind it. */
-@Composable
-internal fun ShadedDialog(window: OpenWindow) {
-    val dialog = (LocalView.current.parent as? DialogWindowProvider)?.window
-    SideEffect { dialog?.setDimAmount(0f) }
-    ShadedWindow(window, isDialog = true)
+    SideEffect { window.isIn(view.rootView, scrim) }
 }
 
 /**
  * Blurs all of the window that this is the root of, with a standard deviation of [blur] pixels, and lays [shade] over it.
  *
- * The page and a sheet end where the screen does. Past that, the blur takes their mirror image, as the web's does. A dialog
- * ends within the screen, and its mirror image would show around it (#982), so the blur takes nothing past its edges.
+ * Each window ends where the screen does. Past that, the blur takes its mirror image, as the web's does. One that ended within
+ * the screen, as a dialog's did, would have that image around it (#982).
  */
-private fun View.shade(shade: Color, blur: Float, isDialog: Boolean) {
+private fun View.shade(shade: Color, blur: Float) {
     if (shade.alpha == 0f) {
         setLayerType(View.LAYER_TYPE_NONE, null)
     } else {
@@ -179,8 +168,7 @@ private fun View.shade(shade: Color, blur: Float, isDialog: Boolean) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val radius = blurRadius(blur)
         val canBlur = radius > 0 && context.canBlur()
-        val pastTheEdges = if (isDialog) Shader.TileMode.DECAL else Shader.TileMode.MIRROR
-        setRenderEffect(if (canBlur) RenderEffect.createBlurEffect(radius, radius, pastTheEdges) else null)
+        setRenderEffect(if (canBlur) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.MIRROR) else null)
     }
 }
 

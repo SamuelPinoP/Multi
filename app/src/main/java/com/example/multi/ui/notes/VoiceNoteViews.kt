@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -66,8 +67,9 @@ import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.attachments.WAITS_FOR_ROOM
 import com.example.multi.ui.attachments.words
 import com.example.multi.ui.components.DeleteForeverDialog
-import com.example.multi.ui.components.PopMenu
-import com.example.multi.ui.components.PopMenuItem
+import com.example.multi.ui.components.RecordingMenu
+import com.example.multi.ui.components.RecordingMenuItem
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.components.shrinkToFit
 import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.theme.MultiTheme
@@ -356,15 +358,15 @@ private fun SoundMenu(
         action()
     }
     Box {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.width(40.dp)) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.width(40.dp).menuGround(expanded, DpSize(40.dp, 44.dp))) {
             Icon(painterResource(R.drawable.ic_ellipsis), contentDescription = "More for the sound", tint = colors.muted, modifier = Modifier.size(20.dp))
         }
-        PopMenu(expanded = expanded, onDismiss = { expanded = false }) {
-            if (problem != null) PopMenuItem(onProblem, R.drawable.ic_refresh_cw, onClick = { choose(onClearProblem) })
-            if (onShare != null) PopMenuItem("Share the sound", R.drawable.ic_share_2, onClick = { choose(onShare) })
-            if (onSave != null) PopMenuItem("Save the sound", R.drawable.ic_download, onClick = { choose(onSave) })
+        RecordingMenu(expanded = expanded, onDismiss = { expanded = false }) {
+            if (problem != null) RecordingMenuItem(onProblem, R.drawable.ic_refresh_cw, onClick = { choose(onClearProblem) })
+            if (onShare != null) RecordingMenuItem("Share the sound", R.drawable.ic_share_2, onClick = { choose(onShare) })
+            if (onSave != null) RecordingMenuItem("Save the sound", R.drawable.ic_download, onClick = { choose(onSave) })
             if (onDelete != null) {
-                PopMenuItem(
+                RecordingMenuItem(
                     text = "Delete the sound",
                     icon = R.drawable.ic_trash_2,
                     color = colors.danger,

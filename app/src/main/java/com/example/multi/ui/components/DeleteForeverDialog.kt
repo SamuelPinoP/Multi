@@ -1,13 +1,12 @@
 package com.example.multi.ui.components
 
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import com.example.multi.ui.theme.MultiTheme
+import androidx.compose.ui.Modifier
+import com.example.multi.R
 
 /**
- * Asks before something is deleted that can't come back: what is in the trash,
+ * Asks before something is deleted that can't come back, as AI Multi's `ConfirmDialog` does: what is in the trash,
  * or a goal, a mindset or a past week, which the trash doesn't keep. It closes
  * itself with [onDismiss].
  */
@@ -18,20 +17,17 @@ internal fun DeleteForeverDialog(
     confirmText: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-) {
-    MultiAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(detail) },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onDismiss()
-                    onConfirm()
-                },
-                colors = ButtonDefaults.textButtonColors(contentColor = MultiTheme.colors.danger),
-            ) { Text(confirmText) }
+    cancelText: String = "Cancel",
+) = QuestionDialog(icon = R.drawable.ic_trash_2, title = title, text = detail, onDismissRequest = onDismiss) {
+    MultiButton(
+        text = confirmText,
+        onClick = {
+            onDismiss()
+            onConfirm()
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        kind = ButtonKind.DELETE,
+        icon = R.drawable.ic_trash_2,
+        modifier = Modifier.fillMaxWidth(),
     )
+    MultiButton(cancelText, onClick = onDismiss, modifier = Modifier.fillMaxWidth())
 }

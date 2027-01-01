@@ -12,24 +12,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,14 +33,22 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.example.multi.R
 import com.example.multi.data.assistant.Chat
 import com.example.multi.data.assistant.ChatSummary
+import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.DeleteForeverDialog
-import com.example.multi.ui.components.MultiAlertDialog
+import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.MultiButton
+import com.example.multi.ui.components.MultiMenu
+import com.example.multi.ui.components.NameField
+import com.example.multi.ui.components.TitledDialog
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.PickerDialog
 import com.example.multi.ui.theme.MultiTheme
@@ -98,21 +97,22 @@ internal fun ChatHeader(
             if (chat.turns.isNotEmpty()) NewChatButton(onNewChat)
             if (chat.id != null) {
                 Box {
-                    IconButton(onClick = { menuOpen = true }) {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.menuGround(menuOpen, DpSize(44.dp, 44.dp), corners = 8.dp)) {
                         Icon(Icons.Default.MoreHoriz, contentDescription = "Chat options", tint = colors.muted)
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Rename") },
-                            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                    MultiMenu(expanded = menuOpen, onDismiss = { menuOpen = false }) {
+                        MenuItem(
+                            text = "Rename",
+                            icon = R.drawable.ic_pencil,
                             onClick = {
                                 menuOpen = false
                                 renaming = true
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text("Delete chat") },
-                            leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                        MenuItem(
+                            text = "Delete chat",
+                            icon = R.drawable.ic_trash_2,
+                            deletes = true,
                             onClick = {
                                 menuOpen = false
                                 deleting = true
@@ -128,8 +128,8 @@ internal fun ChatHeader(
     if (deleting) {
         DeleteForeverDialog(
             title = "Delete this chat?",
-            detail = "It goes from AI Multi too, for good. What it changed there stays.",
-            confirmText = "Delete",
+            detail = "“${chat.title ?: NEW_CHAT}” and its messages will be deleted for good. This can't be undone.",
+            confirmText = "Delete chat",
             onConfirm = onDelete,
             onDismiss = { deleting = false },
         )
@@ -145,31 +145,32 @@ internal fun NewChatButton(onClick: () -> Unit) {
 
 @Composable
 private fun RenameDialog(title: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf(title) }
+    // All of it is selected, so what the person types takes its place.
+    var name by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(title, TextRange(0, title.length))) }
     fun rename() {
-        if (name.isBlank()) return
+        if (name.text.isBlank()) return
         onDismiss()
-        onRename(name)
+        onRename(name.text)
     }
-    MultiAlertDialog(
+    TitledDialog(
+        title = "Rename chat",
+        text = "The name shows in your list of chats.",
         onDismissRequest = onDismiss,
-        title = { Text("Rename chat") },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.replace(LINE_BREAK, ' ').take(AssistantViewModel.TITLE_LENGTH) },
-                label = { Text("Name") },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge,
-                shape = MaterialTheme.shapes.small,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { rename() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
+        buttons = {
+            MultiButton("Save", onClick = { rename() }, kind = ButtonKind.PRIMARY, enabled = name.text.isNotBlank(), modifier = Modifier.fillMaxWidth())
+            MultiButton("Cancel", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         },
-        confirmButton = { TextButton(onClick = { rename() }, enabled = name.isNotBlank()) { Text("Rename") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ) {
+        NameField(
+            value = name,
+            onValueChange = { typed ->
+                val line = typed.text.replace(LINE_BREAK, ' ').take(AssistantViewModel.TITLE_LENGTH)
+                name = if (line == typed.text) typed else typed.copy(text = line)
+            },
+            label = "Chat name",
+            onDone = { rename() },
+        )
+    }
 }
 
 /** The person's chats, the latest first, as AI Multi keeps them. A tap opens one. */
@@ -186,8 +187,8 @@ internal fun ChatsDialog(
         onDismiss = onDismiss,
         buttons = {
             Spacer(Modifier.weight(1f))
-            if (chats is ChatList.Failed) TextButton(onClick = onRetry) { Text("Try again") }
-            TextButton(onClick = onDismiss) { Text("Close") }
+            if (chats is ChatList.Failed) MultiButton("Try again", onClick = onRetry)
+            MultiButton("Close", onClick = onDismiss)
         },
     ) {
         when (chats) {

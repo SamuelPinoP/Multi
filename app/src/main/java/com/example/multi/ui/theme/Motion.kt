@@ -8,11 +8,14 @@ import androidx.compose.animation.core.Easing
  * setting on its own, so with it on everything changes at once.
  */
 object MultiMotion {
-    /** 120 ms: presses, checking a task off and toggles. */
+    /** 120 ms: presses, checking a task off, toggles, and a ⋯ menu coming in. */
     const val DurationFast = 120
 
     /** 150 ms: the page behind a sheet or a dialog getting its blur and its shade, and losing them. */
     const val DurationScrim = 150
+
+    /** 160 ms: a dialog coming in. */
+    const val DurationDialog = 160
 
     /**
      * 240 ms: sheets, the menu, and the AI bar opening into its sheet. They

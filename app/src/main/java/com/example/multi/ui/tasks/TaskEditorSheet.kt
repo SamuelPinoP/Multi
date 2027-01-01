@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
@@ -29,8 +28,6 @@ import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,7 +37,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberDatePickerState
@@ -76,7 +72,11 @@ import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
-import com.example.multi.ui.components.MultiDatePickerDialog
+import com.example.multi.ui.components.ButtonKind
+import com.example.multi.ui.components.CalendarDialog
+import com.example.multi.ui.components.MenuChoice
+import com.example.multi.ui.components.MultiButton
+import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.PropertyChip
 import com.example.multi.ui.components.labelColor
@@ -499,26 +499,29 @@ internal fun DueDateDialog(due: LocalDate?, today: LocalDate, onPick: (LocalDate
     val pickerState = rememberDatePickerState(
         initialSelectedDateMillis = (due ?: today).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
     )
-    MultiDatePickerDialog(
+    CalendarDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = {
-                onDismiss()
-                pickerState.selectedDateMillis?.let { millis ->
-                    onPick(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
-                }
-            }) { Text("OK") }
-        },
-        dismissButton = {
-            Row {
-                if (due != null) {
-                    TextButton(onClick = {
+        buttons = {
+            if (due != null) {
+                MultiButton(
+                    text = "No date",
+                    onClick = {
                         onDismiss()
                         onPick(null)
-                    }) { Text("No date") }
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                    },
+                )
             }
+            MultiButton("Cancel", onClick = onDismiss)
+            MultiButton(
+                text = "OK",
+                onClick = {
+                    onDismiss()
+                    pickerState.selectedDateMillis?.let { millis ->
+                        onPick(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+                    }
+                },
+                kind = ButtonKind.PRIMARY,
+            )
         },
     ) {
         DatePicker(state = pickerState)
@@ -688,18 +691,8 @@ internal fun <T> ChoiceMenu(
     onDismiss: () -> Unit,
     onPick: (T) -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        options.forEach { option ->
-            DropdownMenuItem(
-                text = { Text(label(option)) },
-                onClick = { onPick(option) },
-                trailingIcon = if (option == selected) {
-                    { Icon(Icons.Default.Check, contentDescription = "Selected", tint = MultiTheme.colors.accent) }
-                } else {
-                    null
-                },
-            )
-        }
+    MultiMenu(expanded = expanded, onDismiss = onDismiss, align = Alignment.Start) {
+        options.forEach { option -> MenuChoice(label(option), selected = option == selected, onClick = { onPick(option) }) }
     }
 }
 

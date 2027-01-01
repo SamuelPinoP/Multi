@@ -3,13 +3,18 @@ package com.example.multi.ui.goals
 import android.animation.ValueAnimator
 import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
@@ -22,7 +27,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.multi.ui.components.MultiAlertDialog
+import com.example.multi.ui.components.ButtonKind
+import com.example.multi.ui.components.DialogButtons
+import com.example.multi.ui.components.DialogPadding
+import com.example.multi.ui.components.DialogText
+import com.example.multi.ui.components.DialogTitle
+import com.example.multi.ui.components.MultiButton
+import com.example.multi.ui.components.MultiDialog
 import com.example.multi.ui.theme.MultiColors
 import com.example.multi.ui.theme.MultiTheme
 import nl.dionsegijn.konfetti.compose.KonfettiView
@@ -98,22 +109,24 @@ internal fun WeekDoneEdges(modifier: Modifier = Modifier) {
 /** Says that every goal of the week is done, once it is. */
 @Composable
 internal fun WeekCompletedDialog(onDismiss: () -> Unit, onOpenPastWeeks: () -> Unit) {
-    MultiAlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Text("🏆", fontSize = 40.sp, modifier = Modifier.clearAndSetSemantics {}) },
-        title = { Text("Week Completed!") },
-        text = {
-            Text(
-                text = "You crushed every goal this week.\nKeep the streak alive!",
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            Button(onClick = onDismiss, shape = MaterialTheme.shapes.small) { Text("Awesome!") }
-        },
-        dismissButton = { TextButton(onClick = onOpenPastWeeks) { Text("Past weeks") } },
-    )
+    MultiDialog(onDismissRequest = onDismiss) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(DialogPadding),
+        ) {
+            Text("🏆", fontSize = 40.sp, modifier = Modifier.clearAndSetSemantics {})
+            DialogTitle("Week Completed!")
+            DialogText("You crushed every goal this week.\nKeep the streak alive!", textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            DialogButtons {
+                MultiButton("Awesome!", onClick = onDismiss, kind = ButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth())
+                MultiButton("Past weeks", onClick = onOpenPastWeeks, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
 }
 
 @Preview(name = "Light", showBackground = true, backgroundColor = 0xFFF6F8F7)

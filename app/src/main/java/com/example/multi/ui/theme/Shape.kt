@@ -11,14 +11,15 @@ import androidx.compose.ui.unit.dp
  *  | Slot       | Corner | Used for                                                          |
  *  |------------|--------|-------------------------------------------------------------------|
  *  | extraSmall |   8 dp | Chips, priority badges and the mark                                |
- *  | small      |  12 dp | Buttons, the +, fields, property chips, segmented controls, menu items |
+ *  | small      |  12 dp | Buttons, the +, fields, property chips, segmented controls         |
  *  | medium     |  16 dp | Cards and the AI box                                               |
  *  | large      |  24 dp | The menu's right side (Material's drawer uses this slot)           |
- *  | extraLarge |  24 dp | Sheets' top corners, and dialogs                                   |
+ *  | extraLarge |  24 dp | Sheets' top corners                                                |
  *
- * Round things (the AI bar, the ✦ and send buttons, toggles and day circles)
- * use `CircleShape`. Material's own text fields and dropdown menus default to
- * extraSmall, so give them `MaterialTheme.shapes.small` where they're built.
+ * Round things (the AI bar, the ✦ and send buttons, switches and day circles)
+ * use `CircleShape`. Material's own text fields default to extraSmall, so give
+ * them `MaterialTheme.shapes.small` where they're built. Dialogs and menus have
+ * the web's corners (`MultiDialogs.kt`, `MultiMenu.kt`).
  */
 val Shapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),

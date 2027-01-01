@@ -384,6 +384,14 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **Dialogs and menus are AI Multi's** (#915), at the web's sizes, in its colors and
+  with its icons. A question, such as before something is deleted, has a mark that
+  says what is at stake, and its answers are wide buttons, one under the other. A ⋯
+  menu opens right under its button and ends where that does, or over it near the
+  bottom, and what deletes in it is red: a note's now says Delete note. Renaming a
+  chat starts with its name selected, so what you type takes its place. The
+  switches are the web's too. With large text a dialog gets taller, and what
+  doesn't fit scrolls.
 * **The first page on a new phone says what an account gives you** (#910): "One
   workspace, on your phone and on the web", why it helps, in one sentence, and
   three things it brings. Under it are Continue with Google, Sign in with email,

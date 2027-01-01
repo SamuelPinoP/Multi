@@ -312,7 +312,7 @@ class NotePageTest {
             composeRule.waitUntil(TIMEOUT_MS) { layoutOf(node(text)).layoutInput.style.fontSize == 24.sp }
 
             tap(more)
-            tap(hasText("Delete"))
+            tap(hasText("Delete note"))
             composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNotes() }.isEmpty() }
         }
     }

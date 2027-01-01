@@ -20,8 +20,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,8 +43,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.multi.R
 import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.QuietButton
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.theme.MultiTheme
 import org.burnoutcrew.reorderable.ReorderableItem
@@ -228,19 +230,21 @@ private fun Header(week: String, showsTitle: Boolean, actions: WeeklyGoalsAction
 private fun MoreOptions(onAddMindset: () -> Unit, onOpenCalendar: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.menuGround(expanded)) {
             Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = MultiTheme.colors.ink)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("Add a mindset") },
+        MultiMenu(expanded = expanded, onDismiss = { expanded = false }) {
+            MenuItem(
+                text = "Add a mindset",
+                icon = R.drawable.ic_plus,
                 onClick = {
                     expanded = false
                     onAddMindset()
                 },
             )
-            DropdownMenuItem(
-                text = { Text("Goals calendar") },
+            MenuItem(
+                text = "Goals calendar",
+                icon = R.drawable.ic_calendar_days,
                 onClick = {
                     expanded = false
                     onOpenCalendar()

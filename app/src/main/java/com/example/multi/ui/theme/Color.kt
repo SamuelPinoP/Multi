@@ -66,6 +66,8 @@ data class MultiColors(
     val successSoft: Color,
     /** Text on [success]. */
     val successInk: Color,
+    /** The track of a switch that's off. */
+    val switchOff: Color,
     /** Behind sheets and the menu. */
     val scrim: Color,
     /**
@@ -117,6 +119,7 @@ internal val LightMultiColors = MultiColors(
     success = Color(0xFF26733F),
     successSoft = Color(0xFFD9EDDF),
     successInk = Color(0xFFFFFFFF),
+    switchOff = Color(0xFFC7D1CE),
     scrim = Color(0xFF0E1413).copy(alpha = 0.45f),
     labelTones = mapOf(
         LabelColor.TEAL to Color(0xFF0F9488),
@@ -156,6 +159,7 @@ internal val DarkMultiColors = MultiColors(
     success = Color(0xFF74CF90),
     successSoft = Color(0xFF163020),
     successInk = Color(0xFF0B2414),
+    switchOff = Color(0xFF4E5C58),
     scrim = Color(0xFF000000).copy(alpha = 0.60f),
     labelTones = mapOf(
         LabelColor.TEAL to Color(0xFF2DD4BF),

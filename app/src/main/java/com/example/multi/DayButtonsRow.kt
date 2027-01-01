@@ -13,12 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +34,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.multi.R
+import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.MenuLabel
+import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.goals.dayDescription
 import com.example.multi.ui.theme.MultiColors
 import com.example.multi.ui.theme.MultiTheme
@@ -122,24 +120,21 @@ private fun DayChip(
             )
         }
         if (onMark != null) {
-            DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                Text(
-                    text = formatDate(day, today, "EEEE, MMM d"),
-                    style = MultiTheme.typography.small,
-                    color = colors.muted,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
-                )
-                DropdownMenuItem(
-                    text = { Text("Done") },
-                    leadingIcon = { Icon(Icons.Default.Check, contentDescription = null, tint = colors.success) },
+            MultiMenu(expanded = choosing, onDismiss = { choosing = false }, align = Alignment.Start) {
+                MenuLabel(formatDate(day, today, "EEEE, MMM d"))
+                MenuItem(
+                    text = "Done",
+                    icon = R.drawable.ic_check,
+                    iconColor = colors.success,
                     onClick = {
                         choosing = false
                         onMark(true)
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text("Missed") },
-                    leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, tint = colors.danger) },
+                MenuItem(
+                    text = "Missed",
+                    icon = R.drawable.ic_x,
+                    iconColor = colors.danger,
                     onClick = {
                         choosing = false
                         onMark(false)

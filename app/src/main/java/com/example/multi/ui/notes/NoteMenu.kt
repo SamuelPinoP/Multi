@@ -1,8 +1,6 @@
 package com.example.multi.ui.notes
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -16,9 +14,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.multi.R
-import com.example.multi.ui.components.PopMenu
-import com.example.multi.ui.components.PopMenuChoice
-import com.example.multi.ui.components.PopMenuItem
+import com.example.multi.ui.components.MenuChoice
+import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.MenuLabel
+import com.example.multi.ui.components.MenuSeparator
+import com.example.multi.ui.components.MultiMenu
+import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.theme.MultiTheme
 
 /**
@@ -52,35 +53,29 @@ internal fun NoteMenu(
         action()
     }
     Box {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp).menuGround(expanded)) {
             Icon(painterResource(R.drawable.ic_ellipsis), contentDescription = "More options", tint = colors.ink, modifier = Modifier.size(21.dp))
         }
-        PopMenu(expanded = expanded, onDismiss = { expanded = false }) {
+        MultiMenu(expanded = expanded, onDismiss = { expanded = false }) {
             var choosesSize by remember { mutableStateOf(false) }
             if (choosesSize) {
                 NOTE_TEXT_SIZES.forEach { (size, name) ->
-                    PopMenuChoice(name, selected = size == textSize, onClick = { choose { onTextSize(size) } })
+                    MenuChoice(name, selected = size == textSize, onClick = { choose { onTextSize(size) } })
                 }
-                return@PopMenu
+                return@MultiMenu
             }
             remember { about() }?.let { line ->
-                Text(
-                    text = line,
-                    style = MultiTheme.typography.secondary,
-                    color = colors.muted,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                MenuLabel(line)
+                MenuSeparator()
             }
-            PopMenuItem("Text size", R.drawable.ic_a_large_small, onClick = { choosesSize = true }) {
-                Text(NOTE_TEXT_SIZES.first { it.first == textSize }.second, style = MultiTheme.typography.secondary, color = colors.muted)
+            MenuItem("Text size", icon = R.drawable.ic_a_large_small, onClick = { choosesSize = true }) {
+                Text(NOTE_TEXT_SIZES.first { it.first == textSize }.second, style = MultiTheme.typography.small, color = colors.muted)
                 Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = colors.muted, modifier = Modifier.size(16.dp))
             }
-            if (onRestore != null) PopMenuItem("Restore", R.drawable.ic_rotate_ccw, onClick = { choose(onRestore) })
-            if (onDelete != null) PopMenuItem("Delete", R.drawable.ic_trash_2, color = colors.danger, onClick = { choose(onDelete) })
+            if (onRestore != null) MenuItem("Restore", icon = R.drawable.ic_rotate_ccw, onClick = { choose(onRestore) })
+            if (onDelete != null) MenuItem("Delete note", icon = R.drawable.ic_trash_2, deletes = true, onClick = { choose(onDelete) })
             if (onDeleteForever != null) {
-                PopMenuItem("Delete forever", R.drawable.ic_trash_2, color = colors.danger, onClick = { choose(onDeleteForever) })
+                MenuItem("Delete forever", icon = R.drawable.ic_trash_2, deletes = true, onClick = { choose(onDeleteForever) })
             }
         }
     }

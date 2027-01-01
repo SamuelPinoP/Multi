@@ -10,15 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerLayoutType
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -35,8 +33,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
-import com.example.multi.ui.components.MultiAlertDialog
-import com.example.multi.ui.components.MultiDatePickerDialog
+import com.example.multi.ui.components.ButtonKind
+import com.example.multi.ui.components.CalendarDialog
+import com.example.multi.ui.components.DialogTitle
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.SegmentedControl
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.util.EventDate
@@ -72,47 +72,43 @@ internal fun EventDateDialog(form: EventForm, today: LocalDate, onPick: (EventFo
     fun pickedDay(): LocalDate =
         pickerState.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() } ?: opensOn
 
-    MultiDatePickerDialog(
+    CalendarDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = {
-                onDismiss()
-                onPick(if (repeats) form.repeating(days, everyOther) else form.on(pickedDay()))
-            }) { Text("OK") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    ) {
-        // A phone on its side is too short for all of it.
-        Column(
-            Modifier
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            SegmentedControl(
-                options = listOf(false, true),
-                selected = repeats,
-                onSelect = { chosen ->
-                    repeats = chosen
-                    // A repeat starts on the weekday of the day picked.
-                    if (chosen && days.none { it }) days = days.with(pickedDay().dayOfWeek.value % DAYS_IN_WEEK, true)
+        buttons = {
+            MultiButton("Cancel", onClick = onDismiss)
+            MultiButton(
+                text = "OK",
+                onClick = {
+                    onDismiss()
+                    onPick(if (repeats) form.repeating(days, everyOther) else form.on(pickedDay()))
                 },
-                label = { if (it) "Repeats" else "One day" },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                kind = ButtonKind.PRIMARY,
             )
-            // One size for both, so the choice between them stays where it was tapped. Android also cut
-            // the dialog's window off, buttons and all, when it got smaller while it was open.
-            Box(Modifier.heightIn(min = DATE_PICKER_HEIGHT)) {
-                if (repeats) {
-                    RepeatPicker(
-                        days = days,
-                        everyOther = everyOther,
-                        today = today,
-                        onDays = { days = it },
-                        onEveryOther = { everyOther = it },
-                    )
-                } else {
-                    DatePicker(state = pickerState, title = null, headline = null, showModeToggle = false)
-                }
+        },
+    ) {
+        SegmentedControl(
+            options = listOf(false, true),
+            selected = repeats,
+            onSelect = { chosen ->
+                repeats = chosen
+                // A repeat starts on the weekday of the day picked.
+                if (chosen && days.none { it }) days = days.with(pickedDay().dayOfWeek.value % DAYS_IN_WEEK, true)
+            },
+            label = { if (it) "Repeats" else "One day" },
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+        )
+        // One size for both, so the choice between them stays where it was tapped.
+        Box(Modifier.heightIn(min = DATE_PICKER_HEIGHT)) {
+            if (repeats) {
+                RepeatPicker(
+                    days = days,
+                    everyOther = everyOther,
+                    today = today,
+                    onDays = { days = it },
+                    onEveryOther = { everyOther = it },
+                )
+            } else {
+                DatePicker(state = pickerState, title = null, headline = null, showModeToggle = false)
             }
         }
     }
@@ -212,25 +208,24 @@ internal fun ReminderTimeDialog(time: LocalTime, is24Hour: Boolean, onPick: (Loc
 @Composable
 private fun TimeDialog(title: String, time: LocalTime, is24Hour: Boolean, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
     val state = rememberTimePickerState(initialHour = time.hour, initialMinute = time.minute, is24Hour = is24Hour)
-    MultiAlertDialog(
+    CalendarDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            ) { TimePicker(state = state) }
+        buttons = {
+            MultiButton("Cancel", onClick = onDismiss)
+            MultiButton(
+                text = "OK",
+                onClick = {
+                    onDismiss()
+                    onPick(LocalTime.of(state.hour, state.minute))
+                },
+                kind = ButtonKind.PRIMARY,
+            )
         },
-        confirmButton = {
-            TextButton(onClick = {
-                onDismiss()
-                onPick(LocalTime.of(state.hour, state.minute))
-            }) { Text("OK") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ) {
+        DialogTitle(title, Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp))
+        // The layout that Material picks for a window that is wider than tall, such as half a split screen, doesn't fit in here.
+        TimePicker(state, Modifier.align(Alignment.CenterHorizontally), layoutType = TimePickerLayoutType.Vertical)
+    }
 }
 
 /**
