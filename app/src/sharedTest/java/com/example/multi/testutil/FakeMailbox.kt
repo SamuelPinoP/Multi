@@ -11,8 +11,13 @@ import java.security.MessageDigest
  * a sign-in, so it goes by its access token. Tests attach files as the web
  * does, from another device of the person's, with [add], and delete them with
  * [delete].
+ *
+ * A file with a [Recording] is one of its note's recordings (#907).
  */
 class FakeMailbox(private val storage: FakeFileStorage) {
+
+    /** How long a recording is, when it was made, and what became of its words, in AI Multi's own names. */
+    class Recording(val seconds: Long, val madeAt: String, var words: String = "PENDING")
 
     /** A file on the task or note [item], a kind and an ID. */
     class File(
@@ -23,6 +28,7 @@ class FakeMailbox(private val storage: FakeFileStorage) {
         val size: Long,
         val checksum: String,
         val preview: String?,
+        val recording: Recording? = null,
     ) {
         /** The devices that have it. */
         val holders = mutableSetOf<String>()
@@ -34,7 +40,8 @@ class FakeMailbox(private val storage: FakeFileStorage) {
         var isWaiting = false
         var isAsked = false
 
-        fun toJson(hasPreview: Boolean = true): JSONObject = JSONObject()
+        /** The file for an app that [knows recordings][withRecording], or that hears of a file like any other. */
+        fun toJson(hasPreview: Boolean = true, withRecording: Boolean = true): JSONObject = JSONObject()
             .put("id", id)
             .put("name", name)
             .put("type", type)
@@ -42,6 +49,12 @@ class FakeMailbox(private val storage: FakeFileStorage) {
             .put("checksum", checksum)
             .put("previewType", if (preview == null) JSONObject.NULL else "image/jpeg")
             .put("preview", if (preview == null || !hasPreview) JSONObject.NULL else preview)
+            .apply {
+                if (!withRecording) return@apply
+                put("createdAt", recording?.madeAt ?: "2026-12-01T08:00:00.000Z")
+                put("recordingSeconds", recording?.seconds ?: JSONObject.NULL)
+                put("recordingWords", recording?.words ?: JSONObject.NULL)
+            }
     }
 
     val files = linkedMapOf<String, File>()
@@ -71,8 +84,15 @@ class FakeMailbox(private val storage: FakeFileStorage) {
     private var changes = 0
 
     /** Attaches a file from the person's computer to the task or note [item], which sends it for the other devices. */
-    fun add(item: Pair<String, String>, id: String, name: String, bytes: ByteArray, preview: String? = null): File {
-        val file = File(id, item, name, TYPES.getValue(name.substringAfterLast('.')), bytes.size.toLong(), checksum(bytes), preview)
+    fun add(
+        item: Pair<String, String>,
+        id: String,
+        name: String,
+        bytes: ByteArray,
+        preview: String? = null,
+        recording: Recording? = null,
+    ): File {
+        val file = File(id, item, name, typeOf(name, recording), bytes.size.toLong(), checksum(bytes), preview, recording)
         files[id] = file
         file.holders += WEB
         file.isWaiting = true
@@ -125,10 +145,21 @@ class FakeMailbox(private val storage: FakeFileStorage) {
         if (known != null && known.item != item) return 409 to error("That file is attached somewhere else already.")
         if (!isInUse(item)) return 404 to error("This ${item.first} isn't there any more.")
         refusal(name)?.let { return 400 to error(it) }
+        val recording = when {
+            !asked.has("recordingSeconds") && !asked.has("recordingWords") -> null
+            item.first != "note" || asked.optString("recordingWords") !in WORDS || asked.optLong("recordingSeconds", -1) !in 0..86_400 ->
+                return 400 to error("Invalid input.")
+            else -> Recording(asked.getLong("recordingSeconds"), asked.getString("createdAt"), asked.getString("recordingWords"))
+        }
+        if (known == null && name.substringAfterLast('.') !in (if (recording == null) TYPES else SOUNDS)) {
+            return 400 to error(
+                if (recording == null) "“$name” can't be attached." else "“$name” can't be attached as a recording. WebM, Ogg, M4A and MP4 files can."
+            )
+        }
         if (known == null && on(item).size >= 20) return 400 to error("There's room for 20 files here.")
         val file = known ?: File(
-            id, item, name, TYPES.getValue(name.substringAfterLast('.')), asked.getLong("size"), asked.getString("checksum"),
-            if (asked.isNull("preview")) null else asked.getString("preview"),
+            id, item, name, typeOf(name, recording), asked.getLong("size"), asked.getString("checksum"),
+            if (asked.isNull("preview")) null else asked.getString("preview"), recording,
         ).also {
             files[id] = it
             changes++
@@ -142,6 +173,19 @@ class FakeMailbox(private val storage: FakeFileStorage) {
             .put("attachment", file.toJson())
             .put("send", send ?: JSONObject.NULL)
             .put("noRoom", isNeeded && send == null)
+    }
+
+    /** Notes what became of the words of the recording [id]. A device that is late with it, or says it again, changes nothing. */
+    fun hearOfWords(id: String, words: String): Pair<Int, JSONObject> {
+        if (!canWrite) return 403 to error("Connect the app again to let it change things.")
+        if (words !in WORDS) return 400 to error("AI Multi doesn't know what became of that recording's words.")
+        val file = files[id] ?: return 404 to error("That recording isn't there any more.")
+        val recording = file.recording ?: return 400 to error("That file isn't a recording.")
+        if (WORDS.indexOf(words) > WORDS.indexOf(recording.words)) {
+            recording.words = words
+            changes++
+        }
+        return 200 to JSONObject().put("attachment", file.toJson())
     }
 
     /** The files that only the device with this [token] has. */
@@ -223,6 +267,15 @@ class FakeMailbox(private val storage: FakeFileStorage) {
         private val TYPES = mapOf(
             "jpg" to "image/jpeg", "png" to "image/png", "pdf" to "application/pdf", "mp4" to "video/mp4", "txt" to "text/plain",
         )
+
+        /** What sound is in a recording. */
+        private val SOUNDS = mapOf("webm" to "audio/webm", "ogg" to "audio/ogg", "m4a" to "audio/mp4", "mp4" to "audio/mp4")
+
+        /** What can have become of a recording's words. It only goes on in this order. */
+        private val WORDS = listOf("PENDING", "NONE_HEARD", "WRITTEN")
+
+        private fun typeOf(name: String, recording: Recording?): String =
+            (if (recording == null) TYPES else SOUNDS).getValue(name.substringAfterLast('.'))
 
         fun checksum(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

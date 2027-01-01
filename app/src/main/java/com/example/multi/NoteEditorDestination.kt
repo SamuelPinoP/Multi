@@ -2,6 +2,7 @@ package com.example.multi
 
 import android.os.Bundle
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -56,7 +56,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
-import com.example.multi.data.RecordingWords
+import com.example.multi.data.WordsWriting
+import com.example.multi.data.attachments.Attachment
+import com.example.multi.data.attachments.MAX_FILES
+import com.example.multi.data.attachments.WordsNews
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.attachments.AttachmentsStrip
 import com.example.multi.ui.attachments.AttachmentsViewModel
@@ -72,15 +75,17 @@ import com.example.multi.ui.notes.NoteEditorViewModel
 import com.example.multi.ui.notes.NoteEventChip
 import com.example.multi.ui.notes.NoteMenu
 import com.example.multi.ui.notes.NotePageLayout
-import com.example.multi.ui.notes.NotePlayerViewModel
+import com.example.multi.ui.notes.NoteRecordings
 import com.example.multi.ui.notes.NoteTextField
 import com.example.multi.ui.notes.NoteTools
 import com.example.multi.ui.notes.PlayerState
-import com.example.multi.ui.notes.VoiceNoteSound
+import com.example.multi.ui.notes.RecordingActions
 import com.example.multi.ui.notes.editedLabel
 import com.example.multi.ui.notes.noteTitle
+import com.example.multi.ui.notes.playersOf
+import com.example.multi.ui.notes.recordingsAmong
 import com.example.multi.ui.notes.rememberLineInView
-import com.example.multi.ui.notes.soundName
+import com.example.multi.ui.notes.rememberWriteWords
 import com.example.multi.ui.notes.wordsLabel
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.trash.DaysLeftChip
@@ -111,7 +116,7 @@ private val PAGE_MARGIN = 20.dp
  * The note editor, with the note that [screen] names: a saved one, a new one or one in the trash.
  *
  * A page over the notes list (#762), as AI Multi has it on the web (#906): Back, then whether the note is saved, Share
- * and ⋯ in the top bar; the title, the event it's for, its files (#865), its recording (#905) and its text, which scroll
+ * and ⋯ in the top bar; the title, the event it's for, its files (#865), its recordings (#907) and its text, which scroll
  * together; and the [NoteTools], right above the keyboard. ⋯ has when it was edited, its words, the text size and Delete,
  * or, for a note in the trash, Restore and Delete forever (#764), and [say] tells the person which one it did.
  */
@@ -149,23 +154,17 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
     val filesOf by viewModel.filesOf.collectAsStateWithLifecycle()
     LaunchedEffect(filesOf) { attachments.show(filesOf) }
     val files = attachmentsState.filesOn(filesOf)
-    // The note's recording, with a player of its own: another one can take its place.
-    val audioFile by viewModel.audioFile.collectAsStateWithLifecycle()
+    val recordings = recordingsAmong(files)
+    // The last words of a recording go into the text, which can be changed once they're in.
+    val isWriting = recordings.any { it.recording?.news == WordsNews.WRITING }
+    val players = playersOf(recordings)
+    val sounds = players.values.map { player -> key(player) { player.state.collectAsStateWithLifecycle() } }
+    // They change all the time while a sound plays, and the page only needs to know this about them.
+    val soundOpens by remember(sounds) { derivedStateOf { sounds.any { it.value == PlayerState.Loading } } }
+    val recordedWords = remember { ServiceLocator.provideRecordedWords(context) }
+    val wordsWriting by recordedWords.progress.collectAsStateWithLifecycle()
+    val writeWords = rememberWriteWords(recordedWords)
     val voiceNotes = remember { ServiceLocator.provideAudioNoteRecorder(context) }
-    val sound: NotePlayerViewModel? = audioFile?.let { name ->
-        viewModel(
-            key = name,
-            factory = NotePlayerViewModel.factory(
-                audioFile = name,
-                files = ServiceLocator.provideAudioFiles(context),
-                words = voiceNotes.wordsOf(name),
-                newPlayer = { ServiceLocator.provideAudioPlayer() },
-            ),
-        )
-    }
-    val soundState = sound?.state?.collectAsStateWithLifecycle()
-    // It changes all the time while the sound plays, and the page only needs to know this about it.
-    val soundOpens by remember(soundState) { derivedStateOf { soundState?.value == PlayerState.Loading } }
     val pageScope = rememberCoroutineScope()
     val addVoiceNote = rememberVoiceNoteStart(voiceNotes.modes) {
         // What was dictated goes in when the editor is back. The recording needs the microphone now.
@@ -187,10 +186,22 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         attachments.add(picked, to = { viewModel.saveForFiles() }, then = { viewModel.onFilesAdded() })
     }
 
+    val recordingActions = remember(attachments, viewModel, writeWords) {
+        object : RecordingActions {
+            override fun get(recording: Attachment) = attachments.get(recording)
+
+            override fun delete(recording: Attachment) = attachments.delete(recording, then = { viewModel.onFileDeleted() })
+
+            override fun clearProblem(recording: Attachment) = attachments.clearProblem(recording)
+
+            override fun writeWords(recording: Attachment) = writeWords(recording)
+        }
+    }
+
     LeaveEffect {
         // What was said before leaving goes in when the editor is back.
         dictation.stop()
-        viewModel.saveOnLeave(title = if (picking) null else titleOf(files))
+        viewModel.saveOnLeave(title = if (picking || isWriting) null else titleOf(files))
     }
     // The widget can open this note again, over this editor, and it can be changed there.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onReturn() }
@@ -230,7 +241,7 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         onBack = navigator::back,
         // The note's title is the page's heading.
         titleInBar = false,
-        // Its files and its recording come after its text.
+        // Its files, its recordings among them, come after its text.
         isLoading = !ready || (savedId != 0L && (filesOf == null || attachmentsState.item != filesOf)) || soundOpens,
         actions = {
             if (ready) {
@@ -257,7 +268,9 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         // An editor that Android or the person brought back shows its note once it has read it again.
         if (!ready) return@SegmentPage
         val scope = rememberCoroutineScope()
-        val scrollState = key(revision) { rememberScrollState(initial = viewModel.scroll) }
+        // Not rememberScrollState() in a key(): once its key changed, Compose 1.7 went on drawing what comes after it with the
+        // files that the note had before (#907).
+        val scrollState = rememberSaveable(revision, saver = ScrollState.Saver) { ScrollState(viewModel.scroll) }
         val headerBringIntoView = remember { BringIntoViewRequester() }
         val headerState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.header, TextRange(viewModel.header.length))) }
         val textState = remember(revision) { mutableStateOf(TextFieldValue(viewModel.content, TextRange(viewModel.cursor))) }
@@ -268,12 +281,10 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
         LaunchedEffect(scrollState) { snapshotFlow { scrollState.value }.collect { viewModel.onScroll(it) } }
         LaunchedEffect(Unit) {
             // A voice note opens to be heard and read: the keyboard comes when the person taps its text.
-            if (!readOnly && audioFile == null) {
+            if (!readOnly && !viewModel.hasRecording) {
                 textFocusRequester.requestFocus()
             }
         }
-        // The last words of its recording go into the text, which can be changed once they're in.
-        val isWriting = sound != null && sound.words.collectAsStateWithLifecycle().value == RecordingWords.WRITING
 
         // Sync changed the note and that isn't drawn yet: a letter typed into the old text would bring all of it back.
         fun isOld() = revision != viewModel.revision.value
@@ -365,21 +376,22 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                 )
             }
             AttachmentsStrip(
-                files = files,
+                files = files - recordings.toSet(),
                 viewModel = attachments,
                 canEdit = !readOnly,
                 margin = PAGE_MARGIN,
                 modifier = Modifier.padding(top = 14.dp),
             )
-            sound?.let { player ->
-                VoiceNoteSound(
-                    player = player,
-                    soundName = soundName(noteTitle(headerState.value.text, text, isAudio = true)),
-                    hasText = text.isNotBlank(),
-                    onDelete = if (readOnly) null else ({ viewModel.deleteRecording() }),
-                    modifier = margins.padding(top = 14.dp),
-                )
-            }
+            NoteRecordings(
+                recordings = recordings,
+                players = players,
+                title = noteTitle(headerState.value.text, text, isAudio = true),
+                hasText = text.isNotBlank(),
+                words = wordsWriting,
+                canWriteWords = recordedWords.canWrite,
+                actions = if (readOnly) null else recordingActions,
+                modifier = margins.padding(top = 14.dp),
+            )
         }
         Column(Modifier.fillMaxSize()) {
             NotePageLayout(
@@ -393,7 +405,8 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                         lineHeight = (textSize * 26f / 16.5f).sp,
                     )
                     Box(margins.padding(top = 16.dp, bottom = 32.dp), propagateMinConstraints = true) {
-                        if (text.isEmpty() && !isWriting) {
+                        // While a recording's words are written, lines stand there for them.
+                        if (text.isEmpty() && !isWriting && recordings.none { wordsWriting[it.uuid] == WordsWriting.WRITING }) {
                             Text(text = "Start writing", style = textStyle.copy(color = colors.muted))
                         }
                         NoteTextField(
@@ -425,8 +438,13 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
                 NoteTools(
                     pickers = pickers,
                     dictation = dictation.takeIf { canDictate },
-                    // A note has one recording until #907, so the button shows only while it has none.
-                    onVoiceNote = addVoiceNote.takeIf { audioFile == null && voiceNotes.modes.isNotEmpty() },
+                    onVoiceNote = {
+                        if (files.size >= MAX_FILES) {
+                            attachments.say("A note has room for $MAX_FILES files, and a recording is one.")
+                        } else {
+                            addVoiceNote()
+                        }
+                    }.takeIf { voiceNotes.modes.isNotEmpty() },
                 )
             }
         }

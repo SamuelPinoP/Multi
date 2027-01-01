@@ -9,9 +9,9 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
- * Where the files attached to tasks and notes are on this phone (#864): in the
- * app's private storage, which other apps can't read, each under its
- * attachment's uuid.
+ * Where the files attached to tasks and notes are on this phone (#864), the
+ * recordings of voice notes among them (#907): in the app's private storage,
+ * which other apps can't read, each under its attachment's uuid.
  *
  * A file is only there once all of it is. Until then its bytes go to another
  * file beside it, from [start] to [finish]; what the app left halfway when it
@@ -57,15 +57,18 @@ interface AttachedFiles {
 /**
  * [AttachedFiles] in [directory], which is `files/attachments/` in the app's private storage.
  *
+ * @param oldRecordings where voice notes had their recordings until they were among the files of their notes (#907), each
+ *   under its uuid with `.m4a` after it. The first look at the storage takes them from there.
  * @param freeSpace how many bytes the phone has left.
  */
 @SuppressLint("UsableSpace") // Lint would also count what Android can free by emptying other apps' caches.
 class PrivateAttachedFiles(
     private val directory: File,
+    private val oldRecordings: File? = null,
     private val freeSpace: () -> Long = { directory.usableSpace },
 ) : AttachedFiles {
 
-    constructor(context: Context) : this(File(context.filesDir, DIRECTORY))
+    constructor(context: Context) : this(File(context.filesDir, DIRECTORY), File(context.filesDir, OLD_RECORDINGS))
 
     private val _here = MutableStateFlow<Set<String>?>(null)
     override val here: StateFlow<Set<String>?> = _here
@@ -74,9 +77,19 @@ class PrivateAttachedFiles(
     @Synchronized
     override fun list(): Set<String> = _here.value ?: run {
         directory.mkdirs()
+        oldRecordings?.let(::takeRecordings)
         val names = directory.list() ?: throw IOException("Can't read the attached files")
         names.filter { it.endsWith(PART) }.forEach { File(directory, it).delete() }
         names.filterTo(HashSet(), ::isUuid).also { _here.value = it }
+    }
+
+    /** What is there already goes on the next time, if the app ends halfway: each file is in one of the two places. */
+    private fun takeRecordings(from: File) {
+        val uuids = from.list().orEmpty().filter { it.endsWith(RECORDING_EXTENSION) }.map { it.removeSuffix(RECORDING_EXTENSION) }.filter(::isUuid)
+        for (uuid in uuids) {
+            if (!File(from, uuid + RECORDING_EXTENSION).renameTo(File(directory, uuid))) throw IOException("Couldn't take a recording")
+        }
+        from.delete()
     }
 
     override fun file(uuid: String): File {
@@ -130,6 +143,9 @@ class PrivateAttachedFiles(
     companion object {
         /** The folder in the app's files, which `backup_rules.xml` and `data_extraction_rules.xml` name too. */
         const val DIRECTORY = "attachments"
+
+        /** The one that recordings had until version 29 of the database (#907). The two files name it as well: another phone's data can still have it. */
+        const val OLD_RECORDINGS = "audio"
 
         /** Android calls a phone's storage low from about here on, and things stop working. */
         const val KEPT_FREE = 500L * 1024 * 1024

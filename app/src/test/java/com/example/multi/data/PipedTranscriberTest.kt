@@ -63,6 +63,7 @@ class PipedTranscriberTest {
     private val settled = mutableListOf<String>()
     private val stopped = mutableListOf<SpeechError>()
     private var now = 0L
+    private var clock = { now }
     private var transcriber: PipedTranscriber? = null
 
     @Before
@@ -98,7 +99,7 @@ class PipedTranscriberTest {
         },
         onStopped = { stopped += it },
         newPipe = { FakePipe(folder.newFile()).also { pipes += it } },
-        clock = { now },
+        clock = { clock() },
     ).also {
         transcriber = it
         it.start()
@@ -589,6 +590,71 @@ class PipedTranscriberTest {
         assertEquals(listOf(SpeechError.BUSY), stopped)
     }
 
+    /** Recognizers leave words out of a sound that comes much faster than anyone speaks, and say nothing about it (#907). */
+    @Test
+    fun aFile_goesToTheRecognizer_noMoreThanTwiceAsFastAsItWasSaid() = runTest {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        clock = { testScheduler.currentTime }
+        val transcriber = start()
+        val halfASecond = ByteArray(SAMPLE_RATE)
+
+        val times = List(4) {
+            assertTrue(transcriber.writeFromFile(halfASecond))
+            testScheduler.currentTime
+        }
+
+        assertEquals(listOf(0L, 250L, 500L, 750L), times)
+        assertEquals(4 * SAMPLE_RATE, pipes.single().audio().size)
+
+        // Time that was lost isn't made up for all at once.
+        advanceTimeBy(10_000)
+        val late = List(2) {
+            transcriber.writeFromFile(halfASecond)
+            testScheduler.currentTime - 10_750
+        }
+        assertEquals(0L, late[0])
+        assertTrue("$late", late[1] in 200..250)
+    }
+
+    @Test
+    fun aFile_waitsForARecognizerThatListens_andThatTakesWhatItGets() = runTest {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        clock = { testScheduler.currentTime }
+        val transcriber = start()
+        recognizer.shadow.triggerOnResults(results("Compra leche.")) // The next session is still to come.
+
+        val written = async { transcriber.writeFromFile(byteArrayOf(1, 2)) }
+        advanceTimeBy(3_000)
+        assertFalse(written.isCompleted)
+
+        idle()
+        assertTrue(written.await())
+        assertEquals(listOf(emptyList<Byte>(), listOf<Byte>(1, 2)), pipes.map { it.audio().toList() })
+
+        pipes.last().queuedBytes = 100_000
+        val next = async { transcriber.writeFromFile(byteArrayOf(3, 4)) }
+        advanceTimeBy(3_000)
+        assertFalse(next.isCompleted)
+        pipes.last().queuedBytes = 0
+        assertTrue(next.await())
+    }
+
+    @Test
+    fun aFile_goesNoFurther_onceTheWordsHaveStopped() = runTest {
+        installRecognizer()
+        onDeviceRecognizer(false)
+        clock = { testScheduler.currentTime }
+        val transcriber = start()
+        assertTrue(transcriber.writeFromFile(byteArrayOf(1, 2)))
+
+        recognizer.shadow.triggerOnError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
+
+        assertFalse(transcriber.writeFromFile(byteArrayOf(3, 4)))
+        assertEquals(listOf(SpeechError.NO_PERMISSION), stopped)
+    }
+
     @Test
     fun release_letsEveryRecognizerAndThePipeGo() {
         installRecognizer()
@@ -614,6 +680,10 @@ class PipedTranscriberTest {
             private set
         var closed = false
             private set
+
+        /** How much of the sound the recognizer hasn't taken yet. */
+        @Volatile
+        override var queuedBytes = 0
 
         fun audio(): ByteArray = chunks.fold(ByteArray(0)) { all, chunk -> all + chunk }
 

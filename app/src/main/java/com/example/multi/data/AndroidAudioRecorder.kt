@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -404,6 +405,55 @@ internal class AacFileEncoder(file: File) : Closeable {
     }
 }
 
+/**
+ * [RecordingListener] on Android's speech recognizer, from Android 13. It
+ * hears the file as it hears a recording that's being made: through
+ * [PipedTranscriber], with everything that this does for recognizers that end
+ * early or go quiet.
+ */
+class AndroidRecordingListener(
+    private val context: Context,
+    private val language: () -> Locale = Locale::getDefault,
+) : RecordingListener {
+
+    override fun isAvailable(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && availableRecognizers(context).isNotEmpty()
+
+    override suspend fun listenTo(recording: File): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !isAvailable()) throw ListeningException("No speech recognizer")
+        var problem: SpeechError? = null
+        val transcriber = PipedTranscriber(
+            context = context,
+            language = language(),
+            onWords = { _, _ -> },
+            onStopped = { problem = it },
+            finishTimeout = LAST_WORDS_MS,
+        )
+        try {
+            transcriber.start()
+            withContext(Dispatchers.IO) {
+                try {
+                    readSound(recording) { sound ->
+                        if (!transcriber.writeFromFile(sound)) throw ListeningException("The words stopped: $problem")
+                    }
+                } catch (e: IOException) {
+                    throw ListeningException("The sound can't be read", e)
+                }
+            }
+            val words = transcriber.finish()
+            problem?.let { throw ListeningException("The words stopped: $it") }
+            return words
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) { transcriber.release() }
+        }
+    }
+
+    private companion object {
+        /** How long the last words may take once the recognizer has all of the sound. One that goes quiet ends sooner. */
+        const val LAST_WORDS_MS = 60_000L
+    }
+}
+
 /** Turns a recording's audio into text while it records. */
 internal interface Transcriber {
     /** Starts listening, once the microphone is on. */
@@ -456,6 +506,7 @@ internal class PipedTranscriber(
     private val language: Locale,
     private val onWords: (said: String, changing: String) -> Unit,
     private val onStopped: (SpeechError) -> Unit,
+    private val finishTimeout: Long = FINISH_TIMEOUT_MS,
     private val newPipe: () -> AudioPipe = ::ThreadedAudioPipe,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) : Transcriber {
@@ -475,6 +526,9 @@ internal class PipedTranscriber(
 
     /** What was said while no session listened, for the next one. */
     private val missed = KeptAudio(MAX_KEPT_BYTES)
+
+    /** When a file's next piece can go to the recognizer. Only for [writeFromFile]. */
+    private var nextTurnAt = clock()
 
     // On the main thread only.
     private var kind = 0
@@ -543,6 +597,25 @@ internal class PipedTranscriber(
         }
     }
 
+    /**
+     * Hands it all of [pcm], the next piece of a file (#907), once it's its turn. A file is read far faster than anyone
+     * speaks, and recognizers leave out what they can't listen to in time, without a word about it. So they get it no more
+     * than [FILE_SPEED] times as fast as it was said, and only while one listens. From one coroutine.
+     *
+     * @return false when the words have stopped, so nothing of it would be heard.
+     */
+    suspend fun writeFromFile(pcm: ByteArray): Boolean {
+        delay(nextTurnAt - clock())
+        while (synchronized(lock) { !open || (pipe?.queuedBytes ?: 0) > AHEAD_BYTES }) {
+            if (finished.isCompleted) return false
+            delay(TURN_MS)
+        }
+        // A delay ends a little late each time, which the next one makes up for.
+        nextTurnAt = maxOf(nextTurnAt, clock() - TURN_MS) + pcm.size * 1_000L / (BYTES_PER_SECOND * FILE_SPEED)
+        write(pcm, pcm.size)
+        return true
+    }
+
     override fun pause() {
         main.post {
             paused = true
@@ -566,7 +639,7 @@ internal class PipedTranscriber(
             endAudio()
             listenIfWaiting()
         }
-        val ended = withTimeoutOrNull(FINISH_TIMEOUT_MS) { finished.await() } != null
+        val ended = withTimeoutOrNull(finishTimeout) { finished.await() } != null
         return withContext(Dispatchers.Main) {
             // The last words never came.
             if (!ended && (partial.isNotBlank() || !heardWords)) stopWords(SpeechError.OTHER)
@@ -799,6 +872,15 @@ internal class PipedTranscriber(
         /** How long the last words may take once the recording ends. */
         const val FINISH_TIMEOUT_MS = 5_000L
 
+        /** How many times as fast as it was said a file goes to the recognizer, which has to keep up on a slow phone too. */
+        const val FILE_SPEED = 2
+
+        /** How much sound of a file may wait for the recognizer: a quarter of a second. */
+        const val AHEAD_BYTES = BYTES_PER_SECOND / 4
+
+        /** How often to look whether it can have more. */
+        const val TURN_MS = 20L
+
         /** A session that ends this soon without words didn't take the audio. */
         const val QUICK_SESSION_MS = 1_500L
 
@@ -862,6 +944,9 @@ internal interface AudioPipe {
     /** The end the recognizer reads. */
     val readSide: ParcelFileDescriptor
 
+    /** How much of what was offered still waits for the recognizer to take it. */
+    val queuedBytes: Int
+
     /** Queues [chunk] for the recognizer. */
     fun offer(chunk: ByteArray)
 
@@ -882,6 +967,8 @@ internal class ThreadedAudioPipe(private val maxQueuedBytes: Int = MAX_QUEUED_BY
     private val ends: Array<ParcelFileDescriptor> = ParcelFileDescriptor.createPipe()
 
     override val readSide: ParcelFileDescriptor get() = ends[0]
+
+    override val queuedBytes: Int get() = queued.get()
 
     private val queue = LinkedBlockingQueue<ByteArray>()
     private val queued = AtomicInteger()

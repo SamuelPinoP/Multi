@@ -15,7 +15,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.SpeechEvent
 import com.example.multi.data.SpeechToText
@@ -31,7 +30,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
  * Speaking in the note editor, through its ViewModel, with a recognizer the
@@ -56,10 +54,8 @@ class NoteEditorDictationTest {
     fun setUp() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        val recordings = PrivateAudioFiles(File(context.cacheDir, "audio"))
-        notes = RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context))
+        notes = RoomNotesRepository(database, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setNotesRepository(notes)
-        ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         ServiceLocator.setSpeechToText(speech)
     }
@@ -67,7 +63,6 @@ class NoteEditorDictationTest {
     @After
     fun tearDown() {
         ServiceLocator.setNotesRepository(null)
-        ServiceLocator.setAudioFiles(null)
         ServiceLocator.setAudioRecorder(null)
         ServiceLocator.setSpeechToText(null)
         database.close()

@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="cache" path="." />
-    <!-- The files on tasks and notes, for the apps that they open in (#865). -->
+    <!-- The files on tasks and notes, for the apps that they open in (#865) or that a recording is shared with (#905). -->
     <files-path name="attachments" path="attachments/" />
     <!-- The files that the person sends in a chat (#859), until AI Multi has them. The others are in the cache. -->
     <files-path name="chat-files" path="chat-files/" />
-    <!-- The recording that the person shares from a voice note (#905). -->
-    <files-path name="audio" path="audio/" />
     <external-path name="external" path="." />
 </paths>

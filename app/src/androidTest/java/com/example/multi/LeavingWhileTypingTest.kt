@@ -21,7 +21,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
@@ -36,7 +35,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
  * Closing Multi while a note's keyboard is up (#819). As the app leaves, Android asks the note's text field whether it
@@ -62,10 +60,8 @@ class LeavingWhileTypingTest {
         }
         LastVisitedPreferences.forget(context)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        val recordings = PrivateAudioFiles(File(context.cacheDir, "leaving-while-typing-test"))
-        notes = RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context))
+        notes = RoomNotesRepository(database, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setNotesRepository(notes)
-        ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
@@ -79,7 +75,6 @@ class LeavingWhileTypingTest {
             Stage.entries.flatMap { monitor.getActivitiesInStage(it) }.forEach { it.finish() }
         }
         ServiceLocator.setNotesRepository(null)
-        ServiceLocator.setAudioFiles(null)
         ServiceLocator.setAudioRecorder(null)
         ServiceLocator.setEventsRepository(null)
         ServiceLocator.setWeeklyGoalsRepository(null)

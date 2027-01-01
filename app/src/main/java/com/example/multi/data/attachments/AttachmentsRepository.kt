@@ -43,6 +43,7 @@ data class FilesOf(val kind: String, val uuid: String) {
  * @property preview a small picture of it in base64, to show while it isn't here, or null.
  * @property isShared whether AI Multi has it, so that it can be on other devices too.
  * @property problem why AI Multi didn't take it, or didn't delete it, in its own words for the person, or null.
+ * @property recording what makes it a voice note's recording (#907), or null for any other file.
  */
 data class Attachment(
     val uuid: String,
@@ -54,6 +55,7 @@ data class Attachment(
     val preview: String? = null,
     val isShared: Boolean = false,
     val problem: String? = null,
+    val recording: Recording? = null,
 ) {
     val isPhoto: Boolean get() = isPhoto(type)
     val isVideo: Boolean get() = isVideo(type)
@@ -185,7 +187,18 @@ class RoomAttachmentsRepository(
             removed -> FileState.Removed
             else -> FileState.Missing(status.missing[uuid])
         }
-        return Attachment(uuid, name, type, size, state, stored?.let(files::file), preview, isShared = attached, problem = problem)
+        return Attachment(
+            uuid, name, type, size, state, stored?.let(files::file), preview, isShared = attached, problem = problem,
+            recording = recordingSeconds?.let { Recording(madeAt = recordedAt ?: 0, seconds = it, news = newsOfWords()) },
+        )
+    }
+
+    private fun AttachmentEntity.newsOfWords(): WordsNews? = when {
+        recordingWords != RecordingWords.PENDING -> null
+        isUnfinished -> WordsNews.WRITING
+        wordsHere == WordsHere.MISSING -> WordsNews.MISSING
+        wordsHere == WordsHere.SOME_MISSING -> WordsNews.SOME_MISSING
+        else -> WordsNews.NOT_WRITTEN
     }
 
     override suspend fun add(item: FilesOf, picked: List<String>): List<String> = toTheEnd {
@@ -208,8 +221,10 @@ class RoomAttachmentsRepository(
             val adding = adding.value
             val here = files.list()
             val saved = dao.getFilesOf(item.kind, item.uuid).filterNot { it.deleted }
-            // The app may have ended while some were being added.
-            val (known, lost) = saved.partition { it.attached || it.uuid in adding || it.storedAs(here) != null }
+            // The app may have ended while some were being added. A recording can be done just now (#907).
+            val (known, lost) = saved.partition {
+                it.attached || it.uuid in adding || it.storedAs(here) != null || files.isStarted(it.uuid) || it.uuid in files.list()
+            }
             lost.forEach { dao.forget(it.uuid) }
 
             val accepted = mutableMapOf<String, PickedFile>()

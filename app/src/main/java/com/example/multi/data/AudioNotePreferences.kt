@@ -8,7 +8,10 @@ interface AudioNotePreferences {
     /** The way of making voice notes last chosen on a phone that offers a choice, or null before the first. */
     var mode: RecordingMode?
 
-    /** The recordings, by name, whose words aren't all written: they're still being written, or couldn't be (#905). */
+    /**
+     * The recordings from before they were among the files of their notes (#907) whose words couldn't all be written, by the
+     * names they had then. Since then the database says it of each recording, and there are none here.
+     */
     var withoutWords: Set<String>
 }
 

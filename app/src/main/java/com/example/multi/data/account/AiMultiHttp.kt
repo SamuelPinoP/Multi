@@ -7,6 +7,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.ProtocolException
 import java.net.URL
 
 /**
@@ -21,7 +22,7 @@ internal class HttpAnswer(val status: Int, val body: String, val time: Long? = n
  * GETs [url], or POSTs [body] to it, as a plain blocking request, for the app
  * that [accessToken] speaks for if there is one.
  *
- * @param method another method than those two, such as DELETE.
+ * @param method another method than those two, such as DELETE or PATCH.
  * @throws IOException when there is no answer, such as with the phone offline.
  */
 internal fun askAiMulti(
@@ -34,7 +35,7 @@ internal fun askAiMulti(
 ): HttpAnswer {
     val connection = connectTo(url, accessToken, readTimeoutMs)
     try {
-        connection.requestMethod = method
+        connection.use(method)
         if (body != null) connection.send(body, contentType)
         return connection.answer()
     } finally {
@@ -98,6 +99,14 @@ private fun connectTo(url: String, accessToken: String?, readTimeoutMs: Int): Ht
     connection.setRequestProperty("Accept", "application/json")
     if (accessToken != null) connection.setRequestProperty("Authorization", "Bearer $accessToken")
     return connection
+}
+
+/** Android's connections take every method that AI Multi does. Java's own, which the unit tests have, know no PATCH: their server finds it in a header. */
+private fun HttpURLConnection.use(method: String) = try {
+    requestMethod = method
+} catch (_: ProtocolException) {
+    requestMethod = "POST"
+    setRequestProperty("X-HTTP-Method-Override", method)
 }
 
 private fun HttpURLConnection.send(body: String, contentType: String?) {

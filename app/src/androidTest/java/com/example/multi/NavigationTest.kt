@@ -49,7 +49,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.RoomNotesRepository
@@ -79,7 +78,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 import java.time.LocalDate
 
 /**
@@ -128,10 +126,8 @@ class NavigationTest {
         LastVisitedPreferences.forget(context)
         LastCalendarPreferences.setLastView(context, CalendarView.AGENDA) // The Calendar tab opens on the view used last.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        val recordings = PrivateAudioFiles(File(context.cacheDir, "navigation-test"))
-        notes = RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context))
+        notes = RoomNotesRepository(database, ServiceLocator.provideAttachedFiles(context))
         ServiceLocator.setNotesRepository(notes)
-        ServiceLocator.setAudioFiles(recordings)
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
@@ -147,7 +143,6 @@ class NavigationTest {
         // Every activity has tabs: one still closing would answer for the next test's.
         composeRule.waitUntil(TIMEOUT_MS) { openActivities().isEmpty() }
         ServiceLocator.setNotesRepository(null)
-        ServiceLocator.setAudioFiles(null)
         ServiceLocator.setAudioRecorder(null)
         ServiceLocator.setEventsRepository(null)
         ServiceLocator.setWeeklyGoalsRepository(null)

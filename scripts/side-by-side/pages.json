@@ -133,6 +133,14 @@
     "app": { "screen": "notes", "steps": [{ "tap": "Weekly review" }] }
   },
   {
+    "id": "voice-note",
+    "name": "A note with two recordings",
+    "states": ["full"],
+    "sounds": true,
+    "web": { "path": "/notes", "steps": [{ "tap": "Trip to Lisbon" }, { "wait": "Recording 2 · 3:15 PM" }] },
+    "app": { "screen": "notes", "steps": [{ "tap": "Trip to Lisbon" }, { "wait": "Recording 2 · 3:15 PM" }] }
+  },
+  {
     "id": "projects",
     "name": "Projects",
     "states": ["full", "empty", "signed-out"],

@@ -560,9 +560,8 @@ internal fun microphoneReason(mode: RecordingMode?) = MicrophoneReason(
     title = "Record voice notes",
     text = when (mode) {
         RecordingMode.TEXT -> "AI Multi uses the microphone only while you record, and keeps only what you say, as text."
-        RecordingMode.AUDIO -> "AI Multi uses the microphone only while a voice note records, and the recording stays on this phone."
-        else -> "AI Multi uses the microphone only while a voice note records. The recording stays on this phone, " +
-            "and what you say becomes its text."
+        RecordingMode.AUDIO -> "AI Multi uses the microphone only while a voice note records."
+        else -> "AI Multi uses the microphone only while a voice note records, and what you say becomes its text."
     },
     note = if (mode == RecordingMode.AUDIO) {
         null

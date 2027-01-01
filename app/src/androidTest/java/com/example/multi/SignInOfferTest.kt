@@ -18,7 +18,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
@@ -50,7 +49,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** The offer to sign in to AI Multi, which a new phone shows before the app's screens (#850). */
@@ -132,7 +130,7 @@ class SignInOfferTest {
         SignInOfferPreferences.setAnswered(context, false) // SignInOfferAnswered did.
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val attachedFiles = ServiceLocator.provideAttachedFiles(context)
-        notes = RoomNotesRepository(database, PrivateAudioFiles(File(context.cacheDir, "sign-in-offer-test")), attachedFiles)
+        notes = RoomNotesRepository(database, attachedFiles)
         ServiceLocator.setNotesRepository(notes)
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setTasksRepository(RoomTasksRepository(database, attachedFiles))

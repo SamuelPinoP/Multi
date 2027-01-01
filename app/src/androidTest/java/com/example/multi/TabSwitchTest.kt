@@ -123,7 +123,7 @@ class TabSwitchTest {
             .setQueryExecutor(gate).setTransactionExecutor(gate).build()
         val files = ServiceLocator.provideAttachedFiles(context)
         val behindTheGate = gate.asCoroutineDispatcher()
-        val notes = RoomNotesRepository(database, ServiceLocator.provideAudioFiles(context), files, behindTheGate)
+        val notes = RoomNotesRepository(database, files, behindTheGate)
         val events = RoomEventsRepository(database, behindTheGate)
         val goals = RoomWeeklyGoalsRepository(database, behindTheGate)
         val tasks = RoomTasksRepository(database, files, behindTheGate)

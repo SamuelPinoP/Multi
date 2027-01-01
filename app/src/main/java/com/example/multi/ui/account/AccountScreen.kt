@@ -139,7 +139,7 @@ private fun WhatSyncs(status: AccountStatus, sync: SyncStatus) {
             )
         }
         val staysToo = if (status is AccountStatus.Connected && !sync.files) "files on notes and tasks, " else ""
-        Hint("Weekly goals, reminders, ${staysToo}recordings, and events that repeat or have no day stay on this phone.")
+        Hint("Weekly goals, reminders, ${staysToo}and events that repeat or have no day stay on this phone.")
     }
 }
 

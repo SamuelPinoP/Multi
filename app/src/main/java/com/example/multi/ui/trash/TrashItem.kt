@@ -48,7 +48,7 @@ sealed interface TrashItem {
 data class DeletedNote(val note: TrashedNote) : TrashItem {
     override val kind = TrashKind.NOTE
     override val id = note.id
-    override val title = noteTitle(note.header, note.content, isAudio = note.audioFile != null)
+    override val title = noteTitle(note.header, note.content, isAudio = note.hasRecording)
     override val deleted = note.deleted
 }
 

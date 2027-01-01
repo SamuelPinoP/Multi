@@ -9,7 +9,6 @@ import com.example.multi.Note
 import com.example.multi.Task
 import com.example.multi.TaskStatus
 import com.example.multi.data.attachments.PrivateAttachedFiles
-import com.example.multi.testutil.FakeAudioFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
@@ -44,7 +43,7 @@ class RoomSearchTest {
             .allowMainThreadQueries()
             .build()
         val attachedFiles = PrivateAttachedFiles(context)
-        notes = RoomNotesRepository(db, FakeAudioFiles(), attachedFiles, ioDispatcher = Dispatchers.Unconfined, now = { clock })
+        notes = RoomNotesRepository(db, attachedFiles, ioDispatcher = Dispatchers.Unconfined, now = { clock })
         events = RoomEventsRepository(db, ioDispatcher = Dispatchers.Unconfined, now = { clock })
         tasks = RoomTasksRepository(db, attachedFiles, ioDispatcher = Dispatchers.Unconfined, now = { clock })
     }
@@ -157,7 +156,7 @@ class RoomSearchTest {
 
     @Test
     fun aNoteFound_hasEverythingItWasSavedWith() = runBlocking {
-        val id = notes.insert(Note(header = "Call", content = "Milk", created = 5, scroll = 3, cursor = 2, audioFile = "a.m4a", attachmentUri = "event:4"))
+        val id = notes.insert(Note(header = "Call", content = "Milk", created = 5, scroll = 3, cursor = 2, attachmentUri = "event:4"))
 
         assertEquals(notes.getNote(id), found("milk").notes.single())
     }

@@ -1,5 +1,6 @@
 package com.example.multi.data
 
+import com.example.multi.Note
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,6 +32,37 @@ class VoiceNoteWordsTest {
         assertEquals("Ask Leah\n\nabout it", "Ask Leah".withLastWords("Ask Leo", "Ask Leo about it"))
         assertEquals("Ask Leah\n\nAsk Theo.", "Ask Leah".withLastWords("Ask Leo", "Ask Theo."))
         for (same in listOf("Ask Leo", " ")) assertEquals("Ask Leah", "Ask Leah".withLastWords("Ask Leo", same))
+    }
+
+    @Test
+    fun fromTheSecondRecordingOn_theWordsHaveItsNameOverThem() {
+        val second = "Recording 2, 3:15 PM"
+        assertEquals("My list\n\n$second\nWe take the train.", "My list".withParagraph("We take the train.", second))
+        assertEquals("$second\nWe take the train.", "".withParagraph("We take the train.", second))
+        assertEquals("Without words it stays as it is", "My list ", "My list ".withParagraph("", second))
+        assertEquals("There were none yet", "My list\n\n$second\nWe take the train.", "My list".withLastWords("", "We take the train.", second))
+        assertEquals(
+            "The ones that were there have it already",
+            "My list\n\n$second\nWe take the train.", "My list\n\n$second\nWe take".withLastWords("We take", "We take the train.", second),
+        )
+    }
+
+    /** The words of a recording come in, from this phone or another device, while the person has the note open (#907). */
+    @Test
+    fun wordsThatComeInWhileThePersonWrites_goAfterWhatTheyWrote() {
+        /** The note's text once the person's, which was [opened], is saved over the one that [came], and the text that's lost. */
+        fun saved(typed: String, opened: String, came: String) =
+            Note(content = typed).rebased(from = Note(content = opened), onto = Note(content = came)).run { note.content to lostText }
+
+        assertEquals("Pack the bags.\n\nAsk Leo." to null, saved("Pack the bags.", opened = "Pack.", came = "Pack.\n\nAsk Leo."))
+        assertEquals(
+            "Pack.\nCall Ana\n\nRecording 2, 3:15 PM\nAsk Leo." to null,
+            saved("Pack.\nCall Ana", opened = "Pack.\n", came = "Pack.\n\nRecording 2, 3:15 PM\nAsk Leo."),
+        )
+        assertEquals("The first ones of an empty note", "Call Ana\n\nAsk Leo." to null, saved("Call Ana", opened = "", came = "Ask Leo."))
+        // Anything else that changed is a text of its own, which the person gets as a copy.
+        assertEquals("Pack the bags." to "Pack it.\n\nAsk Leo.", saved("Pack the bags.", opened = "Pack.", came = "Pack it.\n\nAsk Leo."))
+        assertEquals("Pack the bags." to "Pack. Ask Leo.", saved("Pack the bags.", opened = "Pack.", came = "Pack. Ask Leo."))
     }
 
     /** A tone as loud as [amplitude], of a phone's 16-bit samples. */

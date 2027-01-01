@@ -141,8 +141,6 @@ fun NotesDestination(navigator: Navigator) {
             ServiceLocator.provideNotesRepository(context),
             ServiceLocator.provideEventsRepository(context),
             ServiceLocator.provideAttachmentsRepository(context),
-            ServiceLocator.provideAudioFiles(context),
-            writing = ServiceLocator.provideAudioNoteRecorder(context).writing,
         ),
     )
     val voiceNotes = remember { ServiceLocator.provideAudioNoteRecorder(context) }
@@ -475,9 +473,9 @@ internal fun NoteCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (item.isAudio) SoundPill(item.length)
                     if (item.isFile) Pill(text = "File", icon = Icons.Outlined.Description)
                     if (item.files > 0) Pill(text = filesCount(item.files), icon = Icons.Outlined.AttachFile)
+                    if (item.isAudio) SoundPill(item.length)
                     item.event?.let { event ->
                         Pill(
                             text = event.title?.takeIf { it.isNotBlank() }?.let { "Event · $it" } ?: "Event",

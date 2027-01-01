@@ -7,12 +7,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DENSITY, HEIGHT, WIDTH } from "./size.mjs";
+import { silence } from "./sound.mjs";
 import { freePort, isWindows, logFile, Problem, read, root, run, say, sleep, start, stopProgram, until, work } from "./tools.mjs";
 
 const APP = "com.example.multi";
 /** The keyboard that never shows, in the emulator tests' APK. */
 const NO_KEYBOARD = `${APP}.test/${APP}.NoKeyboard`;
 const PLAN = "/data/local/tmp/side-by-side.json";
+const SOUNDS = "/data/local/tmp/side-by-side-sounds";
 const PICTURES = `/sdcard/Android/data/${APP}/files/side-by-side`;
 
 const exe = isWindows ? ".exe" : "";
@@ -129,6 +131,11 @@ export async function installApp(serial) {
 export async function takeAppPictures(serial, sessions, goals, pictures, folder, reset) {
   mkdirSync(folder, { recursive: true });
   await prepare(serial, sessions.timeZone);
+  const sounds = path.join(work, "sounds");
+  mkdirSync(sounds, { recursive: true });
+  for (const { id, seconds } of sessions.sounds.recordings) writeFileSync(path.join(sounds, id), silence(seconds));
+  await adb(["-s", serial, "shell", `rm -rf ${SOUNDS}`]);
+  await adb(["-s", serial, "push", sounds, SOUNDS]);
   const groups = Map.groupBy(pictures, ({ state, theme }) => `${state}, ${theme}`);
   const problems = {};
   for (const [group, all] of groups) {
@@ -146,6 +153,7 @@ export async function takeAppPictures(serial, sessions, goals, pictures, folder,
       session: state === "signed-out" ? "" : sessions.sessions[state],
       hasData: state === "full",
       goals: state === "full" ? goals : [],
+      sounds: state === "full" ? sessions.sounds.recordings.map(({ id }) => ({ id, file: `${SOUNDS}/${id}` })) : [],
       pictures: [...all].sort((a, b) => Boolean(a.last) - Boolean(b.last)).map(({ file, app }) => ({ name: file, screen: app.screen, steps: app.steps ?? [] })),
     };
     const planFile = path.join(work, "plan.json");

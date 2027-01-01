@@ -29,7 +29,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
@@ -53,7 +52,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 import java.time.LocalDate
 
 /**
@@ -100,9 +98,7 @@ class AiBarTest {
         LastCalendarPreferences.setLastView(context, CalendarView.AGENDA) // The Calendar tab opens on the view used last.
         AiBarPreferences.setPlace(context, AiBarPlace.BAR)
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
-        val recordings = PrivateAudioFiles(File(context.cacheDir, "ai-bar-test"))
-        ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings, ServiceLocator.provideAttachedFiles(context)))
-        ServiceLocator.setAudioFiles(recordings)
+        ServiceLocator.setNotesRepository(RoomNotesRepository(database, ServiceLocator.provideAttachedFiles(context)))
         ServiceLocator.setAudioRecorder(null) // Makes the app's recorder again, with this folder.
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setWeeklyGoalsRepository(RoomWeeklyGoalsRepository(database))
@@ -121,7 +117,6 @@ class AiBarTest {
             Stage.entries.flatMap { monitor.getActivitiesInStage(it) }.forEach { it.finish() }
         }
         ServiceLocator.setNotesRepository(null)
-        ServiceLocator.setAudioFiles(null)
         ServiceLocator.setAudioRecorder(null)
         ServiceLocator.setEventsRepository(null)
         ServiceLocator.setWeeklyGoalsRepository(null)

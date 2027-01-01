@@ -3,6 +3,7 @@ package com.example.multi.ui.attachments
 import com.example.multi.data.attachments.Attachment
 import com.example.multi.data.attachments.FileState
 import com.example.multi.data.attachments.MissingReason
+import com.example.multi.data.attachments.VOICE_NOTE
 import com.example.multi.data.attachments.fileLabel
 import com.example.multi.data.attachments.formatFileSize
 
@@ -46,10 +47,11 @@ internal fun filesCount(count: Int): String = if (count == 1) "1 file" else "$co
 
 /**
  * What to call a note with nothing on it but [files], or null without any: after the first one, as "Rent contract" for
- * "Rent contract.pdf". A photo's own name is often just a number.
+ * "Rent contract.pdf". A photo's own name is often just a number. A note with a recording is a voice note (#907).
  */
 internal fun titleOf(files: List<Attachment>): String? = files.firstOrNull()?.let { first ->
     when {
+        files.any { it.recording != null } -> VOICE_NOTE
         first.isPhoto -> "Photo"
         first.isVideo -> "Video"
         else -> first.name.substringBeforeLast('.').ifBlank { first.name }

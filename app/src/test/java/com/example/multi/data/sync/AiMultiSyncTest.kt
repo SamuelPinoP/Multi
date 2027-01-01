@@ -8,6 +8,8 @@ import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AuthProblem
+import com.example.multi.data.attachments.NewRecording
+import com.example.multi.data.newUuid
 import com.example.multi.testutil.FakeSyncServer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
@@ -819,7 +821,6 @@ class AiMultiSyncTest {
         phone.sync.sync()
         phone.events.insert(Event(title = "Gym", description = "", date = "Every Monday and Wednesday"))
         phone.events.insert(Event(title = "Some day", description = ""))
-        phone.notes.insert(Note(content = "", audioFile = "memo.m4a")) // A voice note without words.
         server.put("event", "e1", "title" to "Stand-up", "date" to "2026-12-14", "repeats" to "DAILY")
         server.put("event", "e2", "title" to "Trip", "date" to "2026-12-20", "endDate" to "2026-12-23")
 
@@ -978,7 +979,7 @@ class AiMultiSyncTest {
 
         phone.events.insert(Event(title = "Gym", description = "", date = "Every Monday"))
         phone.events.insert(Event(title = "Some day", description = ""))
-        phone.notes.insert(Note(header = "", content = "\n", audioFile = "memo.m4a")) // An audio note without words.
+        phone.notes.addVoiceNote(null, "", NewRecording(newUuid(), seconds = 36, madeAt = 5)) // Its words are still coming in.
         phone.tasks.insert(Task(title = "Never mind"))
         phone.tasks.moveToTrash(phone.task("Never mind").id)
         assertEquals(emptyList<WaitingItem>(), phone.status().waiting)

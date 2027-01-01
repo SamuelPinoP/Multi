@@ -3,21 +3,18 @@ package com.example.multi.ui.notes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.multi.data.AudioFiles
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.data.AudioPlayer
-import com.example.multi.data.RecordingWords
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -25,14 +22,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStream
 
-/** What the player on a voice note shows. */
+/** What the player of a recording that is on the phone shows. */
 sealed interface PlayerState {
 
     /** The recording is opening. */
     data object Loading : PlayerState
-
-    /** The recording isn't on this phone, as after a backup restored the note without it. */
-    data object Missing : PlayerState
 
     /** The recording is there but can't be played. */
     data object Unplayable : PlayerState
@@ -47,28 +41,18 @@ sealed interface PlayerState {
 }
 
 /**
- * Plays a voice note's recording in the note editor (#737): play, pause, seek
- * and the speed (#905). At the end it goes back to the start, ready to play
- * again. It also knows how far the recording's words are, and saves copies of
- * the sound.
- *
- * @param words how far its words are (#905).
+ * Plays one of a note's recordings in the note editor (#737): play, pause,
+ * seek and the speed (#905). At the end it goes back to the start, ready to
+ * play again. One recording plays at a time (#907): starting one pauses the
+ * other. It also saves copies of the sound.
  */
 class NotePlayerViewModel(
-    private val audioFile: String,
-    private val files: AudioFiles,
+    file: File,
     newPlayer: () -> AudioPlayer,
-    words: Flow<RecordingWords>,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val player = newPlayer()
-
-    /** The recording, to share. */
-    val file: File get() = files.file(audioFile)
-
-    /** How far its words are (#905). */
-    val words: StateFlow<RecordingWords> = words.stateIn(viewModelScope, SharingStarted.Eagerly, RecordingWords.WRITTEN)
 
     private val _message = MutableStateFlow<String?>(null)
 
@@ -82,7 +66,7 @@ class NotePlayerViewModel(
 
     init {
         player.setOnCompletion { finished() }
-        viewModelScope.launch { open() }
+        viewModelScope.launch { open(file) }
     }
 
     /** Plays, or pauses while playing. */
@@ -116,12 +100,12 @@ class NotePlayerViewModel(
         _state.value = ready.copy(speed = speed)
     }
 
-    /** Saves a copy of the sound where the person chose, which [open] opens to write to. */
-    fun saveCopy(open: () -> OutputStream?) {
+    /** Saves a copy of the [recording] where the person chose, which [open] opens to write to. */
+    fun saveCopy(recording: File, open: () -> OutputStream?) {
         viewModelScope.launch {
             _message.value = try {
                 withContext(ioDispatcher + NonCancellable) {
-                    file.inputStream().use { sound -> checkNotNull(open()).use { sound.copyTo(it) } }
+                    recording.inputStream().use { sound -> checkNotNull(open()).use { sound.copyTo(it) } }
                 }
                 "Sound saved"
             } catch (e: CancellationException) {
@@ -138,16 +122,13 @@ class NotePlayerViewModel(
 
     override fun onCleared() {
         following?.cancel()
+        if (playing === this) playing = null
         player.release()
     }
 
-    private suspend fun open() {
-        if (!withContext(ioDispatcher) { files.exists(audioFile) }) {
-            _state.value = PlayerState.Missing
-            return
-        }
+    private suspend fun open(file: File) {
         _state.value = try {
-            PlayerState.Ready(duration = player.open(files.file(audioFile)))
+            PlayerState.Ready(duration = player.open(file))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -156,6 +137,8 @@ class NotePlayerViewModel(
     }
 
     private fun play(ready: PlayerState.Ready) {
+        if (playing !== this) playing?.pause()
+        playing = this
         player.play()
         _state.value = ready.copy(playing = true)
         following?.cancel()
@@ -181,25 +164,12 @@ class NotePlayerViewModel(
         /** How often the position moves on while playing. */
         private const val FOLLOW_MS = 200L
 
-        /**
-         * Factory so the screen can hand in the files and the player from the [com.example.multi.di.ServiceLocator].
-         * Tests hand in [ioDispatcher] too, so no work outlives them on a real thread.
-         */
-        fun factory(
-            audioFile: String,
-            files: AudioFiles,
-            words: Flow<RecordingWords>,
-            ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-            newPlayer: () -> AudioPlayer,
-        ): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    require(modelClass.isAssignableFrom(NotePlayerViewModel::class.java)) {
-                        "Unknown ViewModel class: ${modelClass.name}"
-                    }
-                    return NotePlayerViewModel(audioFile, files, newPlayer, words, ioDispatcher) as T
-                }
-            }
+        /** The one that was started last. Only the main thread reads and writes it. */
+        private var playing: NotePlayerViewModel? = null
+
+        /** Factory so the screen can hand in the recording's [file] and a player from the [com.example.multi.di.ServiceLocator]. */
+        fun factory(file: File, newPlayer: () -> AudioPlayer): ViewModelProvider.Factory = viewModelFactory {
+            initializer { NotePlayerViewModel(file, newPlayer) }
+        }
     }
 }

@@ -19,7 +19,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.multi.data.EventDatabase
-import com.example.multi.data.PrivateAudioFiles
 import com.example.multi.data.RoomEventsRepository
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.RoomTasksRepository
@@ -48,7 +47,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 import java.net.ProxySelector
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -97,7 +95,6 @@ class SignInQuestionTest {
         ProxySelector.setDefault(InsteadOfThePc(server))
         database = Room.inMemoryDatabaseBuilder(context, EventDatabase::class.java).build()
         val attachedFiles = ServiceLocator.provideAttachedFiles(context)
-        val recordings = PrivateAudioFiles(File(context.cacheDir, "sign-in-question-test"))
         val reminders = ServiceLocator.provideEventReminders(context)
         val files = FakeAiMultiFiles()
         ServiceLocator.setAiMultiAccount(account)
@@ -107,8 +104,8 @@ class SignInQuestionTest {
             Mutex(), scope,
         )
         ServiceLocator.setAiMultiSync(sync)
-        ServiceLocator.setApartWork(RoomApartWork(database, recordings, attachedFiles, reminders))
-        ServiceLocator.setNotesRepository(RoomNotesRepository(database, recordings, attachedFiles))
+        ServiceLocator.setApartWork(RoomApartWork(database, attachedFiles, reminders))
+        ServiceLocator.setNotesRepository(RoomNotesRepository(database, attachedFiles))
         ServiceLocator.setEventsRepository(RoomEventsRepository(database))
         ServiceLocator.setTasksRepository(RoomTasksRepository(database, attachedFiles))
 

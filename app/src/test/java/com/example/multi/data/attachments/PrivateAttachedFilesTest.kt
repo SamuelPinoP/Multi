@@ -90,6 +90,29 @@ class PrivateAttachedFilesTest {
         assertEquals(setOf(other), PrivateAttachedFiles(folder) { freeSpace }.list())
     }
 
+    /** Voice notes had their recordings in a folder of their own until #907. */
+    @Test
+    fun theFirstLook_takesTheRecordingsFromWhereTheyWere_alsoWhenTheAppEndedHalfway() {
+        val audio = temporary.newFolder("audio")
+        val (first, second) = List(2) { newUuid() }
+        File(audio, "$first.m4a").writeText("Ask Leo")
+        File(audio, "$second.m4a").writeText("Buy milk")
+        File(audio, "something else").writeText("?")
+        folder.mkdirs()
+        // The last run took one of them, and ended.
+        File(audio, "$first.m4a").renameTo(File(folder, first))
+        folder.resolve(id).writeText("Roses")
+
+        val files = PrivateAttachedFiles(folder, oldRecordings = audio)
+        assertEquals(setOf(first, second, id), files.list())
+        assertEquals(listOf("Ask Leo", "Buy milk", "Roses"), listOf(first, second, id).map { files.file(it).readText() })
+        assertEquals("Only what is a recording moves", listOf("something else"), audio.list()!!.toList())
+
+        File(audio, "something else").delete()
+        assertEquals(setOf(first, second, id), PrivateAttachedFiles(folder, oldRecordings = audio).list())
+        assertFalse("Nothing is left there", audio.exists())
+    }
+
     @Test
     fun onlyAnIdNamesAFile() {
         for (name in listOf("../databases/event_database", "", "photo.jpg", id.uppercase(), "$id.part")) {

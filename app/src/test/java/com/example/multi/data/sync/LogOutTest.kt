@@ -21,6 +21,7 @@ import com.example.multi.testutil.FakeMailbox
 import com.example.multi.testutil.FakePickedFiles
 import com.example.multi.testutil.FakeSyncServer
 import com.example.multi.testutil.attach
+import com.example.multi.testutil.record
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -357,27 +358,40 @@ class LogOutTest {
     }
 
     @Test
-    fun recordingsAndReminders_areNeverOnAiMulti_soThePersonIsAsked() = runBlocking {
+    fun reminders_areNeverOnAiMulti_soThePersonIsAsked() = runBlocking {
         phone.signIn()
-        val (recording, deleted) = List(2) { phone.audio.create() }
-        phone.notes.insert(Note(header = "Voice note", content = "Words", audioFile = recording))
-        phone.notes.insert(Note(header = "Deleted", content = "Other words", audioFile = deleted))
-        phone.notes.moveToTrash(listOf(phone.note("Deleted")))
         addEvent(event("Dentist", "2027-03-01", hour = 9))
         addEvent(event("Last week", "2027-01-02", hour = 9))
         addEvent(event("Party", "2027-03-02"))
 
-        assertEquals(LogOutStep.Asks(LostWork(recordings = 1, reminders = 1)), logOut())
-        assertEquals(setOf(recording, deleted), phone.audio.names)
+        assertEquals(LogOutStep.Asks(LostWork(reminders = 1)), logOut())
         assertTrue(phone.event("Dentist").id in phone.reminders.scheduled)
 
         goOn()
 
-        assertTrue(phone.audio.names.isEmpty())
         assertTrue(phone.reminders.scheduled.isEmpty())
         assertEquals(emptyMap<String, Int>(), phone.rows())
-        assertEquals("The words are there", "Words", server.inUse("note").single()["content"])
         assertEquals(3, server.inUse("event").size)
+    }
+
+    /** A voice note's sound is one of its files (#907). */
+    @Test
+    fun aRecordingThatOnlyThisPhoneHas_isNamed_untilItIsOnItsWay() = runBlocking {
+        server.knows += setOf(FakeSyncServer.ATTACHMENTS, FakeSyncServer.RECORDINGS)
+        phone.signIn()
+        val recording = phone.notes.record(phone.attachedFiles, words = "Ask Leo")
+        server.broken["/api/mobile/attachments"] = 503 to ""
+        assertEquals(LogOutStep.Asks(LostWork(files = listOf("Voice note.m4a"))), logOut())
+        assertEquals(setOf(recording), phone.stored().keys)
+        logOut.stay()
+
+        server.broken.clear()
+        phone.syncAll()
+        assertEquals("It waits in the cloud for the other devices", setOf(recording), server.storage.files.keys)
+        assertEquals(LogOutStep.None, logOut())
+        assertEquals(emptyMap<String, Int>(), phone.rows())
+        assertEquals(emptySet<String>(), phone.stored().keys)
+        assertEquals("Ask Leo", server.inUse("note").single()["content"])
     }
 
     /** AI Multi only passes files on, so the last device that has one has the only one. */
@@ -463,8 +477,8 @@ class LogOutTest {
 
     @Test
     fun whatThePersonLeftOut_isBackInTheLists_withAllThatBelongsToIt() = runBlocking {
-        val recording = phone.audio.create()
-        val note = phone.notes.insert(Note(header = "Groceries", content = "", audioFile = recording))
+        val note = phone.notes.insert(Note(header = "Groceries", content = ""))
+        val recording = phone.notes.record(phone.attachedFiles, on = note)
         val file = phone.db.attach(phone.attachedFiles, "note", phone.uuid("notes", note))
         val home = phone.tasks.insertProject(Project(uuid = "", name = "Home", color = null))
         val kitchen = phone.tasks.createLabel("Kitchen", home.uuid)
@@ -473,7 +487,7 @@ class LogOutTest {
         val goals = RoomWeeklyGoalsRepository(phone.db, Dispatchers.Unconfined)
         goals.insert(WeeklyGoal(header = "Run", frequency = 3))
         phone.drafts.keep("goal:new", mapOf("header" to "Swim"))
-        signInToAFullAccount(file)
+        signInToAFullAccount(file, recording)
         phone.leaveOut()
         assertEquals(everything, phone.listed())
         assertTrue(phone.reminders.scheduled.isEmpty())
@@ -482,14 +496,14 @@ class LogOutTest {
 
         assertEquals(setOf("Groceries", "Home", "Kitchen", "Paint the door", "Dentist"), phone.listed())
         assertEquals(home.uuid to setOf(kitchen.uuid), phone.task("Paint the door").run { projectUuid to labelUuids })
-        assertEquals(setOf(file), phone.stored().keys)
-        assertEquals(setOf(recording), phone.audio.names)
+        assertEquals(setOf(file, recording), phone.stored().keys)
+        assertTrue(phone.note("Groceries").hasRecording)
         assertEquals("It rings again", listOf("Dentist"), phone.reminders.scheduled.values.map { it.title })
         assertEquals(setOf("goal:new"), phone.drafts.drafts.keys)
         assertEquals("Groceries", phone.notes.getNotes().first().header)
         assertEquals(
             "And nothing else", mapOf(
-                "projects" to 1, "labels" to 1, "task_labels" to 1, "tasks" to 1, "notes" to 1, "events" to 1, "attachments" to 1, "weekly_goals" to 1,
+                "projects" to 1, "labels" to 1, "task_labels" to 1, "tasks" to 1, "notes" to 1, "events" to 1, "attachments" to 2, "weekly_goals" to 1,
             ), phone.rows(),
         )
         assertEquals("Nobody added it", 1, server.inUse("project").size)

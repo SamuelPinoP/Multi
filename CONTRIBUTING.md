@@ -436,6 +436,10 @@ menu:
   words that only that page has, as `task` does. If they don't come, the picture
   counts as one that couldn't be opened, and never gets the number of another
   page.
+* `"sounds": true`, for a page with the players of voice notes: the sounds of the
+  made-up recordings are on the phone and in the browser then, as silence of the
+  right length ([`sound.mjs`](scripts/side-by-side/sound.mjs)). AI Multi itself
+  keeps no sounds.
 * In place of a page that an app doesn't have, name its issue:
   `"app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/946" }`.
   When you build that page, put its `screen` there.

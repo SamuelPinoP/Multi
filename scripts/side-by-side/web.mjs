@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { copy } from "./ai-multi.mjs";
 import { DENSITY, HEIGHT, WIDTH } from "./size.mjs";
+import { silence } from "./sound.mjs";
 import { say } from "./tools.mjs";
 
 /** How many pages load at once. */
@@ -79,6 +80,34 @@ function follow(page) {
   };
 }
 
+/** Puts the sounds of the made-up recordings in the browser's own storage, where AI Multi's pages look for them (its device-files.ts). */
+async function keepSounds(page, { person, recordings }) {
+  const empty = "**/no-page";
+  await page.route(empty, (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  await page.goto("/no-page");
+  const sounds = recordings.map(({ id, seconds }) => ({ id, sound: silence(seconds).toString("base64") }));
+  await page.evaluate(
+    async ({ name, sounds }) => {
+      const files = await Promise.all(sounds.map(async ({ id, sound }) => ({ id, blob: await (await fetch(`data:audio/wav;base64,${sound}`)).blob() })));
+      await new Promise((resolve, reject) => {
+        const request = indexedDB.open(name, 1);
+        request.onerror = () => reject(request.error);
+        request.onupgradeneeded = () => ["files", "removed"].forEach((store) => request.result.createObjectStore(store));
+        request.onsuccess = () => {
+          const saving = request.result.transaction("files", "readwrite");
+          files.forEach(({ id, blob }) => saving.objectStore("files").put(blob, id));
+          saving.onabort = () => reject(saving.error);
+          saving.oncomplete = () => {
+            request.result.close();
+            resolve();
+          };
+        };
+      });
+    },
+    { name: `ai-multi-files:${person}`, sounds },
+  );
+}
+
 /** Opens the page of `picture` as its person, and takes its picture once nothing on it moves. */
 async function takePicture(browser, { address, sessions }, picture, folder) {
   const context = await browser.newContext({
@@ -101,6 +130,7 @@ async function takePicture(browser, { address, sessions }, picture, folder) {
     await context.route("**/*", (route) => (["GET", "HEAD"].includes(route.request().method()) ? route.fallback() : route.abort()));
     const page = await context.newPage();
     await page.clock.setFixedTime(new Date(sessions.now));
+    if (picture.sounds) await keepSounds(page, sessions.sounds);
     const complete = follow(page);
 
     await page.goto(picture.web.path);

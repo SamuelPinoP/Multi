@@ -3,6 +3,7 @@ package com.example.multi.data.sync
 import com.example.multi.ProjectMember
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.askAiMulti
+import com.example.multi.data.attachments.RecordingWords
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -82,10 +83,11 @@ internal class ServerItem(
 )
 
 /**
- * A file on a task or a note, as AI Multi has it. It never changes.
+ * A file on a task or a note, as AI Multi has it. It never changes, but for what became of the words of a [recording].
  *
  * @property checksum the file's SHA-256, in lower-case hex.
  * @property preview a small picture of it in base64. AI Multi can leave it out although there is one, as [previewType] says.
+ * @property recording null for any other file, and from an AI Multi that doesn't say.
  */
 internal class ServerAttachment(
     val uuid: String,
@@ -95,7 +97,16 @@ internal class ServerAttachment(
     val checksum: String,
     val previewType: String?,
     val preview: String?,
+    val recording: ServerRecording? = null,
 )
+
+/**
+ * What makes a file on a note a voice note's recording (#907).
+ *
+ * @property madeAt when it was started, in UTC epoch milliseconds.
+ * @property words what became of its words, or null for something that this app doesn't know.
+ */
+internal class ServerRecording(val madeAt: Long, val seconds: Long, val words: RecordingWords?)
 
 /** What AI Multi did with one [Change]. */
 internal class ChangeResult(
@@ -134,7 +145,7 @@ internal enum class Outcome(val key: String) {
  * @property cursor where to go on from next time.
  * @property more whether there is more to read right away.
  * @property push whether AI Multi tells this phone when something changes there.
- * @property knows which of [SUBTASKS], [ASSIGNEES], [ATTACHMENTS] and [START_TIMES] AI Multi syncs with this app.
+ * @property knows which of [SUBTASKS], [ASSIGNEES], [ATTACHMENTS], [START_TIMES] and [RECORDINGS] AI Multi syncs with this app.
  * @property files the version of the files on tasks and notes for this phone, only to compare, or null when AI Multi doesn't
  *   say. Another one than the last check-in answered means that there may be something to do about them (#864).
  */
@@ -249,6 +260,11 @@ internal class SyncServer(private val origin: String, val isOnline: () -> Boolea
         checksum = getString("checksum"),
         previewType = optText("previewType"),
         preview = optText("preview"),
+        recording = if (isNull("recordingSeconds")) null else ServerRecording(
+            madeAt = toEpochMillis(optText("createdAt")) ?: throw JSONException("No createdAt"),
+            seconds = getLong("recordingSeconds"),
+            words = RecordingWords.of(optText("recordingWords")),
+        ),
     )
 
     /** An item's fields without its members and its files, which have tables of their own. */
@@ -263,7 +279,7 @@ internal class SyncServer(private val origin: String, val isOnline: () -> Boolea
         const val PATH = "/api/mobile/sync"
 
         /** What this app knows besides what every version of sync does. */
-        val KNOWS = listOf(SUBTASKS, ASSIGNEES, ATTACHMENTS, START_TIMES)
+        val KNOWS = listOf(SUBTASKS, ASSIGNEES, ATTACHMENTS, START_TIMES, RECORDINGS)
 
         /** Longer than signing in gets: an answer can be a whole page of notes. */
         private const val READ_TIMEOUT_MS = 30_000

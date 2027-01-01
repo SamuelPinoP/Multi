@@ -6,12 +6,20 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.RoomNotesRepository
 import com.example.multi.data.attachments.AttachedFiles
+import com.example.multi.data.attachments.AttachmentEntity
 import com.example.multi.data.attachments.FilesOf
+import com.example.multi.data.attachments.NewRecording
 import com.example.multi.data.attachments.PrivateAttachedFiles
-import com.example.multi.testutil.FakeAudioFiles
+import com.example.multi.data.attachments.RecordingWords
+import com.example.multi.data.attachments.WordsEnd
+import com.example.multi.data.attachments.WordsHere
+import com.example.multi.data.attachments.checksum
+import com.example.multi.data.newUuid
 import com.example.multi.testutil.UUID_V4
 import com.example.multi.testutil.attach
+import com.example.multi.testutil.record
 import com.example.multi.testutil.row
+import com.example.multi.util.timeOfDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -25,13 +33,14 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.Instant
+import java.time.ZoneOffset
 
 @RunWith(RobolectricTestRunner::class)
 class RoomNotesRepositoryTest {
 
     private lateinit var db: EventDatabase
     private lateinit var repository: RoomNotesRepository
-    private val files = FakeAudioFiles()
     private lateinit var attachedFiles: AttachedFiles
     private var clock = 1_000_000L
 
@@ -44,10 +53,10 @@ class RoomNotesRepositoryTest {
         attachedFiles = PrivateAttachedFiles(context)
         repository = RoomNotesRepository(
             database = db,
-            audioFiles = files,
             attachedFiles = attachedFiles,
             ioDispatcher = Dispatchers.Unconfined,
             now = { clock },
+            timeOf = { timeOfDay(it, is24Hour = false, ZoneOffset.UTC) },
         )
     }
 
@@ -55,16 +64,15 @@ class RoomNotesRepositoryTest {
     fun tearDown() = db.close()
 
     /** The note's row, with the uuid and updatedAt the models don't have. */
-    private suspend fun saved(id: Long) = db.noteDao().getNote(id)!!
+    private suspend fun saved(id: Long) = db.noteDao().getNote(id)!!.note
 
     /** What a deleted note keeps in its row. */
     private fun deletion(id: Long) = db.row("notes", id, "uuid", "updatedAt", "deletedAt", "purged")
 
     /** What a tombstone clears. */
-    private fun content(id: Long) = db.row("notes", id, "header", "content", "attachmentUri", "audioFile", "scroll", "cursor")
+    private fun content(id: Long) = db.row("notes", id, "header", "content", "attachmentUri", "scroll", "cursor")
 
-    private val cleared =
-        mapOf("header" to "", "content" to "", "attachmentUri" to null, "audioFile" to null, "scroll" to 0L, "cursor" to 0L)
+    private val cleared = mapOf("header" to "", "content" to "", "attachmentUri" to null, "scroll" to 0L, "cursor" to 0L)
 
     private suspend fun trash() = repository.observeTrash().first()
 
@@ -478,134 +486,98 @@ class RoomNotesRepositoryTest {
         assertTrue(trash().isEmpty())
     }
 
-    // Voice notes (#737): a note keeps its recording until it is deleted for good, and the file goes with it.
+    // Voice notes (#737, #907): a recording is one of its note's files.
 
-    /** Makes a voice note whose recording is in [files], as the recorder saves one. */
-    private suspend fun audioNote(header: String = "Memo"): Pair<Long, String> {
-        val recording = files.create()
-        val id = repository.insert(
-            Note(header = header, content = "What was said", created = 1, lastOpened = 1, audioFile = recording)
-        )
-        return id to recording
+    private val quarterPastThree = Instant.parse("2026-12-28T15:15:00Z").toEpochMilli()
+
+    /** Puts a recording among the files, as the recorder does, and says what it is. */
+    private fun recording(seconds: Long = 36, madeAt: Long = quarterPastThree) = NewRecording(newUuid(), seconds, madeAt).also {
+        attachedFiles.start(it.uuid).writeText("sound of ${it.uuid}")
+        attachedFiles.finish(it.uuid)
     }
 
+    /** Makes a voice note whose words are all in, and returns its ID and its recording's uuid. */
+    private suspend fun voiceNote(words: String = "What was said"): Pair<Long, String> {
+        val recording = repository.record(attachedFiles, words)
+        return repository.getNotes().maxOf { it.id } to recording
+    }
+
+    private suspend fun row(recording: NewRecording) = db.attachmentDao().getFile(recording.uuid)!!
+
+    /** The files whose recordings no more words come of, or that are none. AI Multi doesn't have them yet. */
+    private suspend fun finished() = db.attachmentDao().getUnattached().filterNot { it.isUnfinished }
+
     @Test
-    fun anAudioNote_keepsItsRecordingThroughEditsTheTrashAndBack() = runBlocking {
-        val (id, recording) = audioNote()
-        assertEquals(recording, repository.getNote(id)!!.audioFile)
+    fun aVoiceNote_keepsItsRecordingThroughEditsTheTrashAndBack() = runBlocking {
+        val (id, recording) = voiceNote()
+        assertEquals(36L, repository.getNote(id)!!.recordingSeconds)
 
         // Copies of the note that don't have the recording, as an editor opened without it saves them.
         repository.update(Note(id = id, header = "Memo", content = "Edited", created = 1, lastOpened = 1), from = repository.getNote(id)!!)
-        assertEquals("Edited" to recording, repository.getNote(id)!!.let { it.content to it.audioFile })
+        assertEquals("Edited" to 36L, repository.getNote(id)!!.let { it.content to it.recordingSeconds })
         repository.moveToTrash(listOf(Note(id = id, header = "Memo", content = "Edited", created = 1, lastOpened = 1)))
-        assertEquals(recording, trash().single().audioFile)
+        assertEquals(36L, trash().single().recordingSeconds)
         repository.restore(trash().single())
 
-        assertEquals(recording, repository.getNote(id)!!.audioFile)
-        assertEquals(setOf(recording), files.names)
+        assertEquals(36L, repository.getNote(id)!!.recordingSeconds)
+        assertEquals(setOf(recording), attachedFiles.list())
     }
 
     @Test
-    fun recordings_areThoseOfTheNotesInUseAndInTheTrash() = runBlocking {
-        val (_, inUse) = audioNote("In use")
-        val (trashed, inTrash) = audioNote("Trashed")
-        val (purged, _) = audioNote("Purged")
-        repository.insert(Note(header = "Text", content = "No recording", created = 1, lastOpened = 1))
-        repository.moveToTrash(listOf(repository.getNote(trashed)!!, repository.getNote(purged)!!))
-        repository.deleteForever(trash().single { it.id == purged })
-
-        assertEquals(setOf(inUse, inTrash), repository.recordings().toSet())
-        assertEquals(2, repository.recordings().size)
-    }
-
-    @Test
-    fun deleteForever_deletesTheRecording_andTheTombstoneForgetsIt() = runBlocking {
-        val (id, _) = audioNote()
-        val (other, otherRecording) = audioNote("Other")
-        repository.moveToTrash(listOf(repository.getNote(id)!!, repository.getNote(other)!!))
-
-        repository.deleteForever(trash().single { it.id == id })
-
-        assertEquals(setOf(otherRecording), files.names)
-        assertEquals(cleared, content(id))
-        assertEquals(listOf(otherRecording), trash().map { it.audioFile })
-    }
-
-    @Test
-    fun deleteForever_leavesTheRecordingOfANoteRestoredMeanwhile() = runBlocking {
-        val (id, recording) = audioNote()
-        repository.moveToTrash(listOf(repository.getNote(id)!!))
-        val trashed = trash().single()
-        repository.restore(trashed)
-
-        repository.deleteForever(trashed)
-
-        assertEquals(setOf(recording), files.names)
-        assertEquals(recording, repository.getNote(id)!!.audioFile)
-    }
-
-    @Test
-    fun emptyTrash_deletesTheRecordingsInTheTrash_andKeepsTheOthers() = runBlocking {
-        val (kept, keptRecording) = audioNote("Kept")
-        val (trashed, _) = audioNote("Trashed")
-        val (alsoTrashed, _) = audioNote("Also trashed")
-        repository.moveToTrash(listOf(repository.getNote(trashed)!!, repository.getNote(alsoTrashed)!!))
+    fun theTrash_takesTheRecordingsOfItsNotesAlong_whenItIsEmptied() = runBlocking {
+        val (_, kept) = voiceNote("Kept")
+        val (trashed, _) = voiceNote("Trashed")
+        repository.moveToTrash(listOf(repository.getNote(trashed)!!))
 
         repository.emptyTrash()
 
-        assertEquals(setOf(keptRecording), files.names)
-        assertEquals(keptRecording, repository.getNote(kept)!!.audioFile)
-        assertEquals(cleared to cleared, content(trashed) to content(alsoTrashed))
+        assertEquals(setOf(kept), attachedFiles.list())
+        assertEquals(cleared, content(trashed))
+        assertNull(repository.getNote(trashed))
     }
-
-    @Test
-    fun purgeExpiredTrash_deletesOnlyTheRecordingsOfNotesInTheTrashOver30Days() = runBlocking {
-        val day = 24L * 60 * 60 * 1000
-        val (stale, _) = audioNote("Stale")
-        repository.moveToTrash(listOf(repository.getNote(stale)!!))
-        clock += 20 * day
-        val (fresh, freshRecording) = audioNote("Fresh")
-        repository.moveToTrash(listOf(repository.getNote(fresh)!!))
-        clock += 11 * day
-
-        repository.purgeExpiredTrash()
-
-        assertEquals(setOf(freshRecording), files.names)
-        assertEquals(listOf(freshRecording), trash().map { it.audioFile })
-    }
-
-    @Test
-    fun delete_deletesTheRecording_withTheNote() = runBlocking {
-        val (id, recording) = audioNote()
-        val (_, otherRecording) = audioNote("Other")
-
-        repository.delete(repository.getNote(id)!!)
-
-        assertEquals(listOf(recording), files.deleted)
-        assertEquals(setOf(otherRecording), files.names)
-        assertEquals(cleared, content(id))
-    }
-
-    // A voice note in a note there is already (#905).
 
     @Test
     fun aVoiceNote_joinsItsNote_atTheEndOfTheText_andIsAChangeForSync() = runBlocking {
         val id = repository.insert(Note(header = "Trip", content = "Pack the bags.", created = 1, lastOpened = 1))
         clock += 1_000
 
-        val saved = repository.addVoiceNote(id, "Ask Leo", files.create())!!
+        val recording = recording()
+        val saved = repository.addVoiceNote(id, "Ask Leo", recording)
 
         assertEquals("Trip" to "Pack the bags.\n\nAsk Leo", saved.header to saved.content)
-        assertEquals(files.names.single(), saved.audioFile)
+        assertEquals(36L to true, saved.recordingSeconds to saved.isWriting)
         assertEquals(clock, saved.updatedAt)
         assertEquals(saved, repository.getNote(id))
+        assertEquals("It waits for its words", emptyList<AttachmentEntity>(), finished())
 
         clock += 1_000
-        repository.finishWords(id, from = "Ask Leo", to = "Ask Leo about the apartment")
+        repository.finishWords(id, recording.uuid, from = "Ask Leo", to = "Ask Leo about the apartment", end = WordsEnd.ALL_IN)
 
         val finished = repository.getNote(id)!!
         assertEquals("Pack the bags.\n\nAsk Leo about the apartment", finished.content)
-        assertEquals(saved.audioFile to clock, finished.audioFile to finished.updatedAt)
+        assertEquals(clock to false, finished.updatedAt to finished.isWriting)
+        val file = finished().single()
+        assertEquals("Voice note.m4a" to "audio/mp4", file.name to file.type)
+        val sound = attachedFiles.file(recording.uuid)
+        assertEquals(sound.length() to sound.checksum(), file.size to file.checksum)
+        assertEquals(quarterPastThree to RecordingWords.WRITTEN, file.recordedAt to file.recordingWords)
+    }
+
+    /** What became of the words, as AI Multi and the other devices hear it, and what only this phone says of them. */
+    @Test
+    fun aRecording_saysWhatBecameOfItsWords() = runBlocking {
+        suspend fun ended(words: String, end: WordsEnd): Pair<RecordingWords?, WordsHere?> {
+            val recording = recording()
+            val note = repository.addVoiceNote(null, words, recording)
+            repository.finishWords(note.id, recording.uuid, from = words, to = words, end)
+            return row(recording).run { recordingWords to wordsHere }
+        }
+
+        assertEquals(RecordingWords.WRITTEN to null, ended("Ask Leo", WordsEnd.ALL_IN))
+        assertEquals(RecordingWords.NONE_HEARD to null, ended("", WordsEnd.ALL_IN))
+        assertEquals(RecordingWords.PENDING to WordsHere.MISSING, ended("", WordsEnd.STOPPED))
+        assertEquals(RecordingWords.PENDING to WordsHere.SOME_MISSING, ended("Ask", WordsEnd.STOPPED))
+        assertEquals("The person didn't want them", RecordingWords.PENDING to null, ended("", WordsEnd.NOT_ASKED))
     }
 
     @Test
@@ -614,55 +586,151 @@ class RoomNotesRepositoryTest {
         val before = saved(id)
         clock += 1_000
 
-        val recording = files.create()
-        repository.addVoiceNote(id, "", recording)
-        repository.finishWords(id, from = "", to = "")
+        repository.record(attachedFiles, on = id)
 
-        assertEquals(before.copy(audioFile = recording), saved(id))
+        assertEquals(before, saved(id))
+        assertEquals(1, finished().size)
+    }
+
+    /** AI Multi keeps no note without a title or a text. While its words may still come, the title waits. */
+    @Test
+    fun aNoteWithNothingButARecording_isCalledVoiceNote_onceNoMoreWordsCome() = runBlocking {
+        val recording = recording()
+        val note = repository.addVoiceNote(null, "", recording)
+        assertEquals("" to "", note.header to note.content)
+
+        repository.finishWords(note.id, recording.uuid, from = "", to = "", end = WordsEnd.NOT_ASKED)
+
+        assertEquals("Voice note" to "", repository.getNote(note.id)!!.let { it.header to it.content })
+        assertEquals("Not one that has words", "", repository.getNote(voiceNote("Ask Leo").first)!!.header)
     }
 
     @Test
-    fun aVoiceNote_changesNothing_withoutItsNote_orWhenThatHasARecording() = runBlocking {
-        val (withRecording, _) = audioNote()
+    fun theSecondRecording_hasItsNameOverItsWords_andTheNextOneAnother_alsoAfterOneIsDeleted() = runBlocking {
+        val (id, first) = voiceNote("Pack the bags.")
+        val second = recording(seconds = 24)
+        repository.addVoiceNote(id, "Leo", second)
+        repository.finishWords(id, second.uuid, from = "Leo", to = "Leo says yes.", end = WordsEnd.ALL_IN)
+
+        assertEquals("Pack the bags.\n\nRecording 2, 3:15 PM\nLeo says yes.", repository.getNote(id)!!.content)
+        assertEquals("Recording 2.m4a", row(second).name)
+        assertEquals(60L, repository.getNote(id)!!.recordingSeconds)
+
+        // The words of a recording that is gone are still there, and so is its number.
+        db.attachmentDao().run { listOf(first, second.uuid).forEach { forget(it) } }
+        val third = recording(madeAt = quarterPastThree + 60_000)
+        repository.addVoiceNote(id, "", third)
+        repository.finishWords(id, third.uuid, from = "", to = "Ask him again.", end = WordsEnd.ALL_IN)
+
+        assertEquals("Recording 3.m4a", row(third).name)
+        assertEquals(
+            "Pack the bags.\n\nRecording 2, 3:15 PM\nLeo says yes.\n\nRecording 3, 3:16 PM\nAsk him again.",
+            repository.getNote(id)!!.content,
+        )
+    }
+
+    @Test
+    fun aVoiceNote_becomesANoteOfItsOwn_whenItsNoteIsGone_orHasNoRoom() = runBlocking {
         val trashed = repository.insert(Note(header = "Trashed", content = "x", created = 1, lastOpened = 1))
         repository.moveToTrash(listOf(repository.getNote(trashed)!!))
-        val before = listOf(withRecording, trashed).map { content(it) }
+        val full = repository.insert(Note(header = "Full", content = "x", created = 1, lastOpened = 1))
+        repeat(20) { db.attach(attachedFiles, "note", saved(full).uuid) }
+        val before = listOf(full, trashed).map { content(it) }
 
-        for (id in listOf(withRecording, trashed, 99L)) {
-            assertNull("$id", repository.addVoiceNote(id, "Ask Leo", "new.m4a"))
+        for (id in listOf(trashed, 99L, full)) {
+            val note = repository.addVoiceNote(id, "Ask Leo", recording())
+            assertEquals("$id", "Ask Leo" to 36L, note.content to note.recordingSeconds)
+            assertTrue("$id", note.id !in listOf(trashed, 99L, full))
         }
-        repository.finishWords(trashed, from = "x", to = "xyz")
-
-        assertEquals(before, listOf(withRecording, trashed).map { content(it) })
+        assertEquals(before, listOf(full, trashed).map { content(it) })
         // Words alone, from an older phone, fit in any note.
-        assertEquals("What was said\n\nAsk Leo", repository.addVoiceNote(withRecording, "Ask Leo", null)!!.content)
+        assertEquals("x\n\nAsk Leo", repository.addVoiceNote(full, "Ask Leo").content)
     }
 
     @Test
-    fun deleteRecording_deletesTheFile_andLeavesTheWords() = runBlocking {
-        val (id, recording) = audioNote()
-        val (_, otherRecording) = audioNote("Other")
-        val before = saved(id)
+    fun lastWords_leaveANoteInTheTrashAsItIs_andItsRecordingSaysThatSomeAreMissing() = runBlocking {
+        val recording = recording()
+        val note = repository.addVoiceNote(null, "Ask", recording)
+        repository.moveToTrash(listOf(note))
+
+        repository.finishWords(note.id, recording.uuid, from = "Ask", to = "Ask Leo", end = WordsEnd.ALL_IN)
+
+        assertEquals("Ask", trash().single().content)
+        assertEquals(RecordingWords.PENDING to WordsHere.SOME_MISSING, row(recording).run { recordingWords to wordsHere })
+        assertTrue("It can go to AI Multi when it's back", row(recording).checksum.isNotEmpty())
+    }
+
+    // Words that this phone writes later, for a recording that has none (#907).
+
+    @Test
+    fun wordsWrittenLater_goAtTheEnd_andTheRecordingSaysSo() = runBlocking {
+        val recording = repository.record(attachedFiles, madeAt = quarterPastThree - 60_000, end = WordsEnd.NOT_ASKED)
+        val id = repository.getNotes().single().id
+        repository.update(repository.getNote(id)!!.copy(content = "Typed since."), from = repository.getNote(id)!!)
+        val second = repository.record(attachedFiles, on = id, madeAt = quarterPastThree, end = WordsEnd.STOPPED)
         clock += 1_000
 
-        repository.deleteRecording(id)
-        repository.deleteRecording(id)
-        repository.deleteRecording(99)
+        assertTrue(repository.writeWords(recording, " buy milk. two eggs"))
+        assertTrue(repository.writeWords(second, "and bread"))
 
-        assertEquals("Nothing changes for sync", before.copy(audioFile = null), saved(id))
-        assertEquals(listOf(recording), files.deleted)
-        assertEquals(setOf(otherRecording), files.names)
+        val note = repository.getNote(id)!!
+        assertEquals("Typed since.\n\nBuy milk. Two eggs\n\nRecording 2, 3:15 PM\nAnd bread", note.content)
+        assertEquals("It keeps the title that it got", "Voice note", note.header)
+        assertEquals(clock, note.updatedAt)
+        for (uuid in listOf(recording, second)) {
+            val row = db.attachmentDao().getFile(uuid)!!
+            assertEquals("AI Multi hasn't heard of it", RecordingWords.WRITTEN to WordsHere.UNSAID, row.recordingWords to row.wordsHere)
+        }
     }
 
     @Test
-    fun deleteRecording_leavesThatOfANoteInTheTrash() = runBlocking {
-        val (id, recording) = audioNote()
-        repository.moveToTrash(listOf(repository.getNote(id)!!))
+    fun whenNothingIsHeard_theTextStays_andNobodyHasToListenAgain() = runBlocking {
+        val recording = repository.record(attachedFiles, end = WordsEnd.NOT_ASKED)
+        val before = repository.getNotes().single()
+        clock += 1_000
 
-        repository.deleteRecording(id)
+        assertTrue(repository.writeWords(recording, " \n"))
 
-        assertEquals(recording, trash().single().audioFile)
-        assertEquals(setOf(recording), files.names)
+        assertEquals(before, repository.getNotes().single())
+        assertEquals(RecordingWords.NONE_HEARD, db.attachmentDao().getFile(recording)!!.recordingWords)
+    }
+
+    /** Another device was faster, or the person deleted the recording or its note. */
+    @Test
+    fun wordsThatAreThereAlready_orHaveNoRecordingAnyMore_arentWritten() = runBlocking {
+        val (id, written) = voiceNote("Ask Leo")
+        val (trashed, inTrash) = voiceNote("Trashed").let { it.first to repository.record(attachedFiles, on = it.first, end = WordsEnd.NOT_ASKED) }
+        repository.moveToTrash(listOf(repository.getNote(trashed)!!))
+
+        assertFalse(repository.writeWords(written, "ask Leo"))
+        assertFalse(repository.writeWords(inTrash, "words"))
+        assertFalse(repository.writeWords(newUuid(), "words"))
+
+        assertEquals("Ask Leo", repository.getNote(id)!!.content)
+        assertEquals("Trashed", trash().single().content)
+    }
+
+    // What the last run of the app left, and what is from before recordings were files (#907).
+
+    @Test
+    fun aRecordingWhoseWordsWereComingWhenTheAppEnded_isFinishedAtTheNextStart() = runBlocking {
+        val some = recording()
+        val none = recording()
+        val lost = NewRecording(newUuid(), seconds = 5, madeAt = quarterPastThree) // It never got to the files.
+        val withSome = repository.addVoiceNote(null, "Ask", some)
+        val withNone = repository.addVoiceNote(null, "", none)
+        repository.addVoiceNote(null, "Lost", lost)
+        clock += 1_000
+
+        assertTrue(repository.finishRecordings(withoutWords = emptySet(), writesWords = true))
+
+        assertEquals(RecordingWords.PENDING to WordsHere.SOME_MISSING, row(some).run { recordingWords to wordsHere })
+        assertEquals(RecordingWords.PENDING to WordsHere.MISSING, row(none).run { recordingWords to wordsHere })
+        assertNull("There's nothing to play", db.attachmentDao().getFile(lost.uuid))
+        assertEquals(withSome.copy(isWriting = false), repository.getNote(withSome.id))
+        assertEquals("Voice note" to clock, repository.getNote(withNone.id)!!.let { it.header to it.updatedAt })
+        assertEquals("They can go to AI Multi now", setOf(some.uuid, none.uuid), finished().map { it.uuid }.toSet())
+        assertFalse("Once", repository.finishRecordings(withoutWords = emptySet(), writesWords = true))
     }
 
     // Attached files (#864): a note keeps them until it is deleted for good, and AI Multi says when the ones it had can go.

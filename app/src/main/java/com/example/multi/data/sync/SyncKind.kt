@@ -142,6 +142,12 @@ internal const val ATTACHMENTS = "attachments"
  */
 internal const val START_TIMES = "startTimes"
 
+/**
+ * The [ATTACHMENTS] of a note say which of them are a voice note's recordings, how long those are and what became of their
+ * words (#907). An AI Multi from before would take a recording for any other file, so none goes there until it knows.
+ */
+internal const val RECORDINGS = "recordings"
+
 /** An item as one side had it once, which `sync_items` keeps as JSON. */
 internal data class ItemCopy(val fields: Fields, val deleted: Boolean) {
 

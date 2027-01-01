@@ -54,7 +54,18 @@ data class AttachmentEntity(
     @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
     /** Why AI Multi can't have it, or can't delete it, in its own words for the person. */
     val problem: String? = null,
+    /** When a voice note's recording was started (#907), in UTC epoch milliseconds. Null for any other file. */
+    val recordedAt: Long? = null,
+    /** How many whole seconds a recording is long. This is what makes it one: null for any other file. */
+    val recordingSeconds: Long? = null,
+    /** What became of a recording's words. Null for any other file, and for a recording from before version 29 until [isUnfinished] is over. */
+    val recordingWords: RecordingWords? = null,
+    /** What AI Multi doesn't know of a recording's words, or null. */
+    val wordsHere: WordsHere? = null,
 ) {
+    /** Whether it's a recording whose words are still coming in, or were when the app ended. It doesn't go to AI Multi yet. */
+    internal val isUnfinished: Boolean get() = recordingSeconds != null && checksum.isEmpty()
+
     /** What the file is called among the ones that are [here], or null when it isn't. */
     internal fun storedAs(here: Set<String>): String? = listOfNotNull(uuid, formerUuid).find { it in here }
 }
@@ -74,6 +85,13 @@ data class AttachmentStateEntity(
     /** The size of the smallest file that the phone has no room for, or null when there's room for all of them. */
     val noRoomFor: Long? = null,
 )
+
+/** The recordings (#907), which are on notes. The deleted ones are among them. */
+internal const val IS_RECORDING = "kind = 'note' AND recordingSeconds IS NOT NULL"
+
+/** Whether AI Multi has the text of the note `itemUuid` as it is here: that goes before anything about its recordings. */
+private const val TEXT_HAS_GONE = "EXISTS (SELECT 1 FROM notes JOIN sync_items AS sync ON sync.kind = 'note' AND sync.uuid = notes.uuid " +
+    "WHERE notes.uuid = itemUuid AND sync.rowUpdatedAt = notes.updatedAt)"
 
 /** The files on what is in the account that the phone syncs with, or on what is only here (#908): nothing changes for the others. */
 private const val NOT_ON_APART = "itemUuid NOT IN (SELECT uuid FROM apart_items)"
@@ -112,10 +130,11 @@ interface AttachmentDao {
         save(listOf(file.copy(position = last + 1)))
     }
 
-    /** How many files each note has that has any. Those still being added don't count yet. */
+    /** How many files each note has that has any, besides its recordings. Those still being added don't count yet. */
     @Query(
         "SELECT notes.id AS noteId, COUNT(*) AS files FROM attachments JOIN notes ON notes.uuid = attachments.itemUuid " +
-            "WHERE attachments.kind = 'note' AND attachments.deleted = 0 AND attachments.checksum != '' GROUP BY notes.id"
+            "WHERE attachments.kind = 'note' AND attachments.deleted = 0 AND attachments.checksum != '' AND " +
+            "attachments.recordingSeconds IS NULL GROUP BY notes.id"
     )
     fun observeCountsOnNotes(): Flow<List<FilesOnNote>>
 
@@ -163,18 +182,28 @@ interface AttachmentDao {
 
     /**
      * The files that can be attached now: all of each is here, AI Multi has its task or note, which is in use here too, and
-     * hasn't refused it.
+     * hasn't refused it. A recording waits until its note's text has gone, which has its words (#907).
      */
     @Query(
         "SELECT * FROM attachments WHERE attached = 0 AND deleted = 0 AND checksum != '' AND formerUuid IS NULL AND problem IS NULL AND " +
             "EXISTS (SELECT 1 FROM sync_items AS sync " +
             "WHERE sync.kind = attachments.kind AND sync.uuid = itemUuid AND sync.version IS NOT NULL) AND (" +
             "(kind = 'task' AND itemUuid IN (SELECT uuid FROM tasks WHERE $IN_USE)) OR " +
-            "(kind = 'note' AND itemUuid IN (SELECT uuid FROM notes WHERE $IN_USE))) ORDER BY itemUuid, position"
+            "(kind = 'note' AND itemUuid IN (SELECT uuid FROM notes WHERE $IN_USE))) AND " +
+            "(recordingSeconds IS NULL OR $TEXT_HAS_GONE) ORDER BY itemUuid, position"
     )
     suspend fun getToAttach(): List<AttachmentEntity>
 
-    /** AI Multi has the file [uuid] now, with this [name] and [type], after the others that it has on the same item. */
+    /**
+     * AI Multi has the file [uuid] now, with this [name] and [type], after the others that it has on the same item. It has
+     * heard that a recording's words are [words].
+     */
+    @Transaction
+    suspend fun setAttached(uuid: String, name: String, type: String, words: RecordingWords?) {
+        setAttached(uuid, name, type)
+        if (words != null) setWordsSaid(uuid, words)
+    }
+
     @Query(
         "UPDATE attachments SET attached = 1, name = :name, type = :type, position = (SELECT IFNULL(MAX(position) + 1, 0) " +
             "FROM attachments AS others WHERE others.kind = attachments.kind AND others.itemUuid = attachments.itemUuid AND others.attached = 1) " +
@@ -185,6 +214,52 @@ interface AttachmentDao {
     /** The file [uuid] has its own name in [AttachedFiles] now. */
     @Query("UPDATE attachments SET formerUuid = NULL WHERE uuid = :uuid")
     suspend fun finishRename(uuid: String)
+
+    // Recordings (#907).
+
+    /** The recordings on the note [noteUuid], in the order they were made. */
+    @Query("SELECT * FROM attachments WHERE $IS_RECORDING AND itemUuid = :noteUuid AND deleted = 0 ORDER BY recordedAt, position")
+    suspend fun getRecordingsOf(noteUuid: String): List<AttachmentEntity>
+
+    /** The recordings whose words are coming in, or were when the app ended, and those from before version 29 that nobody looked at yet. */
+    @Query("SELECT * FROM attachments WHERE $IS_RECORDING AND attached = 0 AND checksum = ''")
+    suspend fun getUnfinishedRecordings(): List<AttachmentEntity>
+
+    /**
+     * No more words come of the recording [uuid], whose file is all here: what became of them is [words], and [here] what
+     * only this phone knows of them. From now on it can go to AI Multi.
+     */
+    @Query(
+        "UPDATE attachments SET size = :size, checksum = :checksum, recordingWords = :words, wordsHere = :here " +
+            "WHERE uuid = :uuid AND attached = 0"
+    )
+    suspend fun finishRecording(uuid: String, size: Long, checksum: String, words: RecordingWords, here: WordsHere?)
+
+    /** How long the recording [uuid] from before version 29 is, and when it was started. */
+    @Query("UPDATE attachments SET recordingSeconds = :seconds, recordedAt = :recordedAt WHERE uuid = :uuid")
+    suspend fun describeRecording(uuid: String, seconds: Long, recordedAt: Long)
+
+    /**
+     * This phone listened to the recording [uuid], which had no words yet: what became of them is [words]. AI Multi hears of it next.
+     *
+     * @return how many recordings that was: none when another device was first.
+     */
+    @Query(
+        "UPDATE attachments SET recordingWords = :words, wordsHere = 'UNSAID' " +
+            "WHERE uuid = :uuid AND deleted = 0 AND recordingWords = 'PENDING' AND checksum != ''"
+    )
+    suspend fun writeWords(uuid: String, words: RecordingWords): Int
+
+    /** The recordings whose words changed here, and AI Multi hasn't heard of it. It has their note's text already. */
+    @Query(
+        "SELECT * FROM attachments WHERE $IS_RECORDING AND attached = 1 AND deleted = 0 AND wordsHere = 'UNSAID' AND " +
+            "$TEXT_HAS_GONE AND $NOT_ON_APART"
+    )
+    suspend fun getWordsToSay(): List<AttachmentEntity>
+
+    /** AI Multi has heard that the words of the recording [uuid] are [words]. It hears of what became of them since later. */
+    @Query("UPDATE attachments SET wordsHere = NULL WHERE uuid = :uuid AND recordingWords = :words AND wordsHere = 'UNSAID'")
+    suspend fun setWordsSaid(uuid: String, words: RecordingWords)
 
     // Files of tasks and notes that AI Multi doesn't have any more.
 

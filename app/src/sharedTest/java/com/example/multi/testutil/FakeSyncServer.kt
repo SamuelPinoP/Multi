@@ -54,7 +54,8 @@ class FakeSyncServer : LocalServer() {
     /**
      * What this AI Multi syncs with an app that knows it too. One from before subtasks and assignees (#855) knows neither,
      * and one from before files (#864) doesn't know [ATTACHMENTS]. One that doesn't know [START_TIMES] says when its events
-     * start (#769), but passes over what an app says about that.
+     * start (#769), but passes over what an app says about that. One that doesn't know [RECORDINGS] can't tell a voice note's
+     * recording from another file, and takes none (#907).
      */
     var knows: Set<String> = setOf(SUBTASKS, ASSIGNEES)
         set(value) {
@@ -219,6 +220,23 @@ class FakeSyncServer : LocalServer() {
         items.getValue(kind to itemId).touch()
     }
 
+    /** Adds a recording to the note, as when the person makes a voice note in their computer's browser (#907). */
+    @Synchronized
+    fun record(noteId: String, id: String, name: String, bytes: ByteArray, recording: FakeMailbox.Recording) {
+        mailbox.add("note" to noteId, id, name, bytes, recording = recording)
+        items.getValue("note" to noteId).touch()
+    }
+
+    /** Another device of the person's says what became of the words of the recording [id]. Their text is a change of its own. */
+    @Synchronized
+    fun sayWords(id: String, words: String): Pair<Int, JSONObject> {
+        val before = mailbox.files[id]?.recording?.words
+        return mailbox.hearOfWords(id, words).also {
+            val file = mailbox.files[id]
+            if (file != null && file.recording?.words != before) items.getValue(file.item).touch()
+        }
+    }
+
     /** Deletes the file [id] for everyone. */
     @Synchronized
     fun deleteFile(id: String) {
@@ -290,6 +308,12 @@ class FakeSyncServer : LocalServer() {
                 if (file == null || items[file.item]?.isInUse != true) return 404 to FakeMailbox.error("This file isn't there any more.")
                 deleteFile(file.id)
                 200 to JSONObject().put("id", file.id)
+            }
+            // Java's own connections, which the unit tests have, can't say PATCH.
+            request.method == "PATCH" || request.headers["x-http-method-override"] == "PATCH" -> {
+                val file = mailbox.files[path.removePrefix("/")]
+                if (file != null && items[file.item]?.isInUse != true) return 404 to FakeMailbox.error("That recording isn't there any more.")
+                sayWords(path.removePrefix("/"), JSONObject(request.body).getString("recordingWords"))
             }
             else -> 405 to JSONObject()
         }
@@ -409,7 +433,8 @@ class FakeSyncServer : LocalServer() {
                 else -> true
             }
         }
-        val attached = mailbox.on(kind to id).map { it.toJson(sendsPreviews) }
+        // In the order they were attached, or recorded.
+        val attached = mailbox.on(kind to id).map { it.toJson(sendsPreviews, withRecording = RECORDINGS in known) }
         return JSONObject()
             .put("kind", kind)
             .put("id", id)
@@ -426,6 +451,7 @@ class FakeSyncServer : LocalServer() {
         const val SUBTASKS = "subtasks"
         const val ASSIGNEES = "assignees"
         const val ATTACHMENTS = "attachments"
+        const val RECORDINGS = "recordings"
         const val START_TIMES = "startTimes"
 
         private const val FILES = "/api/mobile/attachments"

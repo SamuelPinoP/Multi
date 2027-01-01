@@ -14,6 +14,7 @@ import com.example.multi.data.ProjectMemberEntity
 import com.example.multi.data.TaskEntity
 import com.example.multi.data.TaskLabelEntity
 import com.example.multi.data.attachments.AttachmentEntity
+import com.example.multi.data.attachments.RecordingWords
 import com.example.multi.data.conflictCopy
 import com.example.multi.data.newUuid
 import com.example.multi.data.toEntity
@@ -59,9 +60,9 @@ internal class PhoneItem(
  * mapping between the two (see ARCHITECTURE.md). Every function runs inside a
  * transaction of the caller's.
  *
- * @param knows which of [SUBTASKS], [ASSIGNEES] and [START_TIMES] AI Multi
- *   knows, among others. The fields of what it doesn't are missing here or
- *   aren't [taken], so they stay on the phone.
+ * @param knows which of [SUBTASKS], [ASSIGNEES], [START_TIMES] and
+ *   [RECORDINGS] AI Multi knows, among others. The fields of what it doesn't
+ *   are missing here or aren't [taken], so they stay on the phone.
  */
 internal class PhoneItems(private val database: EventDatabase, private val knows: Set<String>) {
 
@@ -287,11 +288,32 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
                 preview = if (file.previewType == null) null else file.preview ?: old?.preview,
                 attached = true, wanted = old?.wanted == true, removed = old?.removed == true, deleted = old?.deleted == true,
                 problem = old?.problem?.takeIf { old.attached },
-            )
+            ).withRecording(file.recording, old)
         }
         val isListed = rows.mapTo(HashSet()) { it.uuid }
         known.values.filter { it.attached && it.uuid !in isListed }.forEach { attachments.forget(it.uuid) }
         attachments.save(rows.filter { it != known[it.uuid] })
+    }
+
+    /**
+     * This file with what AI Multi says of the [recording] that it is (#907), and with what [old], the same file as it was
+     * here, says of its words, if AI Multi hasn't heard that yet.
+     */
+    private fun AttachmentEntity.withRecording(recording: ServerRecording?, old: AttachmentEntity?): AttachmentEntity {
+        if (recording == null) {
+            // Unless AI Multi doesn't say of any file whether it's one.
+            return if (RECORDINGS in knows || old == null) this else copy(
+                recordedAt = old.recordedAt, recordingSeconds = old.recordingSeconds, recordingWords = old.recordingWords, wordsHere = old.wordsHere,
+            )
+        }
+        val here = old?.recordingWords
+        val isAhead = here != null && recording.words != null && here > recording.words
+        return copy(
+            recordedAt = recording.madeAt,
+            recordingSeconds = recording.seconds,
+            recordingWords = if (isAhead) here else recording.words,
+            wordsHere = old?.wordsHere.takeIf { isAhead || (recording.words == RecordingWords.PENDING && here == RecordingWords.PENDING) },
+        )
     }
 
     private suspend fun saveNote(uuid: String, fields: Fields, deletedAt: Long?, updatedAt: Long) {
@@ -332,7 +354,7 @@ internal class PhoneItems(private val database: EventDatabase, private val knows
 
     /** Keeps the [text] of the note [uuid] that lost to a later one as a note of its own, right under it in the list. */
     suspend fun keepLostText(uuid: String, text: String, time: Long) {
-        val note = dao.getNote(uuid) ?: return
+        val note = database.noteDao().getByUuid(uuid) ?: return
         database.noteDao().insert(note.toModel().conflictCopy(text, time).toEntity(uuid = newUuid(), updatedAt = time))
     }
 

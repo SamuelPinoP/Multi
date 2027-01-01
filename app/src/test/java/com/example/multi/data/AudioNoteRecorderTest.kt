@@ -1,8 +1,9 @@
 package com.example.multi.data
 
 import com.example.multi.Note
-import com.example.multi.TrashedNote
-import com.example.multi.testutil.FakeAudioFiles
+import com.example.multi.data.attachments.NewRecording
+import com.example.multi.data.attachments.PrivateAttachedFiles
+import com.example.multi.data.attachments.WordsEnd
 import com.example.multi.testutil.FakeAudioNotePreferences
 import com.example.multi.testutil.FakeAudioRecorder
 import com.example.multi.testutil.FakeNotesRepository
@@ -10,7 +11,6 @@ import com.example.multi.testutil.FakeSpeechToText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -21,7 +21,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /**
@@ -32,17 +34,30 @@ import java.io.File
 @OptIn(ExperimentalCoroutinesApi::class)
 class AudioNoteRecorderTest {
 
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val recorder = FakeAudioRecorder()
     private val speech = FakeSpeechToText()
-    private val files = FakeAudioFiles()
-    private val notes = FakeNotesRepository()
+    private val files by lazy { PrivateAttachedFiles(folder.root) }
+    private val notes = FakeNotesRepository(now = { NOW })
     private val preferences = FakeAudioNotePreferences()
     private var foregroundStarts = 0
+
+    /** How often it said that there's something for the person's other devices. */
+    private var finished = 0
+
+    /** The uuid of the recording that was started at this [index]. */
+    private fun recorded(index: Int = 0): String = recorder.recordings[index].first.name.substringBefore('.')
+
+    /** Everything on the phone's storage, also what isn't finished. */
+    private fun stored(): List<String> = folder.root.list().orEmpty().toList()
 
     private fun TestScope.audioNotes(
         recorder: AudioRecorder = this@AudioNoteRecorderTest.recorder,
         speech: SpeechToText = this@AudioNoteRecorderTest.speech,
         notes: NotesRepository = this@AudioNoteRecorderTest.notes,
+        files: PrivateAttachedFiles = this@AudioNoteRecorderTest.files,
     ) = AudioNoteRecorder(
         recorder = recorder,
         speech = speech,
@@ -54,7 +69,8 @@ class AudioNoteRecorderTest {
         scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
         ioDispatcher = StandardTestDispatcher(testScheduler),
         clock = { testScheduler.currentTime },
-        now = { NOW },
+        now = { NOW + testScheduler.currentTime },
+        onFinished = { finished++ },
     )
 
     @Test
@@ -71,46 +87,68 @@ class AudioNoteRecorderTest {
         assertEquals(emptyList<RecordingMode>(), audioNotes(recorder = FakeAudioRecorder(available = false)).modes)
     }
 
-    @Test
-    fun leftovers_areDeleted_andTheRecordingsOfNotesInUseOrInTheTrashKept() = runTest {
-        val notes = FakeNotesRepository(
-            initial = listOf(Note(id = 1, header = "In use", content = "", audioFile = "in-use.m4a")),
-            initialTrash = listOf(TrashedNote(id = 2, header = "Trashed", content = "", created = 0, audioFile = "in-trash.m4a")),
-        )
-        files.names += listOf("in-use.m4a", "left-over.m4a", "in-trash.m4a")
-
-        audioNotes(notes = notes).deleteLeftovers()
-        advanceUntilIdle()
-
-        assertEquals(listOf("left-over.m4a"), files.deleted)
-        assertEquals(setOf("in-use.m4a", "in-trash.m4a"), files.names)
-    }
+    // What the last run of the app left (#907).
 
     @Test
-    fun aNoteStartedWhileLeftoversGo_waitsForThem_andKeepsItsRecording() = runTest {
-        files.names += "left-over.m4a"
+    fun whatTheLastRunLeftUnfinished_isFinishedAtTheNextStart_andCanGoToTheOtherDevicesThen() = runTest {
+        preferences.withoutWords = setOf("a.m4a")
+        notes.hadUnfinished = true
         val audio = audioNotes()
 
-        audio.deleteLeftovers()
-        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        audio.finishLeftovers()
+        audio.finishLeftovers()
         advanceUntilIdle()
 
-        assertEquals(listOf("left-over.m4a"), files.deleted)
-        assertEquals(setOf("recording-1.m4a"), files.names)
-        assertEquals(listOf(File("recordings", "recording-1.m4a") to true), recorder.recordings)
+        assertEquals("Once, with what this phone knew of the words", listOf(setOf("a.m4a") to true), notes.finishes)
+        assertEquals("The notes' files know it now", emptySet<String>(), preferences.withoutWords)
+        assertEquals(1, finished)
     }
 
     @Test
-    fun leftovers_stayWhileANoteRecords() = runTest {
+    fun withNothingUnfinished_nobodyIsTold() = runTest {
+        audioNotes(recorder = FakeAudioRecorder(transcribes = false)).finishLeftovers()
+        advanceUntilIdle()
+
+        assertEquals(listOf(emptySet<String>() to false), notes.finishes)
+        assertEquals(0, finished)
+    }
+
+    @Test
+    fun whatCantBeFinishedNow_keepsWhatThePhoneKnewOfItsWords_forTheNextStart() = runTest {
+        preferences.withoutWords = setOf("a.m4a")
+        notes.failWrites = true
+
+        audioNotes().finishLeftovers()
+        advanceUntilIdle()
+
+        assertEquals(setOf("a.m4a"), preferences.withoutWords)
+        assertEquals(0, finished)
+    }
+
+    @Test
+    fun aNoteStartedMeanwhile_waitsForThat() = runTest {
+        val audio = audioNotes()
+
+        audio.finishLeftovers()
+        audio.start(RecordingMode.AUDIO_AND_TEXT)
+        runCurrent()
+        assertTrue(recorder.recordings.isEmpty())
+        advanceUntilIdle()
+
+        assertEquals(1, notes.finishes.size)
+        assertEquals(listOf(true), recorder.recordings.map { it.second })
+    }
+
+    @Test
+    fun whileANoteRecords_nothingIsFinished() = runTest {
         val audio = audioNotes()
         audio.start(RecordingMode.AUDIO_AND_TEXT)
         runCurrent()
 
-        audio.deleteLeftovers()
+        audio.finishLeftovers()
         advanceUntilIdle()
 
-        assertTrue(files.deleted.isEmpty())
-        assertEquals(setOf("recording-1.m4a"), files.names)
+        assertTrue(notes.finishes.isEmpty())
     }
 
     @Test
@@ -121,7 +159,8 @@ class AudioNoteRecorderTest {
         runCurrent()
 
         assertEquals(1, foregroundStarts)
-        assertEquals(listOf(File("recordings", "recording-1.m4a") to true), recorder.recordings)
+        assertEquals(listOf(true), recorder.recordings.map { it.second })
+        assertTrue("It isn't among the files until all of it is there", files.isStarted(recorded()) && files.list().isEmpty())
         assertEquals(AudioNoteState.Recording(RecordingMode.AUDIO_AND_TEXT), audio.state.value)
 
         advanceTimeBy(300)
@@ -152,11 +191,11 @@ class AudioNoteRecorderTest {
         val saved = (audio.state.value as AudioNoteState.Saved).note
         assertEquals("", saved.header)
         assertEquals("Buy milk. And eggs", saved.content)
-        assertEquals("recording-1.m4a", saved.audioFile)
-        assertEquals(NOW, saved.created)
-        assertEquals(listOf(saved), notes.currentNotes)
-        assertEquals(setOf("recording-1.m4a"), files.names)
-        assertTrue(files.deleted.isEmpty())
+        assertEquals(4L, saved.recordingSeconds)
+        assertEquals(listOf(saved.copy(isWriting = false)), notes.currentNotes)
+        assertEquals("Made when the microphone came on", NewRecording(recorded(), 4, NOW + startedAt), notes.recordings[recorded()])
+        assertEquals(setOf(recorded()), files.list())
+        assertEquals(1, finished)
 
         audio.acknowledge()
         assertEquals(AudioNoteState.Idle, audio.state.value)
@@ -192,10 +231,11 @@ class AudioNoteRecorderTest {
         recorder.finish()
         advanceUntilIdle()
 
-        assertEquals(listOf(File("recordings", "recording-1.m4a") to false), recorder.recordings)
+        assertEquals(listOf(false), recorder.recordings.map { it.second })
         val saved = (audio.state.value as AudioNoteState.Saved).note
         assertEquals("", saved.content)
-        assertEquals("recording-1.m4a", saved.audioFile)
+        assertTrue(saved.hasRecording)
+        assertEquals("Nobody couldn't write them", WordsEnd.NOT_ASKED, notes.wordsEnds[recorded()])
     }
 
     @Test
@@ -233,9 +273,9 @@ class AudioNoteRecorderTest {
 
         assertEquals(AudioNoteState.Idle, audio.state.value)
         assertFalse(recorder.recording)
-        assertEquals(listOf("recording-1.m4a"), files.deleted)
-        assertTrue(files.names.isEmpty())
+        assertEquals(emptyList<String>(), stored())
         assertTrue(notes.currentNotes.isEmpty())
+        assertEquals(0, finished)
     }
 
     @Test
@@ -248,7 +288,7 @@ class AudioNoteRecorderTest {
         advanceUntilIdle()
 
         assertEquals(AudioNoteState.Failed(problem = RecordingProblem.MICROPHONE), audio.state.value)
-        assertEquals(listOf("recording-1.m4a"), files.deleted)
+        assertEquals(emptyList<String>(), stored())
         assertTrue(notes.currentNotes.isEmpty())
 
         audio.acknowledge()
@@ -266,13 +306,12 @@ class AudioNoteRecorderTest {
         advanceUntilIdle()
 
         assertEquals(AudioNoteState.Failed(problem = RecordingProblem.TOO_SHORT), audio.state.value)
-        assertTrue(files.names.isEmpty())
+        assertEquals(emptyList<String>(), stored())
     }
 
     @Test
     fun aRecordingWithNowhereToGo_failsBeforeRecording() = runTest {
-        files.failCreate = true
-        val audio = audioNotes()
+        val audio = audioNotes(files = PrivateAttachedFiles(folder.newFile("not a folder")))
 
         audio.start(RecordingMode.AUDIO_AND_TEXT)
         advanceUntilIdle()
@@ -294,7 +333,8 @@ class AudioNoteRecorderTest {
         advanceUntilIdle()
 
         assertEquals(AudioNoteState.Failed(), audio.state.value)
-        assertEquals(listOf("recording-1.m4a"), files.deleted)
+        assertEquals(emptyList<String>(), stored())
+        assertTrue(audio.writing.value.isEmpty())
     }
 
     @Test
@@ -353,8 +393,8 @@ class AudioNoteRecorderTest {
         assertEquals(3, speech.listens)
         val saved = (audio.state.value as AudioNoteState.Saved).note
         assertEquals("Buy milk. And eggs", saved.content)
-        assertNull(saved.audioFile)
-        assertTrue(files.names.isEmpty())
+        assertFalse(saved.hasRecording)
+        assertEquals(emptyList<String>(), stored())
         assertEquals(1, foregroundStarts)
     }
 
@@ -429,8 +469,6 @@ class AudioNoteRecorderTest {
         audio.stop()
     }
 
-    private suspend fun AudioNoteRecorder.words(name: String = "recording-1.m4a") = wordsOf(name).first()
-
     @Test
     fun theSound_isSavedAsSoonAsItsFileIs_andTheLastWordsJoinIt() = runTest {
         val audio = audioNotes()
@@ -441,12 +479,13 @@ class AudioNoteRecorderTest {
         advanceUntilIdle()
 
         val saved = (audio.state.value as AudioNoteState.Saved).note
-        assertEquals("recording-1.m4a" to "Buy milk", saved.audioFile to saved.content)
+        assertEquals("Buy milk" to 4L, saved.content to saved.recordingSeconds)
+        assertTrue(saved.isWriting)
         assertEquals(listOf(saved), notes.currentNotes)
+        assertEquals(setOf(recorded()), files.list())
         assertFalse(audio.isMakingNote)
-        assertEquals(setOf("recording-1.m4a"), audio.writing.value)
-        assertEquals(RecordingWords.WRITING, audio.words())
-        assertEquals("If the app ends now, some words are missing", setOf("recording-1.m4a"), preferences.withoutWords)
+        assertEquals("The app has to stay a moment longer", setOf(recorded()), audio.writing.value)
+        assertEquals("It stays on the phone until its words are in", 0, finished)
 
         audio.acknowledge()
         recorder.say("buy milk. and eggs")
@@ -455,9 +494,9 @@ class AudioNoteRecorderTest {
 
         assertEquals("Buy milk. And eggs", notes.currentNotes.single().content)
         assertEquals("The page that showed the note isn't called back", AudioNoteState.Idle, audio.state.value)
-        assertEquals(RecordingWords.WRITTEN, audio.words())
+        assertEquals(WordsEnd.ALL_IN, notes.wordsEnds[recorded()])
         assertTrue(audio.writing.value.isEmpty())
-        assertTrue(preferences.withoutWords.isEmpty())
+        assertEquals(1, finished)
     }
 
     @Test
@@ -472,8 +511,25 @@ class AudioNoteRecorderTest {
 
         assertTrue(audio.state.value is AudioNoteState.Saved)
         assertEquals("Buy milk", notes.currentNotes.single().content)
-        assertEquals(setOf("recording-1.m4a"), files.names)
-        assertEquals(RecordingWords.MISSING, audio.words())
+        assertEquals(setOf(recorded()), files.list())
+        assertEquals(WordsEnd.STOPPED, notes.wordsEnds[recorded()])
+        assertEquals("The sound goes to the other devices without them", 1, finished)
+    }
+
+    @Test
+    fun lastWordsThatCantBeSaved_leaveTheSound_forTheNextStartToFinish() = runTest {
+        val audio = audioNotes()
+        recordAndStop(audio)
+        recorder.finishFile()
+        advanceUntilIdle()
+        notes.failWrites = true
+
+        recorder.finish()
+        advanceUntilIdle()
+
+        assertEquals(setOf(recorded()), files.list())
+        assertTrue(audio.writing.value.isEmpty())
+        assertEquals(0, finished)
     }
 
     @Test
@@ -486,13 +542,14 @@ class AudioNoteRecorderTest {
         recorder.cancel()
         advanceUntilIdle()
 
-        assertEquals("recording-1.m4a", notes.currentNotes.single().audioFile)
-        assertEquals(setOf("recording-1.m4a"), files.names)
-        assertEquals(RecordingWords.MISSING, audio.words())
+        assertTrue(notes.currentNotes.single().hasRecording)
+        assertEquals(setOf(recorded()), files.list())
+        assertEquals(WordsEnd.STOPPED, notes.wordsEnds[recorded()])
+        assertTrue(audio.writing.value.isEmpty())
     }
 
     @Test
-    fun wordsThatStopped_areMissing_alsoAfterTheAppStartsAgain() = runTest {
+    fun wordsThatStopped_areMissing() = runTest {
         val audio = audioNotes()
         audio.start(RecordingMode.AUDIO_AND_TEXT)
         runCurrent()
@@ -500,46 +557,11 @@ class AudioNoteRecorderTest {
         recorder.stopWords(SpeechError.NO_CONNECTION)
         runCurrent()
         audio.stop()
-        recorder.finishFile()
-        advanceUntilIdle()
-        assertEquals("Nothing is being written any more", RecordingWords.MISSING, audio.words())
-
         recorder.finish()
         advanceUntilIdle()
 
         assertEquals("", notes.currentNotes.single().content)
-        assertEquals(RecordingWords.MISSING, audio.words())
-        val afterAStart = audioNotes()
-        afterAStart.deleteLeftovers()
-        advanceUntilIdle()
-        assertEquals(RecordingWords.MISSING, afterAStart.words())
-    }
-
-    @Test
-    fun aRecordingDeletedForGood_isForgottenAtTheNextStart() = runTest {
-        preferences.withoutWords = setOf("gone.m4a", "kept.m4a")
-        val notes = FakeNotesRepository(initial = listOf(Note(id = 1, header = "", content = "", audioFile = "kept.m4a")))
-
-        audioNotes(notes = notes).deleteLeftovers()
-        advanceUntilIdle()
-
-        assertEquals(setOf("kept.m4a"), preferences.withoutWords)
-    }
-
-    @Test
-    fun aPhoneThatCantWriteTheWords_saysSo_butNotWhenThePersonChoseOnlyTheSound() = runTest {
-        for ((speech, words) in mapOf(false to RecordingWords.MISSING, true to RecordingWords.WRITTEN)) {
-            val recorder = FakeAudioRecorder(transcribes = false)
-            val audio = audioNotes(recorder = recorder, speech = FakeSpeechToText(available = speech))
-            audio.start(RecordingMode.AUDIO)
-            runCurrent()
-            recorder.finish()
-            advanceUntilIdle()
-
-            val saved = (audio.state.value as AudioNoteState.Saved).note
-            assertEquals("With speech recognition: $speech", words, audio.words(saved.audioFile!!))
-            assertTrue(audio.writing.value.isEmpty())
-        }
+        assertEquals(WordsEnd.STOPPED, notes.wordsEnds[recorded()])
     }
 
     @Test
@@ -563,7 +585,7 @@ class AudioNoteRecorderTest {
 
         assertEquals("second", (audio.state.value as AudioNoteState.Recording).transcript)
         assertEquals("First note", notes.currentNotes.single().content)
-        assertEquals(RecordingWords.WRITTEN, audio.words())
+        assertEquals(listOf(WordsEnd.ALL_IN), notes.wordsEnds.values.toList())
     }
 
     /** A phone's recorder whose recordings are [recorders], in order. */
@@ -589,7 +611,7 @@ class AudioNoteRecorderTest {
         advanceUntilIdle()
 
         assertEquals("Buy milk", (audio.state.value as AudioNoteState.Saved).note.content)
-        assertEquals(setOf("recording-1.m4a"), files.names)
+        assertEquals(setOf(recorded()), files.list())
     }
 
     @Test
@@ -772,7 +794,7 @@ class AudioNoteRecorderTest {
         assertEquals(listOf(saved), notes.currentNotes)
         assertEquals(7L, saved.id)
         assertEquals("Trip" to "Pack the bags.\n\nBuy milk", saved.header to saved.content)
-        assertEquals("recording-1.m4a", saved.audioFile)
+        assertTrue(saved.hasRecording)
 
         recorder.say("buy milk and eggs")
         recorder.finish()
@@ -781,20 +803,39 @@ class AudioNoteRecorderTest {
         assertEquals("Pack the bags.\n\nBuy milk and eggs", notes.currentNotes.single().content)
     }
 
+    /** The words of the second one go under its name, and what came late takes the place of what was there of them (#907). */
     @Test
-    fun aRecordingForANoteThatCantHaveIt_becomesANoteOfItsOwn() = runTest {
-        val notes = FakeNotesRepository(initial = listOf(Note(id = 7, header = "Trip", content = "", audioFile = "first.m4a")))
-        for (noteId in listOf(7L, 99L)) {
-            val audio = audioNotes(notes = notes)
-            recordAndStop(audio, noteId = noteId)
-            recorder.finish()
-            advanceUntilIdle()
+    fun aSecondRecording_joinsTheNoteToo_withItsNameOverItsWords() = runTest {
+        val audio = audioNotes()
+        recordAndStop(audio)
+        recorder.finish()
+        advanceUntilIdle()
+        val id = notes.currentNotes.single().id
 
-            val saved = (audio.state.value as AudioNoteState.Saved).note
-            assertTrue("$noteId", saved.id != noteId && saved in notes.currentNotes)
-            assertEquals("Buy milk", saved.content)
-        }
-        assertEquals("first.m4a", notes.currentNotes.first().audioFile)
+        recordAndStop(audio, noteId = id)
+        recorder.finishFile()
+        advanceUntilIdle()
+        assertEquals("Buy milk\n\nRecording 2, 3:15 PM\nBuy milk", notes.currentNotes.single().content)
+
+        recorder.say("buy milk and eggs")
+        recorder.finish()
+        advanceUntilIdle()
+
+        assertEquals("Buy milk\n\nRecording 2, 3:15 PM\nBuy milk and eggs", notes.currentNotes.single().content)
+        assertEquals(8L, notes.currentNotes.single().recordingSeconds)
+        assertEquals(setOf(recorded(0), recorded(1)), files.list())
+    }
+
+    @Test
+    fun aRecordingForANoteThatIsGone_becomesANoteOfItsOwn() = runTest {
+        val audio = audioNotes()
+        recordAndStop(audio, noteId = 99)
+        recorder.finish()
+        advanceUntilIdle()
+
+        val saved = notes.currentNotes.single()
+        assertTrue(saved.id != 99L)
+        assertEquals("Buy milk", saved.content)
     }
 
     private companion object {

@@ -6,7 +6,6 @@ import com.example.multi.Label
 import com.example.multi.Note
 import com.example.multi.Project
 import com.example.multi.Task
-import com.example.multi.data.AudioFiles
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.EventReminders
 import com.example.multi.data.attachments.AttachedFiles
@@ -35,9 +34,9 @@ interface ApartWork {
     suspend fun read(uuid: String): ApartDetails?
 
     /**
-     * Deletes these items from this phone for good, with their recordings and
-     * files. A project's labels go with it, and its tasks stay without it. One
-     * that isn't apart any more stays, as it's in the person's lists by now.
+     * Deletes these items from this phone for good, with their files. A
+     * project's labels go with it, and its tasks stay without it. One that
+     * isn't apart any more stays, as it's in the person's lists by now.
      */
     suspend fun delete(uuids: List<String>)
 }
@@ -45,7 +44,6 @@ interface ApartWork {
 /** [ApartWork] with the database. AI Multi never hears of what is deleted here: it doesn't have it, or it's another account's. */
 internal class RoomApartWork(
     private val database: EventDatabase,
-    private val audioFiles: AudioFiles,
     private val attachedFiles: AttachedFiles,
     private val reminders: EventReminders,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -56,7 +54,7 @@ internal class RoomApartWork(
     override suspend fun read(uuid: String): ApartDetails? = withContext(io) {
         database.withTransaction {
             when (SyncKind.of(dao.getApart(uuid)?.kind.orEmpty())) {
-                SyncKind.NOTE -> dao.getNote(uuid)?.let { ApartDetails(note = it.toModel()) }
+                SyncKind.NOTE -> database.noteDao().getByUuid(uuid)?.let { ApartDetails(note = it.toModel()) }
                 SyncKind.EVENT -> dao.getEvent(uuid)?.let { ApartDetails(event = it.toModel()) }
                 SyncKind.TASK -> dao.getTask(uuid)?.let { task ->
                     val labels = database.taskDao().getLabelUuids(uuid)
@@ -73,7 +71,6 @@ internal class RoomApartWork(
     }
 
     override suspend fun delete(uuids: List<String>): Unit = withContext(io) {
-        val recordings = mutableListOf<String>()
         val attached = mutableListOf<String>()
         val events = mutableListOf<Event>()
         database.withTransaction {
@@ -82,17 +79,15 @@ internal class RoomApartWork(
                 val kind = SyncKind.of(dao.getApart(uuid)?.kind.orEmpty()) ?: continue
                 when (kind) {
                     SyncKind.PROJECT -> dao.getLabelsIn(uuid).forEach { items.remove(SyncKind.LABEL, it) }
-                    SyncKind.NOTE -> dao.getNote(uuid)?.audioFile?.let { recordings += it }
                     SyncKind.EVENT -> dao.getEvent(uuid)?.let { events += it.toModel() }
-                    SyncKind.TASK, SyncKind.LABEL -> Unit
+                    SyncKind.NOTE, SyncKind.TASK, SyncKind.LABEL -> Unit
                 }
                 if (kind == SyncKind.NOTE || kind == SyncKind.TASK) attached += database.attachmentDao().takeFilesOf(kind.key, uuid)
                 items.remove(kind, uuid)
             }
             database.taskDao().freeSubtasksOfDeletedTasks()
         }
-        // Once they are gone for sure: a delete that fails never leaves a note without its recording.
-        recordings.forEach(audioFiles::delete)
+        // Once they are gone for sure: a delete that fails never leaves a note without its files.
         attached.forEach(attachedFiles::delete)
         events.filter { it.hasValidNotificationTime() }.forEach(reminders::cancel)
     }

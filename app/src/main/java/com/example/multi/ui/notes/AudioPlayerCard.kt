@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MicOff
-import androidx.compose.material.icons.outlined.VideocamOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -32,14 +29,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.R
@@ -50,17 +52,18 @@ import com.example.multi.util.formatDuration
 import com.example.multi.util.spokenDuration
 
 /** What an [AudioPlayerCard] plays, with the [word] for it. */
-enum class Played(internal val word: String, internal val brokenIcon: ImageVector) {
-    RECORDING("recording", Icons.Outlined.MicOff),
-    VIDEO("video", Icons.Outlined.VideocamOff),
+enum class Played(internal val word: String) {
+    RECORDING("recording"),
+    VIDEO("video"),
 }
 
 /**
  * The player of a voice note (#737, #905), over its words: a `surface` card
  * with a `line` border and 16 dp corners. It holds a 44 dp `accent` play
  * button, a line to drag, the time played and the length in Geist Mono, the
- * speed, which [onSpeed] changes, and [more], its ⋯. A recording that isn't
- * on the phone says so instead.
+ * speed, which [onSpeed] changes, and [more], its ⋯. In a note with several
+ * recordings (#907), its [name] is over the line, such as "Recording 2 ·
+ * 3:15 PM".
  *
  * An attached video (#865) has the same one, over the bottom of its picture,
  * without the speed and ⋯.
@@ -72,9 +75,51 @@ fun AudioPlayerCard(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     plays: Played = Played.RECORDING,
+    name: String? = null,
     onSpeed: (() -> Unit)? = null,
     more: (@Composable () -> Unit)? = null,
 ) {
+    PlayerFrame(modifier, more) {
+        when (state) {
+            PlayerState.Loading -> {
+                PlayButton(playing = false, enabled = false, plays = plays, onClick = {})
+                Text(
+                    text = "Opening the ${plays.word}…",
+                    style = MultiTheme.typography.secondary,
+                    color = MultiTheme.colors.muted,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp),
+                )
+            }
+            PlayerState.Unplayable -> NothingToPlay("This ${plays.word} can’t be played on this phone.", name, onGet = null)
+            is PlayerState.Ready -> {
+                PlayButton(playing = state.playing, enabled = true, plays = plays, onClick = onToggle)
+                Position(state, plays, name, onSeek)
+                if (onSpeed != null) SpeedButton(state.speed, onSpeed)
+            }
+        }
+    }
+}
+
+/**
+ * The card of a recording that isn't on the phone (#907): why, and a button
+ * that gets it, unless [onGet] is null because there's nothing to get now.
+ *
+ * @param name which one it is, for TalkBack, in a note with several.
+ */
+@Composable
+internal fun AwayPlayerCard(
+    text: String,
+    onGet: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    name: String? = null,
+    more: (@Composable () -> Unit)? = null,
+) = PlayerFrame(modifier, more) { NothingToPlay(text, name, onGet) }
+
+/** The card around a player's parts, with [more] at its end. */
+@Composable
+private fun PlayerFrame(modifier: Modifier, more: (@Composable () -> Unit)?, content: @Composable RowScope.() -> Unit) {
     val colors = MultiTheme.colors
     val corners = 16.dp
     val shape = RoundedCornerShape(corners)
@@ -86,87 +131,70 @@ fun AudioPlayerCard(
             .cardShadow(corners)
             .background(colors.surface, shape)
             .border(1.dp, colors.line, shape)
-            .padding(start = 11.dp, end = 5.dp),
+            .padding(start = 11.dp, end = 5.dp, top = 1.dp, bottom = 1.dp)
+            // TalkBack goes through one player before the next one.
+            .semantics { isTraversalGroup = true },
     ) {
-        when (state) {
-            PlayerState.Loading -> {
-                PlayButton(playing = false, enabled = false, plays = plays, onClick = {})
-                Text(
-                    text = "Opening the ${plays.word}…",
-                    style = MultiTheme.typography.secondary,
-                    color = colors.muted,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 10.dp),
-                )
-            }
-            PlayerState.Missing, PlayerState.Unplayable -> CantPlay(state == PlayerState.Missing, plays)
-            is PlayerState.Ready -> {
-                PlayButton(playing = state.playing, enabled = true, plays = plays, onClick = onToggle)
-                Position(state, plays, onSeek)
-                if (onSpeed != null) SpeedButton(state.speed, onSpeed)
-            }
-        }
+        content()
         more?.invoke()
     }
 }
 
-/** Why there's nothing to play. */
+/** Why there's nothing to play, after a 44 dp `sunken` circle that gets it while that can be asked for. */
 @Composable
-private fun RowScope.CantPlay(isMissing: Boolean, plays: Played) {
+private fun RowScope.NothingToPlay(text: String, name: String?, onGet: (() -> Unit)?) {
     val colors = MultiTheme.colors
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .padding(start = 2.dp)
+        modifier = (if (onGet != null) Modifier.roundButton("Get the recording", onClick = onGet) else Modifier.padding(horizontal = 2.dp))
             .size(44.dp)
             .background(colors.sunken, CircleShape),
     ) {
-        Icon(plays.brokenIcon, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
+        Icon(
+            painter = painterResource(if (onGet != null) R.drawable.ic_download else R.drawable.ic_play_filled),
+            contentDescription = null,
+            tint = colors.muted,
+            modifier = Modifier.size(19.dp),
+        )
     }
-    Column(
-        Modifier
+    Text(
+        text = text,
+        style = MultiTheme.typography.body,
+        color = colors.muted,
+        modifier = Modifier
             .weight(1f)
-            .padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-    ) {
-        if (isMissing) {
-            Text("This recording isn't on this phone.", style = MultiTheme.typography.body, color = colors.ink)
-            Text(
-                "Recordings stay out of Google Drive backups, so a restored note comes back without its sound.",
-                style = MultiTheme.typography.small,
-                color = colors.muted,
-            )
-        } else {
-            Text("This ${plays.word} can't be played.", style = MultiTheme.typography.body, color = colors.ink)
-        }
-    }
+            .padding(start = 10.dp, end = 2.dp, top = 12.dp, bottom = 12.dp)
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                if (name != null) contentDescription = "$name. $text"
+            },
+    )
 }
 
-/** The line to drag, 5 dp thick in its 48 dp target, over the time played and the length. */
+/** The line to drag, 5 dp thick in its 48 dp target, under the [name] and over the time played and the length. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RowScope.Position(state: PlayerState.Ready, plays: Played, onSeek: (Long) -> Unit) {
+private fun RowScope.Position(state: PlayerState.Ready, plays: Played, name: String?, onSeek: (Long) -> Unit) {
     val colors = MultiTheme.colors
     // While the thumb is dragged, it shows where it is; the recording goes there on release.
     var dragged by remember { mutableStateOf<Float?>(null) }
     val shown = dragged?.toLong() ?: state.position
     val end = state.duration.coerceAtLeast(1L).toFloat()
-    Box(
+    Column(
         Modifier
             .weight(1f)
-            // The slider keeps half of the thumb's room on both sides of the line.
-            .padding(start = 10.dp - THUMB_ROOM / 2, end = 12.dp - THUMB_ROOM / 2, top = 5.dp, bottom = 12.5.dp),
+            .padding(start = 10.dp, end = 12.dp, top = if (name == null) 26.5.dp else 12.dp, bottom = if (name == null) 12.5.dp else 12.dp),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = THUMB_ROOM / 2, end = THUMB_ROOM / 2, top = 34.5.dp)
-                .clearAndSetSemantics {},
-        ) {
-            val style = MultiTheme.typography.numbers.copy(fontSize = 12.sp, lineHeight = 16.sp)
-            Text(formatDuration(shown), style = style, color = colors.muted)
-            Spacer(Modifier.weight(1f))
-            Text(formatDuration(state.duration), style = style, color = colors.muted)
+        if (name != null) {
+            Text(
+                text = name,
+                style = MultiTheme.typography.small.copy(lineHeight = 16.sp, fontWeight = FontWeight(550), lineBreak = LineBreak.Heading),
+                color = colors.ink,
+                modifier = Modifier
+                    .padding(bottom = 9.dp)
+                    // It says which one the play button before it is for.
+                    .semantics { traversalIndex = -1f },
+            )
         }
         Slider(
             value = shown.toFloat(),
@@ -189,7 +217,7 @@ private fun RowScope.Position(state: PlayerState.Ready, plays: Played, onSeek: (
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(LINE_HEIGHT)
                         .clip(RoundedCornerShape(3.dp))
                         .background(colors.accent.copy(alpha = 0.22f)),
                 ) {
@@ -201,12 +229,36 @@ private fun RowScope.Position(state: PlayerState.Ready, plays: Played, onSeek: (
                     )
                 }
             },
-            modifier = Modifier.semantics {
-                contentDescription = "Position in the ${plays.word}"
-                stateDescription = "${spokenDuration(shown)} of ${spokenDuration(state.duration)}"
-            },
+            modifier = Modifier
+                .asBigAsItsLine()
+                .semantics {
+                    contentDescription = "Position in the ${plays.word}"
+                    stateDescription = "${spokenDuration(shown)} of ${spokenDuration(state.duration)}"
+                },
         )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .clearAndSetSemantics {},
+        ) {
+            val style = MultiTheme.typography.numbers.copy(fontSize = 12.sp, lineHeight = 16.sp)
+            Text(formatDuration(shown), style = style, color = colors.muted)
+            Spacer(Modifier.weight(1f))
+            Text(formatDuration(state.duration), style = style, color = colors.muted)
+        }
     }
+}
+
+/**
+ * Takes only the room of the slider's line: its thumb goes past both ends, and a finger can take it from over and under it
+ * too, 48 dp in all.
+ */
+private fun Modifier.asBigAsItsLine(): Modifier = layout { measurable, constraints ->
+    val room = THUMB_ROOM.roundToPx()
+    val slider = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + room, maxWidth = constraints.maxWidth + room))
+    val height = LINE_HEIGHT.roundToPx()
+    layout(constraints.maxWidth, height) { slider.place(-room / 2, (height - slider.height) / 2) }
 }
 
 /** Play or pause: a 44 dp `accent` circle in a 48 dp target, `sunken` while it can't play yet. */
@@ -257,3 +309,6 @@ private fun SpeedButton(speed: Float, onClick: () -> Unit) {
 
 /** The room Material gives the thumb, however small it's drawn. */
 private val THUMB_ROOM = 20.dp
+
+/** How thick the line is. */
+private val LINE_HEIGHT = 5.dp
