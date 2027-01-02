@@ -86,12 +86,6 @@ fun CalendarDestination(
     }
     // The tab opens on the view that was on screen last.
     LaunchedEffect(state.view) { LastCalendarPreferences.setLastView(context, state.view) }
-    state.errorMessage?.let { message ->
-        LaunchedEffect(message) {
-            viewModel.consumeError()
-            messages.say(Message(message, kind = MessageKind.ERROR))
-        }
-    }
 
     val actions = remember(viewModel, editor, tasks, navigator) {
         CalendarActions(
@@ -103,6 +97,7 @@ fun CalendarDestination(
             onToggleDone = { tasks.toggleDone(it) },
             onShowLaterDays = { viewModel.showLaterDays() },
             onOpenGoals = { goalId -> navigator.open(Screen.WeeklyGoals(goalId)) },
+            onRetry = { viewModel.retry() },
         )
     }
 

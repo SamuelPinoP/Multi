@@ -23,10 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,7 +69,8 @@ import com.example.multi.ui.attachments.AddFilesButton
 import com.example.multi.ui.attachments.AttachmentViewer
 import com.example.multi.ui.attachments.FilePickers
 import com.example.multi.ui.components.DeleteForeverDialog
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.EmptyCard
+import com.example.multi.ui.components.PageSkeleton
 import com.example.multi.ui.theme.MultiTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -115,7 +113,7 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
     if (state.chats.availability != ChatAvailability.ON) return NoChats(state.chats.availability, actions.onSignIn)
     if (state.isGone) {
         return Centered {
-            EmptyState(Icons.Outlined.Forum, "You can’t open this chat any more", subtitle = ChatProblem.Gone.words())
+            EmptyCard("You can’t open this chat any more.", ChatProblem.Gone.words(), Modifier.padding(16.dp))
         }
     }
     // The ID of the message that the question is about.
@@ -127,24 +125,9 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
                 // The phone looks what it has.
                 messages == null -> Unit
                 messages.isNotEmpty() -> Messages(state, messages, actions, files, onDelete = { deleting = it.id })
-                state.problem != null -> Centered {
-                    EmptyState(
-                        icon = Icons.Outlined.CloudOff,
-                        title = "Couldn’t open this chat",
-                        subtitle = state.problem.words(),
-                        actionLabel = "Try again",
-                        actionIcon = Icons.Default.Refresh,
-                        onAction = actions.onRetry,
-                    )
-                }
-                state.chat?.isOnPhone != true -> Loading("Loading the messages")
-                else -> Centered {
-                    EmptyState(
-                        icon = Icons.Outlined.Forum,
-                        title = "Start the project conversation",
-                        subtitle = "Post a kickoff update, decision, blocker, or handoff.",
-                    )
-                }
+                state.problem != null -> CouldNotGet(state.problem, actions.onRetry)
+                state.chat?.isOnPhone != true -> PageSkeleton("Loading the messages")
+                else -> Centered { NoMessages() }
             }
         }
         aboveBox()

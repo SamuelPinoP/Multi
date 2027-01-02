@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,10 +43,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.R
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.CouldNotLoad
+import com.example.multi.ui.components.EmptyLine
+import com.example.multi.ui.components.LoadingCards
 import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.QuietButton
+import com.example.multi.ui.components.dashedCard
 import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.theme.MultiTheme
@@ -70,6 +72,7 @@ class WeeklyGoalsActions(
     val onReorder: (keys: List<String>) -> Unit,
     val onOpenCalendar: () -> Unit,
     val onOpenPastWeeks: () -> Unit,
+    val onRetry: () -> Unit,
 )
 
 /**
@@ -138,18 +141,21 @@ fun WeeklyGoalsScreen(
                 }
             }
         }
-        if (!state.isLoading && state.goals.isEmpty()) {
+        if (state.isLoading) {
+            item(key = "loading") {
+                LoadingCards("Loading goals", count = 3, height = 80.dp, gap = 8.dp, Modifier.padding(horizontal = 16.dp))
+            }
+        } else if (state.loadFailed) {
+            item(key = "failed") { CouldNotLoad("Could not load your goals.", actions.onRetry, Modifier.padding(horizontal = 16.dp)) }
+        } else if (state.goals.isEmpty()) {
             item(key = "empty") {
-                // About the middle of the page, under the header, or under the mindsets.
-                Box(Modifier.fillParentMaxHeight(0.6f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    EmptyState(
-                        icon = Icons.Outlined.Flag,
-                        title = "No goals yet",
-                        subtitle = "Choose what to do, and how many days a week.",
-                        actionLabel = "New goal",
-                        onAction = actions.onNewGoal,
-                    )
-                }
+                EmptyLine(
+                    text = "No goals for this week yet. Two or three is plenty.",
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .dashedCard(MultiTheme.colors)
+                        .padding(horizontal = 17.dp, vertical = 25.dp),
+                )
             }
         }
     }
@@ -261,7 +267,7 @@ private fun WeeklyGoalsScreenPreview() {
     MultiTheme {
         WeeklyGoalsScreen(
             state = WeeklyGoalsUiState(LocalDate.of(2026, 12, 7), sampleCards(), daysRemaining = 5, isLoading = false),
-            actions = WeeklyGoalsActions({}, {}, {}, { _, _, _ -> }, {}, {}, {}, {}, {}, {}, {}),
+            actions = WeeklyGoalsActions({}, {}, {}, { _, _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}),
         )
     }
 }

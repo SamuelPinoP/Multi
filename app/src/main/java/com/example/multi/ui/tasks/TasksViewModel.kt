@@ -12,6 +12,7 @@ import com.example.multi.TaskStatus
 import com.example.multi.data.DraftStore
 import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
+import com.example.multi.ui.Reading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,6 +127,8 @@ data class TasksUiState(
     /** The day the sections and due dates are counted from. */
     val today: LocalDate,
     val isLoading: Boolean = true,
+    /** The tasks couldn't be read. */
+    val loadFailed: Boolean = false,
     /** The sheet, or null while it's closed. */
     val sheet: TaskSheet? = null,
     val message: TasksMessage? = null,
@@ -155,7 +158,7 @@ data class TasksUiState(
     val overdueCount: Int get() = sections.firstOrNull { it.kind == TaskSectionKind.OVERDUE }?.tasks?.size ?: 0
 
     /** No task at all yet. When the filters only hide them, the list says so instead. */
-    val isEmpty: Boolean get() = !isLoading && tasks.isEmpty()
+    val isEmpty: Boolean get() = !isLoading && !loadFailed && tasks.isEmpty()
 
     /** The list with all the tasks of the project [uuid] and no others, whatever the filters show (#901). */
     fun ofProject(uuid: String): TasksUiState {
@@ -209,17 +212,29 @@ class TasksViewModel(
         emit(emptyList())
     }
 
-    private class Library(val tasks: List<Task>, val labels: List<Label>, val projects: List<Project>)
+    /** Reads the tasks again, after they couldn't be. */
+    fun retry() = reading.again()
 
-    private val library = combine(
-        repository.observeTasks().orNone("Couldn't load the tasks"),
-        repository.observeLabels().orNone("Couldn't load the labels"),
-        repository.observeProjects().orNone("Couldn't load the projects"),
-        ::Library,
+    private class Library(
+        val tasks: List<Task> = emptyList(),
+        val labels: List<Label> = emptyList(),
+        val projects: List<Project> = emptyList(),
     )
 
+    private val reading = Reading()
+
+    private val library = reading.of {
+        combine(
+            repository.observeTasks(),
+            repository.observeLabels().orNone("Couldn't load the labels"),
+            repository.observeProjects().orNone("Couldn't load the projects"),
+            ::Library,
+        )
+    }
+
     val uiState: StateFlow<TasksUiState> =
-        combine(library, sheet, message, filter) { library, sheet, message, filter ->
+        combine(library, sheet, message, filter) { read, sheet, message, filter ->
+            val library = read.getOrDefault(Library())
             val today = LocalDate.now(clock)
             val shown = filter.keepOnly(
                 projectUuids = library.projects.mapTo(HashSet()) { it.uuid },
@@ -229,6 +244,7 @@ class TasksViewModel(
                 sections = taskSections(library.tasks.filter(shown::matches).withoutShownSubtasks(), today),
                 today = today,
                 isLoading = false,
+                loadFailed = read.isFailure,
                 sheet = sheet,
                 message = message,
                 tasks = library.tasks,

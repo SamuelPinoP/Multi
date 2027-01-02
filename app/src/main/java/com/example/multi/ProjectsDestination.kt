@@ -36,6 +36,7 @@ fun ProjectsDestination(navigator: Navigator, viewModel: ProjectsViewModel) {
             onCloseEditor = viewModel::closeEditor,
             onUndo = viewModel::undo,
             onMessageShown = viewModel::consumeMessage,
+            onRetry = viewModel::retry,
             listState = listState,
         )
     }

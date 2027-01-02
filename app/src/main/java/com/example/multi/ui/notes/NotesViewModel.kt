@@ -7,6 +7,7 @@ import com.example.multi.Note
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.attachments.AttachmentsRepository
+import com.example.multi.ui.Reading
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -26,10 +26,12 @@ data class NotesUiState(
     /** The notes, most recently opened first, as the list shows them. */
     val items: List<NoteItem> = emptyList(),
     val isLoading: Boolean = true,
+    /** The notes couldn't be read. */
+    val loadFailed: Boolean = false,
     val errorMessage: String? = null,
 ) {
     val notes: List<Note> get() = items.map { it.note }
-    val isEmpty: Boolean get() = !isLoading && items.isEmpty()
+    val isEmpty: Boolean get() = !isLoading && !loadFailed && items.isEmpty()
 }
 
 /**
@@ -56,12 +58,7 @@ class NotesViewModel(
 
     private val transientError = MutableStateFlow<String?>(null)
 
-    private val notesStream = repository.observeNotes()
-        .onEach { transientError.value = null }
-        .catch { throwable ->
-            transientError.value = throwable.message ?: "Could not load notes"
-            emit(emptyList())
-        }
+    private val reading = Reading()
 
     /** Each event's title, by ID. Without them a note's event shows without its title. */
     private val eventTitles = events.observeEvents()
@@ -72,13 +69,15 @@ class NotesViewModel(
     /** How many files each note has, by its ID. If they can't be read, the notes show without them. */
     private val fileCounts = repository.observeFileCounts().catch { emit(emptyMap()) }.distinctUntilChanged()
 
-    private val items = combine(notesStream, eventTitles, fileCounts) { notes, titles, files ->
-        notes.map { noteItem(it, titles, files = files[it.id] ?: 0) }
-    }.flowOn(itemsDispatcher)
+    private val items = reading.of {
+        combine(repository.observeNotes(), eventTitles, fileCounts) { notes, titles, files ->
+            notes.map { noteItem(it, titles, files = files[it.id] ?: 0) }
+        }.flowOn(itemsDispatcher)
+    }
 
     val uiState: StateFlow<NotesUiState> =
         combine(items, transientError) { items, error ->
-            NotesUiState(items = items, isLoading = false, errorMessage = error)
+            NotesUiState(items = items.getOrDefault(emptyList()), isLoading = false, loadFailed = items.isFailure, errorMessage = error)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -91,6 +90,9 @@ class NotesViewModel(
             runCatching { repository.purgeExpiredTrash() }
         }
     }
+
+    /** Reads the notes again, after they couldn't be. */
+    fun retry() = reading.again()
 
     /** User picked one or more notes and tapped "Delete". */
     fun moveToTrash(noteIds: Set<Long>) {

@@ -214,7 +214,7 @@ class SignInQuestionTest {
             waitFor(hasText("Delete 1 item from this phone?"))
             tap(hasText("Delete") and isButton)
             waitFor(hasText("Deleted from this phone."))
-            waitFor(hasText("Nothing is only on this phone"))
+            waitFor(hasText("Nothing is only on this phone."))
             assertEquals("AI Multi never heard of it", setOf("Water the roses", "Groceries"), onAiMulti())
         }
     }

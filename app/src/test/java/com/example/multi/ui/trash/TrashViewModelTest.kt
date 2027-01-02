@@ -313,14 +313,20 @@ class TrashViewModelTest {
     }
 
     @Test
-    fun aKindThatCannotBeRead_showsAnError_andTheOthersStillShow() = runTest(dispatcher) {
+    fun aKindThatCannotBeRead_isSaidByThePage_andTheOthersStillShow_untilTryingAgainReadsIt() = runTest(dispatcher) {
         notes.failObserve = true
         val withoutNotes = subscribedViewModel()
         assertFalse(withoutNotes.uiState.value.isLoading)
         assertEquals(listOf("Task 1", "Event 1", "Task 2", "Event 2"), withoutNotes.titles)
-        assertEquals(TrashMessage.Error("boom"), withoutNotes.uiState.value.message)
+        assertTrue(withoutNotes.uiState.value.loadFailed)
+        assertNull("The page says so, and no message over it", withoutNotes.uiState.value.message)
 
         notes.failObserve = false
+        withoutNotes.retry()
+        advanceUntilIdle()
+        assertFalse(withoutNotes.uiState.value.loadFailed)
+        assertEquals(listOf("Task 1", "Event 1", "Note 1", "Task 2", "Event 2", "Note 2"), withoutNotes.titles)
+
         events.failObserve = true
         assertEquals(listOf("Task 1", "Note 1", "Task 2", "Note 2"), subscribedViewModel().titles)
 

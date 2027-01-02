@@ -81,6 +81,7 @@ class OnlyOnThisPhoneTest {
                         { true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
                         onSignIn = { tapped += "Sign in" },
                         onNotNow = { tapped += "Not now" },
+                        onRetry = {},
                     ),
                     modifier = Modifier.width(width.dp),
                 )

@@ -32,11 +32,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Sell
-import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material.ripple.createRippleModifierNode
 import androidx.compose.material3.HorizontalDivider
@@ -77,12 +75,11 @@ import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.ui.components.ColorDot
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.EmptyCard
 import com.example.multi.ui.components.LabelChip
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
-import com.example.multi.ui.components.SegmentedControl
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
 import java.time.LocalDate
@@ -114,6 +111,7 @@ fun TasksScreen(
     onProjectFilter: (Set<String?>) -> Unit,
     onLabelFilter: (Set<String>) -> Unit,
     onClearFilters: () -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     stat: TaskStat? = null,
@@ -123,26 +121,39 @@ fun TasksScreen(
     var filterDialog by rememberSaveable { mutableStateOf<FilterDialog?>(null) }
     var doneExpanded by rememberSaveable { mutableStateOf(false) }
 
+    val sections = if (stat == null) state.sections.filteredBy(filter) else statSections(state.tasks, state.today, state.zone, stat)
+    val nothing = when {
+        state.isLoading -> NoTasks.LOADING
+        state.loadFailed -> NoTasks.FAILED
+        // A number's own list says what it counts.
+        stat != null || sections.isNotEmpty() -> null
+        !state.isEmpty -> NoTasks.NONE_MATCH
+        isOneProject -> NoTasks.NONE_IN_PROJECT
+        else -> NoTasks.NONE
+    }
     Box(modifier.fillMaxSize()) {
-        if (state.isEmpty) {
-            EmptyState(
-                icon = Icons.Outlined.TaskAlt,
-                title = "No tasks yet",
-                subtitle = "Add what you need to do, with a due date and a priority.",
-                actionLabel = "New task",
-                onAction = onNewTask,
-                modifier = Modifier.align(Alignment.Center),
+        if (nothing != null) {
+            NoTasksPage(
+                what = nothing,
+                filter = filter.takeIf { stat == null },
+                onFilter = { filter = it },
+                onNewTask = onNewTask,
+                onClearFilters = {
+                    filter = TaskFilter.ALL
+                    onClearFilters()
+                },
+                onRetry = onRetry,
             )
-        } else if (!state.isLoading) {
+        } else {
             TaskList(
                 state = state,
+                sections = sections,
                 listState = listState,
                 stat = stat,
                 isOneProject = isOneProject,
                 filter = filter,
                 onFilter = { filter = it },
                 onOpenFilter = { filterDialog = it },
-                onClearFilters = onClearFilters,
                 doneExpanded = doneExpanded || filter == TaskFilter.DONE,
                 onToggleDoneSection = { doneExpanded = !doneExpanded },
                 onOpenTask = onOpenTask,
@@ -172,56 +183,30 @@ fun TasksScreen(
 @Composable
 private fun TaskList(
     state: TasksUiState,
+    sections: List<TaskSection>,
     listState: LazyListState,
     stat: TaskStat?,
     isOneProject: Boolean,
     filter: TaskFilter,
     onFilter: (TaskFilter) -> Unit,
     onOpenFilter: (FilterDialog) -> Unit,
-    onClearFilters: () -> Unit,
     doneExpanded: Boolean,
     onToggleDoneSection: () -> Unit,
     onOpenTask: (Task) -> Unit,
     onToggleDone: (Task) -> Unit,
 ) {
     val colors = MultiTheme.colors
-    val sections = if (stat == null) state.sections.filteredBy(filter) else statSections(state.tasks, state.today, state.zone, stat)
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = MultiTheme.spacing.xl),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 3.dp, bottom = MultiTheme.spacing.xl),
     ) {
         if (stat == null) {
             listTop(state, filter, onFilter)
             if (!isOneProject) filterButtons(state, onOpenFilter)
         }
-        if (sections.isEmpty()) {
-            item(key = "empty") {
-                if (stat != null) {
-                    EmptyState(icon = Icons.Outlined.TaskAlt, title = stat.emptyTitle, subtitle = stat.emptySubtitle)
-                } else if (state.sections.isEmpty() && state.filter.isActive) {
-                    EmptyState(
-                        icon = Icons.Outlined.FilterAltOff,
-                        title = "No tasks match",
-                        subtitle = "No task is in the projects or has the labels you chose.",
-                        actionLabel = "Clear filters",
-                        actionIcon = Icons.Outlined.FilterAltOff,
-                        onAction = onClearFilters,
-                    )
-                } else if (filter == TaskFilter.DONE) {
-                    EmptyState(
-                        icon = Icons.Outlined.TaskAlt,
-                        title = "Nothing done yet",
-                        subtitle = "Tasks you check off show here.",
-                    )
-                } else {
-                    EmptyState(
-                        icon = Icons.Outlined.TaskAlt,
-                        title = "Nothing left to do",
-                        subtitle = "Every task is done.",
-                    )
-                }
-            }
+        if (stat != null && sections.isEmpty()) {
+            item(key = "empty") { EmptyCard(stat.emptyTitle, stat.emptySubtitle) }
         }
         sections.forEach { section ->
             val foldable = stat == null && section.kind == TaskSectionKind.DONE && filter == TaskFilter.ALL
@@ -265,23 +250,15 @@ private fun TaskList(
     }
 }
 
-/** The list's top: its summary, and All, Active and Done. */
+/** The list's top: All, Active and Done, where they are without tasks too, and its summary. */
 private fun LazyListScope.listTop(state: TasksUiState, filter: TaskFilter, onFilter: (TaskFilter) -> Unit) {
+    item(key = "filter") { StatusTabs(filter, onFilter) }
     item(key = "summary") {
         Text(
             text = summary(state.openCount, state.overdueCount),
             style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
             color = MultiTheme.colors.muted,
             modifier = Modifier.padding(horizontal = 4.dp),
-        )
-    }
-    item(key = "filter") {
-        SegmentedControl(
-            options = TaskFilter.entries,
-            selected = filter,
-            onSelect = onFilter,
-            label = { it.label },
-            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
         )
     }
 }
@@ -319,9 +296,9 @@ private fun LazyListScope.filterButtons(state: TasksUiState, onOpenFilter: (Filt
 /** What a number's list says when it has no task. */
 private val TaskStat.emptyTitle: String
     get() = when (this) {
-        TaskStat.DUE_TODAY -> "Nothing due today"
-        TaskStat.OVERDUE -> "Nothing overdue"
-        TaskStat.DONE_THIS_WEEK -> "Nothing done this week"
+        TaskStat.DUE_TODAY -> "Nothing due today."
+        TaskStat.OVERDUE -> "Nothing overdue."
+        TaskStat.DONE_THIS_WEEK -> "Nothing done this week."
     }
 
 private val TaskStat.emptySubtitle: String
@@ -674,7 +651,7 @@ private fun TasksScreenPreview() {
                 labels = labels, projects = listOf(home),
             ),
             onNewTask = {}, onOpenTask = {}, onToggleDone = {}, onProjectFilter = {}, onLabelFilter = {},
-            onClearFilters = {},
+            onClearFilters = {}, onRetry = {},
         )
     }
 }

@@ -95,6 +95,7 @@ fun HomeDestination(
             },
             onSignIn = openAccount,
             onNotNow = { viewModel.putCardAway() },
+            onRetry = { viewModel.retry() },
         )
     }
 

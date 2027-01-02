@@ -1,15 +1,11 @@
 package com.example.multi
 
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
@@ -27,10 +22,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.calendar.DayHeader
 import com.example.multi.ui.components.DeleteForeverDialog
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.EmptyCard
+import com.example.multi.ui.components.LoadingCards
 import com.example.multi.ui.components.Message
 import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.components.Messages
+import com.example.multi.ui.components.PageError
 import com.example.multi.ui.goals.PastGoalCard
 import com.example.multi.ui.goals.PastWeek
 import com.example.multi.ui.goals.RecordUiState
@@ -59,7 +56,7 @@ fun RecordDestination(navigator: Navigator, messages: Messages) {
         }
     }
     SegmentPage(title = "Past weeks", onBack = navigator::back, isLoading = state.isLoading) {
-        PastWeeks(state, today = LocalDate.now(), onDelete = { viewModel.delete(it) })
+        if (state.loadFailed) PageError(onRetry = viewModel::retry) else PastWeeks(state, LocalDate.now(), onDelete = { viewModel.delete(it) })
     }
 }
 
@@ -68,15 +65,18 @@ fun RecordDestination(navigator: Navigator, messages: Messages) {
 private fun PastWeeks(state: RecordUiState, today: LocalDate, onDelete: (WeeklyGoalRecord) -> Unit) {
     var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), modifier = Modifier.fillMaxSize()) {
+        if (state.isLoading) {
+            item(key = "loading") {
+                LoadingCards("Loading past weeks", count = 3, height = 144.dp, gap = 12.dp, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+        }
         if (state.isEmpty) {
             item(key = "empty") {
-                Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    EmptyState(
-                        icon = Icons.Outlined.Flag,
-                        title = "No past weeks yet",
-                        subtitle = "When a week ends, how each goal went shows here.",
-                    )
-                }
+                EmptyCard(
+                    title = "No past weeks yet.",
+                    text = "When a week ends, how each goal went shows here.",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
         }
         state.weeks.forEach { week ->

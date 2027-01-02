@@ -71,7 +71,7 @@ class WeeklyGoalsTest {
         }
     }
 
-    private val noGoals = hasText("No goals yet")
+    private val noGoals = hasText("No goals for this week yet. Two or three is plenty.")
     private val nameBox = hasContentDescription("Name") and hasSetTextAction()
     private val mindsetBox = hasContentDescription("Mindset") and hasSetTextAction()
 
@@ -215,7 +215,7 @@ class WeeklyGoalsTest {
 
         waitFor(hasText("Week Completed!"))
         composeRule.onNode(hasText("Past weeks") and hasClickAction() and hasAnyAncestor(isDialog())).tap()
-        waitFor(hasText("No past weeks yet"))
+        waitFor(hasText("No past weeks yet."))
         pressBack()
         waitFor(card("Run", daysDone = "1 of 1"))
         composeRule.onNodeWithText("Week Completed!").assertDoesNotExist()
@@ -233,7 +233,7 @@ class WeeklyGoalsTest {
         tapIcon("Delete")
         waitFor(hasText("Delete “Run” from this week?"))
         tap("Delete")
-        waitFor(hasText("No past weeks yet"))
+        waitFor(hasText("No past weeks yet."))
 
         pressBack()
         waitFor(card("Run", daysDone = "0 of 3"))

@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -50,7 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.example.multi.data.sync.ApartItem
 import com.example.multi.ui.account.WorkKind
 import com.example.multi.ui.components.DeleteForeverDialog
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.EmptyCard
+import com.example.multi.ui.components.LoadingCards
 import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.notes.noteTitle
 import com.example.multi.ui.theme.MultiTheme
@@ -78,15 +77,17 @@ private enum class Deleting { MINE, OF_ANOTHER_ACCOUNT }
 fun OnlyHereScreen(state: OnlyHereUiState, actions: OnlyHereActions, modifier: Modifier = Modifier) {
     var deleting by rememberSaveable { mutableStateOf<Deleting?>(null) }
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), modifier = modifier.fillMaxSize()) {
-        if (!state.isLoading && state.mine.isEmpty() && state.ofAnotherAccount.isEmpty()) {
+        if (state.isLoading) {
+            item(key = "loading") {
+                LoadingCards("Loading what is only on this phone", count = 3, height = 80.dp, gap = 8.dp, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+        } else if (state.mine.isEmpty() && state.ofAnotherAccount.isEmpty()) {
             item(key = "empty") {
-                Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    EmptyState(
-                        icon = Icons.Outlined.CloudDone,
-                        title = "Nothing is only on this phone",
-                        subtitle = "What you leave out of your account when you sign in waits here.",
-                    )
-                }
+                EmptyCard(
+                    title = "Nothing is only on this phone.",
+                    text = "What you leave out of your account when you sign in waits here.",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
         }
         if (state.mine.isNotEmpty()) {

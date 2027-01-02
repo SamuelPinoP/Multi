@@ -22,7 +22,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -268,15 +267,21 @@ class CalendarViewModelTest {
     // Errors
 
     @Test
-    fun eventsThatCannotBeRead_areReported_andTheTasksStillShow() = runTest(dispatcher) {
-        val viewModel = shownViewModel(events = FakeEventsRepository(listOf(standup)).apply { failObserve = true })
+    fun eventsThatCannotBeRead_areReported_andTheTasksStillShow_untilTryingAgainReadsThem() = runTest(dispatcher) {
+        val events = FakeEventsRepository(listOf(standup)).apply { failObserve = true }
+        val viewModel = shownViewModel(events = events)
 
-        assertEquals("Couldn't load the events", viewModel.state.errorMessage)
+        assertTrue(viewModel.state.loadFailed)
+        assertFalse(viewModel.state.isLoading)
+        assertEquals("It doesn't count events that it doesn't have", "", viewModel.state.summary)
         assertEquals(DayItems(tasks = listOf(rent)), viewModel.state.days.on(monday))
 
-        viewModel.consumeError()
+        events.failObserve = false
+        viewModel.retry()
         advanceUntilIdle()
-        assertNull(viewModel.state.errorMessage)
+
+        assertFalse(viewModel.state.loadFailed)
+        assertEquals(DayItems(listOf(standup), listOf(rent)), viewModel.state.days.on(monday))
     }
 
     @Test

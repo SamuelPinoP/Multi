@@ -7,6 +7,7 @@ import com.example.multi.data.EventReminders
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
+import com.example.multi.ui.Reading
 import com.example.multi.ui.components.Message
 import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.events.restoreEvent
@@ -45,6 +46,8 @@ data class TrashUiState(
     /** Everything in the trash, the last one deleted first. */
     val items: List<TrashItem> = emptyList(),
     val isLoading: Boolean = true,
+    /** What is in the trash couldn't be read, or only some of it, which shows. */
+    val loadFailed: Boolean = false,
     val message: TrashMessage? = null,
 )
 
@@ -62,33 +65,41 @@ class TrashViewModel(
 
     private val message = MutableStateFlow<TrashMessage?>(null)
 
-    private val items: Flow<List<TrashItem>> = combine(
+    private val reading = Reading()
+
+    private val read: Flow<TrashUiState> = combine(
         trash({ notes.purgeExpiredTrash() }) { notes.observeTrash() },
         trash({ events.purgeExpiredTrash() }) { events.observeTrash() },
         trash({ tasks.purgeExpiredTrash() }) { tasks.observeTrash() },
         tasks.observeProjects().catch { emit(emptyList()) },
         tasks.observeLabels().catch { emit(emptyList()) },
-        ::trashItems,
-    )
+    ) { notes, events, tasks, projects, labels ->
+        fun <T> Result<List<T>>.orNone() = getOrDefault(emptyList())
+        TrashUiState(
+            items = trashItems(notes.orNone(), events.orNone(), tasks.orNone(), projects, labels),
+            isLoading = false,
+            loadFailed = notes.isFailure || events.isFailure || tasks.isFailure,
+        )
+    }
 
     val uiState: StateFlow<TrashUiState> =
-        combine(items, message) { items, message ->
-            TrashUiState(items = items, isLoading = false, message = message)
-        }.stateIn(
+        combine(read, message) { read, message -> read.copy(message = message) }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = TrashUiState(),
         )
 
-    /** The deleted items of one kind. If they can't be read, the person is told, and the other kinds still show. */
-    private fun <T> trash(purgeExpired: suspend () -> Unit, observe: () -> Flow<List<T>>): Flow<List<T>> = flow {
-        // Drop what has been in the trash for over 30 days first, so the list never shows it.
-        runCatching { purgeExpired() }
-        emitAll(observe())
-    }.catch { throwable ->
-        message.value = TrashMessage.Error(throwable.message ?: "Could not load the trash")
-        emit(emptyList())
+    /** The deleted items of one kind. If they can't be read, the page says so, and the other kinds still show. */
+    private fun <T> trash(purgeExpired: suspend () -> Unit, observe: () -> Flow<List<T>>): Flow<Result<List<T>>> = reading.of {
+        flow {
+            // Drop what has been in the trash for over 30 days first, so the list never shows it.
+            runCatching { purgeExpired() }
+            emitAll(observe())
+        }
     }
+
+    /** Reads the trash again, after it couldn't be. */
+    fun retry() = reading.again()
 
     /** Puts [item] back where it was, an event with its reminder set again (see [restoreEvent]). */
     fun restore(item: TrashItem) = launchCatching {

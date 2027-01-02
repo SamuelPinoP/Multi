@@ -19,11 +19,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,8 +41,10 @@ import com.example.multi.data.chats.LastMessage
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.ui.account.NeedsAccount
 import com.example.multi.ui.components.ColorDot
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.EmptyCard
+import com.example.multi.ui.components.EmptyLine
 import com.example.multi.ui.components.MultiCard
+import com.example.multi.ui.components.PageSkeleton
 import com.example.multi.ui.components.UnreadBadge
 import com.example.multi.ui.theme.MultiTheme
 import java.time.ZonedDateTime
@@ -72,18 +69,14 @@ internal fun ChatsScreen(
         // The phone looks what it has.
         chats == null -> Unit
         chats.isNotEmpty() -> ChatList(chats, state.problem, onOpen, onRetry, listState)
-        state.isLoading -> Loading("Loading your chats")
-        state.problem != null -> Centered {
-            EmptyState(Icons.Outlined.CloudOff, "Couldn’t load your chats", Modifier, state.problem.words(), "Try again", Icons.Default.Refresh, onRetry)
-        }
-        else -> Centered {
-            EmptyState(
-                icon = Icons.Outlined.Forum,
-                title = "No chats yet",
-                subtitle = "Each project on AI Multi has a team chat. Create a project to start one.",
-                actionLabel = "Go to Projects",
-                actionIcon = Icons.Outlined.Folder,
-                onAction = onOpenProjects,
+        state.isLoading -> PageSkeleton("Loading your chats")
+        state.problem != null -> CouldNotGet(state.problem, onRetry)
+        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            EmptyLine(
+                text = "Each project has a team chat. Create a project to start one.",
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 32.dp),
+                link = "Go to Projects",
+                onLink = onOpenProjects,
             )
         }
     }
@@ -97,7 +90,11 @@ internal fun NoChats(availability: ChatAvailability, onSignIn: () -> Unit) {
             NeedsAccount(Icons.Outlined.Forum, "Each of your projects on AI Multi has a chat with everyone in it.", onSignIn)
         }
         ChatAvailability.MISSING -> Centered {
-            EmptyState(Icons.Outlined.Forum, "No chats here yet", subtitle = "This AI Multi doesn’t have project chats for the app.")
+            EmptyCard(
+                title = "No chats here yet.",
+                text = "This AI Multi doesn’t have project chats for the app.",
+                modifier = Modifier.padding(16.dp),
+            )
         }
         // Known in a moment.
         ChatAvailability.UNKNOWN, ChatAvailability.ON -> Unit
@@ -113,13 +110,6 @@ internal fun Centered(content: @Composable () -> Unit) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) { content() }
-}
-
-@Composable
-internal fun Loading(what: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = MultiTheme.colors.accent, modifier = Modifier.semantics { contentDescription = what })
-    }
 }
 
 /** Says that what's on the page isn't up to date, and offers another try. */

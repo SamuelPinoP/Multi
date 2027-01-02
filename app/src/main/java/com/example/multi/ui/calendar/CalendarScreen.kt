@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,10 +50,13 @@ import com.example.multi.Event
 import com.example.multi.Task
 import com.example.multi.dailyCompletion
 import com.example.multi.startOfWeek
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.CouldNotLoad
+import com.example.multi.ui.components.EmptyCard
 import com.example.multi.ui.components.LinkRow
+import com.example.multi.ui.components.LoadingCards
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.QuietButton
+import com.example.multi.ui.components.rememberTakesLong
 import com.example.multi.ui.goals.GoalDone
 import com.example.multi.ui.goals.GoalsCalendarUiState
 import com.example.multi.ui.goals.completionsByDate
@@ -75,6 +77,7 @@ class CalendarActions(
     val onShowLaterDays: () -> Unit = {},
     /** Opens Weekly Goals, with this goal open when there is one. */
     val onOpenGoals: (goalId: Long?) -> Unit = {},
+    val onRetry: () -> Unit = {},
 )
 
 /**
@@ -103,7 +106,7 @@ fun CalendarScreen(
     LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp), modifier = modifier.fillMaxSize()) {
         item(key = "header") {
             Column {
-                Header(state.summary, showsTitle, onNewEvent = actions.onNewEvent)
+                Header(if (state.isLoading && rememberTakesLong()) "Loading..." else state.summary, showsTitle, onNewEvent = actions.onNewEvent)
                 Views(selected = state.view, onSelect = actions.onShowView)
             }
         }
@@ -119,10 +122,16 @@ fun CalendarScreen(
                 HorizontalDivider(color = MultiTheme.colors.line)
             }
         }
-        if (state.isLoading) return@LazyColumn
+        if (state.isLoading) {
+            item(key = "loading") { LoadingCards("Loading events", count = 4, height = 48.dp, gap = 8.dp, Modifier.padding(16.dp)) }
+            return@LazyColumn
+        }
         when (state.view) {
-            CalendarView.AGENDA -> agenda(state, is24Hour, actions)
-            CalendarView.MONTH -> day(AgendaDay(state.selected, state.days.on(state.selected)), state, is24Hour, actions)
+            CalendarView.AGENDA -> if (state.loadFailed) withoutEvents(state.agenda.days, state, is24Hour, actions) else agenda(state, is24Hour, actions)
+            CalendarView.MONTH -> {
+                val day = AgendaDay(state.selected, state.days.on(state.selected))
+                if (state.loadFailed) withoutEvents(listOf(day), state, is24Hour, actions) else day(day, state, is24Hour, actions)
+            }
             CalendarView.GOALS -> goalsDone(state, goals, actions)
         }
     }
@@ -234,12 +243,12 @@ private fun LazyListScope.agenda(state: CalendarUiState, is24Hour: Boolean, acti
     val isEmpty = state.agenda.days.all { it.items.isEmpty }
     if (isEmpty && !state.days.hasEvents) {
         item(key = "empty") {
-            EmptyState(
-                icon = Icons.Outlined.CalendarToday,
-                title = "No events yet",
-                subtitle = "Add one, and it shows on its day.",
-                actionLabel = "New event",
+            EmptyCard(
+                title = "No events yet.",
+                text = "Add classes, meetings and deadlines; repeating ones show every time they happen.",
+                action = "Add your first event",
                 onAction = actions.onNewEvent,
+                modifier = Modifier.padding(16.dp),
             )
         }
         return
@@ -258,6 +267,14 @@ private fun LazyListScope.agenda(state: CalendarUiState, is24Hour: Boolean, acti
         item(key = "undated") { DayHeader("No date", isToday = false) }
         events(undated, key = "undated", state, is24Hour, actions)
     }
+}
+
+/** The events couldn't be read: that, and the tasks of those of [days] that have any. */
+private fun LazyListScope.withoutEvents(days: List<AgendaDay>, state: CalendarUiState, is24Hour: Boolean, actions: CalendarActions) {
+    item(key = "failed") {
+        CouldNotLoad("Could not load events.", actions.onRetry, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+    }
+    days.filterNot { it.items.isEmpty }.forEach { day(it, state, is24Hour, actions) }
 }
 
 /** One day's title and what's on it: its events, then its tasks. */

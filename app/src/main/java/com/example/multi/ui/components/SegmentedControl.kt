@@ -2,7 +2,6 @@ package com.example.multi.ui.components
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,8 +27,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
- * DESIGN.md's segmented control: a `sunken` track whose selected segment is
- * `surface` with bold `ink` text, the others `muted`. They are as wide as each
+ * AI Multi's All, Active and Done on a phone, at its sizes (#915): a `sunken` track, 40 dp tall, whose selected segment is
+ * `surface` with `ink` text and a shadow, the others `muted`. They are as wide as each
  * other, unless a big font makes a word wider than that (see [Segments]).
  * TalkBack reads each segment as a tab, and says which one is selected.
  */
@@ -47,9 +45,8 @@ fun <T> SegmentedControl(
     Segments(
         modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(colors.sunken)
-            .padding(4.dp)
+            .background(colors.sunken, RoundedCornerShape(10.dp))
+            .padding(3.dp)
             .selectableGroup(),
     ) {
         options.forEach { option ->
@@ -58,23 +55,15 @@ fun <T> SegmentedControl(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .heightIn(min = 40.dp)
+                    .heightIn(min = 34.dp)
+                    .then(if (isSelected) Modifier.cardShadow(8.dp).background(colors.surface, segmentShape) else Modifier)
                     .clip(segmentShape)
-                    .then(
-                        if (isSelected) {
-                            Modifier
-                                .background(colors.surface)
-                                .border(1.dp, colors.line, segmentShape)
-                        } else {
-                            Modifier
-                        }
-                    )
                     .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(option) })
                     .padding(horizontal = 4.dp),
             ) {
                 Text(
                     text = text,
-                    style = MultiTheme.typography.body.copy(fontWeight = FontWeight(if (isSelected) 600 else 500)),
+                    style = MultiTheme.typography.body.copy(fontWeight = FontWeight(500)),
                     color = if (isSelected) colors.ink else colors.muted,
                     textAlign = TextAlign.Center,
                     // With a big font, it wraps between words, never inside one.

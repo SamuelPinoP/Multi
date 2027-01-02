@@ -18,7 +18,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -158,13 +157,14 @@ class NotesViewModelTest {
     }
 
     @Test
-    fun observeFailure_surfacesErrorMessage_andKeepsListEmpty() = runTest(dispatcher) {
+    fun observeFailure_isSaidByThePage_andKeepsListEmpty() = runTest(dispatcher) {
         val repo = FakeNotesRepository().apply { failObserve = true }
         val vm = viewModel(repo)
         vm.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
 
-        assertNotNull(vm.uiState.value.errorMessage)
+        assertTrue(vm.uiState.value.loadFailed)
+        assertNull("The page says so, and no message over it", vm.uiState.value.errorMessage)
         assertTrue(vm.uiState.value.notes.isEmpty())
         assertFalse(vm.uiState.value.isLoading)
     }

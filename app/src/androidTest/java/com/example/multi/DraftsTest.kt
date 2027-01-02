@@ -65,7 +65,7 @@ class DraftsTest {
     private val goalPreferences = SharedWeeklyGoalsPreferences(context)
     private val mindsetsBefore = goalPreferences.mindsets() to goalPreferences.mindsetsExpanded()
 
-    private val noEvents = hasText("No events yet")
+    private val noEvents = hasText("No events yet.")
 
     /** The title in an event's or a task's sheet. While it's empty, "Event title" or "Task title" shows in it. */
     private val titleBox = hasContentDescription("Title") and hasSetTextAction()
@@ -245,7 +245,7 @@ class DraftsTest {
         openApp()
         waitFor(home)
         openFromMenu("Goals")
-        waitFor(hasText("No goals yet"))
+        waitFor(hasText("No goals for this week yet. Two or three is plenty."))
         composeRule.onNodeWithContentDescription("More options").tap()
         waitFor(hasText("Add a mindset"))
         tap("Add a mindset")
@@ -319,8 +319,8 @@ class DraftsTest {
         openApp()
         waitFor(home)
         openFromMenu("Projects")
-        waitFor(hasText("No projects yet"))
-        tap("New project")
+        waitFor(hasText("No projects yet."))
+        tap("Create your first project")
         val nameBox = hasContentDescription("Name") and hasSetTextAction()
         waitFor(nameBox)
         composeRule.onNode(nameBox).performTextInput("Garden")
@@ -357,7 +357,7 @@ class DraftsTest {
 
         ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Notes))
 
-        waitFor(hasText("No notes yet"))
+        waitFor(hasText("No notes yet."))
         composeRule.waitForIdle()
         composeRule.onNode(titleBox).assertDoesNotExist()
         addTask(typedIn("Buy milk"))

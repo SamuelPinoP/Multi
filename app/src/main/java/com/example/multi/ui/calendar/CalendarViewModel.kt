@@ -14,6 +14,7 @@ import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.Reading
 import com.example.multi.ui.events.attachedNoteTitles
 import com.example.multi.ui.home.everyMinute
 import com.example.multi.util.EventDate
@@ -44,6 +45,7 @@ import java.time.LocalDate
  * @property agenda the days the Agenda view lists, from [selected] on.
  * @property noteTitles the titles of the notes that events have, by the event's ID.
  * @property summary the line under the title, or empty until the events are read.
+ * @property loadFailed the events couldn't be read. The tasks still show on their days.
  */
 data class CalendarUiState(
     val view: CalendarView,
@@ -51,11 +53,11 @@ data class CalendarUiState(
     val selected: LocalDate = today,
     val firstDayOfWeek: DayOfWeek = DayOfWeek.SUNDAY,
     val isLoading: Boolean = true,
+    val loadFailed: Boolean = false,
     val days: CalendarDays = CalendarDays(),
     val agenda: Agenda = Agenda(),
     val noteTitles: Map<Long, String> = emptyMap(),
     val summary: String = "",
-    val errorMessage: String? = null,
 )
 
 /**
@@ -95,7 +97,6 @@ class CalendarViewModel(
     // Empty for today, so a calendar left open on today shows the new day after midnight.
     private val selected: StateFlow<String> = state.getStateFlow(SELECTED, startDay?.takeIf { it != today() }?.toString().orEmpty())
     private val agendaDays = MutableStateFlow(AGENDA_DAYS)
-    private val errorMessage = MutableStateFlow<String?>(null)
     private val shown = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     private val today: Flow<LocalDate> = merge(minutes, shown).onStart { emit(Unit) }.map { today() }.distinctUntilChanged()
@@ -104,34 +105,43 @@ class CalendarViewModel(
         Place(viewOf(view), selectedDay(selected, today), today, agendaDays)
     }
 
-    private val days: Flow<CalendarDays> = combine(
-        events.observeEvents().catch {
-            errorMessage.value = "Couldn't load the events"
-            emit(emptyList())
-        },
+    private val reading = Reading()
+
+    /** What is on each day, [withoutEvents] when those couldn't be read. */
+    private class Days(val days: CalendarDays, val withoutEvents: Boolean)
+
+    private val days: Flow<Days> = combine(
+        reading.of { events.observeEvents() },
         tasks.observeTasks().catch { emit(emptyList()) },
         showsTasks,
-    ) { events: List<Event>, tasks: List<Task>, showsTasks -> CalendarDays(events, if (showsTasks) tasks else emptyList()) }
+    ) { events: Result<List<Event>>, tasks: List<Task>, showsTasks ->
+        Days(CalendarDays(events.getOrDefault(emptyList()), if (showsTasks) tasks else emptyList()), withoutEvents = events.isFailure)
+    }
 
     private val noteTitles: Flow<Map<Long, String>> =
         notes.observeNotes().map(::attachedNoteTitles).catch { emit(emptyMap()) }
 
     val uiState: StateFlow<CalendarUiState> =
-        combine(place, days, noteTitles, errorMessage) { place, days, noteTitles, errorMessage ->
+        combine(place, days, noteTitles) { place, read, noteTitles ->
+            val days = read.days
             CalendarUiState(
                 view = place.view,
                 today = place.today,
                 selected = place.selected,
                 firstDayOfWeek = firstDayOfWeek,
                 isLoading = false,
+                loadFailed = read.withoutEvents,
                 days = days,
                 agenda = days.agenda(place.selected, place.agendaDays, until = range.endInclusive),
                 noteTitles = noteTitles,
-                summary = eventsSummary(
-                    today = days.eventCount(place.today..place.today),
-                    thisWeek = days.eventCount(weekOf(place.today, firstDayOfWeek)),
-                ),
-                errorMessage = errorMessage,
+                summary = if (read.withoutEvents) {
+                    ""
+                } else {
+                    eventsSummary(
+                        today = days.eventCount(place.today..place.today),
+                        thisWeek = days.eventCount(weekOf(place.today, firstDayOfWeek)),
+                    )
+                },
             )
         }.stateIn(
             scope = viewModelScope,
@@ -143,6 +153,9 @@ class CalendarViewModel(
                 firstDayOfWeek = firstDayOfWeek,
             ),
         )
+
+    /** Reads the events again, after they couldn't be. */
+    fun retry() = reading.again()
 
     /** The calendar is in front again: today may have changed meanwhile. */
     fun shown() {
@@ -172,10 +185,6 @@ class CalendarViewModel(
 
     /** Lists more of the days that come after the ones in the agenda. */
     fun showLaterDays() = agendaDays.update { it + AGENDA_DAYS }
-
-    fun consumeError() {
-        errorMessage.value = null
-    }
 
     private fun today(): LocalDate = LocalDate.now(clock)
 

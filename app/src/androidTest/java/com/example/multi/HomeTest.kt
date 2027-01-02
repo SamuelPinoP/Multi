@@ -73,7 +73,7 @@ class HomeTest {
 
     /** The day, Home's heading. */
     private val day = hasText(formatDate(today, today, "EEEE, MMM d")) and isHeading()
-    private val allClear = hasText("All clear. Nice work.")
+    private val nothingInFocus = hasText("Nothing to focus on yet.")
     private val quickAdd = hasContentDescription(QUICK_ADD_LABEL) and hasSetTextAction()
 
     /** One of Home's numbers, which TalkBack reads before its bars. */
@@ -200,7 +200,7 @@ class HomeTest {
         waitUntilGone(called)
         composeRule.waitUntil(TIMEOUT_MS) { savedTasks().single().isDone }
         waitFor(number("Done this week: 1"))
-        waitFor(allClear)
+        waitFor(nothingInFocus)
 
         composeRule.onNode(hasText("Undo") and hasClickAction()).tap()
         waitFor(called)
@@ -208,24 +208,24 @@ class HomeTest {
         waitFor(number("Done this week: 0"))
     }
 
-    /** Home said "All clear" with these open, as none was due by today (#903). */
+    /** Home said that there's nothing to do with these open, as none was due by today (#903). */
     @Test
-    fun focus_listsTheTasksDueLater_andWithNoDate_andSaysAllClear_onlyOnceNoneIsOpen() {
+    fun focus_listsTheTasksDueLater_andWithNoDate_andSaysThatThereIsNothing_onlyOnceNoneIsOpen() {
         val (photos, passport) = runBlocking {
             tasks.insert(Task(title = "Sort the photos")) to tasks.insert(Task(title = "Renew the passport", dueDate = today.plusDays(20)))
         }
         openApp()
         waitFor(row("Renew the passport, due "))
         waitFor(row("Sort the photos, no due date"))
-        composeRule.onAllNodes(allClear).assertCountEquals(0)
+        composeRule.onAllNodes(nothingInFocus).assertCountEquals(0)
 
         runBlocking { tasks.setStatus(passport, TaskStatus.DONE) }
         waitUntilGone(row("Renew the passport"))
         waitFor(row("Sort the photos"))
-        composeRule.onAllNodes(allClear).assertCountEquals(0)
+        composeRule.onAllNodes(nothingInFocus).assertCountEquals(0)
 
         runBlocking { tasks.setStatus(photos, TaskStatus.DONE) }
-        waitFor(allClear)
+        waitFor(nothingInFocus)
     }
 
     /** It counted from Sunday on, and AI Multi counts the last seven days (#903). */

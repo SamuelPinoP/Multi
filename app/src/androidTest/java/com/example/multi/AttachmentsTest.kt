@@ -239,7 +239,7 @@ class AttachmentsTest {
     fun aFileOnANewNote_opensInItsApp_andTheNoteIsCalledAfterIt() {
         val contract = File(otherFolder, "Contract.pdf").apply { writeText("%PDF-1.4 Rent") }
         app = ActivityScenario.launch(linkIntent(context, Screen.Notes))
-        tap(hasText("New note") and hasClickAction())
+        tap(hasContentDescription("New note") and hasClickAction())
 
         add(contract, picker = "Files")
         waitFor(card("Contract.pdf"))

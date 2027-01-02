@@ -110,7 +110,8 @@ class TasksViewModelTest {
         val viewModel = subscribedViewModel(FakeTasksRepository(listOf(task(1))).apply { failObserve = true })
 
         assertTrue(viewModel.state.sections.isEmpty())
-        assertEquals(TasksMessage.Error("Couldn't load the tasks"), viewModel.state.message)
+        assertTrue(viewModel.state.loadFailed)
+        assertNull("The page says so, and no message over it", viewModel.state.message)
     }
 
     @Test

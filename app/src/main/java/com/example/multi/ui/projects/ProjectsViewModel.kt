@@ -12,6 +12,7 @@ import com.example.multi.data.DraftStore
 import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.chats.ProjectChats
+import com.example.multi.ui.Reading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -121,6 +122,8 @@ sealed interface ProjectsMessage {
 data class ProjectsUiState(
     val sections: List<ProjectSection> = emptyList(),
     val isLoading: Boolean = true,
+    /** The projects couldn't be read. */
+    val loadFailed: Boolean = false,
     /** The sheet, or null while it's closed. */
     val sheet: OpenProject? = null,
     val message: ProjectsMessage? = null,
@@ -134,7 +137,7 @@ data class ProjectsUiState(
     val projects: List<Project> get() = sections.flatMap { section -> section.projects.map { it.project } }
 
     /** No project at all yet. */
-    val isEmpty: Boolean get() = !isLoading && sections.isEmpty()
+    val isEmpty: Boolean get() = !isLoading && !loadFailed && sections.isEmpty()
 }
 
 /**
@@ -169,17 +172,23 @@ class ProjectsViewModel(
         emit(emptyList())
     }
 
+    private val reading = Reading()
+
+    private val sections = reading.of {
+        combine(repository.observeProjects(), repository.observeTasks().orNone("Couldn't count the tasks"), ::projectSections)
+    }
+
     val uiState: StateFlow<ProjectsUiState> =
         combine(
-            repository.observeProjects().orNone("Couldn't load the projects"),
-            repository.observeTasks().orNone("Couldn't count the tasks"),
+            sections,
             sheet,
             message,
             chats?.observeProjectsWithChat()?.catch { emit(emptySet()) } ?: flowOf(emptySet()),
-        ) { projects, tasks, sheet, message, withChat ->
+        ) { sections, sheet, message, withChat ->
             ProjectsUiState(
-                sections = projectSections(projects, tasks),
+                sections = sections.getOrDefault(emptyList()),
                 isLoading = false,
+                loadFailed = sections.isFailure,
                 sheet = sheet,
                 message = message,
                 withChat = withChat,
@@ -189,6 +198,9 @@ class ProjectsViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = ProjectsUiState(),
         )
+
+    /** Reads the projects again, after they couldn't be. */
+    fun retry() = reading.again()
 
     /** Opens the sheet for a new project, with what was typed in it before, or else the next palette color. */
     fun newProject() = newProject(uiState.value.projects)

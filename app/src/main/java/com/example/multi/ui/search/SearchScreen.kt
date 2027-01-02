@@ -28,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
@@ -82,7 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.data.SearchWords
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.EmptyLine
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.TaskDetails
 import com.example.multi.ui.tasks.rowDueLabel
@@ -188,17 +187,9 @@ internal fun SearchScreen(
         ResultsLine(state)
         when {
             state.isLoading -> Unit
-            state.words.isEmpty -> NothingListed(
-                icon = Icons.Default.Search,
-                title = "Search everything",
-                subtitle = "Finds tasks, events, notes and goals by the words in them.",
-            )
+            state.words.isEmpty -> NothingListed("Finds tasks, events, notes and goals by the words in them.")
             state.groups.isNotEmpty() -> Results(state, onOpen, onShowAll)
-            state.failed.isEmpty() -> NothingListed(
-                icon = Icons.Default.SearchOff,
-                title = "Nothing matches “${state.words}”",
-                subtitle = "Check the spelling, or use fewer words.",
-            )
+            state.failed.isEmpty() -> NothingListed("No results for “${state.words}”.")
         }
     }
 }
@@ -235,9 +226,9 @@ private fun ResultsLine(state: SearchUiState) {
 
 /** What the page says with nothing to list. It scrolls, since large letters need more room than the keyboard leaves. */
 @Composable
-private fun NothingListed(icon: ImageVector, title: String, subtitle: String) {
+private fun NothingListed(text: String) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        EmptyState(icon = icon, title = title, subtitle = subtitle)
+        EmptyLine(text, Modifier.padding(horizontal = 20.dp, vertical = 24.dp))
     }
 }
 
