@@ -384,6 +384,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **Pages that are loading, empty or couldn't be loaded look as on the web** (#915),
+  in its words, its sizes and its colors. An empty page says what goes there, in a
+  card with a dashed line, and its button starts the first one: a note, a project,
+  an event. Home is the same for a new person as for everyone, and Focus leads to
+  the line where you add a task. On Tasks, All, Active and Done stay where they are
+  whatever shows under them, and "Clear filters" goes back to all tasks. What takes
+  a moment shows where it will be instead of a spinner. When something can't be
+  read, the page says so and has Try again. Before, it said that there was nothing
+  yet, as if your notes or tasks were gone. With large text everything gets taller,
+  and nothing is cut.
 * **The short messages at the bottom are AI Multi's** (#915), such as "Task
   completed" with Undo. Each is a card with the web's icon, colors and size, and a
   second line says what it's about. It stays 4 seconds, as on the web, and its time

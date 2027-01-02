@@ -52,6 +52,8 @@ internal enum class ButtonKind {
 /**
  * A button as AI Multi draws them (`ui/index.tsx` and `ui/delete-button.tsx`, #915): 36 dp tall, or 38 with its border,
  * with 8 dp corners. Compose makes its touch target 48 dp tall, with the room above and below it.
+ *
+ * @param isSmall whether it's the web's smaller one, such as under the words of an empty page: 34 dp tall with its border.
  */
 @Composable
 internal fun MultiButton(
@@ -61,6 +63,7 @@ internal fun MultiButton(
     kind: ButtonKind = ButtonKind.QUIET,
     @DrawableRes icon: Int? = null,
     enabled: Boolean = true,
+    isSmall: Boolean = false,
 ) {
     val look = kind.look(MultiTheme.colors)
     Row(
@@ -73,8 +76,8 @@ internal fun MultiButton(
             .background(look.ground)
             .border(1.dp, look.line, SHAPE)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = maxOf(look.height, LocalButtonHeight.current))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .heightIn(min = maxOf(if (isSmall) look.height - 4.dp else look.height, LocalButtonHeight.current))
+            .padding(horizontal = if (isSmall) 13.dp else 16.dp, vertical = if (isSmall) 7.dp else 8.dp),
     ) {
         if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = look.ink, modifier = Modifier.size(16.dp))
         Text(

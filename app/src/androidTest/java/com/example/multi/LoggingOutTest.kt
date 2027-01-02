@@ -248,13 +248,13 @@ class LoggingOutTest {
 
             // Home, and not Tasks, where the person was.
             tap(withoutAccount)
-            waitFor(hasText("Welcome to AI Multi"))
+            waitFor(hasText("Nothing to focus on yet."))
             composeRule.onNode(tab("Home")).assertIsSelected()
             waitFor(hasText("Sign in") and isButton)
             composeRule.onAllNodes(picture).assertCountEquals(0)
             // The widget opens the note opened last, or the list when there is none.
             onMain { LastNoteWidget().onReceive(context, Intent(LastNoteWidget.ACTION_OPEN)) }
-            waitFor(hasText("No notes yet"))
+            waitFor(hasText("No notes yet."))
         }
     }
 

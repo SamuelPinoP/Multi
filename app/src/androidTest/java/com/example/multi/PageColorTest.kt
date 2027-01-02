@@ -92,7 +92,7 @@ class PageColorTest {
         showPage {
             TrashScreen(
                 state = TrashUiState(items = trashItems(notes = listOf(note), events = emptyList(), tasks = emptyList()), isLoading = false),
-                actions = TrashActions({}, {}, {}, {}, {}),
+                actions = TrashActions({}, {}, {}, {}, {}, {}),
                 now = 2 * day,
             )
         }

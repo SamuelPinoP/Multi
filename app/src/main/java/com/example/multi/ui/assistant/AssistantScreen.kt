@@ -23,7 +23,7 @@ import com.example.multi.ui.aibar.AiBarMicrophone
 import com.example.multi.ui.aibar.AiBarUiState
 import com.example.multi.ui.aibar.AiBarWords
 import com.example.multi.ui.aibar.Composer
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.EmptyCard
 import com.example.multi.ui.theme.MultiTheme
 
 /**
@@ -64,10 +64,10 @@ internal fun AssistantScreen(
             )
         }
         Availability.MISSING -> NoAssistant(aboveBox) {
-            EmptyState(
-                icon = Icons.Outlined.AutoAwesome,
-                title = "No assistant yet",
-                subtitle = "This AI Multi doesn’t have an assistant for the app. On the other pages, the AI bar still adds tasks, events and notes.",
+            EmptyCard(
+                title = "No assistant yet.",
+                text = "This AI Multi doesn’t have an assistant for the app. On the other pages, the AI bar still adds tasks, events and notes.",
+                modifier = Modifier.padding(16.dp),
             )
         }
         Availability.ON -> Column(Modifier.fillMaxSize()) {

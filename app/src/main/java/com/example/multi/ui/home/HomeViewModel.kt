@@ -20,6 +20,7 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
+import com.example.multi.ui.Reading
 import com.example.multi.ui.goals.cardOrder
 import com.example.multi.ui.goals.goalKey
 import com.example.multi.ui.planner.PLANNER_NOTES
@@ -104,12 +105,13 @@ sealed interface HomeMessage {
  * @property overdue the open tasks that are overdue; [overdueByDay] counts those that were at the end of each day.
  * @property doneThisWeek the tasks done in the last [STAT_DAYS] days; [doneByDay] counts those done on each.
  * @property focus the open tasks, the most pressing first, [FOCUS_LIMIT] at most: empty only when none is open.
- * @property isNew no task and no goal yet: Home welcomes the person instead.
+ * @property loadFailed the tasks couldn't be read, which most of Home is made of.
  * @property isOnlyHere whether to say that the person's work is only on this phone (#902).
  */
 data class HomeUiState(
     val today: LocalDate,
     val isLoading: Boolean = true,
+    val loadFailed: Boolean = false,
     val band: NowAndNext = NowAndNext(),
     val dueToday: Int = 0,
     val dueByDay: List<Int> = List(STAT_DAYS) { 0 },
@@ -121,7 +123,6 @@ data class HomeUiState(
     val labels: List<Label> = emptyList(),
     val projects: List<Project> = emptyList(),
     val goals: List<GoalProgress> = emptyList(),
-    val isNew: Boolean = false,
     val isOnlyHere: Boolean = false,
     val quickAdd: QuickAddUiState = QuickAddUiState(),
     val message: HomeMessage? = null,
@@ -241,8 +242,10 @@ class HomeViewModel(
         .onStart { emit(Unit) }
         .map { ZonedDateTime.now(clock) }
 
+    private val reading = Reading()
+
     private val library = combine(
-        tasks.observeTasks().map<List<Task>, List<Task>?> { it }.catch { emit(null) },
+        reading.of { tasks.observeTasks() }.map { it.getOrNull() },
         tasks.observeLabels().catch { emit(emptyList()) },
         tasks.observeProjects().catch { emit(emptyList()) },
         events.observeEvents().map(::EventDays).catch { emit(EventDays()) },
@@ -259,7 +262,7 @@ class HomeViewModel(
     private val glance: Flow<HomeUiState> = combine(
         library,
         news,
-        goals.observeGoals().map<List<WeeklyGoal>, List<WeeklyGoal>?> { it }.catch { emit(null) },
+        goals.observeGoals().catch { emit(emptyList()) },
         now,
     ) { library, news, goals, now -> homeState(library, news, goals, now) }
 
@@ -289,6 +292,9 @@ class HomeViewModel(
                 HomeUiState(today = today, quickAdd = quickAdd(text.value, picks.value, today))
             },
         )
+
+    /** Reads the tasks again, after they couldn't be. */
+    fun retry() = reading.again()
 
     /** Home is in front again: the day and the goals' order are read again. */
     fun shown() {
@@ -393,7 +399,7 @@ class HomeViewModel(
         )
     }
 
-    private fun homeState(library: Library, news: News, goals: List<WeeklyGoal>?, now: ZonedDateTime): HomeUiState {
+    private fun homeState(library: Library, news: News, goals: List<WeeklyGoal>, now: ZonedDateTime): HomeUiState {
         val today = now.toLocalDate()
         val zone = clock.zone
         val all = library.tasks.orEmpty()
@@ -402,6 +408,7 @@ class HomeViewModel(
         return HomeUiState(
             today = today,
             isLoading = false,
+            loadFailed = library.tasks == null,
             band = nowAndNext(library.events.today(now), focus, plannerSuggestions(all, library.projects, news.notes, news.chats, now), now),
             dueToday = count(TaskStat.DUE_TODAY),
             dueByDay = dailyCounts(all.mapNotNull { it.dueDate }, today),
@@ -412,8 +419,7 @@ class HomeViewModel(
             focus = focus,
             labels = library.labels,
             projects = library.projects,
-            goals = goalProgress(goals.orEmpty(), today),
-            isNew = library.tasks?.isEmpty() == true && goals?.isEmpty() == true,
+            goals = goalProgress(goals, today),
             tasks = all,
         )
     }

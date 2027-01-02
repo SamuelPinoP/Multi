@@ -34,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,10 +76,14 @@ import com.example.multi.LabelColor
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.ui.account.OnlyOnThisPhone
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.AccentLink
+import com.example.multi.ui.components.Loading
 import com.example.multi.ui.components.MultiCard
+import com.example.multi.ui.components.PageError
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
+import com.example.multi.ui.components.SkeletonCards
+import com.example.multi.ui.components.SkeletonNumbers
 import com.example.multi.ui.components.rememberTyped
 import com.example.multi.ui.planner.PlannerSuggestion
 import com.example.multi.ui.tasks.ChoiceMenu
@@ -118,6 +121,7 @@ class HomeActions(
     val onSignIn: () -> Unit,
     /** Puts away the card that says that the person's work is only on this phone. */
     val onNotNow: () -> Unit,
+    val onRetry: () -> Unit,
 )
 
 /**
@@ -125,8 +129,7 @@ class HomeActions(
  * work is only on this phone, to someone who isn't signed in (#902); what to do
  * now, the next event today and what the planner suggests (#904); the tasks
  * due today, overdue and done this week; the quick add line; the Focus list; and
- * this week's goals. A new person is welcomed instead of the numbers and the
- * lists.
+ * this week's goals.
  */
 @Composable
 fun HomeScreen(
@@ -136,6 +139,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
 ) {
+    if (state.loadFailed) return PageError(actions.onRetry, modifier)
     val quickAddFocus = remember { FocusRequester() }
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -147,19 +151,12 @@ fun HomeScreen(
         Day(state)
         if (state.isOnlyHere) OnlyOnThisPhone(onSignIn = actions.onSignIn, onNotNow = actions.onNotNow)
         if (!state.isLoading) NowAndNextCard(state.band, state.today, actions, onAddTask = { quickAddFocus.requestFocus() })
-        if (!state.isLoading && !state.isNew) StatsCard(state, actions.onOpenStat)
+        if (state.isLoading) Loading("Loading your numbers") { SkeletonNumbers(it) } else StatsCard(state, actions.onOpenStat)
         QuickAddCard(quickAddText, state.quickAdd, state.today, actions, quickAddFocus)
-        if (state.isNew) {
-            EmptyState(
-                icon = Icons.Outlined.WbSunny,
-                title = "Welcome to AI Multi",
-                subtitle = "Add your first task above, or set a goal for the week.",
-                actionLabel = "Set a weekly goal",
-                actionIcon = Icons.Outlined.Flag,
-                onAction = actions.onOpenGoals,
-            )
-        } else if (!state.isLoading) {
-            FocusCard(state, actions)
+        if (state.isLoading) {
+            Loading("Loading your tasks and goals") { SkeletonCards(it) }
+        } else {
+            FocusCard(state, actions, onAddTask = { quickAddFocus.requestFocus() })
             GoalsCard(state.goals, actions.onOpenGoals)
         }
     }
@@ -386,25 +383,30 @@ private fun QuickAddCard(text: String, quickAdd: QuickAddUiState, today: LocalDa
     }
 }
 
-/** The most pressing of the open tasks, to check off in place. "All clear" only when none is open. */
+/** The most pressing of the open tasks, to check off in place. Without an open one, as on AI Multi, the way to add it. */
 @Composable
-private fun FocusCard(state: HomeUiState, actions: HomeActions) {
+private fun FocusCard(state: HomeUiState, actions: HomeActions, onAddTask: () -> Unit) {
     val colors = MultiTheme.colors
     MultiCard(
         title = "Focus",
-        actionLabel = "All tasks",
+        actionLabel = "All tasks".takeIf { state.focus.isNotEmpty() },
         onAction = actions.onOpenTasks,
         contentPadding = PaddingValues(0.dp),
         modifier = Modifier.animateContentSize(tween(MultiMotion.DurationMedium, easing = MultiMotion.EasingEmphasized)),
     ) {
         Column {
             if (state.focus.isEmpty()) {
-                Text(
-                    text = "All clear. Nice work.",
-                    style = MultiTheme.typography.body,
-                    color = colors.muted,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(start = 17.dp, end = 17.dp, top = 8.dp, bottom = 25.dp),
+                ) {
+                    Text(
+                        text = "Nothing to focus on yet.",
+                        style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                        color = colors.muted,
+                    )
+                    AccentLink("Add your first task", onAddTask)
+                }
             }
             state.focus.forEachIndexed { index, task ->
                 if (index > 0) HorizontalDivider(color = colors.line, modifier = Modifier.padding(start = TaskRowTextStart))
@@ -542,19 +544,19 @@ private fun HomeScreenPreview() {
                 goals = listOf(GoalProgress(1, "Run 3× a week", 1, 3), GoalProgress(2, "Read 20 pages", 2, 7)),
             ),
             quickAddText = "",
-            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
+            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
         )
     }
 }
 
-@Preview(name = "Welcome", showBackground = true, backgroundColor = 0xFFF6F8F7, heightDp = 640)
+@Preview(name = "Empty", showBackground = true, backgroundColor = 0xFFF6F8F7, heightDp = 640)
 @Composable
-private fun HomeWelcomePreview() {
+private fun EmptyHomePreview() {
     MultiTheme {
         HomeScreen(
-            state = HomeUiState(today = LocalDate.of(2026, 12, 7), isLoading = false, isNew = true, isOnlyHere = true),
+            state = HomeUiState(today = LocalDate.of(2026, 12, 7), isLoading = false, isOnlyHere = true),
             quickAddText = "",
-            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
+            actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
         )
     }
 }

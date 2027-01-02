@@ -5,10 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.multi.WeeklyGoalRecord
 import com.example.multi.data.WeeklyGoalsRepository
+import com.example.multi.ui.Reading
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -29,9 +29,11 @@ data class RecordUiState(
     /** The newest week first. */
     val weeks: List<PastWeek> = emptyList(),
     val isLoading: Boolean = true,
+    /** The past weeks couldn't be read. */
+    val loadFailed: Boolean = false,
     val errorMessage: String? = null,
 ) {
-    val isEmpty: Boolean get() = !isLoading && weeks.isEmpty()
+    val isEmpty: Boolean get() = !isLoading && !loadFailed && weeks.isEmpty()
 }
 
 /**
@@ -46,24 +48,33 @@ class RecordViewModel(
 
     private val errorMessage = MutableStateFlow<String?>(null)
 
-    private val records = flow {
-        // Start the new week first: the app can open here before Weekly Goals does it (#756).
-        runCatching { repository.closeFinishedWeeks(LocalDate.now(clock)) }
-            .onFailure { errorMessage.value = it.message ?: "Could not start the new week" }
-        emitAll(repository.observeRecords())
-    }.catch { throwable ->
-        errorMessage.value = throwable.message ?: "Could not load past weeks"
-        emit(emptyList())
+    private val reading = Reading()
+
+    private val records = reading.of {
+        flow {
+            // Start the new week first: the app can open here before Weekly Goals does it (#756).
+            runCatching { repository.closeFinishedWeeks(LocalDate.now(clock)) }
+                .onFailure { errorMessage.value = it.message ?: "Could not start the new week" }
+            emitAll(repository.observeRecords())
+        }
     }
 
     val uiState: StateFlow<RecordUiState> =
         combine(records, errorMessage) { records, errorMessage ->
-            RecordUiState(weeks = pastWeeks(records), isLoading = false, errorMessage = errorMessage)
+            RecordUiState(
+                weeks = pastWeeks(records.getOrDefault(emptyList())),
+                isLoading = false,
+                loadFailed = records.isFailure,
+                errorMessage = errorMessage,
+            )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = RecordUiState(),
         )
+
+    /** Reads the past weeks again, after they couldn't be. */
+    fun retry() = reading.again()
 
     /** Removes one goal's past week for good. */
     fun delete(record: WeeklyGoalRecord) {

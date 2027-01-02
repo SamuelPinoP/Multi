@@ -95,6 +95,7 @@ fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator, mes
             onReorder = { viewModel.reorder(it) },
             onOpenCalendar = { navigator.open(Screen.Calendar(view = CalendarView.GOALS)) },
             onOpenPastWeeks = { navigator.open(Screen.Record) },
+            onRetry = { viewModel.retry() },
         )
     }
 

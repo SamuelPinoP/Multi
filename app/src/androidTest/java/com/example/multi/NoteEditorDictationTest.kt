@@ -71,8 +71,8 @@ class NoteEditorDictationTest {
     private fun openNotes() = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Notes))
 
     private fun openNewNote() = openNotes().also {
-        waitFor("No notes yet")
-        composeRule.onNodeWithText("New note").tap()
+        waitFor("No notes yet.")
+        composeRule.onNodeWithContentDescription("New note").tap()
         waitFor("Start writing")
     }
 

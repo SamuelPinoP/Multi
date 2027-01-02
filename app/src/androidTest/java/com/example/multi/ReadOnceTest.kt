@@ -187,6 +187,7 @@ class ReadOnceTest {
             onCloseEditor = {},
             onUndo = {},
             onMessageShown = {},
+            onRetry = {},
         )
     }
 
@@ -215,6 +216,7 @@ class ReadOnceTest {
                 onProjectFilter = {},
                 onLabelFilter = {},
                 onClearFilters = {},
+                onRetry = {},
             )
         }
     }
@@ -527,6 +529,7 @@ class ReadOnceTest {
                     onDeleteForever = {},
                     onEmpty = { opened += "Emptied ${it?.plural}" },
                     onOpenMaps = {},
+                    onRetry = {},
                 ),
                 now = 30 * day,
             )
@@ -601,7 +604,7 @@ class ReadOnceTest {
             HomeScreen(
                 state = HomeUiState(today = today, isLoading = false),
                 quickAddText = "",
-                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
+                actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
             )
         }
 
@@ -626,7 +629,7 @@ class ReadOnceTest {
                 quickAddText = "",
                 actions = HomeActions(
                     { true }, { true }, {}, {}, {}, {}, { opened += it.title }, {}, {}, { opened += it.title }, {}, { opened += "start ${it.title}" },
-                    {}, {},
+                    {}, {}, {},
                 ),
             )
         }

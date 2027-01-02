@@ -99,20 +99,20 @@ class NavigationTest {
     private lateinit var database: EventDatabase
     private lateinit var notes: RoomNotesRepository
 
-    private val calendar = hasText("No events yet")
-    private val noTasks = hasText("No tasks yet")
-    private val noProjects = hasText("No projects yet")
-    private val noNotes = hasText("No notes yet")
+    private val calendar = hasText("No events yet.")
+    private val noTasks = hasText("No tasks yet.")
+    private val noProjects = hasText("No projects yet.")
+    private val noNotes = hasText("No notes yet.")
     private val recordingPage = hasText("Record")
 
-    /** The notes list, with notes (its + button) or without them (the button in the middle). */
-    private val notesList = hasContentDescription("New note") or hasText("New note")
+    /** The notes list, with notes or without them: its + button. */
+    private val notesList = hasContentDescription("New note")
     private val editor = hasText("Groceries") and hasSetTextAction()
 
     /** The note in the notes list, which opens before it has read its notes. */
     private val listed = hasText("Groceries") and !hasSetTextAction()
-    private val goals = hasText("No goals yet")
-    private val search = hasText("Search everything")
+    private val goals = hasText("No goals for this week yet. Two or three is plenty.")
+    private val search = hasText("Finds tasks, events, notes and goals by the words in them.")
     private val trash = hasText("Deleted items stay 30 days", substring = true)
 
     /** The Calendar tab on its Month view, which isn't the one it opens on in these tests. */
@@ -291,7 +291,7 @@ class NavigationTest {
     @Test
     fun theWidgetWithoutNotes_opensTheNotesList_andBackGoesHome() {
         openClosedAppOn(Screen.Notes)
-        waitFor(hasText("No notes yet"))
+        waitFor(hasText("No notes yet."))
         pressBack()
         waitFor(home)
     }
@@ -335,7 +335,7 @@ class NavigationTest {
         openFromMenu("Goals")
         waitFor(goals)
         tap("Past weeks")
-        waitFor(hasText("No past weeks yet"))
+        waitFor(hasText("No past weeks yet."))
 
         composeRule.openLink(Screen.Note(note))
         waitFor(editor)
@@ -345,7 +345,7 @@ class NavigationTest {
         assertTabLit(null)
 
         openFromMenu("Goals")
-        waitFor(hasText("No past weeks yet"))
+        waitFor(hasText("No past weeks yet."))
         pressBack()
         waitFor(goals)
         pressBack()
@@ -424,8 +424,8 @@ class NavigationTest {
     /** From the notes list, writes a new note that says [text], and leaves its editor open. */
     private fun writeNewNote(text: String): Long {
         openClosedAppOn(Screen.Notes)
-        waitFor(hasText("New note"))
-        composeRule.onNodeWithText("New note").tap()
+        waitFor(notesList)
+        composeRule.onNodeWithContentDescription("New note").tap()
         waitFor(hasText("Start writing"))
         type(text)
         assertSaved(text)
@@ -474,7 +474,7 @@ class NavigationTest {
         composeRule.onNodeWithContentDescription("More options").tap()
         composeRule.onNodeWithText("Delete note").tap()
 
-        waitFor(hasText("No notes yet"))
+        waitFor(hasText("No notes yet."))
     }
 
     /** What a keyboard gets to talk to the text field that has the focus. */
@@ -750,7 +750,7 @@ class NavigationTest {
         composeRule.onNode(tab("Home")).assertIsNotSelected()
 
         closeTaskSheet()
-        composeRule.onNodeWithText("New note").tap()
+        composeRule.onNodeWithContentDescription("New note").tap()
         waitFor(hasText("Start writing"))
         type("Gamma")
         assumeTrue("No keyboard came up on this phone", keyboardComesUp())
@@ -763,7 +763,7 @@ class NavigationTest {
         openApp()
         openFromMenu("Notes")
         waitFor(noNotes)
-        composeRule.onNodeWithText("New note").tap()
+        composeRule.onNodeWithContentDescription("New note").tap()
         waitFor(hasText("Start writing"))
         assumeTrue("No keyboard came up on this phone", keyboardComesUp())
         pressBack()
@@ -930,8 +930,8 @@ class NavigationTest {
     @Test
     fun aNewNoteThatWasTyped_isTheSameNote_afterAndroidBringsTheEditorBack() {
         val scenario = ActivityScenario.launch<MainActivity>(linkIntent(context, Screen.Notes))
-        waitFor(hasText("New note"))
-        composeRule.onNodeWithText("New note").tap()
+        waitFor(notesList)
+        composeRule.onNodeWithContentDescription("New note").tap()
         waitFor(hasText("Start writing"))
         composeRule.onNodeWithText("Title").tap()
         composeRule.onAllNodes(hasSetTextAction())[0].performTextInput("Groceries")
@@ -1032,7 +1032,7 @@ class NavigationTest {
         runBlocking { notes.moveToTrash(listOf(checkNotNull(notes.getNote(note)))) }
 
         reopenApp()
-        waitFor(hasText("No notes yet"))
+        waitFor(hasText("No notes yet."))
         pressBack()
         waitFor(home)
     }
@@ -1049,7 +1049,7 @@ class NavigationTest {
         runBlocking { notes.moveToTrash(listOf(checkNotNull(notes.getNote(note)))) }
         app.recreate()
 
-        waitFor(hasText("No notes yet"))
+        waitFor(hasText("No notes yet."))
         pressBack()
         waitFor(home)
     }

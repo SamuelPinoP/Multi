@@ -161,7 +161,7 @@ class RecordViewModelTest {
     }
 
     @Test
-    fun pastWeeksThatCannotBeLoaded_showAnError() = runTest(dispatcher) {
+    fun pastWeeksThatCannotBeLoaded_areSaidByThePage() = runTest(dispatcher) {
         val repository = FakeWeeklyGoalsRepository(initialRecords = allRecords)
         repository.failObserve = true
 
@@ -169,6 +169,7 @@ class RecordViewModelTest {
 
         assertFalse(viewModel.uiState.value.isLoading)
         assertTrue(viewModel.uiState.value.weeks.isEmpty())
-        assertEquals("boom", viewModel.uiState.value.errorMessage)
+        assertTrue(viewModel.uiState.value.loadFailed)
+        assertNull("The page says so, and no message over it", viewModel.uiState.value.errorMessage)
     }
 }

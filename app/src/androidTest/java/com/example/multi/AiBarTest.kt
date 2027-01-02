@@ -15,7 +15,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -75,10 +74,10 @@ class AiBarTest {
     /** Where the phone has the bar, which the test puts back. */
     private val placeBefore = AiBarPreferences.place(context)
 
-    private val calendar = hasText("No events yet")
-    private val noTasks = hasText("No tasks yet")
-    private val noProjects = hasText("No projects yet")
-    private val noNotes = hasText("No notes yet")
+    private val calendar = hasText("No events yet.")
+    private val noTasks = hasText("No tasks yet.")
+    private val noProjects = hasText("No projects yet.")
+    private val noNotes = hasText("No notes yet.")
 
     /** The bar resting above the tabs, with [text] in it, or the ✦. */
     private fun bar(text: String = "") =
@@ -368,7 +367,7 @@ class AiBarTest {
         openFromMenu("Notes")
         waitFor(noNotes)
         waitFor(bar())
-        composeRule.onNodeWithText("New note").tap()
+        composeRule.onNodeWithContentDescription("New note").tap()
         waitFor(hasText("Start writing"))
         composeRule.closeTheKeyboard()
         composeRule.waitForIdle()

@@ -57,7 +57,7 @@ class HomeDayTest {
                 HomeScreen(
                     state = state,
                     quickAddText = "",
-                    actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
+                    actions = HomeActions({ true }, { true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
                     modifier = Modifier.width(width.dp),
                 )
             }
@@ -91,7 +91,7 @@ class HomeDayTest {
         composeRule.onAllNodes(hasText("Good ", substring = true)).assertCountEquals(0)
 
         // AI Multi says it to a new person too.
-        composeRule.runOnIdle { state = HomeUiState(today = state.today, isLoading = false, isNew = true) }
+        composeRule.runOnIdle { state = HomeUiState(today = state.today, isLoading = false) }
         composeRule.onNodeWithText("Nothing is due today.").assertExists()
     }
 

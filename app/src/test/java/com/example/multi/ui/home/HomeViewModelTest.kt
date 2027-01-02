@@ -330,7 +330,6 @@ class HomeViewModelTest {
         val events = FakeEventsRepository(listOf(standup))
         val home = home(events = events)
         assertEquals(NextEvent(standup, 60), home.uiState.value.band.next)
-        assertTrue(home.uiState.value.isNew)
 
         events.insert(dentist)
         advanceUntilIdle()
@@ -405,20 +404,6 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun aNewPerson_isWelcomed_untilTheyHaveATaskOrAGoal() = runTest(dispatcher) {
-        val goals = FakeWeeklyGoalsRepository()
-        val viewModel = home(goals = goals)
-        assertTrue(viewModel.uiState.value.isNew)
-
-        goals.insert(goal(0, "Run", 3, "-------"))
-        advanceUntilIdle()
-        assertFalse(viewModel.uiState.value.isNew)
-
-        // A task done long ago is enough too.
-        assertFalse(home(tasks(task(1, doneAt = at(today.minusMonths(2), 9)))).uiState.value.isNew)
-    }
-
-    @Test
     fun theDayAndTheCounts_followTheClock_whileHomeIsOpen() = runTest(dispatcher) {
         clock.time = today.atTime(23, 59)
         val viewModel = home(tasks(task(1, due = today), task(2, due = today.plusDays(1))))
@@ -447,9 +432,23 @@ class HomeViewModelTest {
         assertEquals(0, state.dueToday)
         assertEquals(NowAndNext(), state.band)
         assertEquals(listOf(GoalProgress(1, "Run", done = 1, target = 3)), state.goals)
-        // Nobody is welcomed as new while their tasks can't be read: they may have some.
-        val withoutGoals = home(tasks(task(2)).apply { failObserve = true }).uiState.value
-        assertFalse(withoutGoals.isNew)
+    }
+
+    /** Home said "All clear" and "Nothing is due today." then (#915). */
+    @Test
+    fun tasksThatCannotBeRead_areSaidByHome_untilTryingAgainReadsThem() = runTest(dispatcher) {
+        val tasks = tasks(task(1, due = today)).apply { failObserve = true }
+        val viewModel = home(tasks)
+        assertTrue(viewModel.uiState.value.loadFailed)
+        assertFalse(viewModel.uiState.value.isLoading)
+
+        tasks.failObserve = false
+        viewModel.retry()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.loadFailed)
+        assertEquals(1, viewModel.uiState.value.dueToday)
+        assertEquals(listOf(1L), viewModel.uiState.value.focus.map { it.id })
     }
 
     @Test

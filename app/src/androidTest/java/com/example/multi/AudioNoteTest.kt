@@ -214,7 +214,7 @@ class AudioNoteTest {
         open(Screen.Notes).use {
             startRecording()
             tap("Discard")
-            waitFor("No notes yet")
+            waitFor("No notes yet.")
             composeRule.waitUntil(TIMEOUT_MS) { !recorder.isRecording && recordings().isEmpty() }
 
             startRecording()
@@ -228,7 +228,7 @@ class AudioNoteTest {
 
             tap("Discard")
             tap(hasText("Discard") and hasAnyAncestor(isDialog()) and hasClickAction())
-            waitFor("No notes yet")
+            waitFor("No notes yet.")
             composeRule.waitUntil(TIMEOUT_MS) { !recorder.isRecording && recordings().isEmpty() }
         }
         assertTrue(notes().isEmpty())
@@ -282,7 +282,7 @@ class AudioNoteTest {
             recorder.hear(RecordingEvent.WordsStopped(SpeechError.OTHER))
             waitFor("The words stopped, but the recording goes on.")
             pressBack()
-            waitFor("No notes yet")
+            waitFor("No notes yet.")
             assertTrue(recorder.isRecording)
             tap(newVoiceNote)
             waitFor("Recording")

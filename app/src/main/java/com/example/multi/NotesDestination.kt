@@ -89,17 +89,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.R
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.attachments.filesCount
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.EmptyCard
+import com.example.multi.ui.components.LoadingCards
 import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.Message
 import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.MultiMenu
+import com.example.multi.ui.components.PageError
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.components.menuGround
+import com.example.multi.ui.components.rememberTakesLong
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
@@ -210,10 +213,12 @@ fun NotesDestination(navigator: Navigator, messages: Messages) {
 
     val showsTitle = LocalPageChrome.current.isTopLevel
     SegmentPage(title = "Notes", onBack = navigator::back, showsTitle = false, isLoading = uiState.isLoading) {
+        if (uiState.loadFailed) return@SegmentPage PageError(onRetry = viewModel::retry)
         val header = @Composable {
             NotesHeader(
                 showsTitle = showsTitle,
-                summary = if (uiState.items.isEmpty()) null else notesCount(uiState.items.size),
+                // While they load the line is there, but empty, so that nothing moves once they do.
+                summary = if (!uiState.isLoading) notesCount(uiState.items.size) else if (rememberTakesLong()) "Loading..." else "",
                 showsActions = !selectionMode,
                 // It needs a microphone (#737).
                 canRecordVoiceNotes = voiceNotes.modes.isNotEmpty(),
@@ -233,18 +238,21 @@ fun NotesDestination(navigator: Navigator, messages: Messages) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "header") { header() }
+                if (uiState.isLoading) {
+                    item(key = "loading") {
+                        LoadingCards("Loading notes", count = 3, height = 144.dp, gap = 12.dp, Modifier.padding(horizontal = 16.dp), corners = 16.dp)
+                    }
+                }
                 if (uiState.isEmpty) {
                     item(key = "empty") {
-                        // About the middle of the page, under the header.
-                        Box(Modifier.fillParentMaxHeight(0.7f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            EmptyState(
-                                icon = Icons.Outlined.Description,
-                                title = "No notes yet",
-                                subtitle = "Capture a thought, a list, or a whole draft.",
-                                actionLabel = "New note",
-                                onAction = { navigator.open(Screen.NewNote()) },
-                            )
-                        }
+                        EmptyCard(
+                            title = "No notes yet.",
+                            text = "Capture meeting takeaways, research and ideas. Link a note to a project to share it with the team.",
+                            action = "Write your first note",
+                            actionHeight = 44.dp,
+                            onAction = { navigator.open(Screen.NewNote()) },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                     }
                 }
                 items(uiState.items, key = { it.id }) { item ->

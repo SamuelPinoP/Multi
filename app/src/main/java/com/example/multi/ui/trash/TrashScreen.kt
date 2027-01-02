@@ -56,8 +56,11 @@ import com.example.multi.Task
 import com.example.multi.TrashedEvent
 import com.example.multi.TrashedNote
 import com.example.multi.TrashedTask
+import com.example.multi.ui.components.CouldNotLoad
 import com.example.multi.ui.components.DeleteForeverDialog
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.Loading
+import com.example.multi.ui.components.MultiCard
+import com.example.multi.ui.components.PageError
 import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.components.SegmentedControl
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
@@ -70,6 +73,7 @@ class TrashActions(
     val onDeleteForever: (TrashItem) -> Unit,
     /** Deletes everything of one kind forever, or everything there is when it's null. */
     val onEmpty: (TrashKind?) -> Unit,
+    val onRetry: () -> Unit,
     val onOpenMaps: (address: String) -> Unit,
 )
 
@@ -108,6 +112,7 @@ fun TrashScreen(
         if (!state.isLoading && items.isEmpty()) emptying = false
     }
 
+    if (state.loadFailed && state.items.isEmpty()) return PageError(actions.onRetry, modifier)
     // One list whatever there is to show, so the header stays as items load, come or go.
     LazyColumn(
         state = listState,
@@ -132,15 +137,24 @@ fun TrashScreen(
                 )
             }
         }
-        if (!state.isLoading && items.isEmpty()) {
+        if (state.isLoading) {
+            item(key = "loading") {
+                Loading("Loading trash") { QuietLine("Loading trash...", Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
+            }
+        } else if (state.loadFailed) {
+            // The rest shows under it.
+            item(key = "failed") {
+                CouldNotLoad("Could not load everything in the trash.", actions.onRetry, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            }
+        } else if (items.isEmpty()) {
             item(key = "empty") {
-                // About the middle of the page, under the header.
-                Box(Modifier.fillParentMaxHeight(0.6f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    EmptyState(
-                        icon = Icons.Outlined.Delete,
-                        title = if (state.items.isEmpty()) "The trash is empty" else "No deleted ${kind?.plural?.lowercase()}",
-                        subtitle = "Notes, events and tasks you delete wait here, in case you need one back.",
-                    )
+                val isAllEmpty = state.items.isEmpty() // Then there's no filter, whose room is over the card otherwise.
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (isAllEmpty) 14.dp else 0.dp),
+                ) {
+                    // In the web's order.
+                    listOf(TrashKind.NOTE, TrashKind.TASK, TrashKind.EVENT).filter { isAllEmpty || it == kind }.forEach { NoneDeleted(it) }
                 }
             }
         }
@@ -186,6 +200,31 @@ fun TrashScreen(
         )
     }
 }
+
+/** "Notes" over "No deleted notes.", as the web's Trash has it for each kind without any. */
+@Composable
+private fun NoneDeleted(kind: TrashKind) {
+    MultiCard(contentPadding = PaddingValues(25.dp)) { // 24 dp from its border.
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(
+                text = kind.plural,
+                style = MultiTheme.typography.cardTitle.copy(fontSize = 24.sp, lineHeight = 32.sp),
+                color = MultiTheme.colors.ink,
+                modifier = Modifier.semantics { heading() },
+            )
+            QuietLine("No deleted ${kind.plural.lowercase()}.")
+        }
+    }
+}
+
+/** 16 / 24 in `muted`, as the web's Trash says that it loads, or has nothing. */
+@Composable
+private fun QuietLine(text: String, modifier: Modifier = Modifier) = Text(
+    text = text,
+    style = MultiTheme.typography.body.copy(fontSize = 16.sp, lineHeight = 24.sp),
+    color = MultiTheme.colors.muted,
+    modifier = modifier,
+)
 
 /**
  * "Trash" and, while there is something to delete, the button that does it;
@@ -343,7 +382,7 @@ private fun TrashScreenPreview() {
                 ),
                 isLoading = false,
             ),
-            actions = TrashActions({}, {}, {}, {}, {}),
+            actions = TrashActions({}, {}, {}, {}, {}, {}),
             now = now,
         )
     }

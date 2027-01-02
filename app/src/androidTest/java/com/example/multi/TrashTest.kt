@@ -134,6 +134,9 @@ class TrashTest {
 
     private fun waitFor(text: String) = waitFor(hasText(text))
 
+    /** Each kind says that it has none. */
+    private fun waitForNothingInTheTrash() = listOf("notes", "tasks", "events").forEach { waitFor("No deleted $it.") }
+
     private fun waitUntilGone(text: String) = composeRule.waitUntil(TIMEOUT_MS) {
         composeRule.onAllNodes(hasText(text)).fetchSemanticsNodes().isEmpty()
     }
@@ -194,7 +197,7 @@ class TrashTest {
                 waitUntilGone(title)
             }
 
-        waitFor("The trash is empty")
+        waitForNothingInTheTrash()
         composeRule.onNode(hasText("Empty trash")).assertDoesNotExist()
         runBlocking {
             assertEquals(listOf("Summer recipes"), notes.getNotes().map { it.header })
@@ -221,7 +224,8 @@ class TrashTest {
         waitFor("Delete 1 note forever?")
         answer("Delete forever")
         waitFor("Deleted forever.")
-        waitFor("No deleted notes")
+        waitFor("No deleted notes.")
+        composeRule.onNode(hasText("No deleted tasks.")).assertDoesNotExist()
 
         composeRule.onNode(segment("All")).performClick()
         assertListed("Book the hotel", "Piano lessons")
@@ -229,7 +233,7 @@ class TrashTest {
         waitFor("It deletes 1 event and 1 task forever. This can’t be undone.")
         answer("Empty trash")
         waitFor("Trash emptied.")
-        waitFor("The trash is empty")
+        waitForNothingInTheTrash()
         runBlocking {
             assertTrue(notes.getNotes().isEmpty() && events.getEvents().isEmpty() && tasks.observeTasks().first().isEmpty())
         }
@@ -288,7 +292,7 @@ class TrashTest {
         tap("Restore")
         waitFor("Event restored.")
 
-        waitFor("No deleted events") // Still only the events.
+        waitFor("No deleted events.") // Still only the events.
         runBlocking { assertEquals(listOf(piano.address to piano.startTime), events.getEvents().map { it.address to it.startTime }) }
     }
 
@@ -316,7 +320,7 @@ class TrashTest {
         waitFor("Delete this note forever?")
         answer("Delete forever")
         waitFor("Deleted forever.")
-        waitFor("The trash is empty")
+        waitForNothingInTheTrash()
         runBlocking { assertEquals(listOf("Summer recipes"), notes.getNotes().map { it.header }) }
     }
 
@@ -328,7 +332,7 @@ class TrashTest {
         tap("Open the menu")
         waitFor(menuRow("Notes"))
         tap("Notes")
-        waitFor("No notes yet")
+        waitFor("No notes yet.")
 
         tap("More options")
         waitFor("Trash")
@@ -338,7 +342,7 @@ class TrashTest {
         composeRule.onNode(hasText("Piano lessons")).assertDoesNotExist()
 
         tap("Back")
-        waitFor("No notes yet")
+        waitFor("No notes yet.")
     }
 
     private companion object {

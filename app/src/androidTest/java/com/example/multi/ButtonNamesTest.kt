@@ -102,13 +102,13 @@ class ButtonNamesTest {
     fun newProject_onTheEmptyPage_isAButtonWithItsName() {
         showProjects()
 
-        press("New project")
+        press("Create your first project")
 
         assertPressed("New project")
     }
 
     @Test
-    fun newTask_onTheEmptyPage_isAButtonWithItsName() {
+    fun newTask_onTheEmptyPageOfAProject_isAButtonWithItsName() {
         show {
             TasksScreen(
                 state = TasksUiState(today = LocalDate.now(), isLoading = false),
@@ -118,10 +118,12 @@ class ButtonNamesTest {
                 onProjectFilter = {},
                 onLabelFilter = {},
                 onClearFilters = {},
+                onRetry = {},
+                isOneProject = true,
             )
         }
 
-        press("New task")
+        press("Add your first task")
 
         assertPressed("New task")
     }
@@ -173,6 +175,7 @@ class ButtonNamesTest {
             onCloseEditor = {},
             onUndo = {},
             onMessageShown = {},
+            onRetry = {},
         )
     }
 }

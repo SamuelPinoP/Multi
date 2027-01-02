@@ -9,13 +9,13 @@ import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
 import com.example.multi.daysRemainingInWeek
 import com.example.multi.startOfWeek
+import com.example.multi.ui.Reading
 import com.example.multi.weekNumber
 import com.example.multi.withRemainingFromDays
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -74,11 +74,13 @@ data class WeeklyGoalsUiState(
     /** Every goal was just done: the screen shows the "Week Completed!" dialog. */
     val showWeekCompleted: Boolean = false,
     val isLoading: Boolean = true,
+    /** The goals couldn't be read. The mindsets still show. */
+    val loadFailed: Boolean = false,
     val message: WeeklyGoalsMessage? = null,
 ) {
     val goals: List<WeeklyGoal> get() = cards.filterIsInstance<WeeklyGoalsCard.GoalCard>().map { it.goal }
     val mindsets: List<Mindset> get() = cards.filterIsInstance<WeeklyGoalsCard.MindsetCard>().map { it.mindset }
-    val isEmpty: Boolean get() = !isLoading && cards.isEmpty()
+    val isEmpty: Boolean get() = !isLoading && !loadFailed && cards.isEmpty()
 }
 
 /**
@@ -102,26 +104,31 @@ class WeeklyGoalsViewModel(
     private var shownGoalKeys: List<String> = emptyList()
     private var savedOrder: List<String> = local.value.order
 
-    private val goals: Flow<List<WeeklyGoal>> = flow {
-        // Start the new week first, so the list never shows a finished week's days.
-        runCatching { repository.closeFinishedWeeks(today()) }
-            .onFailure { showError(it, "Could not start the new week") }
-        emitAll(repository.observeGoals())
-    }.map { goals -> goals.map(WeeklyGoal::withRemainingFromDays) }
-        .onEach { goals -> shownGoalKeys = goals.map { goalKey(it.id) } }
-        .catch { throwable ->
-            showError(throwable, "Could not load goals")
-            emit(emptyList())
-        }
+    private val reading = Reading()
+
+    private val goals: Flow<Result<List<WeeklyGoal>>> = reading.of {
+        flow {
+            // Start the new week first, so the list never shows a finished week's days.
+            runCatching { repository.closeFinishedWeeks(today()) }
+                .onFailure { showError(it, "Could not start the new week") }
+            emitAll(repository.observeGoals())
+        }.map { goals -> goals.map(WeeklyGoal::withRemainingFromDays) }
+            .onEach { goals -> shownGoalKeys = goals.map { goalKey(it.id) } }
+    }
 
     val uiState: StateFlow<WeeklyGoalsUiState> =
-        combine(goals, local) { goals, local -> uiState(goals, local, isLoading = false) }
+        combine(goals, local) { goals, local ->
+            uiState(goals.getOrDefault(emptyList()), local, isLoading = false).copy(loadFailed = goals.isFailure)
+        }
             .onEach { state -> saveOrder(state.cards.map { it.key }) }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
                 initialValue = uiState(goals = emptyList(), local.value, isLoading = true),
             )
+
+    /** Reads the goals again, after they couldn't be. */
+    fun retry() = reading.again()
 
     /**
      * The page is in front again. Search (#765) can have changed why a goal

@@ -53,6 +53,7 @@ fun TasksDestination(screen: Screen.Tasks, navigator: Navigator, viewModel: Task
             onProjectFilter = viewModel::setProjectFilter,
             onLabelFilter = viewModel::setLabelFilter,
             onClearFilters = viewModel::clearFilters,
+            onRetry = viewModel::retry,
             listState = listState,
             stat = screen.stat,
             isOneProject = projectUuid != null,

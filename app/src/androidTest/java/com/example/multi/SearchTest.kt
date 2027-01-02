@@ -84,7 +84,7 @@ class SearchTest {
 
     private val searchButton = hasContentDescription("Search") and hasClickAction() and !hasSetTextAction()
     private val field = hasContentDescription("Search") and hasSetTextAction()
-    private val nothingTyped = hasText("Search everything")
+    private val nothingTyped = hasText("Finds tasks, events, notes and goals by the words in them.")
     private val titleBox = hasContentDescription("Title") and hasSetTextAction()
     private val nameBox = hasContentDescription("Name") and hasSetTextAction()
 
@@ -225,7 +225,7 @@ class SearchTest {
         // What is deleted meanwhile, as sync can, leaves the results.
         runBlocking { notes.moveToTrash(notes.getNotes()) }
         waitFor(says("No results for milk eggs"))
-        waitFor(hasText("Nothing matches “milk eggs”"))
+        waitFor(hasText("No results for “milk eggs”."))
 
         composeRule.onNode(hasContentDescription("Clear")).tap()
         waitFor(nothingTyped)
@@ -239,7 +239,7 @@ class SearchTest {
         openApp()
         waitFor(tab("Projects"))
         composeRule.onNode(tab("Projects")).tap()
-        waitFor(hasText("No projects yet"))
+        waitFor(hasText("No projects yet."))
         openSearch()
         type("milk")
 
@@ -254,7 +254,7 @@ class SearchTest {
         composeRule.onNode(tab("Projects")).assertIsSelected()
 
         pressBack()
-        waitFor(hasText("No projects yet"))
+        waitFor(hasText("No projects yet."))
         waitUntilGone(field)
         composeRule.onNode(searchButton).assertExists()
     }

@@ -58,6 +58,7 @@ fun TrashDestination(screen: Screen.Trash, navigator: Navigator, messages: Messa
             onRestore = { viewModel.restore(it) },
             onDeleteForever = { viewModel.deleteForever(it) },
             onEmpty = { viewModel.empty(it) },
+            onRetry = { viewModel.retry() },
             onOpenMaps = { openAddressInMaps(context, it) },
         )
     }

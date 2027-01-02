@@ -607,7 +607,7 @@ class WeeklyGoalsViewModelTest {
     }
 
     @Test
-    fun goalsThatCannotBeLoaded_showAnError_andTheMindsets() = runTest(dispatcher) {
+    fun goalsThatCannotBeLoaded_areSaidByThePage_withTheMindsets() = runTest(dispatcher) {
         val repository = FakeWeeklyGoalsRepository(listOf(goal(1)))
         repository.failObserve = true
 
@@ -615,7 +615,8 @@ class WeeklyGoalsViewModelTest {
 
         assertFalse(viewModel.state.isLoading)
         assertEquals(listOf("M:$firstMindsetId"), viewModel.state.cards.map { it.key })
-        assertEquals(WeeklyGoalsMessage.Error("boom"), viewModel.state.message)
+        assertTrue(viewModel.state.loadFailed)
+        assertNull("The page says so, and no message over it", viewModel.state.message)
     }
 
     @Test

@@ -192,7 +192,7 @@ class CalendarTest {
         waitFor(hasText(title(thisMonth.plusMonths(1))))
 
         tap("Weekly Goals")
-        waitFor(hasText("No goals yet"))
+        waitFor(hasText("No goals for this week yet. Two or three is plenty."))
         pressBack()
         waitFor(hasText(title(thisMonth.plusMonths(1))))
         composeRule.onNode(tab("Goals")).assertIsSelected()
@@ -240,7 +240,7 @@ class CalendarTest {
         waitFor(showTasks)
         composeRule.onNode(showTasks).performScrollTo().tap()
         composeRule.onNode(tab("Calendar")).tap()
-        waitFor(hasText("No events yet"))
+        waitFor(hasText("No events yet."))
         composeRule.onNode(onItsDay).assertDoesNotExist()
     }
 
@@ -250,7 +250,7 @@ class CalendarTest {
     fun aNewEvent_thatRepeats_withAReminder_isSaved_andTheCalendarGoesToItsNextDay() {
         val tomorrow = today.plusDays(1)
         openCalendar()
-        waitFor(hasText("No events yet"))
+        waitFor(hasText("No events yet."))
         tap("Event")
         waitFor(titleBox)
         composeRule.onNode(titleBox).performTextInput("Piano lesson")

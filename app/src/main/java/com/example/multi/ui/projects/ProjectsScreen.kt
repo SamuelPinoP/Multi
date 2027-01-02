@@ -16,9 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -52,9 +53,11 @@ import com.example.multi.Project
 import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.ui.components.ColorDot
+import com.example.multi.ui.components.CouldNotLoad
 import com.example.multi.ui.components.DraftDiscarded
-import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.EmptyCard
 import com.example.multi.ui.components.FloatingMessages
+import com.example.multi.ui.components.LoadingCards
 import com.example.multi.ui.components.Message
 import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.components.MultiCard
@@ -87,6 +90,7 @@ fun ProjectsScreen(
     onCloseEditor: () -> Unit,
     onUndo: (ProjectsMessage) -> Unit,
     onMessageShown: () -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
@@ -105,16 +109,26 @@ fun ProjectsScreen(
     }
 
     Box(modifier.fillMaxSize()) {
-        if (state.isEmpty) {
-            EmptyState(
-                icon = Icons.Outlined.Folder,
-                title = "No projects yet",
-                subtitle = "A project gathers the tasks of one goal, like a move or a trip.",
-                actionLabel = "New project",
-                onAction = onNewProject,
-                modifier = Modifier.align(Alignment.Center),
-            )
-        } else if (!state.isLoading) {
+        if (state.isLoading || state.loadFailed || state.isEmpty) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            ) {
+                when {
+                    state.isLoading -> LoadingCards("Loading projects", count = 3, height = 128.dp, gap = 12.dp)
+                    state.loadFailed -> CouldNotLoad("Could not load projects.", onRetry)
+                    else -> EmptyCard(
+                        title = "No projects yet.",
+                        // The web goes on with its field to add one, which comes with #925.
+                        text = "A project groups tasks, notes, events and a team chat.",
+                        action = "Create your first project",
+                        onAction = onNewProject,
+                    )
+                }
+            }
+        } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -150,7 +164,7 @@ fun ProjectsScreen(
                 .padding(bottom = 16.dp),
         ) {
             FloatingMessages(messages)
-            if (!state.isEmpty && !state.isLoading) {
+            if (state.sections.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = onNewProject,
                     // Material hides this button's text from TalkBack, which reads the icon's description instead.
@@ -350,7 +364,7 @@ private fun ProjectsScreenPreview() {
         ProjectsScreen(
             state = ProjectsUiState(sections = projectSections(projects, tasks), isLoading = false, withChat = setOf("trip")),
             onNewProject = {}, onOpenProject = {}, onOpenChat = {}, onDraftChange = {}, onSave = {}, onDiscard = {},
-            onCloseEditor = {}, onUndo = {}, onMessageShown = {},
+            onCloseEditor = {}, onUndo = {}, onMessageShown = {}, onRetry = {},
         )
     }
 }

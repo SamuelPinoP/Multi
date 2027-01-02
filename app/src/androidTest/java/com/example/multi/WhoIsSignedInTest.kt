@@ -294,7 +294,7 @@ class WhoIsSignedInTest {
             composeRule.onAllNodes(notNow).assertCountEquals(0)
         }
         openApp {
-            waitFor(hasText("Welcome to AI Multi")) // Home has read what there is, which is nothing.
+            waitFor(hasText("Nothing to focus on yet.")) // Home has read what there is, which is nothing.
             waitFor(signIn) // The top bar's: the phone knows by now that nobody is signed in.
             composeRule.onAllNodes(onlyHere).assertCountEquals(0)
             composeRule.onAllNodes(waysToSignIn or notNow).assertCountEquals(0) // Nothing opened by itself.
@@ -497,7 +497,7 @@ class WhoIsSignedInTest {
         openApp {
             waitFor(home)
             tap(tab("Tasks"))
-            waitFor(hasText("No tasks yet"))
+            waitFor(hasText("No tasks yet."))
             tap(hasContentDescription("AI Multi") and isButton)
             waitFor(home)
             composeRule.onNode(tab("Home")).assertIsSelected()
