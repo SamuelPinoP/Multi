@@ -10,7 +10,7 @@ This file is the spec.
 
 ## The reference
 
-The web's phone layout is the reference: AI Multi as a phone's browser shows it. Where the app or this file differs from it, the web is right, unless [#893](https://github.com/SamuelPinoP/Multi/issues/893) changes both or keeps them different on purpose. These files in AI Multi's repository define it:
+The web's phone layout is the reference: AI Multi as a phone's browser shows it. Where the app or this file differs from it, the web is right, unless [#893](https://github.com/SamuelPinoP/Multi/issues/893) changes both or keeps them different on purpose. This is about features, words, order, colors, type and icons. Sizes and spacing can be a little different. These files in AI Multi's repository define it:
 
 | What | File or folder |
 |---|---|
