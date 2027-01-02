@@ -7,6 +7,7 @@ import com.example.multi.Note
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.attachments.AttachmentsRepository
+import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.Reading
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -54,11 +55,10 @@ class NotesViewModel(
     events: EventsRepository,
     private val attachments: AttachmentsRepository,
     itemsDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     private val transientError = MutableStateFlow<String?>(null)
-
-    private val reading = Reading()
 
     /** Each event's title, by ID. Without them a note's event shows without its title. */
     private val eventTitles = events.observeEvents()
@@ -141,7 +141,7 @@ class NotesViewModel(
                     require(modelClass.isAssignableFrom(NotesViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return NotesViewModel(repository, events, attachments) as T
+                    return NotesViewModel(repository, events, attachments, reading = ServiceLocator.reading) as T
                 }
             }
     }

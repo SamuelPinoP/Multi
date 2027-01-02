@@ -16,6 +16,7 @@ import com.example.multi.data.sync.ApartDetails
 import com.example.multi.data.sync.ApartItem
 import com.example.multi.data.sync.ApartWork
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.Reading
 import com.example.multi.ui.components.Message
 import com.example.multi.ui.components.MessageKind
 import kotlinx.coroutines.CancellationException
@@ -42,6 +43,8 @@ data class OnlyHereUiState(
     val canAdd: Boolean = false,
     val open: OpenItem? = null,
     val isLoading: Boolean = true,
+    /** Whether the phone's database couldn't be read: then nobody knows what is only here. */
+    val loadFailed: Boolean = false,
     val message: Message? = null,
 )
 
@@ -56,6 +59,7 @@ class OnlyHereViewModel(
     account: AiMultiAccount,
     private val work: ApartWork,
     private val state: SavedStateHandle,
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     private val openUuid = state.getStateFlow<String?>(OPEN, null)
@@ -75,7 +79,8 @@ class OnlyHereViewModel(
     }
 
     val uiState: StateFlow<OnlyHereUiState> =
-        combine(sync.apart, account.status, details, message) { items, status, details, message ->
+        combine(reading.of { sync.apart }, account.status, details, message) { read, status, details, message ->
+            val items = read.getOrDefault(emptyList())
             val (ofAnotherAccount, mine) = items.partition { it.isOfAnotherAccount }
             OnlyHereUiState(
                 mine = mine,
@@ -84,9 +89,13 @@ class OnlyHereViewModel(
                 // Gone as soon as it isn't only on this phone any more, whoever added or deleted it.
                 open = details?.let { (uuid, details) -> items.firstOrNull { it.uuid == uuid }?.let { OpenItem(it, details) } },
                 isLoading = false,
+                loadFailed = read.isFailure,
                 message = message,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), OnlyHereUiState())
+
+    /** Reads the list again, after it couldn't be. */
+    fun retry() = reading.again()
 
     fun open(item: ApartItem) {
         state[OPEN] = item.uuid
@@ -126,7 +135,11 @@ class OnlyHereViewModel(
             val account = ServiceLocator.provideAiMultiAccount(appContext) ?: return null
             val sync = ServiceLocator.provideAiMultiSync(appContext) ?: return null
             return viewModelFactory {
-                initializer { OnlyHereViewModel(sync, account, ServiceLocator.provideApartWork(appContext), createSavedStateHandle()) }
+                initializer {
+                    OnlyHereViewModel(
+                        sync, account, ServiceLocator.provideApartWork(appContext), createSavedStateHandle(), ServiceLocator.reading,
+                    )
+                }
             }
         }
     }

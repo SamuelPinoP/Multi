@@ -41,7 +41,7 @@ fun ChatsDestination(navigator: Navigator) {
         ChatsScreen(
             state = uiState,
             onOpen = { navigator.open(Screen.Chat(it.projectId)) },
-            onRetry = viewModel::refresh,
+            onRetry = viewModel::retry,
             onSignIn = LocalPageChrome.current.openAccount,
             onOpenProjects = { navigator.open(Section.PROJECTS) },
             listState = listState,

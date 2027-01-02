@@ -41,14 +41,20 @@ interface EventReminders {
 
 /** Whether [Event]'s reminder can't ring any more at [now], in epoch milliseconds. One that repeats or has no day always can. */
 internal fun Event.isReminderPast(now: Long): Boolean {
-    val day = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return false
+    val day = day ?: return false
     val time = LocalTime.of(checkNotNull(notificationHour), checkNotNull(notificationMinute))
     return day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() <= now
 }
 
-/** Schedules the reminders again after a reboot, which clears every alarm. */
-fun EventReminders.rescheduleAll(events: List<Event>) {
-    events.filter { it.hasValidNotificationTime() }.forEach { schedule(it) }
+/** The day of an event that is on only one. */
+private val Event.day: LocalDate? get() = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+/**
+ * Schedules the reminders again after a reboot, which clears every alarm. One whose time has passed rings at once, since the
+ * phone may have been off then, but only [today]: those of the days before would all ring at each reboot.
+ */
+fun EventReminders.rescheduleAll(events: List<Event>, today: LocalDate = LocalDate.now()) {
+    events.filter { it.hasValidNotificationTime() && it.day?.isBefore(today) != true }.forEach { schedule(it) }
 }
 
 /** [EventReminders] backed by AlarmManager, through `NotificationScheduler.kt`. */

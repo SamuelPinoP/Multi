@@ -157,6 +157,46 @@ internal class RoomProjectChatsTest : ProjectChatsTestBase() {
         assertTrue(chats.open().news.isEmpty())
     }
 
+    // A database that can't be read (#1018)
+
+    @Test
+    fun signedOut_theAppOpens_withoutTheDatabase() = test {
+        account.status.value = AccountStatus.SignedOut
+        unreadable {
+            val chats = restarted()
+            account.currentStatus()
+            within { chats.state.first { it.availability == ChatAvailability.NOT_CONNECTED } }
+            letTheAppKnow()
+        }
+    }
+
+    @Test
+    fun signedIn_everyChatSaysThatItCouldntLoad_untilTheDatabaseIsBack() = test { chats ->
+        website()
+        server.post(SITE, "Ana Ruiz", "Copy is ready")
+        chats.refreshChats()
+        offline {
+            chats.send(SITE, "Not sent yet")
+            chats.waitForState(MessageState.WAITING, "Not sent yet")
+        }
+        outbox.isWaiting = false
+        lateinit var again: RoomProjectChats
+        unreadable {
+            again = restarted()
+            assertEquals(ChatProblem.Busy(null), again.open().problem)
+            assertEquals(ChatProblem.Busy(null), problemOf { again.refreshChats() })
+            assertFalse("Android tries again later", within { again.sendWaiting() })
+            assertTrue(outbox.isWaiting)
+            within { again.onMessage("trip", server.now) }
+            assertEquals("The phone still says that there's a message", mapOf("trip" to "1 in null"), notifications.shown)
+        }
+
+        again.retry()
+        again.waitFor("Copy is ready", "Not sent yet")
+        within { again.shown.first { it?.isLoading == false && it.problem == null } }
+        again.waitForState(MessageState.SENT, "Not sent yet")
+    }
+
     // Push messages
 
     @Test

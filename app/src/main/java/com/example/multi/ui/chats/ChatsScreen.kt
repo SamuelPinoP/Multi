@@ -44,6 +44,7 @@ import com.example.multi.ui.components.ColorDot
 import com.example.multi.ui.components.EmptyCard
 import com.example.multi.ui.components.EmptyLine
 import com.example.multi.ui.components.MultiCard
+import com.example.multi.ui.components.PageError
 import com.example.multi.ui.components.PageSkeleton
 import com.example.multi.ui.components.UnreadBadge
 import com.example.multi.ui.theme.MultiTheme
@@ -66,6 +67,7 @@ internal fun ChatsScreen(
     val chats = state.chats
     when {
         state.availability != ChatAvailability.ON -> NoChats(state.availability, onSignIn)
+        state.loadFailed -> PageError(onRetry)
         // The phone looks what it has.
         chats == null -> Unit
         chats.isNotEmpty() -> ChatList(chats, state.problem, onOpen, onRetry, listState)

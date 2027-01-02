@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.multi.WeeklyGoalRecord
 import com.example.multi.data.WeeklyGoalsRepository
+import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.Reading
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,11 +45,10 @@ data class RecordUiState(
 class RecordViewModel(
     private val repository: WeeklyGoalsRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     private val errorMessage = MutableStateFlow<String?>(null)
-
-    private val reading = Reading()
 
     private val records = reading.of {
         flow {
@@ -99,7 +99,7 @@ class RecordViewModel(
                     require(modelClass.isAssignableFrom(RecordViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return RecordViewModel(repository) as T
+                    return RecordViewModel(repository, reading = ServiceLocator.reading) as T
                 }
             }
     }

@@ -16,6 +16,8 @@ import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.chats.chatDraftBox
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.Reading
 import com.example.multi.ui.attachments.refusalMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,6 +47,8 @@ data class ChatUiState(
     val files: ChatFileStates = ChatFileStates(),
     /** Something to say once. */
     val message: String? = null,
+    /** Whether the phone couldn't read what it has of the chat. */
+    val loadFailed: Boolean = false,
 ) {
     /** Whether the person can't open this chat any more. */
     val isGone: Boolean get() = problem == ChatProblem.Gone
@@ -53,7 +57,8 @@ data class ChatUiState(
     val isWhole: Boolean
         get() = when (chats.availability) {
             ChatAvailability.UNKNOWN -> false
-            ChatAvailability.ON -> messages != null && (messages.isNotEmpty() || problem != null || chat?.isOnPhone == true)
+            ChatAvailability.ON ->
+                loadFailed || (messages != null && (messages.isNotEmpty() || problem != null || chat?.isOnPhone == true))
             else -> true
         }
 }
@@ -90,6 +95,7 @@ class ChatViewModel(
     private val projectId: String,
     private val chats: ProjectChats?,
     private val drafts: DraftStore,
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     private data class Page(
@@ -106,19 +112,23 @@ class ChatViewModel(
         MutableStateFlow(ChatUiState(ChatsState(ChatAvailability.NOT_CONNECTED)))
     } else {
         combine(
-            chats.state, chats.observeChat(projectId), chats.observeMessages(projectId), chats.shown, page,
-        ) { state, chat, messages, shown, page ->
+            chats.state,
+            reading.of { combine(chats.observeChat(projectId), chats.observeMessages(projectId), ::Pair) },
+            chats.shown,
+            page,
+        ) { state, read, shown, page ->
             val visit = shown?.takeIf { it.projectId == projectId }
             ChatUiState(
                 chats = state,
-                chat = chat,
-                messages = messages,
+                chat = read.getOrNull()?.first,
+                messages = read.getOrNull()?.second,
                 isLoading = visit?.isLoading ?: true,
                 problem = visit?.problem,
                 news = visit?.news ?: LongRange.EMPTY,
                 isLoadingOlder = page.isLoadingOlder,
                 olderProblem = page.olderProblem,
                 message = page.message,
+                loadFailed = read.isFailure,
             )
         }.combine(chats.observeFiles()) { state, files ->
             state.copy(files = files)
@@ -179,7 +189,9 @@ class ChatViewModel(
         chats?.hide(projectId)
     }
 
+    /** Asks once more, after a problem. Reads what the phone has again too, if that couldn't be. */
     fun retry() {
+        reading.again()
         chats?.retry()
     }
 
@@ -289,7 +301,7 @@ class ChatViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(ChatViewModel::class.java)) { "Unknown ViewModel class: ${modelClass.name}" }
-                    return ChatViewModel(projectId, chats, drafts) as T
+                    return ChatViewModel(projectId, chats, drafts, ServiceLocator.reading) as T
                 }
             }
     }

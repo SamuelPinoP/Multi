@@ -17,6 +17,7 @@ import com.example.multi.data.AudioNoteRecorder
 import com.example.multi.data.AudioPlayer
 import com.example.multi.data.AudioRecorder
 import com.example.multi.data.DraftStore
+import com.example.multi.data.DueReminders
 import com.example.multi.data.EventDatabase
 import com.example.multi.data.EventReminders
 import com.example.multi.data.EventsRepository
@@ -70,6 +71,7 @@ import com.example.multi.data.sync.RoomAiMultiSync
 import com.example.multi.data.sync.RoomApartWork
 import com.example.multi.data.sync.SyncServer
 import com.example.multi.data.sync.SyncedWork
+import com.example.multi.ui.Reading
 import com.example.multi.util.forgetUse
 import com.example.multi.util.isOnline
 import com.example.multi.util.timeOfDay
@@ -93,6 +95,9 @@ import kotlinx.coroutines.sync.Mutex
  * [setLogOut] and [setDraftStore]) let instrumentation tests substitute fakes.
  */
 object ServiceLocator {
+
+    /** What the pages and the shell read the phone's database with: one for the app, so that Try again reads all of it. */
+    val reading = Reading()
 
     @Volatile
     private var notesRepositoryOverride: NotesRepository? = null
@@ -237,6 +242,10 @@ object ServiceLocator {
 
     fun provideEventReminders(context: Context): EventReminders =
         eventRemindersOverride ?: AlarmEventReminders(context.applicationContext)
+
+    /** What sets the events' reminders again after the phone restarted (#1018). */
+    fun provideDueReminders(context: Context): DueReminders =
+        DueReminders(context.applicationContext, provideEventsRepository(context), provideEventReminders(context))
 
     fun provideWeeklyGoalsRepository(context: Context): WeeklyGoalsRepository {
         weeklyGoalsRepositoryOverride?.let { return it }

@@ -7,6 +7,7 @@ import com.example.multi.ThemeChoice
 import com.example.multi.TrashedEvent
 import com.example.multi.TrashedNote
 import com.example.multi.TrashedTask
+import com.example.multi.data.TasksRepository
 import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.account.LogOut
@@ -29,6 +30,10 @@ import com.example.multi.testutil.FakeLogOut
 import com.example.multi.testutil.FakeNotesRepository
 import com.example.multi.testutil.FakeProjectChats
 import com.example.multi.testutil.FakeTasksRepository
+import com.example.multi.testutil.UnreadableChats
+import com.example.multi.testutil.UnreadableSync
+import com.example.multi.testutil.UnreadableTasks
+import com.example.multi.ui.Reading
 import com.example.multi.ui.account.AddNews
 import com.example.multi.ui.account.Arrival
 import com.example.multi.ui.account.ComingWork
@@ -97,9 +102,11 @@ class ShellViewModelTest {
         account: AiMultiAccount? = null,
         sync: AiMultiSync? = null,
         logOut: LogOut? = null,
+        tasks: TasksRepository = this.tasks,
+        reading: Reading = Reading(),
     ) = ShellViewModel(
         { theme }, { saved += it }, notes, events, tasks, { aiBar }, { placed += it }, { showsCalendarTasks },
-        { calendarTasks += it }, { openProjects }, { this.openProjects += it }, chats, account, sync, logOut,
+        { calendarTasks += it }, { openProjects }, { this.openProjects += it }, chats, account, sync, logOut, reading,
     )
 
     /** What the menu of [shell] shows once everything is read. */
@@ -116,6 +123,50 @@ class ShellViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    /** The app closed here (#1018). The pages say what's wrong, and the shell has no Try again of its own. */
+    @Test
+    fun withADatabaseThatCantBeRead_theShellStays_andTheTryAgainOfAPageBringsEverythingBack() = runTest(dispatcher) {
+        var fails = true
+        fun fail(now: Boolean) {
+            fails = now
+            notes.failObserve = now
+            events.failObserve = now
+        }
+        val account = FakeAiMultiAccount().apply { status.value = AccountStatus.Connected(canWrite = true, name = "Ana Ruiz") }
+        val sync = FakeAiMultiSync().apply {
+            status.value = SyncStatus(firstUpload = offered)
+            accountId.value = "ana-1"
+            apart.value = listOf(ApartItem("n1", "note", "Groceries", 1))
+        }
+        val chats = FakeProjectChats().apply {
+            chats.value = listOf(ProjectChat("trip", "Trip", null, unread = 2))
+            projectsWithChat.value = setOf("trip")
+        }
+        val reading = Reading()
+        val shell = shell(
+            chats = UnreadableChats(chats) { fails }, account = account, sync = UnreadableSync(sync) { fails },
+            tasks = UnreadableTasks(tasks) { fails }, reading = reading,
+        )
+        fail(true)
+        val menu = menuOf(shell)
+        listOf(shell.arrival, shell.signedIn!!, shell.apart).forEach { it.launchIn(backgroundScope) }
+
+        assertEquals(MenuState(unreadChats = 0, projects = emptyList()), menu())
+        assertEquals(Arrival(), shell.arrival.value)
+        assertEquals(WhoIsSignedIn.Person("Ana Ruiz", null), shell.signedIn!!.value)
+        assertEquals(0, shell.apart.value)
+
+        fail(false)
+        reading.again()
+
+        val whole = menu()
+        assertEquals(listOf("Trip", "Website"), whole.projects?.map { it.name })
+        assertEquals(listOf(1, 1, 4), listOf(whole.openTasks, whole.unreadChats, whole.trash))
+        assertEquals(WorkQuestion("Ana Ruiz", null, "ana-1", ItemCounts(notes = 2)), shell.arrival.value.question)
+        assertEquals(WhoIsSignedIn.Person("Ana Ruiz", "ana-1"), shell.signedIn!!.value)
+        assertEquals(1, shell.apart.value)
     }
 
     @Test

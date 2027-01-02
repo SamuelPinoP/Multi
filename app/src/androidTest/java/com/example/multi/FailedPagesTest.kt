@@ -116,6 +116,7 @@ class FailedPagesTest {
     /** On the page in front: waits for what it says while its list can't be read, then tries again, with a list that can be. */
     private fun assertTriesAgain(says: SemanticsMatcher, again: SemanticsMatcher, shows: SemanticsMatcher) {
         fails = true
+        instrumentation.runOnMainSync { ServiceLocator.reading.again() } // The last page's Try again read this one's list too (#1018).
         waitFor(says)
         fails = false
         tap(again)

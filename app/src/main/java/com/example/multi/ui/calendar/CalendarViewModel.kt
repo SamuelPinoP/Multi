@@ -17,6 +17,7 @@ import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.Reading
 import com.example.multi.ui.events.attachedNoteTitles
 import com.example.multi.ui.home.everyMinute
+import com.example.multi.ui.orElse
 import com.example.multi.util.EventDate
 import com.example.multi.util.toDayOrNull
 import com.kizitonwose.calendar.core.firstDayOfWeekFromLocale
@@ -25,7 +26,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -85,6 +85,7 @@ class CalendarViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     minutes: Flow<Unit> = everyMinute(clock),
     private val firstDayOfWeek: DayOfWeek = firstDayOfWeekFromLocale(),
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     /** The days the calendar goes to, for as long as it's open. */
@@ -105,21 +106,19 @@ class CalendarViewModel(
         Place(viewOf(view), selectedDay(selected, today), today, agendaDays)
     }
 
-    private val reading = Reading()
-
     /** What is on each day, [withoutEvents] when those couldn't be read. */
     private class Days(val days: CalendarDays, val withoutEvents: Boolean)
 
     private val days: Flow<Days> = combine(
         reading.of { events.observeEvents() },
-        tasks.observeTasks().catch { emit(emptyList()) },
+        reading.of { tasks.observeTasks() }.orElse(emptyList()),
         showsTasks,
     ) { events: Result<List<Event>>, tasks: List<Task>, showsTasks ->
         Days(CalendarDays(events.getOrDefault(emptyList()), if (showsTasks) tasks else emptyList()), withoutEvents = events.isFailure)
     }
 
     private val noteTitles: Flow<Map<Long, String>> =
-        notes.observeNotes().map(::attachedNoteTitles).catch { emit(emptyMap()) }
+        reading.of { notes.observeNotes().map(::attachedNoteTitles) }.orElse(emptyMap())
 
     val uiState: StateFlow<CalendarUiState> =
         combine(place, days, noteTitles) { place, read, noteTitles ->
@@ -220,6 +219,7 @@ class CalendarViewModel(
                         state = createSavedStateHandle(),
                         startView = startView,
                         startDay = startDay,
+                        reading = ServiceLocator.reading,
                     )
                 }
             }

@@ -12,6 +12,7 @@ import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ShownChat
 import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakeProjectChats
+import com.example.multi.testutil.UnreadableChats
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -262,6 +263,28 @@ class ChatViewModelTest {
         val list = ChatsViewModel(null).also { it.uiState.launchIn(backgroundScope) }
         list.refresh()
         assertEquals(ChatAvailability.NOT_CONNECTED, list.uiState.value.availability)
+    }
+
+    /** The app closed here (#1018). */
+    @Test
+    fun whatThePhoneCantRead_thePagesSay_andTryAgainReadsIt() = test {
+        chats.chats.value = listOf(ProjectChat("site", "Website redesign", null))
+        chats.messages.value = listOf(mine)
+        var fails = true
+        val unreadable = UnreadableChats(chats) { fails }
+        val list = ChatsViewModel(unreadable).also { it.uiState.launchIn(backgroundScope) }
+        val page = ChatViewModel("site", unreadable, drafts).also { it.uiState.launchIn(backgroundScope) }
+        assertEquals(true to true, list.uiState.value.run { loadFailed to isWhole })
+        assertEquals(true to true, page.uiState.value.run { loadFailed to isWhole })
+
+        fails = false
+        chats.asked.clear()
+        list.retry()
+        page.retry()
+        assertEquals(listOf("chats", "retry"), chats.asked)
+        assertEquals(false to chats.chats.value, list.uiState.value.run { loadFailed to this.chats })
+        assertEquals(false to listOf(mine), page.uiState.value.run { loadFailed to messages })
+        assertEquals("Website redesign", page.uiState.value.chat?.name)
     }
 
     @Test

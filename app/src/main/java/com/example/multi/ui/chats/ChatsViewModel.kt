@@ -9,6 +9,8 @@ import com.example.multi.data.chats.ChatProblem
 import com.example.multi.data.chats.ChatsState
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.Reading
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,12 +32,14 @@ data class ChatsUiState(
     val isLoading: Boolean = true,
     /** Why the list isn't up to date, or null when it is. */
     val problem: ChatProblem? = null,
+    /** Whether the phone couldn't read the chats that it has. */
+    val loadFailed: Boolean = false,
 ) {
     /** Whether the page has something to show, and not only that it's loading. */
     val isWhole: Boolean
         get() = when (availability) {
             ChatAvailability.UNKNOWN -> false
-            ChatAvailability.ON -> chats != null && (chats.isNotEmpty() || !isLoading)
+            ChatAvailability.ON -> loadFailed || (chats != null && (chats.isNotEmpty() || !isLoading))
             else -> true
         }
 }
@@ -47,7 +51,7 @@ data class ChatsUiState(
  *
  * @param chats null in a build without AI Multi's address, which has no chats.
  */
-class ChatsViewModel(private val chats: ProjectChats?) : ViewModel() {
+class ChatsViewModel(private val chats: ProjectChats?, private val reading: Reading = Reading()) : ViewModel() {
 
     private data class Asked(val isLoading: Boolean = true, val problem: ChatProblem? = null)
 
@@ -56,10 +60,10 @@ class ChatsViewModel(private val chats: ProjectChats?) : ViewModel() {
 
     val uiState: StateFlow<ChatsUiState> = combine(
         chats?.state ?: flowOf(ChatsState(ChatAvailability.NOT_CONNECTED)),
-        chats?.observeChats() ?: flowOf(emptyList()),
+        reading.of { chats?.observeChats() ?: flowOf(emptyList()) },
         asked,
     ) { state, chats, asked ->
-        ChatsUiState(state.availability, chats, asked.isLoading, asked.problem)
+        ChatsUiState(state.availability, chats.getOrNull(), asked.isLoading, asked.problem, loadFailed = chats.isFailure)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ChatsUiState())
 
     init {
@@ -88,6 +92,12 @@ class ChatsViewModel(private val chats: ProjectChats?) : ViewModel() {
         }
     }
 
+    /** The same once more, after a problem: also what the phone has, if it couldn't read that. */
+    fun retry() {
+        reading.again()
+        refresh()
+    }
+
     /** The answer was for whoever has just signed out. */
     private fun forgetAnswer() {
         asking?.cancel()
@@ -104,7 +114,7 @@ class ChatsViewModel(private val chats: ProjectChats?) : ViewModel() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(ChatsViewModel::class.java)) { "Unknown ViewModel class: ${modelClass.name}" }
-                return ChatsViewModel(chats) as T
+                return ChatsViewModel(chats, ServiceLocator.reading) as T
             }
         }
     }

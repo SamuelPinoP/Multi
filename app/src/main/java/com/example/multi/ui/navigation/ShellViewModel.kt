@@ -17,7 +17,9 @@ import com.example.multi.data.account.heldDuring
 import com.example.multi.data.chats.ChatAvailability
 import com.example.multi.data.chats.ProjectChats
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.SyncStatus
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.Reading
 import com.example.multi.ui.account.AddNews
 import com.example.multi.ui.account.Arrival
 import com.example.multi.ui.account.ComingWork
@@ -25,12 +27,12 @@ import com.example.multi.ui.account.arrivalOf
 import com.example.multi.ui.aibar.AiBarPlace
 import com.example.multi.ui.aibar.AiBarPreferences
 import com.example.multi.ui.calendar.CalendarPreferences
+import com.example.multi.ui.orElse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -52,6 +54,7 @@ import kotlinx.coroutines.flow.stateIn
  * @param readOpenProjects reads which projects the menu shows the pages of, by ID, and [saveOpenProjects] keeps them.
  * @param chats null in a build without AI Multi's address, which then has no project chats.
  * @param account null in that build too, as [sync] and [logOut] are.
+ * @param reading the pages' too. What can't be read counts nothing here, and is back with the Try again of the page in front.
  */
 class ShellViewModel(
     readTheme: () -> ThemeChoice,
@@ -69,6 +72,7 @@ class ShellViewModel(
     private val account: AiMultiAccount? = null,
     private val sync: AiMultiSync? = null,
     private val logOut: LogOut? = null,
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     private val _theme = MutableStateFlow(readTheme())
@@ -78,16 +82,20 @@ class ShellViewModel(
 
     private val trash: Flow<Int> =
         combine(
-            notesRepository.observeTrash().map { it.size }.catch { emit(0) },
-            eventsRepository.observeTrash().map { it.size }.catch { emit(0) },
-            tasksRepository.observeTrash().map { it.size }.catch { emit(0) },
-        ) { counts -> counts.sum() }
+            orNone { notesRepository.observeTrash() },
+            orNone { eventsRepository.observeTrash() },
+            orNone { tasksRepository.observeTrash() },
+        ) { trashes -> trashes.sumOf { it.size } }
 
     private val menuChats: Flow<MenuChats> =
         if (chats == null) {
             flowOf(MenuChats())
         } else {
-            combine(chats.state, chats.observeChats().orNone(), chats.observeProjectsWithChat().catch { emit(emptySet()) }) { state, all, projects ->
+            combine(
+                chats.state,
+                orNone { chats.observeChats() },
+                reading.of { chats.observeProjectsWithChat() }.orElse(emptySet()),
+            ) { state, all, projects ->
                 MenuChats(
                     isOffered = state.availability != ChatAvailability.MISSING,
                     unread = if (state.isOn) all.associate { it.projectId to it.unread } else emptyMap(),
@@ -101,13 +109,15 @@ class ShellViewModel(
      * unless this AI Multi has none: who isn't signed in finds there what they are.
      */
     val menu: StateFlow<MenuState> =
-        combine(tasksRepository.observeTasks().orNone(), tasksRepository.observeProjects().orNone(), menuChats, trash, ::menuState).stateIn(
+        combine(
+            orNone { tasksRepository.observeTasks() }, orNone { tasksRepository.observeProjects() }, menuChats, trash, ::menuState,
+        ).stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = MenuState(),
         )
 
-    private fun <T> Flow<List<T>>.orNone(): Flow<List<T>> = catch { emit(emptyList()) }
+    private fun <T> orNone(source: () -> Flow<List<T>>): Flow<List<T>> = reading.of(source).orElse(emptyList())
 
     private val _openProjects = MutableStateFlow(readOpenProjects())
 
@@ -126,7 +136,7 @@ class ShellViewModel(
         if (account == null || sync == null) {
             null
         } else {
-            combine(account.status, sync.accountId.catch { emit(null) }) { status, accountId ->
+            combine(account.status, reading.of { sync.accountId }.orElse(null)) { status, accountId ->
                 when (status) {
                     null -> WhoIsSignedIn.Unknown
                     is AccountStatus.Connected -> WhoIsSignedIn.Person(status.name ?: status.email, accountId)
@@ -158,7 +168,14 @@ class ShellViewModel(
         if (account == null || sync == null) {
             MutableStateFlow(Arrival())
         } else {
-            combine(account.status, sync.status, sync.accountId.catch { emit(null) }, sync.apart.orNone(), isAdding, ::arrivalOf)
+            combine(
+                account.status,
+                reading.of { sync.status }.orElse(SyncStatus()),
+                reading.of { sync.accountId }.orElse(null),
+                orNone { sync.apart },
+                isAdding,
+                ::arrivalOf,
+            )
                 .combine(isLater) { arrival, isLater ->
                     // Whoever signs in is asked about what is here then, whatever they did with the question before.
                     if (arrival.work != null) this.isLater.value = false
@@ -178,7 +195,7 @@ class ShellViewModel(
     )
 
     /** How many items are only on this phone, which Settings lists (#908). */
-    val apart: StateFlow<Int> = (sync?.apart ?: flowOf(emptyList())).orNone().map { it.size }.stateIn(
+    val apart: StateFlow<Int> = orNone { sync?.apart ?: flowOf(emptyList()) }.map { it.size }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
         initialValue = 0,
@@ -280,6 +297,7 @@ class ShellViewModel(
                         account = ServiceLocator.provideAiMultiAccount(appContext),
                         sync = ServiceLocator.provideAiMultiSync(appContext),
                         logOut = ServiceLocator.provideLogOut(appContext),
+                        reading = ServiceLocator.reading,
                     ) as T
                 }
             }

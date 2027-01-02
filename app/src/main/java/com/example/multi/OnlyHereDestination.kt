@@ -40,6 +40,7 @@ fun OnlyHereDestination(navigator: Navigator, shell: ShellViewModel, messages: M
             onAdd = { shell.addWork(it?.uuid) },
             onDelete = { viewModel.delete(it) },
             onOpenMaps = { openAddressInMaps(context, it) },
+            onRetry = { viewModel.retry() },
         )
     }
     SegmentPage(title = "Only on this phone", onBack = navigator::back, isLoading = state.isLoading) {

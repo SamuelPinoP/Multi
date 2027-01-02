@@ -20,9 +20,11 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AiMultiAccount
 import com.example.multi.data.chats.ProjectChat
 import com.example.multi.data.chats.ProjectChats
+import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.Reading
 import com.example.multi.ui.goals.cardOrder
 import com.example.multi.ui.goals.goalKey
+import com.example.multi.ui.orElse
 import com.example.multi.ui.planner.PLANNER_NOTES
 import com.example.multi.ui.planner.plannerSuggestions
 import com.example.multi.ui.tasks.STAT_DAYS
@@ -199,6 +201,7 @@ class HomeViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     minutes: Flow<Unit> = everyMinute(clock),
     private val words: () -> VoiceWords = { voiceWordsFor(Locale.getDefault()) },
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     /** What the quick add line's buttons picked. They win over what is typed. */
@@ -242,19 +245,17 @@ class HomeViewModel(
         .onStart { emit(Unit) }
         .map { ZonedDateTime.now(clock) }
 
-    private val reading = Reading()
-
     private val library = combine(
         reading.of { tasks.observeTasks() }.map { it.getOrNull() },
-        tasks.observeLabels().catch { emit(emptyList()) },
-        tasks.observeProjects().catch { emit(emptyList()) },
-        events.observeEvents().map(::EventDays).catch { emit(EventDays()) },
+        reading.of { tasks.observeLabels() }.orElse(emptyList()),
+        reading.of { tasks.observeProjects() }.orElse(emptyList()),
+        reading.of { events.observeEvents().map(::EventDays) }.orElse(EventDays()),
         ::Library,
     )
 
     private val news = combine(
-        notes.observeLastEdited(PLANNER_NOTES).catch { emit(emptyList()) },
-        (chats?.observeChats() ?: flowOf(emptyList())).catch { emit(emptyList()) },
+        reading.of { notes.observeLastEdited(PLANNER_NOTES) }.orElse(emptyList()),
+        reading.of { chats?.observeChats() ?: flowOf(emptyList()) }.orElse(emptyList()),
         ::News,
     )
 
@@ -262,7 +263,7 @@ class HomeViewModel(
     private val glance: Flow<HomeUiState> = combine(
         library,
         news,
-        goals.observeGoals().catch { emit(emptyList()) },
+        reading.of { goals.observeGoals() }.orElse(emptyList()),
         now,
     ) { library, news, goals, now -> homeState(library, news, goals, now) }
 
@@ -293,7 +294,7 @@ class HomeViewModel(
             },
         )
 
-    /** Reads the tasks again, after they couldn't be. */
+    /** Reads everything again, after the tasks couldn't be. */
     fun retry() = reading.again()
 
     /** Home is in front again: the day and the goals' order are read again. */
@@ -472,6 +473,7 @@ class HomeViewModel(
                     }
                     return HomeViewModel(
                         tasks, events, notes, chats, goals, goalsPreferences, drafts, account, isCardPutAway(), keepCardPutAway,
+                        reading = ServiceLocator.reading,
                     ) as T
                 }
             }

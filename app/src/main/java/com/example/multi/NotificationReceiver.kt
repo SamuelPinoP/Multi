@@ -70,7 +70,9 @@ class NotificationReceiver : BroadcastReceiver() {
 
     /** Shows the "Daily Activities" reminder if any goal still has days to do (see [hasIncompleteGoals]). */
     internal suspend fun showDailyActivityReminder(context: Context, repository: WeeklyGoalsRepository) {
-        if (!hasIncompleteGoals(repository.getGoals())) return
+        // Without the phone's database (#1018), nobody knows, and there's another one tomorrow.
+        val goals = runCatching { repository.getGoals() }.getOrDefault(emptyList())
+        if (!hasIncompleteGoals(goals)) return
         val openIntent = linkIntent(context, Screen.WeeklyGoals(), startOver = true)
         val pendingIntent = PendingIntent.getActivity(
             context,
