@@ -96,8 +96,8 @@ internal const val SEARCH_LENGTH = 200
 
 /**
  * DESIGN.md's search field (#765), in the top bar in place of a title, with the
- * web's corners and ring (`ui/index.tsx`'s fields, #1017). Its ×
- * empties it, and the keyboard's Search key only puts the keyboard away: the
+ * corners and the ring of the web's (`chats/chat-search-panel.tsx`, #1017). Its
+ * × empties it, and the keyboard's Search key only puts the keyboard away: the
  * results are there already.
  *
  * @param text what it starts with. [onType] gets what it has after each change.
