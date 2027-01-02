@@ -651,6 +651,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   and short-circuits blank input.
 
 ### Fixed
+* **The app stays open when it can't read its database** (#1018). It closed by
+  itself right after it opened. Now each page says "We couldn’t load this page."
+  within about a second, and Try again brings everything back once the database
+  can be read, also the numbers in the menu. Reminders that couldn't be set again
+  after the phone restarted are set the next time you open the app. And a restart
+  no longer makes the reminders of past days ring again.
 * **A file that comes to a note while it's open shows in it, whatever came before**
   (#907). Once another device had changed the text of an open note, files that it
   put on the note after that, or took off it, didn't show until you opened the
