@@ -383,10 +383,10 @@ Each of today's screens, and the piece of #754 that moves it.
 | `accent-ink` on `accent` | Primary buttons, New task in the menu, the +, the selected day, the unread badge, Stop and save, play | 6.02:1 | 7.78:1 | 4.5:1 |
 | `accent-ink` on `ai-from` | The send arrow, at the light end of its gradient | 3.17:1 | 9.43:1 | 3:1 |
 | `accent-ink` on `ai-to` | The send arrow, at the dark end of its gradient | 4.94:1 | 7.78:1 | 3:1 |
-| `danger` on `canvas` | Overdue in Home's summary, Empty trash, "Recording" | 5.68:1 | 7.96:1 | 4.5:1 |
+| `danger` on `canvas` | Overdue in Home's summary, "Recording" | 5.68:1 | 7.96:1 | 4.5:1 |
 | `danger` on `surface` | Overdue dates, High | 6.06:1 | 6.71:1 | 4.5:1 |
-| `danger` on `raised` | Delete forever, in sheets and menus; Delete in the notes' selection bar | 6.06:1 | 6.01:1 | 4.5:1 |
-| `danger` on `danger-soft` | A missed day; Log out and lose them, in a dialog | 4.80:1 | 6.20:1 | 4.5:1 |
+| `danger` on `raised` | Delete and Delete forever in menus; Delete in the notes' selection bar | 6.06:1 | 6.01:1 | 4.5:1 |
+| `danger` on `danger-soft` | A missed day; the `danger` button, such as Empty trash and Delete forever | 4.80:1 | 6.20:1 | 4.5:1 |
 | `danger-ink` on `danger` | The square that stops listening; in light, a dialog's button that deletes | 6.06:1 | 7.37:1 | 4.5:1 |
 | `canvas` on `danger` | In dark, a dialog's button that deletes | 5.68:1 | 7.96:1 | 4.5:1 |
 | `alert` on `alert-soft` | Why signing in didn't work | 5.87:1 | 8.81:1 | 4.5:1 |
