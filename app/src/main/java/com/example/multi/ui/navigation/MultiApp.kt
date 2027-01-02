@@ -411,19 +411,23 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                         .align(Alignment.BottomCenter)
                         .drawWithContent { if (pages.shown?.hasAiBar != false) drawContent() },
                 )
-                if (inFront?.showsMessages != true && !taskSheetOpen) {
-                    // Over whatever is highest: the keyboard, a note's tools, the AI bar or the tabs, which this box is above.
-                    val barRoom = if (inFront?.hasAiBar != false && barPlace != AiBarPlace.HIDDEN) OVER_AI_BAR else 0.dp
-                    val under = WindowInsets.ime
-                        .union(WindowInsets.navigationBars)
-                        .union(WindowInsets(bottom = padding.calculateBottomPadding() + barRoom))
-                    MessageHost(
-                        messages = messages,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .windowInsetsPadding(under)
-                            .padding(bottom = (if (inFront?.hasNoteTools == true) NOTE_TOOLS_HEIGHT else 0.dp) + MessageGap),
-                    )
+                // It has a box of its own because it goes as a page that shows the messages itself comes. In the pages' box, that had
+                // the new page measured before the tabs were gone, and it moved down for a moment as it grew into their room.
+                Box(Modifier.matchParentSize()) {
+                    if (inFront?.showsMessages != true && !taskSheetOpen) {
+                        // Over whatever is highest: the keyboard, a note's tools, the AI bar or the tabs, which this box is above.
+                        val barRoom = if (inFront?.hasAiBar != false && barPlace != AiBarPlace.HIDDEN) OVER_AI_BAR else 0.dp
+                        val under = WindowInsets.ime
+                            .union(WindowInsets.navigationBars)
+                            .union(WindowInsets(bottom = padding.calculateBottomPadding() + barRoom))
+                        MessageHost(
+                            messages = messages,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .windowInsetsPadding(under)
+                                .padding(bottom = (if (inFront?.hasNoteTools == true) NOTE_TOOLS_HEIGHT else 0.dp) + MessageGap),
+                        )
+                    }
                 }
             }
         }
