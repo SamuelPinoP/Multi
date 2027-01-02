@@ -351,8 +351,10 @@ deletes them after a week without use, and pull requests are slower until then.
 ## Side by side with the web
 
 The app and [AI Multi's web app](https://github.com/SamuelPinoP/AI-Multi-Task-Management)
-look and behave the same ([#893](https://github.com/SamuelPinoP/Multi/issues/893)).
-One command shows how far each page is from that (#896):
+are one product, with the same features, behavior and words
+([#893](https://github.com/SamuelPinoP/Multi/issues/893)). They don't have to
+match to the pixel. One command puts each page of both side by side, so that you
+see what's missing and what changed by accident (#896):
 
 ```bash
 node scripts/side-by-side/run.mjs
@@ -395,27 +397,35 @@ node scripts/side-by-side/run.mjs --only home,tasks --theme light
 `--help` lists the other options, such as `--ai-multi` for a branch, a commit or
 a folder of AI Multi that you changed.
 
-### How close a page has to be
+### What the numbers are for
 
-[`limits.json`](scripts/side-by-side/limits.json) has a number for each page: the
+They're an alarm for changes that nobody meant to make, not a score to bring
+down. [`limits.json`](scripts/side-by-side/limits.json) has one for each page: the
 percent of it that may differ, and the commit of AI Multi it was measured with.
 The command fails when a page is further apart than that by more than half a
-point, which is what two computers can differ in drawing the same letters. When
-you bring a page closer, keep its new number and commit it with your change, so
-that it stays that close:
+point, which is what two computers can differ in drawing the same letters. Then
+look at the page's picture:
+
+* You didn't mean to change that page: find out why it changed, and fix it.
+* You did, and it has the web's features, words and order: keep its new number,
+  also when it went up, and say why in the pull request.
+
+Commit the new number with your change, also when a page got closer, so that the
+alarm stays right:
 
 ```bash
 node scripts/side-by-side/run.mjs --only home --accept
 ```
 
-Don't accept a number that got worse unless the pull request says why. When AI
-Multi changed since a page was measured, the command names the commit to compare
-with, so you can tell whether it was the web or the app that moved.
+When AI Multi changed since a page was measured, the command names the commit to
+compare with, so you can tell whether it was the web or the app that moved.
 
 Two letters are never drawn with the same pixels on the web and on Android, so a
 pixel counts as the same when the other picture has its color within one pixel of
 the same place. A thing that's in another place, or has another size, shape or
-color, counts, even a color so close that nobody sees it.
+color, counts, even a color so close that nobody sees it. So a page can have
+everything that the web's has and still a high number, when it starts a little
+higher or lower.
 
 ### Adding a page
 
