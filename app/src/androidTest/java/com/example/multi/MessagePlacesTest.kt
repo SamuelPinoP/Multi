@@ -18,21 +18,17 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
@@ -238,9 +234,9 @@ class MessagePlacesTest {
         composeRule.onAllNodes(readable).assertCountEquals(count)
     }
 
-    /** On a page, in a sheet and on the next page alike. A tap on a tab both opens its page and puts them back. */
+    /** A tap on a tab both opens its page and puts them back. */
     @Test
-    fun severalMessages_spreadOutOnATap_andGoBackOnATapBesideThem_whereverTheyAre() {
+    fun severalMessages_spreadOutOnATap_overTheAiBar_andAreBehindEachOtherOnTheNextPage() {
         checkOffATask()
         val stamps = runBlocking { tasks.observeTasks().first() }.single { it.isDone }
         runBlocking { tasks.insert(Task(title = "Call the bank", dueDate = LocalDate.now())) }
@@ -257,20 +253,9 @@ class MessagePlacesTest {
         waitFor(hasText("Tasks") and isTab and isSelected())
         assertReadable(1)
 
-        // The sheet has them over its buttons.
-        composeRule.onNode(hasContentDescription("New task") and hasClickAction() and hasAnySibling(homeTab)).performClick()
-        waitFor(hasText("Create task"))
-        waitFor(newest)
-        composeRule.onNode(newest).performClick()
-        assertReadable(2)
-        composeRule.onNode(hasText("New task") and isHeading()).performTouchInput { click() }
-        assertReadable(1)
-
         // Without a tap, as with the back gesture or TalkBack.
         composeRule.onNode(newest).performClick()
         assertReadable(2)
-        composeRule.onNode(hasContentDescription("Close")).performSemanticsAction(SemanticsActions.OnClick)
-        waitFor(homeTab)
         composeRule.onNode(hasText("Calendar") and isTab).performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasText("Calendar") and isTab and isSelected())
         assertReadable(1)

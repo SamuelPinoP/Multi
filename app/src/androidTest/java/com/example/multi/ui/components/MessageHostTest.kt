@@ -40,6 +40,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
@@ -62,6 +63,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.multi.AudioNotePage
 import com.example.multi.data.AudioNoteState
 import com.example.multi.data.RecordingMode
+import com.example.multi.ui.tasks.SheetFrame
 import com.example.multi.ui.theme.MultiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -557,6 +559,30 @@ class MessageHostTest {
         composeRule.waitForIdle()
         assertReadable(bank, saved)
         assertTrue("The older one is in the page", boundsOf(cardOf(bank)).top >= boundsOf(hasTestTag("page")).top)
+    }
+
+    /** A sheet is a window of its own, so it has to put them back by itself. */
+    @Test
+    fun inASheet_theySpreadOutInsideOfIt_andATapOnTheSheet_putsThemBack() {
+        composeRule.setContent {
+            messages = rememberMessages()
+            MultiTheme {
+                SheetFrame(title = "New task", onClose = {}, messages = messages, buttons = { MultiButton("Discard", onClick = {}) }) {
+                    Box(Modifier.height(160.dp))
+                }
+            }
+        }
+        listOf(bank, saved, done).forEach { say(it.copy(millis = 600_000)) }
+        composeRule.waitForIdle()
+        val title = hasText("New task") and isHeading()
+        tapOn(done)
+        assertReadable(saved, done)
+        assertTrue("They stay in the sheet", boundsOf(cardOf(saved)).top >= boundsOf(title).top - 20.dp)
+        boundsOf(cardOf(done)).bottom.assertIsEqualTo(boundsOf(button("Discard")).top - 37.dp, "the newest one's bottom", 2.dp)
+
+        composeRule.onNode(title).performClick()
+        composeRule.waitForIdle()
+        assertReadable(done)
     }
 
     /** It can't tap beside them: what it presses there, it presses without a finger. */
