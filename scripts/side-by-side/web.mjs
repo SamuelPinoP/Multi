@@ -37,6 +37,8 @@ async function take(page, step) {
   else if (what === "type") await page.keyboard.type(words);
   else if (what === "wait") await page.getByText(words).or(page.getByLabel(words)).first().waitFor();
   else if (what === "scroll") await page.evaluate(scrollLongest, words);
+  // Its time stands still while the mouse is over it.
+  else if (what === "message") await page.getByText(words, { exact: true }).hover();
   else throw new Error(`There's no step "${what}"`);
 }
 
@@ -126,8 +128,8 @@ async function takePicture(browser, { address, sessions }, picture, folder) {
     context.setDefaultTimeout(TIMEOUT_MS);
     const cookies = { [sessions.cookies.session]: sessions.sessions[picture.state], [sessions.cookies.timeZone]: encodeURIComponent(sessions.timeZone) };
     await context.addCookies(Object.entries(cookies).map(([name, value]) => ({ name, value, url: address, sameSite: "Lax" })));
-    // A page only shows what's there: nothing that it, or a wrong step, sends may change the data for the others.
-    await context.route("**/*", (route) => (["GET", "HEAD"].includes(route.request().method()) ? route.fallback() : route.abort()));
+    // Most pages only show what's there: nothing that they, or a wrong step, send may change the data for the others.
+    if (!picture.last) await context.route("**/*", (route) => (["GET", "HEAD"].includes(route.request().method()) ? route.fallback() : route.abort()));
     const page = await context.newPage();
     await page.clock.setFixedTime(new Date(sessions.now));
     if (picture.sounds) await keepSounds(page, sessions.sounds);
@@ -135,9 +137,11 @@ async function takePicture(browser, { address, sessions }, picture, folder) {
 
     await page.goto(picture.web.path);
     await complete();
-    for (const step of picture.web.steps ?? []) {
+    const steps = picture.web.steps ?? [];
+    for (const [index, step] of steps.entries()) {
       await take(page, step);
-      await complete();
+      // A message would leave while the rest of the page still loads, unless the next step holds it.
+      if (!steps[index + 1]?.message) await complete();
     }
     // Its contact address belongs to a real person.
     await page.locator('a[href^="mailto:"]').evaluateAll((links) => links.forEach((link) => (link.textContent = "someone@example.test")));

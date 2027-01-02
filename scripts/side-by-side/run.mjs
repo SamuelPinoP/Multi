@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { fillDatabase, prepareAiMulti, resetVisits, startDatabase, startServer } from "./ai-multi.mjs";
+import { fillDatabase, prepareAiMulti, resetDatabase, startDatabase, startServer } from "./ai-multi.mjs";
 import { compare, readPng, writePng } from "./compare.mjs";
 import { accept, isBad, judge, limitOf, picturesOf, readLimits, readPages, writeLimits } from "./limits.mjs";
 import { buildApp, installApp, startPhone, takeAppPictures } from "./phone.mjs";
@@ -78,7 +78,7 @@ async function takePictures(options, pictures) {
     const server = await startServer(database.url, port);
     stops.push(server.stop);
     say(`AI Multi ${aiMulti.commit.slice(0, 7)} runs at ${server.address}, on ${new Date(sessions.now).toUTCString()}`);
-    const reset = () => resetVisits(database.url);
+    const reset = () => resetDatabase(database.url);
     const problems = await takeWebPictures({ address: server.address, sessions }, onTheWeb, path.join(report, "web"), reset);
     return { aiMulti, sessions, reset, problems };
   };

@@ -18,6 +18,8 @@ const GITHUB = "https://github.com/SamuelPinoP/AI-Multi-Task-Management.git";
 export const copy = path.join(work, "ai-multi");
 const doneFile = path.join(work, "ai-multi.json");
 const databaseFolder = path.join(work, "database");
+/** What's in the database before any page is opened. */
+const filled = path.join(work, "filled.sql");
 const seed = path.join(copy, "scripts", "side-by-side-seed.ts");
 
 const cli = {
@@ -146,19 +148,26 @@ function serverEnv(databaseUrl) {
   };
 }
 
+/** Runs one of PostgreSQL's own programs on the database. Only Prisma knows the `schema` in its address. */
+const postgres = (program, databaseUrl, args) => run(program, path.join(postgresPrograms(), program), ["--dbname", databaseUrl.split("?")[0], ...args]);
+
 /** Puts AI Multi's tables and the made-up data in the empty database. Gives back what seed.ts says about them. */
 export async function fillDatabase(databaseUrl) {
   const env = serverEnv(databaseUrl);
   await run("migrate", process.execPath, [cli.prisma, "migrate", "deploy"], { cwd: copy, env });
   copyFileSync(path.join(here, "seed.ts"), seed);
   const sessions = path.join(work, "sessions.json");
-  await run("seed", process.execPath, ["--import", "tsx", seed, "fill", path.join(here, "made-up.json"), sessions], { cwd: copy, env });
+  await run("seed", process.execPath, ["--import", "tsx", seed, path.join(here, "made-up.json"), sessions], { cwd: copy, env });
+  await postgres("pg_dump", databaseUrl, ["--data-only", "--disable-triggers", "--file", filled]);
   return JSON.parse(readFileSync(sessions, "utf8"));
 }
 
-/** Puts back what opening the pages changed: which messages are read, and what Home offers to go back to. */
-export const resetVisits = (databaseUrl) =>
-  run("reset", process.execPath, ["--import", "tsx", seed, "reset"], { cwd: copy, env: serverEnv(databaseUrl) });
+/** Puts back all that the pages changed since then, such as which messages are read and which tasks are done. */
+export function resetDatabase(databaseUrl) {
+  const tables = "SELECT string_agg(format('%I', tablename), ', ') FROM pg_tables WHERE schemaname = 'public'";
+  const empty = `DO $$ BEGIN EXECUTE 'TRUNCATE ' || (${tables}); END $$`;
+  return postgres("psql", databaseUrl, ["--quiet", "--set", "ON_ERROR_STOP=1", "--single-transaction", "--command", empty, "--file", filled]);
+}
 
 /** Serves AI Multi's production build at `port` of this computer, always at the demo's "now". */
 export async function startServer(databaseUrl, port) {

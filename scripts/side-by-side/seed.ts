@@ -10,8 +10,7 @@
  * It runs inside the check's copy of AI Multi (ai-multi.mjs puts it in its scripts folder), with its
  * database client, so every column that isn't named here gets AI Multi's own default.
  *
- *   node --import tsx scripts/side-by-side-seed.ts fill <made-up.json> <the file to write the sessions to>
- *   node --import tsx scripts/side-by-side-seed.ts reset     puts back what opening the pages changed
+ *   node --import tsx scripts/side-by-side-seed.ts <made-up.json> <the file to write the sessions to>
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -20,10 +19,10 @@ import { Pool } from "pg";
 import { SESSION_COOKIE_NAME } from "../src/lib/auth-constants";
 import { TIME_ZONE_COOKIE } from "../src/lib/user-time";
 import { weekKeyOf } from "../src/lib/weekly-review";
-import { DEMO_PEOPLE, DEMO_PROJECTS, newSessionToken, resetVisitState, seedDemoWorkspace } from "./screenshots/demo-workspace";
+import { DEMO_PEOPLE, DEMO_PROJECTS, newSessionToken, seedDemoWorkspace } from "./screenshots/demo-workspace";
 import { DEMO_NOW, DEMO_TIME_ZONE } from "./screenshots/screenshots-core.mjs";
 
-const [what, madeUpFile, sessionsFile] = process.argv.slice(2);
+const [madeUpFile, sessionsFile] = process.argv.slice(2);
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
@@ -159,7 +158,7 @@ async function fill() {
   );
 }
 
-(what === "reset" ? resetVisitState(prisma) : fill())
+fill()
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

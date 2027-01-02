@@ -182,7 +182,7 @@ test("pages.json: every page has a name of its own, and something to open or an 
     assert.ok(!(web.missing && app.missing), `${id} is in neither app`);
     for (const side of [web, app]) {
       if (side.missing) assert.match(side.missing, /^https:\/\/github\.com\/SamuelPinoP\/[\w-]+\/issues\/\d+$/, id);
-      for (const step of side.steps ?? []) assert.ok(["tap", "type", "wait", "scroll"].includes(Object.keys(step).join()), `${id}: ${JSON.stringify(step)}`);
+      for (const step of side.steps ?? []) assert.ok(["tap", "type", "wait", "scroll", "message"].includes(Object.keys(step).join()), `${id}: ${JSON.stringify(step)}`);
     }
   }
 });
@@ -217,31 +217,58 @@ const OPENS = {
 /** The browser is AI Multi's, which comes with the first run of the check. On CI, side-by-side.yml has it. */
 const noBrowser = !existsSync(path.join(copy, "node_modules", "playwright-core")) && "It needs a browser: node scripts/side-by-side/run.mjs --prepare";
 
-test("a picture shows the page that a step opens, never the one before it", { skip: noBrowser }, async () => {
+/**
+ * Takes a picture of a page for each of the `scripts`, which say what its button does, after its `steps`. Gives back
+ * whether each one is green, and what the pages changed on the server.
+ */
+async function photograph(scripts, { steps = [{ tap: "Open" }], last = [] } = {}) {
   const page = (script) => `<!doctype html><meta charset="utf-8"><button>Open</button><script>
     const button = document.querySelector("button");
     const answer = () => fetch("/late");
     const done = () => { document.documentElement.style.background = "rgb(0, 128, 0)"; };
     ${script}
   </script>`;
-  const server = http.createServer(({ url }, response) => {
+  const changes = [];
+  const server = http.createServer(({ url, method }, response) => {
+    if (method !== "GET") changes.push(url);
     response.setHeader("Content-Type", "text/html");
     if (url === "/late") setTimeout(() => response.end(), 700);
     else if (url === "/whole") response.end(page("answer().then(done);"));
-    else response.end(page(Object.values(OPENS)[Number(url.slice(1))]));
+    else response.end(page(scripts[Number(url.slice(1))]));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const folder = mkdtempSync(path.join(os.tmpdir(), "side-by-side-"));
   try {
     const sessions = { now: "2026-11-18T14:41:00Z", timeZone: "UTC", cookies: { session: "session", timeZone: "zone" }, sessions: { full: "nobody" } };
-    const pictures = Object.keys(OPENS).map((_, index) => ({ file: String(index), state: "full", theme: "light", web: { path: `/${index}`, steps: [{ tap: "Open" }] } }));
-    const problems = await takeWebPictures({ address: `http://127.0.0.1:${server.address().port}`, sessions }, pictures, folder);
+    const pictures = scripts.map((_, index) => ({ file: String(index), state: "full", theme: "light", last: last[index], web: { path: `/${index}`, steps } }));
+    const problems = await takeWebPictures({ address: `http://127.0.0.1:${server.address().port}`, sessions }, pictures, folder, async () => {});
     assert.deepEqual(problems, {});
-    const color = (index) => readPng(readFileSync(path.join(folder, `${index}.png`))).pixels.subarray(-3).join();
-    assert.deepEqual(Object.keys(OPENS).filter((_, index) => color(index) !== "0,128,0"), [], "Taken before the page was there");
+    const isGreen = scripts.map((_, index) => readPng(readFileSync(path.join(folder, `${index}.png`))).pixels.subarray(-3).join() === "0,128,0");
+    return { isGreen, changes };
   } finally {
     server.closeAllConnections();
     server.close();
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+test("a picture shows the page that a step opens, never the one before it", { skip: noBrowser }, async () => {
+  const { isGreen } = await photograph(Object.values(OPENS));
+  assert.deepEqual(Object.keys(OPENS).filter((_, index) => !isGreen[index]), [], "Taken before the page was there");
+});
+
+test("a message is still there in its picture, though the page takes longer to load than it stays", { skip: noBrowser }, async () => {
+  const message = `button.onclick = async () => {
+    document.body.insertAdjacentHTML("beforeend", "<p>Saved</p>");
+    done();
+    const leaves = setTimeout(() => { document.documentElement.style.background = ""; }, 1500);
+    document.querySelector("p").onmouseenter = () => clearTimeout(leaves);
+    for (let i = 0; i < 3; i++) await answer();
+  }`;
+  assert.deepEqual((await photograph([message], { steps: [{ tap: "Open" }, { message: "Saved" }] })).isGreen, [true]);
+});
+
+test("only a page that comes last can change what the others show", { skip: noBrowser }, async () => {
+  const change = `button.onclick = () => fetch("/change" + location.pathname, { method: "POST" })`;
+  assert.deepEqual((await photograph([change, change], { last: [undefined, "It changes something."] })).changes, ["/change/1"]);
 });
