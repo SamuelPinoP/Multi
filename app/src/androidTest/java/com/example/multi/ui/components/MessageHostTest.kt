@@ -95,19 +95,25 @@ class MessageHostTest {
     private val close = hasContentDescription("Close message")
     private fun button(text: String) = hasText(text) and hasClickAction()
 
-    /** The messages that can be read, of which [card] is the newest. */
-    private val cards = SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
+    /** The messages that can be read, of which [card] is the newest. One that isn't placed is neither drawn nor read. */
+    private val cards = SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
     private fun cardOf(message: Message) = cards and hasAnyDescendant(hasText(message.text))
 
-    /** A page of this [width] with the messages at its bottom, over what is [under] them. */
-    private fun show(width: Dp = 360.dp, fontScale: Float = 1f, vararg said: Message, under: @Composable () -> Unit = {}) {
+    /** A page of this size with the messages at its bottom, over what is [under] them. */
+    private fun show(
+        width: Dp = 360.dp,
+        height: Dp = 600.dp,
+        fontScale: Float = 1f,
+        vararg said: Message,
+        under: @Composable () -> Unit = {},
+    ) {
         composeRule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 MultiTheme(darkTheme = false) {
                     messages = rememberMessages()
                     Box(
                         Modifier
-                            .requiredSize(width, 600.dp)
+                            .requiredSize(width, height)
                             .testTag("page")
                             .tapPutsBack(messages),
                     ) {
@@ -539,6 +545,18 @@ class MessageHostTest {
         composeRule.waitForIdle()
         assertEquals(listOf("the page"), pressed)
         assertReadable(saved)
+    }
+
+    /** A sheet can be low, and what reaches out of it is cut off. */
+    @Test
+    fun whereThereIsRoomForTwo_twoShow_andTheThirdOnceOneHasGone() {
+        show(height = 200.dp, said = arrayOf(bank, saved, done))
+        tapOn(done)
+        assertReadable(saved, done)
+        composeRule.onNode(close and hasAnyAncestor(cardOf(done))).performClick()
+        composeRule.waitForIdle()
+        assertReadable(bank, saved)
+        assertTrue("The older one is in the page", boundsOf(cardOf(bank)).top >= boundsOf(hasTestTag("page")).top)
     }
 
     /** It can't tap beside them: what it presses there, it presses without a finger. */

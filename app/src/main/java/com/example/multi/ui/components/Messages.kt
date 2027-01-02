@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -169,7 +170,8 @@ internal const val MOST_MESSAGES = 3
 /**
  * Draws the [messages] as AI Multi does (`ui/toaster.tsx`, #915), with the newest in front and the edges of up to two more
  * behind it. They're as wide as a phone's screen leaves, and at the right of a wider one. A tap on several spreads them out
- * (#1017), and one beside them puts them back: whatever is around them has [tapPutsBack] for that.
+ * (#1017), and one beside them puts them back: whatever is around them has [tapPutsBack] for that. They go up as far as what
+ * they're in, such as a low sheet, and one that there's no room for shows once newer ones have gone.
  */
 @Composable
 fun MessageHost(messages: Messages, modifier: Modifier = Modifier) {
@@ -209,10 +211,12 @@ fun MessageHost(messages: Messages, modifier: Modifier = Modifier) {
                 val newer = cards[i + 1].layoutId as ShownMessage
                 lifts[i] = lifts[i + 1] + (all[i + 1].height + MessageStep.toPx()) * newer.presence.value
             }
+            val room = coordinates?.positionInParent()?.y ?: 0f
             all.forEachIndexed { i, card ->
-                // One that no longer shows mustn't take a tap either.
-                if ((cards[i].layoutId as ShownMessage).depth.value >= MOST_MESSAGES) return@forEachIndexed
-                card.place(constraints.maxWidth - side - card.width, height - card.height - (lifts[i] * spread.value).roundToInt())
+                val top = height - card.height - (lifts[i] * spread.value).roundToInt()
+                // One that doesn't show mustn't take a tap either.
+                if ((cards[i].layoutId as ShownMessage).depth.value >= MOST_MESSAGES || top < -room) return@forEachIndexed
+                card.place(constraints.maxWidth - side - card.width, top)
             }
         }
     }
