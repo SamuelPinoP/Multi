@@ -97,8 +97,13 @@ class MessageHostTest {
     private val close = hasContentDescription("Close message")
     private fun button(text: String) = hasText(text) and hasClickAction()
 
-    /** The messages that can be read, of which [card] is the newest. One that isn't placed is neither drawn nor read. */
-    private val cards = SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
+    /**
+     * The messages that can be read, of which [card] is the newest. One that isn't placed is neither drawn nor read. A sheet's
+     * handle can be dismissed too, but there's nothing in it.
+     */
+    private val cards = SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.IsTraversalGroup) and
+        SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
     private fun cardOf(message: Message) = cards and hasAnyDescendant(hasText(message.text))
 
     /** A page of this size with the messages at its bottom, over what is [under] them. */
