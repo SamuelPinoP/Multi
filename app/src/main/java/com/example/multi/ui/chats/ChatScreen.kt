@@ -70,6 +70,7 @@ import com.example.multi.ui.attachments.AttachmentViewer
 import com.example.multi.ui.attachments.FilePickers
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.EmptyCard
+import com.example.multi.ui.components.PageError
 import com.example.multi.ui.components.PageSkeleton
 import com.example.multi.ui.theme.MultiTheme
 import kotlinx.coroutines.flow.first
@@ -116,6 +117,8 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
             EmptyCard("You can’t open this chat any more.", ChatProblem.Gone.words(), Modifier.padding(16.dp))
         }
     }
+    // Without what the phone has of it, nothing can go to the chat either.
+    if (state.loadFailed) return PageError(actions.onRetry)
     // The ID of the message that the question is about.
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     val files = fileActions(state.files, messages.orEmpty(), actions)

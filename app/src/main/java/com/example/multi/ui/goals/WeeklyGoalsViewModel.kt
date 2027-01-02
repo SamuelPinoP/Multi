@@ -8,6 +8,7 @@ import com.example.multi.completedDays
 import com.example.multi.data.WeeklyGoalsPreferences
 import com.example.multi.data.WeeklyGoalsRepository
 import com.example.multi.daysRemainingInWeek
+import com.example.multi.di.ServiceLocator
 import com.example.multi.startOfWeek
 import com.example.multi.ui.Reading
 import com.example.multi.weekNumber
@@ -95,6 +96,7 @@ class WeeklyGoalsViewModel(
     private val repository: WeeklyGoalsRepository,
     private val preferences: WeeklyGoalsPreferences,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     private val local = MutableStateFlow(openScreen())
@@ -103,8 +105,6 @@ class WeeklyGoalsViewModel(
     /** The goals' keys as last shown, so a new mindset goes after them, as before. */
     private var shownGoalKeys: List<String> = emptyList()
     private var savedOrder: List<String> = local.value.order
-
-    private val reading = Reading()
 
     private val goals: Flow<Result<List<WeeklyGoal>>> = reading.of {
         flow {
@@ -428,7 +428,7 @@ class WeeklyGoalsViewModel(
                     require(modelClass.isAssignableFrom(WeeklyGoalsViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return WeeklyGoalsViewModel(repository, preferences) as T
+                    return WeeklyGoalsViewModel(repository, preferences, reading = ServiceLocator.reading) as T
                 }
             }
     }

@@ -14,6 +14,7 @@ import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeChatServer
 import com.example.multi.testutil.FakeDraftStore
 import com.example.multi.testutil.FakePickedFiles
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
@@ -102,7 +104,12 @@ internal abstract class ProjectChatsTestBase {
     /** One thread for all of it, as the app's main thread is. */
     protected val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val everything = SupervisorJob()
-    protected var scope = CoroutineScope(SupervisorJob(everything) + main)
+
+    /** What would have ended the app. */
+    private val uncaught = CopyOnWriteArrayList<Throwable>()
+    protected var scope = newScope()
+
+    private fun newScope() = CoroutineScope(SupervisorJob(everything) + main + CoroutineExceptionHandler { _, e -> uncaught += e })
 
     @After
     fun tearDown() {
@@ -112,6 +119,7 @@ internal abstract class ProjectChatsTestBase {
         server.close()
         database.close()
         queries.shutdown()
+        assertEquals("Nothing ends the app", emptyList<Throwable>(), uncaught)
     }
 
     /** The chats as the app makes them, with what the phone kept: also when the app starts again. */
@@ -138,7 +146,7 @@ internal abstract class ProjectChatsTestBase {
      */
     protected fun restarted(): RoomProjectChats {
         scope.cancel()
-        scope = CoroutineScope(SupervisorJob(everything) + main)
+        scope = newScope()
         account.saved = account.status.value
         account.status.value = null
         return newChats()
@@ -189,6 +197,15 @@ internal abstract class ProjectChatsTestBase {
         account.problem = AuthProblem.Unreachable
         block()
         account.problem = null
+    }
+
+    /** Nothing of the chats can be read or kept while this runs, as when the database's file can't be opened (#1018). */
+    protected suspend fun unreadable(block: suspend () -> Unit) {
+        val tables = listOf("chats", "chat_messages")
+        tables.forEach { database.openHelper.writableDatabase.execSQL("ALTER TABLE `$it` RENAME TO `away_$it`") }
+        block()
+        letTheAppKnow()
+        tables.forEach { database.openHelper.writableDatabase.execSQL("ALTER TABLE `away_$it` RENAME TO `$it`") }
     }
 
     protected companion object {

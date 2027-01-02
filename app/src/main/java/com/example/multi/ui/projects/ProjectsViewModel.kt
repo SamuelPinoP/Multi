@@ -12,7 +12,9 @@ import com.example.multi.data.DraftStore
 import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
 import com.example.multi.data.chats.ProjectChats
+import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.Reading
+import com.example.multi.ui.orElse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,6 +159,7 @@ class ProjectsViewModel(
     private val repository: TasksRepository,
     private val drafts: DraftStore,
     chats: ProjectChats? = null,
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     private val sheet = MutableStateFlow<OpenProject?>(null)
@@ -172,8 +175,6 @@ class ProjectsViewModel(
         emit(emptyList())
     }
 
-    private val reading = Reading()
-
     private val sections = reading.of {
         combine(repository.observeProjects(), repository.observeTasks().orNone("Couldn't count the tasks"), ::projectSections)
     }
@@ -183,7 +184,7 @@ class ProjectsViewModel(
             sections,
             sheet,
             message,
-            chats?.observeProjectsWithChat()?.catch { emit(emptySet()) } ?: flowOf(emptySet()),
+            reading.of { chats?.observeProjectsWithChat() ?: flowOf(emptySet()) }.orElse(emptySet()),
         ) { sections, sheet, message, withChat ->
             ProjectsUiState(
                 sections = sections.getOrDefault(emptyList()),
@@ -359,7 +360,7 @@ class ProjectsViewModel(
                     require(modelClass.isAssignableFrom(ProjectsViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return ProjectsViewModel(repository, drafts, chats) as T
+                    return ProjectsViewModel(repository, drafts, chats, ServiceLocator.reading) as T
                 }
             }
     }

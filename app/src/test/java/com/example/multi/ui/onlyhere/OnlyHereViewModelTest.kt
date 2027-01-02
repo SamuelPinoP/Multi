@@ -8,6 +8,7 @@ import com.example.multi.data.sync.ApartItem
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.testutil.FakeApartWork
+import com.example.multi.testutil.UnreadableSync
 import com.example.multi.ui.components.Message
 import com.example.multi.ui.components.MessageKind
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +62,20 @@ class OnlyHereViewModelTest {
         val state = page().uiState.value
         assertEquals(listOf(groceries, ideas) to listOf(theirs), state.mine to state.ofAnotherAccount)
         assertFalse(state.isLoading)
+    }
+
+    /** The app closed here (#1018). */
+    @Test
+    fun aListThatCantBeRead_saysSo_andTryAgainReadsIt() = runTest(dispatcher) {
+        var fails = true
+        val page = OnlyHereViewModel(UnreadableSync(sync) { fails }, account, work, saved).also { it.uiState.launchIn(backgroundScope) }
+        assertTrue(page.uiState.value.loadFailed)
+        assertFalse(page.uiState.value.isLoading)
+
+        fails = false
+        page.retry()
+        assertFalse(page.uiState.value.loadFailed)
+        assertEquals(listOf(groceries, ideas), page.uiState.value.mine)
     }
 
     @Test

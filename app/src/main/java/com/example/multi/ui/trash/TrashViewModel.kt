@@ -7,15 +7,16 @@ import com.example.multi.data.EventReminders
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
+import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.Reading
 import com.example.multi.ui.components.Message
 import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.events.restoreEvent
+import com.example.multi.ui.orElse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -61,18 +62,17 @@ class TrashViewModel(
     private val events: EventsRepository,
     private val tasks: TasksRepository,
     private val reminders: EventReminders,
+    private val reading: Reading = Reading(),
 ) : ViewModel() {
 
     private val message = MutableStateFlow<TrashMessage?>(null)
-
-    private val reading = Reading()
 
     private val read: Flow<TrashUiState> = combine(
         trash({ notes.purgeExpiredTrash() }) { notes.observeTrash() },
         trash({ events.purgeExpiredTrash() }) { events.observeTrash() },
         trash({ tasks.purgeExpiredTrash() }) { tasks.observeTrash() },
-        tasks.observeProjects().catch { emit(emptyList()) },
-        tasks.observeLabels().catch { emit(emptyList()) },
+        reading.of { tasks.observeProjects() }.orElse(emptyList()),
+        reading.of { tasks.observeLabels() }.orElse(emptyList()),
     ) { notes, events, tasks, projects, labels ->
         fun <T> Result<List<T>>.orNone() = getOrDefault(emptyList())
         TrashUiState(
@@ -155,7 +155,7 @@ class TrashViewModel(
                     require(modelClass.isAssignableFrom(TrashViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return TrashViewModel(notes, events, tasks, reminders) as T
+                    return TrashViewModel(notes, events, tasks, reminders, ServiceLocator.reading) as T
                 }
             }
     }

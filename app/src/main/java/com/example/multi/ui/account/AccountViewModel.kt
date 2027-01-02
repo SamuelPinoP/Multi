@@ -14,7 +14,11 @@ import com.example.multi.data.account.LogOutStep
 import com.example.multi.data.account.heldDuring
 import com.example.multi.data.attachments.AiMultiFiles
 import com.example.multi.data.sync.AiMultiSync
+import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
+import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.Reading
+import com.example.multi.ui.orElse
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -90,15 +94,23 @@ class AccountViewModel(
     files: AiMultiFiles,
     private val logOut: LogOut,
     checksConnection: Boolean = false,
+    reading: Reading = Reading(),
 ) : ViewModel() {
 
     private val page = MutableStateFlow(AccountUiState(account.address, origin = account.origin))
 
     val uiState: StateFlow<AccountUiState> =
-        combine(page, account.status, sync.status, sync.accountId, files.isPhoneFull) { page, status, sync, accountId, isPhoneFull ->
+        combine(
+            page,
+            account.status,
+            // Without the phone's database, no sync works either.
+            reading.of { sync.status }.orElse(SyncStatus(problem = SyncProblem.Failed)),
+            reading.of { sync.accountId }.orElse(null),
+            reading.of { files.isPhoneFull }.orElse(false),
+        ) { page, status, sync, accountId, isPhoneFull ->
             page.copy(status = status, sync = sync, accountId = accountId, isPhoneFull = isPhoneFull)
         }
-            .combine(sync.apart) { page, apart -> page.copy(apart = apart.size) }
+            .combine(reading.of { sync.apart }.orElse(emptyList())) { page, apart -> page.copy(apart = apart.size) }
             .heldDuring(logOut)
             .combine(logOut.step) { page, step -> if (step == LogOutStep.None) page else page.copy(busyWith = AccountWork.SigningOut) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), page.value)
@@ -248,7 +260,7 @@ class AccountViewModel(
                     require(modelClass.isAssignableFrom(AccountViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return AccountViewModel(account, sync, files, logOut, checksConnection) as T
+                    return AccountViewModel(account, sync, files, logOut, checksConnection, ServiceLocator.reading) as T
                 }
             }
     }

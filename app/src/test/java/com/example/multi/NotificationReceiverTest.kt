@@ -4,7 +4,9 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteCantOpenDatabaseException
 import androidx.test.core.app.ApplicationProvider
+import com.example.multi.data.WeeklyGoalsRepository
 import com.example.multi.testutil.FakeWeeklyGoalsRepository
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.navigation.linkedScreen
@@ -47,6 +49,18 @@ class NotificationReceiverTest {
     @Test
     fun dailyReminder_staysQuiet_onceEveryGoalIsDone() = runBlocking {
         val repository = FakeWeeklyGoalsRepository(listOf(goal(frequency = 1, days = "C------")))
+
+        NotificationReceiver().showDailyActivityReminder(context, repository)
+
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test
+    fun dailyReminder_staysQuiet_whenTheGoalsCantBeRead() = runBlocking {
+        val goals = FakeWeeklyGoalsRepository(listOf(goal(frequency = 3, days = "C------")))
+        val repository = object : WeeklyGoalsRepository by goals {
+            override suspend fun getGoals(): List<WeeklyGoal> = throw SQLiteCantOpenDatabaseException()
+        }
 
         NotificationReceiver().showDailyActivityReminder(context, repository)
 

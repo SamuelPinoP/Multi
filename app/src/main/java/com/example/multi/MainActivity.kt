@@ -13,8 +13,10 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.core.view.isEmpty
 import androidx.core.view.isNotEmpty
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.di.ServiceLocator
@@ -88,6 +90,11 @@ class MainActivity : ComponentActivity() {
         }
         drawOnceThereIsAScreen()
         lifecycleScope.launch { viewModel.loggedOut.collect { startOver() } }
+        // Each time the app opens, and with each Try again, for the reminders that a restart of the phone left unset (#1018).
+        val reminders = ServiceLocator.provideDueReminders(this)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { ServiceLocator.reading.tries.collect { reminders.setAgain() } }
+        }
     }
 
     /**

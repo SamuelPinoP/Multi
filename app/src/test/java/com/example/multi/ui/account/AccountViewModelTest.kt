@@ -5,14 +5,18 @@ import com.example.multi.data.account.AccountStatus
 import com.example.multi.data.account.AuthProblem
 import com.example.multi.data.account.GoogleAnswer
 import com.example.multi.data.account.LogOutStep
+import com.example.multi.data.sync.AiMultiSync
 import com.example.multi.data.sync.ApartItem
 import com.example.multi.data.sync.FirstUpload
 import com.example.multi.data.sync.ItemCounts
+import com.example.multi.data.sync.SyncProblem
 import com.example.multi.data.sync.SyncStatus
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiFiles
 import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.testutil.FakeLogOut
+import com.example.multi.testutil.UnreadableSync
+import com.example.multi.ui.Reading
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,8 +59,8 @@ class AccountViewModelTest {
     private val screens = CoroutineScope(UnconfinedTestDispatcher())
 
     /** The AI Multi page's, or the account sheet's, which doesn't check the connection. */
-    private fun newViewModel(checksConnection: Boolean = true) =
-        AccountViewModel(account, sync, files, logOut, checksConnection).also { screens.launch { it.uiState.collect {} } }
+    private fun newViewModel(checksConnection: Boolean = true, sync: AiMultiSync = this.sync, reading: Reading = Reading()) =
+        AccountViewModel(account, sync, files, logOut, checksConnection, reading).also { screens.launch { it.uiState.collect {} } }
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -85,6 +89,24 @@ class AccountViewModelTest {
         assertTrue(account.refreshes.isEmpty())
         assertEquals(0, account.googleLooks)
         assertTrue(sync.asked.isEmpty())
+    }
+
+    /** The app closed when the sheet opened (#1018). */
+    @Test
+    fun withADatabaseThatCantBeRead_theSheetSaysWhoIsSignedIn_andThatSyncDoesntWork() {
+        account.saved = AccountStatus.Connected(canWrite = true, name = "Ana Ruiz", email = "ana@example.com")
+        sync.accountId.value = "ana-1"
+        sync.status.value = SyncStatus(syncedAt = 1)
+        var fails = true
+        val reading = Reading()
+        val viewModel = newViewModel(checksConnection = false, sync = UnreadableSync(sync) { fails }, reading = reading)
+        assertEquals(account.saved, viewModel.uiState.value.status)
+        assertEquals(SyncProblem.Failed, viewModel.uiState.value.sync.problem)
+
+        fails = false
+        reading.again()
+        assertEquals(SyncStatus(syncedAt = 1), viewModel.uiState.value.sync)
+        assertEquals("ana-1", viewModel.uiState.value.accountId)
     }
 
     @Test

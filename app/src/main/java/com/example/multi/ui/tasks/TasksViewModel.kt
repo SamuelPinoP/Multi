@@ -12,6 +12,7 @@ import com.example.multi.TaskStatus
 import com.example.multi.data.DraftStore
 import com.example.multi.data.NameRejectedException
 import com.example.multi.data.TasksRepository
+import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.Reading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -196,6 +197,7 @@ class TasksViewModel(
     private val repository: TasksRepository,
     private val drafts: DraftStore,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val reading: Reading = Reading(),
 ) : ViewModel(), TaskOrganizer, SubtaskActions {
 
     private val sheet = MutableStateFlow<TaskSheet?>(null)
@@ -220,8 +222,6 @@ class TasksViewModel(
         val labels: List<Label> = emptyList(),
         val projects: List<Project> = emptyList(),
     )
-
-    private val reading = Reading()
 
     private val library = reading.of {
         combine(
@@ -589,7 +589,7 @@ class TasksViewModel(
                     require(modelClass.isAssignableFrom(TasksViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return TasksViewModel(repository, drafts) as T
+                    return TasksViewModel(repository, drafts, reading = ServiceLocator.reading) as T
                 }
             }
     }

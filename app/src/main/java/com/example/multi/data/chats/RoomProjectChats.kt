@@ -1,5 +1,6 @@
 package com.example.multi.data.chats
 
+import android.util.Log
 import androidx.room.withTransaction
 import com.example.multi.data.DraftStore
 import com.example.multi.data.EventDatabase
@@ -12,6 +13,7 @@ import com.example.multi.data.attachments.AttachmentServer
 import com.example.multi.data.attachments.FileToSend
 import com.example.multi.data.attachments.PickedFiles
 import com.example.multi.data.newUuid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -127,7 +129,7 @@ internal class RoomProjectChats(
                             val isMissing = state.availability == ChatAvailability.MISSING
                             ChatsState(if (isMissing) ChatAvailability.MISSING else ChatAvailability.ON, status.canWrite)
                         }
-                        scope.launch { tidy() }
+                        scope.launch { attempt("tidy up") { tidy() } }
                         if (wasSignedOut) {
                             // The person signed in over a chat, which had nobody to ask for until now (#902).
                             visit?.let { show(it.projectId) }
@@ -137,7 +139,8 @@ internal class RoomProjectChats(
                     }
                     AccountStatus.SignedOut -> {
                         _state.value = ChatsState(ChatAvailability.NOT_CONNECTED)
-                        forgetEverything()
+                        // Nobody sees them meanwhile, and the next start tries again.
+                        attempt("forget the chats") { forgetEverything() }
                     }
                     AccountStatus.Disconnected -> {
                         _state.value = ChatsState(ChatAvailability.NOT_CONNECTED, isEnded = true)
@@ -147,11 +150,13 @@ internal class RoomProjectChats(
             }
         }
         scope.launch {
-            // Sync takes a chat's rows away with its project.
+            // Sync takes a chat's rows away with its project. What this misses, the next start tidies up.
             var known = emptySet<String>()
-            dao.observeChats().map { chats -> chats.map { it.projectId }.toSet() }.distinctUntilChanged().collect { chats ->
-                (known - chats).forEach { forget(it) }
-                known = chats
+            attempt("see which chats leave") {
+                dao.observeChats().map { chats -> chats.map { it.projectId }.toSet() }.distinctUntilChanged().collect { chats ->
+                    (known - chats).forEach { forget(it) }
+                    known = chats
+                }
             }
         }
     }
@@ -212,7 +217,7 @@ internal class RoomProjectChats(
             var news = LongRange.EMPTY
             if (knownState().availability != ChatAvailability.NOT_CONNECTED) {
                 try {
-                    news = open(visit.projectId)
+                    news = orProblem { open(visit.projectId) }
                 } catch (e: ChatException) {
                     problem = e.problem
                 }
@@ -290,7 +295,9 @@ internal class RoomProjectChats(
 
     // The list
 
-    override suspend fun refreshChats() = listing.withLock {
+    override suspend fun refreshChats() = listing.withLock { orProblem { getChats() } }
+
+    private suspend fun getChats() {
         // First what waits, so that the list has it.
         sendOrWait()
         val connection = connection
@@ -337,13 +344,17 @@ internal class RoomProjectChats(
     private suspend fun announce(projectId: String, sentAt: Long) {
         arrived += Arrived(projectId, sentAt)
         var isNews = true
-        val chat = database.withTransaction {
-            val chat = knownChat(projectId) ?: return@withTransaction null
-            isNews = sentAt == 0L || sentAt > chat.upToDateAt
-            if (!isNews) return@withTransaction chat
-            // All that the phone knows of it is when it was sent.
-            val last = LastMessage(author = "", isMine = false, text = "", files = 0, at = maxOf(sentAt, chat.last?.at ?: 0))
-            chat.copy(unread = chat.unread + 1, last = last).also { dao.saveChat(it) }
+        var chat: ChatEntity? = null
+        // Without the phone's database, the notification doesn't say which chat it is.
+        attempt("count a message") {
+            chat = database.withTransaction {
+                val chat = knownChat(projectId) ?: return@withTransaction null
+                isNews = sentAt == 0L || sentAt > chat.upToDateAt
+                if (!isNews) return@withTransaction chat
+                // All that the phone knows of it is when it was sent.
+                val last = LastMessage(author = "", isMine = false, text = "", files = 0, at = maxOf(sentAt, chat.last?.at ?: 0))
+                chat.copy(unread = chat.unread + 1, last = last).also { dao.saveChat(it) }
+            }
         }
         if (isNews) notifications.show(projectId, chat?.name?.ifBlank { null }, chat?.unread ?: 1)
     }
@@ -407,7 +418,10 @@ internal class RoomProjectChats(
 
     override suspend fun sendWaiting(): Boolean {
         if (!knownState().isOn) return true
-        val isDone = coroutineScope { dao.getChatsToSend().map { async { sendWaiting(it) } }.awaitAll() }.all { it }
+        var isDone = false
+        attempt("send what waits") {
+            isDone = coroutineScope { dao.getChatsToSend().map { async { sendWaiting(it) } }.awaitAll() }.all { it }
+        }
         return isDone || !_state.value.isOn
     }
 
@@ -615,6 +629,28 @@ internal class RoomProjectChats(
 
     // The phone's copy
 
+    /** Does what can wait, or go without: [work] fails when the phone's database can't be read or written now (#1018). */
+    private suspend fun attempt(what: String, work: suspend () -> Unit) {
+        try {
+            work()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Can't $what: ${e.javaClass.name}")
+        }
+    }
+
+    /** Does what someone waits for: [work] throws a [ChatException] when the phone's database can't be read or written now, too. */
+    private suspend fun <T> orProblem(work: suspend () -> T): T = try {
+        work()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: ChatException) {
+        throw e
+    } catch (e: Exception) {
+        throw ChatException(ChatProblem.Busy(message = null), "The phone's database doesn't work", e)
+    }
+
     /** Makes [changes] with what AI Multi answered, unless the phone doesn't have the [connection] any more that it asked with. */
     private suspend fun commit(connection: Any, changes: suspend () -> Unit) = database.withTransaction {
         if (connection === this.connection) changes()
@@ -780,6 +816,8 @@ internal class RoomProjectChats(
     private class TakenBackException : IOException()
 
     private companion object {
+        const val TAG = "ProjectChats"
+
         /** How long after asking for it the phone starts to send a file: a link lasts 10 minutes. */
         const val LINKS_LAST_MS = 9 * 60 * 1000L
 

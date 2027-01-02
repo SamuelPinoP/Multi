@@ -50,6 +50,7 @@ import com.example.multi.ui.account.WorkKind
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.EmptyCard
 import com.example.multi.ui.components.LoadingCards
+import com.example.multi.ui.components.PageError
 import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.notes.noteTitle
 import com.example.multi.ui.theme.MultiTheme
@@ -62,6 +63,8 @@ class OnlyHereActions(
     val onAdd: (ApartItem?) -> Unit,
     val onDelete: (List<ApartItem>) -> Unit,
     val onOpenMaps: (address: String) -> Unit,
+    /** Reads the list again, after it couldn't be. */
+    val onRetry: () -> Unit,
 )
 
 /** Which items the person is asked about before they are deleted. */
@@ -75,6 +78,7 @@ private enum class Deleting { MINE, OF_ANOTHER_ACCOUNT }
  */
 @Composable
 fun OnlyHereScreen(state: OnlyHereUiState, actions: OnlyHereActions, modifier: Modifier = Modifier) {
+    if (state.loadFailed) return PageError(actions.onRetry, modifier)
     var deleting by rememberSaveable { mutableStateOf<Deleting?>(null) }
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), modifier = modifier.fillMaxSize()) {
         if (state.isLoading) {
@@ -264,7 +268,7 @@ private fun OnlyHereScreenPreview() {
                 canAdd = true,
                 isLoading = false,
             ),
-            actions = OnlyHereActions({}, {}, {}, {}, {}),
+            actions = OnlyHereActions({}, {}, {}, {}, {}, {}),
         )
     }
 }

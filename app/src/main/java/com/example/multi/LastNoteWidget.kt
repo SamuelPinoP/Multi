@@ -35,7 +35,8 @@ class LastNoteWidget : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == ACTION_OPEN) {
             CoroutineScope(Dispatchers.IO).launch {
-                val note = ServiceLocator.provideNotesRepository(context).getNotes().firstOrNull()
+                // If they can't be read (#1018), the page with all of them says so.
+                val note = runCatching { ServiceLocator.provideNotesRepository(context).getNotes() }.getOrNull()?.firstOrNull()
                 val screen = if (note != null) Screen.Note(note.id) else Screen.Notes
                 context.startActivity(linkIntent(context, screen))
             }
