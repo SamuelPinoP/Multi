@@ -13,6 +13,7 @@ import com.example.multi.ui.events.eventIdOf
 import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.trash.TrashMessage
 import com.example.multi.util.capitalizeSentences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -115,6 +116,10 @@ class NoteEditorViewModel(
 
     /** What the person did with a trashed note, to tell them once the screen [closed]; null if it closed by itself. */
     var trashMessage: TrashMessage? = null
+        private set
+
+    /** The note that [moveToTrash] put there, to tell the person with Undo once the screen [closed]; null before. */
+    var inTrash: Note? = null
         private set
 
     /** What the note is attached to: an event ([eventIdOf]), or the file that it was made from. */
@@ -356,12 +361,27 @@ class NoteEditorViewModel(
         write {
             try {
                 // Checked here, after the saves before it: one may have deleted the emptied note.
-                if (noteId != 0L) repository.moveToTrash(listOf(currentNote()))
+                if (noteId != 0L) currentNote().let {
+                    repository.moveToTrash(listOf(it))
+                    inTrash = it
+                }
             } catch (e: Exception) {
                 movedToTrash = false // The note stays, and keeps saving.
                 throw e
             }
             _closed.value = true
+        }
+    }
+
+    /** Takes the note that [moveToTrash] put in the trash out again, also once the screen has closed. Whether it could. */
+    suspend fun undoMoveToTrash(): Boolean = withContext(NonCancellable) {
+        try {
+            repository.observeTrash().first().firstOrNull { it.id == inTrash?.id }?.let { repository.restore(it) }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
         }
     }
 

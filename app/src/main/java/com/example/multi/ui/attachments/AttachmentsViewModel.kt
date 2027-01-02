@@ -10,6 +10,8 @@ import com.example.multi.data.attachments.AttachmentsRepository
 import com.example.multi.data.attachments.FilesException
 import com.example.multi.data.attachments.FilesOf
 import com.example.multi.data.sync.SyncProblem
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,7 +36,7 @@ data class AttachmentsUiState(
     /** What to ask before a file is deleted, or null. */
     val question: DeleteQuestion? = null,
     /** What to tell the person, such as why a file wasn't attached. */
-    val message: String? = null,
+    val message: Message? = null,
 )
 
 /** Whether to delete [file] for everyone, which it takes when the person removes the [last] copy from this phone too. */
@@ -75,7 +77,7 @@ class AttachmentsViewModel(private val repository: AttachmentsRepository) : View
 
     private val item = MutableStateFlow<FilesOf?>(null)
     private val question = MutableStateFlow<DeleteQuestion?>(null)
-    private val message = MutableStateFlow<String?>(null)
+    private val message = MutableStateFlow<Message?>(null)
 
     private class Shown(val item: FilesOf?, val files: List<Attachment>)
 
@@ -83,7 +85,7 @@ class AttachmentsViewModel(private val repository: AttachmentsRepository) : View
     private val shown: Flow<Shown> = item.flatMapLatest { item ->
         if (item == null) return@flatMapLatest flowOf(Shown(null, emptyList()))
         repository.observeFilesOn(item).map { Shown(item, it) }.catch {
-            message.value = "Couldn't load the attachments"
+            say("Couldn't load the attachments")
             emit(Shown(item, emptyList()))
         }
     }
@@ -113,7 +115,7 @@ class AttachmentsViewModel(private val repository: AttachmentsRepository) : View
         tell("Something went wrong. Try again.") {
             val item = to() ?: return@tell null
             try {
-                refusalMessage(repository.add(item, picked))
+                refusalMessage(repository.add(item, picked))?.let(::problem)
             } finally {
                 if (currentCoroutineContext().isActive) then()
             }
@@ -121,24 +123,25 @@ class AttachmentsViewModel(private val repository: AttachmentsRepository) : View
     }
 
     override fun get(file: Attachment) = tell("Something went wrong with “${file.name}”. Try again.") {
-        repository.get(file.uuid)?.words()
+        repository.get(file.uuid)?.words()?.let(::problem)
     }
 
     override fun removeFromPhone(file: Attachment) = tell("Something went wrong with “${file.name}”. Try again.") {
         try {
             if (repository.removeFromPhone(file.uuid)) {
-                "Removed “${file.name}” from this phone."
+                Message("Removed “${file.name}” from this phone.")
             } else {
                 question.value = DeleteQuestion(file, last = true)
                 null
             }
         } catch (e: FilesException) {
-            when {
+            val why = when {
                 e.words != null -> e.words
                 e.problem == SyncProblem.Unavailable ->
                     "This phone isn't connected to AI Multi, which knows whether another device has “${file.name}”."
                 else -> "Couldn't reach AI Multi. Check your connection, then try again."
             }
+            problem(why)
         }
     }
 
@@ -166,9 +169,9 @@ class AttachmentsViewModel(private val repository: AttachmentsRepository) : View
         null
     }
 
-    /** Tells the person [text], such as that no app can open a file. */
+    /** Tells the person what didn't work, such as that no app can open a file. */
     fun say(text: String) {
-        message.value = text
+        message.value = problem(text)
     }
 
     fun consumeMessage() {
@@ -176,18 +179,20 @@ class AttachmentsViewModel(private val repository: AttachmentsRepository) : View
     }
 
     /** Does something and tells the person what it gives, if anything, or what [failed]. */
-    private fun tell(failed: String, action: suspend () -> String?) {
+    private fun tell(failed: String, action: suspend () -> Message?) {
         viewModelScope.launch {
             val said = try {
                 action()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failed
+                problem(failed)
             }
             if (said != null) message.value = said
         }
     }
+
+    private fun problem(text: String) = Message(text, kind = MessageKind.ERROR)
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L

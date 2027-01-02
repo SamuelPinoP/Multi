@@ -109,7 +109,7 @@ fun projectSections(projects: List<Project>, tasks: List<Task>): List<ProjectSec
     }
 }
 
-/** What the projects page tells the person after an action, in a snackbar. */
+/** What the projects page tells the person after an action. */
 sealed interface ProjectsMessage {
     /** Discard threw away what was typed in [sheet]; Undo opens it again. */
     data class DraftDiscarded(val sheet: OpenProject) : ProjectsMessage

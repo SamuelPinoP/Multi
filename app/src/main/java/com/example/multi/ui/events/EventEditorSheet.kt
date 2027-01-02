@@ -32,9 +32,6 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,7 +67,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.Event
+import com.example.multi.ui.components.DraftDiscarded
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.SwitchTrack
+import com.example.multi.ui.components.movedToTrash
 import com.example.multi.ui.tasks.EditorSheet
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.OPEN_DELAY_MS
@@ -87,7 +89,7 @@ import java.time.LocalTime
 
 /**
  * The event sheet over the calendar, while [viewModel] has one open, and what
- * it tells the person, in [snackbars], with Undo.
+ * it tells the person, in [messages], with Undo.
  *
  * @param noteTitles the titles of the notes that events have, by the event's ID.
  * @param onMoved shows the day of an event just saved, when it's new or on another day than before.
@@ -98,7 +100,7 @@ fun EventEditorHost(
     viewModel: EventEditorViewModel,
     today: LocalDate,
     noteTitles: Map<Long, String>,
-    snackbars: SnackbarHostState,
+    messages: Messages,
     onMoved: (Event) -> Unit,
     onOpenNote: (Long) -> Unit,
 ) {
@@ -110,20 +112,13 @@ fun EventEditorHost(
         LaunchedEffect(message) {
             viewModel.consumeMessage()
             if (message is EventEditorMessage.Saved && message.isMoved) onMoved(message.event)
-            if (message is EventEditorMessage.AlarmPermissionNeeded) return@LaunchedEffect context.requestExactAlarmPermission()
-            // Shown apart from this effect, so the next message doesn't cut its Undo short.
-            scope.launch {
-                snackbars.currentSnackbarData?.dismiss()
-                val result = when (message) {
-                    is EventEditorMessage.Saved -> snackbars.showSnackbar("Event saved")
-                    is EventEditorMessage.MovedToTrash ->
-                        snackbars.showSnackbar("Event moved to the trash", "Undo", duration = SnackbarDuration.Long)
-                    is EventEditorMessage.DraftDiscarded ->
-                        snackbars.showSnackbar("Draft discarded", "Undo", duration = SnackbarDuration.Short)
-                    is EventEditorMessage.Error -> snackbars.showSnackbar(message.text)
-                    EventEditorMessage.AlarmPermissionNeeded -> null
-                }
-                if (result == SnackbarResult.ActionPerformed) viewModel.undo(message)
+            when (message) {
+                is EventEditorMessage.Saved -> messages.say(Message(if (message.isNew) "Event created" else "Event saved", message.event.title))
+                is EventEditorMessage.MovedToTrash -> messages.say(movedToTrash(message.event.title)) { viewModel.undo(message) }
+                // Its Undo opens the sheet again, which only this page has.
+                is EventEditorMessage.DraftDiscarded -> scope.launch { if (messages.show(DraftDiscarded)) viewModel.undo(message) }
+                is EventEditorMessage.Error -> messages.say(Message(message.text, kind = MessageKind.ERROR))
+                EventEditorMessage.AlarmPermissionNeeded -> context.requestExactAlarmPermission()
             }
         }
     }

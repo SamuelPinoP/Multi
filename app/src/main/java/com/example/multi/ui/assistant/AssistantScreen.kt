@@ -34,7 +34,7 @@ import com.example.multi.ui.theme.MultiTheme
  * @param bar the text, which is the AI bar's too, and what the phone made of it by itself.
  * @param phoneCard that, on its card.
  * @param microphone the AI bar's (#899), which the box here has too while it's empty.
- * @param snackbar the shell's, which shows above the box here.
+ * @param aboveBox the shell's messages, which show above the box here.
  */
 @Composable
 internal fun AssistantScreen(
@@ -51,19 +51,19 @@ internal fun AssistantScreen(
     onSignIn: () -> Unit,
     phoneCard: (@Composable () -> Unit)?,
     microphone: AiBarMicrophone?,
-    snackbar: @Composable () -> Unit,
+    aboveBox: @Composable () -> Unit,
 ) {
     when (chat.assistant.availability) {
         // Known in a moment.
         Availability.UNKNOWN -> Unit
-        Availability.NOT_CONNECTED -> NoAssistant(snackbar) {
+        Availability.NOT_CONNECTED -> NoAssistant(aboveBox) {
             NeedsAccount(
                 icon = Icons.Outlined.AutoAwesome,
                 what = "AI Multi’s assistant answers questions about your work, and creates tasks, events and notes once you confirm them.",
                 onSignIn = onSignIn,
             )
         }
-        Availability.MISSING -> NoAssistant(snackbar) {
+        Availability.MISSING -> NoAssistant(aboveBox) {
             EmptyState(
                 icon = Icons.Outlined.AutoAwesome,
                 title = "No assistant yet",
@@ -72,7 +72,7 @@ internal fun AssistantScreen(
         }
         Availability.ON -> Column(Modifier.fillMaxSize()) {
             ChatHeader(chat.assistant.chat, onOpenChats, onNewChat, onRename, onDelete)
-            ChatBody(bar, chat, actions, focusesBox = false, onType, onSend, onAddOnPhone, phoneCard, microphone, aboveBox = snackbar)
+            ChatBody(bar, chat, actions, focusesBox = false, onType, onSend, onAddOnPhone, phoneCard, microphone, aboveBox)
         }
     }
 }
@@ -140,7 +140,7 @@ internal fun ColumnScope.ChatBody(
 
 /** Why there's no chat, in the middle of the page. */
 @Composable
-private fun NoAssistant(snackbar: @Composable () -> Unit, why: @Composable () -> Unit) {
+private fun NoAssistant(below: @Composable () -> Unit, why: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         // It scrolls, since large letters need more room than a small phone has.
         Column(
@@ -150,6 +150,6 @@ private fun NoAssistant(snackbar: @Composable () -> Unit, why: @Composable () ->
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) { why() }
-        snackbar()
+        below()
     }
 }

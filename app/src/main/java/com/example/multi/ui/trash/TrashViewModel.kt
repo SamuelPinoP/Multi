@@ -7,6 +7,8 @@ import com.example.multi.data.EventReminders
 import com.example.multi.data.EventsRepository
 import com.example.multi.data.NotesRepository
 import com.example.multi.data.TasksRepository
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.events.restoreEvent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +29,7 @@ sealed interface TrashMessage {
     data class Error(val reason: String) : TrashMessage
 }
 
-/** The message in words, as the snackbar has it. */
+/** The message in words. */
 val TrashMessage.text: String
     get() = when (this) {
         is TrashMessage.Restored -> "${kind.noun} restored."
@@ -35,6 +37,8 @@ val TrashMessage.text: String
         TrashMessage.Emptied -> "Trash emptied."
         is TrashMessage.Error -> reason
     }
+
+fun TrashMessage.toMessage() = Message(text, kind = if (this is TrashMessage.Error) MessageKind.ERROR else MessageKind.DONE)
 
 /** Immutable snapshot the Trash renders from. */
 data class TrashUiState(

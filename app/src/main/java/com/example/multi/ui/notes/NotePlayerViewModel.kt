@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.data.AudioPlayer
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -54,10 +56,10 @@ class NotePlayerViewModel(
 
     private val player = newPlayer()
 
-    private val _message = MutableStateFlow<String?>(null)
+    private val _message = MutableStateFlow<Message?>(null)
 
     /** What came of [saveCopy], to tell the person. */
-    val message: StateFlow<String?> = _message.asStateFlow()
+    val message: StateFlow<Message?> = _message.asStateFlow()
 
     private val _state = MutableStateFlow<PlayerState>(PlayerState.Loading)
     val state: StateFlow<PlayerState> = _state.asStateFlow()
@@ -107,11 +109,11 @@ class NotePlayerViewModel(
                 withContext(ioDispatcher + NonCancellable) {
                     recording.inputStream().use { sound -> checkNotNull(open()).use { sound.copyTo(it) } }
                 }
-                "Sound saved"
+                Message("Sound saved")
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                "The sound couldn’t be saved"
+                Message("The sound couldn’t be saved", kind = MessageKind.ERROR)
             }
         }
     }

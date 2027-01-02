@@ -319,7 +319,7 @@ class AiBarTest {
         composeRule.onNode(hasText("Minimize to a button")).assertDoesNotExist()
         tap("Hide from pages")
         waitUntilGone(box)
-        waitFor(hasText("AI bar hidden"))
+        waitFor(hasText("AI page"))
         composeRule.onNode(bar()).assertDoesNotExist()
 
         closeApp()

@@ -8,6 +8,8 @@ import com.example.multi.data.sync.ApartItem
 import com.example.multi.testutil.FakeAiMultiAccount
 import com.example.multi.testutil.FakeAiMultiSync
 import com.example.multi.testutil.FakeApartWork
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
@@ -90,7 +92,7 @@ class OnlyHereViewModelTest {
         val page = page()
         work.before = { throw IllegalStateException("The disk is full") }
         page.open(groceries)
-        assertEquals("Couldn’t open it. Try again.", page.uiState.value.message)
+        assertEquals(Message("Couldn’t open it. Try again.", kind = MessageKind.ERROR), page.uiState.value.message)
         page.consumeMessage()
 
         work.before = {}
@@ -103,15 +105,15 @@ class OnlyHereViewModelTest {
     fun deleting_saysWhatIsGone_orThatItDidntWork() = runTest(dispatcher) {
         val page = page()
         page.delete(listOf(groceries))
-        assertEquals("Deleted from this phone.", page.uiState.value.message)
+        assertEquals(Message("Deleted from this phone."), page.uiState.value.message)
         page.consumeMessage()
         assertNull(page.uiState.value.message)
         page.delete(listOf(groceries, ideas))
-        assertEquals("Deleted 2 items from this phone.", page.uiState.value.message)
+        assertEquals(Message("Deleted 2 items from this phone."), page.uiState.value.message)
         assertEquals(listOf(listOf("n1"), listOf("n1", "n2")), work.deleted)
 
         work.before = { throw IllegalStateException("The disk is full") }
         page.delete(listOf(ideas))
-        assertEquals("Couldn’t delete that. Try again.", page.uiState.value.message)
+        assertEquals(Message("Couldn’t delete that. Try again.", kind = MessageKind.ERROR), page.uiState.value.message)
     }
 }

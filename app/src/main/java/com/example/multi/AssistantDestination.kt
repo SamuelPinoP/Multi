@@ -1,7 +1,5 @@
 package com.example.multi
 
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +14,10 @@ import com.example.multi.ui.assistant.AssistantScreen
 import com.example.multi.ui.assistant.AssistantViewModel
 import com.example.multi.ui.assistant.ChatsDialog
 import com.example.multi.ui.assistant.rememberChatActions
+import com.example.multi.ui.components.FloatingMessages
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.collectTyped
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
@@ -26,8 +28,7 @@ import com.example.multi.ui.navigation.Navigator
  * [bar], and the same chat, from [chat].
  *
  * @param onEdit opens the editor of what the phone made of the text by itself, filled in.
- * @param snackbars the shell's, which the page shows above its box.
- * @param say tells the person what didn't work, in one of them.
+ * @param messages the shell's, which the page shows above its box.
  */
 @Composable
 fun AssistantDestination(
@@ -36,15 +37,14 @@ fun AssistantDestination(
     chat: AssistantViewModel,
     microphone: AiBarMicrophone?,
     onEdit: (AiBarItem) -> Unit,
-    snackbars: SnackbarHostState,
-    say: (String) -> Unit,
+    messages: Messages,
 ) {
     val barState by bar.uiState.collectTyped()
     val chatState by chat.uiState.collectAsStateWithLifecycle()
     chatState.message?.let { message ->
         LaunchedEffect(message) {
             chat.consumeMessage()
-            say(message)
+            messages.say(Message(message, kind = MessageKind.ERROR))
         }
     }
     SegmentPage(
@@ -80,7 +80,7 @@ fun AssistantDestination(
                     )
                 }
             },
-            snackbar = { SnackbarHost(snackbars) },
+            aboveBox = { FloatingMessages(messages) },
         )
     }
     chatState.chats?.let { chats ->

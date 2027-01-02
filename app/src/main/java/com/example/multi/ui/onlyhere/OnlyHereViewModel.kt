@@ -16,6 +16,8 @@ import com.example.multi.data.sync.ApartDetails
 import com.example.multi.data.sync.ApartItem
 import com.example.multi.data.sync.ApartWork
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -40,7 +42,7 @@ data class OnlyHereUiState(
     val canAdd: Boolean = false,
     val open: OpenItem? = null,
     val isLoading: Boolean = true,
-    val message: String? = null,
+    val message: Message? = null,
 )
 
 /**
@@ -57,7 +59,7 @@ class OnlyHereViewModel(
 ) : ViewModel() {
 
     private val openUuid = state.getStateFlow<String?>(OPEN, null)
-    private val message = MutableStateFlow<String?>(null)
+    private val message = MutableStateFlow<Message?>(null)
 
     private val details: Flow<Pair<String, ApartDetails>?> = openUuid.mapLatest { uuid ->
         try {
@@ -66,7 +68,7 @@ class OnlyHereViewModel(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Can't read an item: ${e.javaClass.name}")
-            message.value = "Couldn’t open it. Try again."
+            message.value = Message("Couldn’t open it. Try again.", kind = MessageKind.ERROR)
             state[OPEN] = null
             null
         }
@@ -99,12 +101,12 @@ class OnlyHereViewModel(
         viewModelScope.launch {
             message.value = try {
                 work.delete(items.map { it.uuid })
-                if (items.size == 1) "Deleted from this phone." else "Deleted ${items.size} items from this phone."
+                Message(if (items.size == 1) "Deleted from this phone." else "Deleted ${items.size} items from this phone.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Can't delete items: ${e.javaClass.name}")
-                "Couldn’t delete that. Try again."
+                Message("Couldn’t delete that. Try again.", kind = MessageKind.ERROR)
             }
         }
     }

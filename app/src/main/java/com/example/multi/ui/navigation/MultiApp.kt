@@ -21,17 +21,15 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -94,6 +92,7 @@ import com.example.multi.TrashDestination
 import com.example.multi.WeeklyGoalsDestination
 import com.example.multi.data.account.LogOutStep
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.account.AddNews
 import com.example.multi.ui.account.AddWorkSheet
 import com.example.multi.ui.account.LogOutDialog
 import com.example.multi.ui.account.SIGNED_OUT_BY_AI_MULTI
@@ -110,8 +109,12 @@ import com.example.multi.ui.aibar.rememberAiBarMicrophone
 import com.example.multi.ui.aibar.space
 import com.example.multi.ui.assistant.AssistantViewModel
 import com.example.multi.ui.attachments.AttachmentsViewModel
-import com.example.multi.ui.components.DoneMessage
-import com.example.multi.ui.components.MultiSnackbarHost
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageGap
+import com.example.multi.ui.components.MessageHost
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
+import com.example.multi.ui.components.rememberMessages
 import com.example.multi.ui.notes.NOTE_TOOLS_HEIGHT
 import com.example.multi.ui.projects.ProjectsViewModel
 import com.example.multi.ui.search.startNewSearch
@@ -220,7 +223,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val noBack = remember(lifecycleOwner) { NoBack(lifecycleOwner) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val messages = rememberMessages()
     // Tells the first screen of the section in front to go back to its top, when its tab is tapped again.
     val scrollToTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     // Saved with the controller's screens, so the app comes back to the same section.
@@ -242,13 +245,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             shell = shell,
             isAccountOpen = isAccountOpen,
             openMenu = { scope.launch { drawerState.open() } },
-            snackbars = snackbarHostState,
-            say = { text ->
-                scope.launch {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(text)
-                }
-            },
+            messages = messages,
             scrollToTop = scrollToTop,
             keep = { screen -> LastVisitedPreferences.setLastVisited(context, screen, sections.current) },
         )
@@ -295,9 +292,8 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     if (signInEnded) {
         LaunchedEffect(Unit) {
             shell.signInEndTold()
-            // Apart from this effect, which is over now that they're told.
-            if (!isAccountOpen.value && !shellActions.isOnAccountPage) scope.launch {
-                snackbarHostState.tell(SIGN_IN_ENDED, "Sign in") { shellActions.openAccount() }
+            if (!isAccountOpen.value && !shellActions.isOnAccountPage) {
+                messages.say(Message(SIGN_IN_ENDED, kind = MessageKind.ERROR, action = "Sign in", millis = TO_READ_MS)) { shellActions.openAccount() }
             }
         }
     }
@@ -306,13 +302,12 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     arrival.news?.let { news ->
         LaunchedEffect(news) {
             shell.told(news)
-            scope.launch {
-                if (news.hasMore) {
-                    snackbarHostState.tell(news.text, "See why") { shellActions.openAccountPage() }
-                } else {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(DoneMessage(news.text))
-                }
+            if (news.hasMore) {
+                // What couldn't go yet is only late.
+                val kind = if (news == AddNews.Unfinished) MessageKind.INFO else MessageKind.ERROR
+                messages.say(Message(news.text, kind = kind, action = "See why", millis = TO_READ_MS)) { shellActions.openAccountPage() }
+            } else {
+                messages.say(Message(news.text, millis = TO_READ_MS))
             }
         }
     }
@@ -378,19 +373,6 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
             modifier = Modifier.behindMenu(drawerState, context),
             contentWindowInsets = WindowInsets(0),
             containerColor = colors.canvas,
-            // Above the AI bar, which is above the tabs, or above a note's tools. A page with its own box shows them above
-            // that, and the task sheet in itself.
-            snackbarHost = {
-                if (inFront?.hasOwnBox != true && !taskSheetOpen) {
-                    val isOverAiBar = inFront?.hasAiBar != false && barPlace != AiBarPlace.HIDDEN
-                    val over = when {
-                        inFront?.hasAiBar != false -> Modifier.padding(bottom = barPlace.space())
-                        inFront?.hasNoteTools == true -> Modifier.navigationBarsPadding().imePadding().padding(bottom = NOTE_TOOLS_HEIGHT)
-                        else -> Modifier.navigationBarsPadding()
-                    }
-                    MultiSnackbarHost(snackbarHostState, isOverAiBar, over)
-                }
-            },
             bottomBar = {
                 if (!stepAside && hasTabs) {
                     TabBar(
@@ -429,12 +411,26 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
                         .align(Alignment.BottomCenter)
                         .drawWithContent { if (pages.shown?.hasAiBar != false) drawContent() },
                 )
+                if (inFront?.showsMessages != true && !taskSheetOpen) {
+                    // Over whatever is highest: the keyboard, a note's tools, the AI bar or the tabs, which this box is above.
+                    val barRoom = if (inFront?.hasAiBar != false && barPlace != AiBarPlace.HIDDEN) OVER_AI_BAR else 0.dp
+                    val under = WindowInsets.ime
+                        .union(WindowInsets.navigationBars)
+                        .union(WindowInsets(bottom = padding.calculateBottomPadding() + barRoom))
+                    MessageHost(
+                        messages = messages,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .windowInsetsPadding(under)
+                            .padding(bottom = (if (inFront?.hasNoteTools == true) NOTE_TOOLS_HEIGHT else 0.dp) + MessageGap),
+                    )
+                }
             }
         }
     }
     TaskSheetHost(
         viewModel = tasks,
-        snackbarHostState = snackbarHostState,
+        messages = messages,
         files = taskFiles,
         dictation = dictation.takeIf { it.available },
     )
@@ -443,7 +439,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         chat = assistant,
         microphone = microphone,
         place = aiBarPlace,
-        snackbarHostState = snackbarHostState,
+        messages = messages,
         onPlace = { shell.placeAiBar(it) },
         onEdit = { shellActions.show(it.editor()) },
         onOpenPage = { shellActions.show(Screen.Assistant) },
@@ -479,7 +475,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
         onSignedIn = {
             isAccountOpen.value = false
             // The person is back on a page that may still say that their sign-in ended.
-            snackbarHostState.currentSnackbarData?.takeIf { it.visuals.message == SIGN_IN_ENDED }?.dismiss()
+            messages.takeAway(SIGN_IN_ENDED)
         },
         onClose = { isAccountOpen.value = false },
     )
@@ -510,11 +506,11 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
 
 private const val SIGN_IN_ENDED = "$SIGNED_OUT_BY_AI_MULTI. $SIGN_IN_TO_KEEP_SYNCING"
 
-/** Says [message] in place of what the snackbar still says, with a button that does [onAction]. */
-private suspend fun SnackbarHostState.tell(message: String, action: String, onAction: () -> Unit) {
-    currentSnackbarData?.dismiss()
-    if (showSnackbar(message, action, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) onAction()
-}
+/** How long the person has for a message that they didn't ask for, and that the web doesn't have. */
+private const val TO_READ_MS = 10_000
+
+/** From the tabs to where a message's distance to the AI bar starts, which is the web's for the bar and for the ✦. */
+private val OVER_AI_BAR = 63.dp
 
 /**
  * A Back that never comes, for NavHost, which goes back a page as well. But NavHost only learns in the next frame that
@@ -543,9 +539,7 @@ private class ShellActions(
     val shell: ShellViewModel,
     private val isAccountOpen: MutableState<Boolean>,
     val openMenu: () -> Unit,
-    val snackbars: SnackbarHostState,
-    /** Tells the person something, in place of what the snackbar still says. The page that asks can close meanwhile. */
-    val say: (String) -> Unit,
+    val messages: Messages,
     val scrollToTop: MutableSharedFlow<Unit>,
     val keep: (Screen) -> Unit,
 ) {
@@ -605,34 +599,34 @@ private class ShellActions(
 
 private fun NavGraphBuilder.screens(shell: ShellActions) {
     screen(ScreenTypes.home, shell) { _, navigator ->
-        HomeDestination(navigator, shell.tasks, shell.snackbars)
+        HomeDestination(navigator, shell.tasks, shell.messages)
     }
-    screen(ScreenTypes.search, shell) { _, navigator -> SearchDestination(navigator, shell.tasks, shell.snackbars, shell.say) }
+    screen(ScreenTypes.search, shell) { _, navigator -> SearchDestination(navigator, shell.tasks, shell.messages) }
 
-    screen(ScreenTypes.notes, shell) { _, navigator -> NotesDestination(navigator) }
-    screen(ScreenTypes.note, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
-    screen(ScreenTypes.newNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator) }
-    screen(ScreenTypes.trashedNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator, shell.say) }
-    screen(ScreenTypes.audioNote, shell) { screen, navigator -> AudioNoteDestination(screen as Screen.AudioNote, navigator) }
+    screen(ScreenTypes.notes, shell) { _, navigator -> NotesDestination(navigator, shell.messages) }
+    screen(ScreenTypes.note, shell) { screen, navigator -> NoteEditorDestination(screen, navigator, shell.messages) }
+    screen(ScreenTypes.newNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator, shell.messages) }
+    screen(ScreenTypes.trashedNote, shell) { screen, navigator -> NoteEditorDestination(screen, navigator, shell.messages) }
+    screen(ScreenTypes.audioNote, shell) { screen, navigator -> AudioNoteDestination(screen as Screen.AudioNote, navigator, shell.messages) }
 
     screen(ScreenTypes.tasks, shell) { screen, navigator -> TasksDestination(screen as Screen.Tasks, navigator, shell.tasks) }
     screen(ScreenTypes.projects, shell) { _, navigator -> ProjectsDestination(navigator, shell.projects) }
     screen(ScreenTypes.chats, shell) { _, navigator -> ChatsDestination(navigator) }
-    screen(ScreenTypes.chat, shell) { screen, navigator -> ChatDestination(screen as Screen.Chat, navigator, shell.snackbars, shell.say) }
+    screen(ScreenTypes.chat, shell) { screen, navigator -> ChatDestination(screen as Screen.Chat, navigator, shell.messages) }
 
     screen(ScreenTypes.calendar, shell) { screen, navigator ->
-        CalendarDestination(screen as Screen.Calendar, navigator, shell.tasks, shell.shell, shell.snackbars)
+        CalendarDestination(screen as Screen.Calendar, navigator, shell.tasks, shell.shell, shell.messages)
     }
 
     screen(ScreenTypes.weeklyGoals, shell) { screen, navigator ->
-        WeeklyGoalsDestination(screen as Screen.WeeklyGoals, navigator, shell.snackbars)
+        WeeklyGoalsDestination(screen as Screen.WeeklyGoals, navigator, shell.messages)
     }
-    screen(ScreenTypes.record, shell) { _, navigator -> RecordDestination(navigator, shell.snackbars) }
+    screen(ScreenTypes.record, shell) { _, navigator -> RecordDestination(navigator, shell.messages) }
 
-    screen(ScreenTypes.trash, shell) { screen, navigator -> TrashDestination(screen as Screen.Trash, navigator, shell.say) }
+    screen(ScreenTypes.trash, shell) { screen, navigator -> TrashDestination(screen as Screen.Trash, navigator, shell.messages) }
     screen(ScreenTypes.settings, shell) { _, navigator -> SettingsDestination(navigator, shell.shell) }
     screen(ScreenTypes.account, shell) { _, navigator -> AccountDestination(navigator) }
-    screen(ScreenTypes.onlyHere, shell) { _, navigator -> OnlyHereDestination(navigator, shell.shell, shell.say) }
+    screen(ScreenTypes.onlyHere, shell) { _, navigator -> OnlyHereDestination(navigator, shell.shell, shell.messages) }
     screen(ScreenTypes.assistant, shell) { _, navigator ->
         AssistantDestination(
             navigator = navigator,
@@ -640,8 +634,7 @@ private fun NavGraphBuilder.screens(shell: ShellActions) {
             chat = shell.assistant,
             microphone = shell.microphone,
             onEdit = { shell.show(it.editor()) },
-            snackbars = shell.snackbars,
-            say = shell.say,
+            messages = shell.messages,
         )
     }
 }
@@ -694,6 +687,10 @@ private fun NavGraphBuilder.screen(
         }
     }
 }
+
+/** Whether the page shows the messages itself, above its own box or buttons. */
+private val NavBackStackEntry.showsMessages: Boolean
+    get() = hasOwnBox || destination.route == ScreenTypes.audioNote.pattern
 
 /** Whether the page has a box of its own instead of the AI bar, as the AI page and a project's chat do. */
 private val NavBackStackEntry.hasOwnBox: Boolean

@@ -3,7 +3,6 @@ package com.example.multi
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,6 +66,7 @@ import com.example.multi.ui.chats.FileActions
 import com.example.multi.ui.chats.MessageActions
 import com.example.multi.ui.chats.MessageBubble
 import com.example.multi.ui.chats.shortTime
+import com.example.multi.ui.components.rememberMessages
 import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeScreen
 import com.example.multi.ui.home.HomeUiState
@@ -693,7 +693,7 @@ class ReadOnceTest {
                 chat = AssistantUiState(),
                 chatActions = ChatActions({ _, _ -> }, {}, {}, {}, {}, {}),
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                snackbarHostState = remember { SnackbarHostState() },
+                messages = rememberMessages(),
                 microphone = null,
                 canMinimize = true,
                 onType = {},

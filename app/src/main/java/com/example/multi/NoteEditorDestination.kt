@@ -66,6 +66,10 @@ import com.example.multi.ui.attachments.AttachmentsViewModel
 import com.example.multi.ui.attachments.filesOn
 import com.example.multi.ui.attachments.rememberFilePickers
 import com.example.multi.ui.attachments.titleOf
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
+import com.example.multi.ui.components.movedToTrash
 import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
@@ -91,14 +95,13 @@ import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.trash.DaysLeftChip
 import com.example.multi.ui.trash.DeleteForeverDialog
 import com.example.multi.ui.trash.TrashKind
-import com.example.multi.ui.trash.text
+import com.example.multi.ui.trash.toMessage
 import com.example.multi.ui.voice.DictationResults
 import com.example.multi.ui.voice.DictationViewModel
 import com.example.multi.ui.voice.ListeningPanel
 import com.example.multi.ui.voice.withDictation
 import com.example.multi.util.TextMetrics
 import com.example.multi.util.shareAsTxt
-import com.example.multi.util.showModernToast
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -118,11 +121,11 @@ private val PAGE_MARGIN = 20.dp
  * A page over the notes list (#762), as AI Multi has it on the web (#906): Back, then whether the note is saved, Share
  * and ⋯ in the top bar; the title, the event it's for, its files (#865), its recordings (#907) and its text, which scroll
  * together; and the [NoteTools], right above the keyboard. ⋯ has when it was edited, its words, the text size and Delete,
- * or, for a note in the trash, Restore and Delete forever (#764), and [say] tells the person which one it did.
+ * or, for a note in the trash, Restore and Delete forever (#764). [messages] tell the person which one it did, with Undo for Delete.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) -> Unit = {}) {
+fun NoteEditorDestination(screen: Screen, navigator: Navigator, messages: Messages) {
     val context = LocalContext.current
     val viewModel: NoteEditorViewModel = viewModel(
         factory = noteEditorFactory(
@@ -210,20 +213,34 @@ fun NoteEditorDestination(screen: Screen, navigator: Navigator, say: (String) ->
     }
     errorMessage?.let { message ->
         LaunchedEffect(message) {
-            context.showModernToast(message)
             viewModel.consumeError()
+            messages.say(Message(message, kind = MessageKind.ERROR))
         }
     }
     attachmentsState.message?.let { message ->
         LaunchedEffect(message) {
-            context.showModernToast(message)
             attachments.consumeMessage()
+            messages.say(message)
+        }
+    }
+    for (player in players.values) key(player) {
+        val message by player.message.collectAsStateWithLifecycle()
+        message?.let {
+            LaunchedEffect(it) {
+                player.consumeMessage()
+                messages.say(it)
+            }
         }
     }
     LaunchedEffect(viewModel) {
         // The note went to the trash, or left it: close the editor.
         viewModel.closed.first { it }
-        viewModel.trashMessage?.let { say(it.text) }
+        viewModel.trashMessage?.let { messages.say(it.toMessage()) }
+        viewModel.inTrash?.let { note ->
+            messages.say(movedToTrash(note.header.trim().ifEmpty { "Untitled note" })) {
+                if (!viewModel.undoMoveToTrash()) messages.say(Message("Couldn't bring the note back", kind = MessageKind.ERROR))
+            }
+        }
         navigator.back()
     }
     LaunchedEffect(viewModel, navigator) {

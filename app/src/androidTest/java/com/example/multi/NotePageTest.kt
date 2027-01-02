@@ -317,6 +317,25 @@ class NotePageTest {
         }
     }
 
+    /** As on AI Multi, which says so on the list that it goes back to. */
+    @Test
+    fun aNoteDeletedOnItsPage_comesBackWithUndo_asItWasTyped() {
+        val id = insert(Note(header = "Groceries", content = "Milk and eggs"))
+        open(Screen.Note(id)).use {
+            val text = hasText("Milk and eggs") and hasSetTextAction()
+            waitFor(text)
+            composeRule.onNode(text).performTextReplacement("Milk, eggs and bread")
+            tap(more)
+            tap(hasText("Delete note"))
+            waitFor(hasText("Moved to Trash") and hasText("Groceries"))
+            composeRule.waitUntil(TIMEOUT_MS) { runBlocking { notes.getNotes() }.isEmpty() }
+
+            tap(hasText("Undo") and hasClickAction())
+            waitFor(hasText("Groceries") and hasText("Milk, eggs and bread", substring = true))
+            assertEquals(listOf("Milk, eggs and bread"), runBlocking { notes.getNotes() }.map { it.content })
+        }
+    }
+
     @Test
     fun theNotesEvent_isUnderItsTitle_andOpensInTheCalendar_untilItsGone() {
         val tour = runBlocking {

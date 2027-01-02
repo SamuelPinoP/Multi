@@ -18,9 +18,6 @@ import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +43,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.ui.components.DeleteForeverDialog
+import com.example.multi.ui.components.DraftDiscarded
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.optionColors
 import com.example.multi.ui.tasks.EditorSheet
 import com.example.multi.ui.tasks.LINE_BREAK
@@ -57,13 +56,13 @@ import kotlinx.coroutines.launch
 
 /**
  * The goal or mindset sheet over Weekly Goals, while [viewModel] has one open.
- * Discard offers Undo in [snackbars]. [onSave] and [onDelete] get the sheet
+ * Discard offers Undo in [messages]. [onSave] and [onDelete] get the sheet
  * that's done, once it has slid away.
  */
 @Composable
 fun GoalEditorHost(
     viewModel: GoalEditorViewModel,
-    snackbars: SnackbarHostState,
+    messages: Messages,
     onSave: (GoalsSheet) -> Unit,
     onDelete: (GoalsSheet) -> Unit,
 ) {
@@ -72,12 +71,9 @@ fun GoalEditorHost(
     state.discarded?.let { discarded ->
         LaunchedEffect(discarded) {
             viewModel.consumeDiscarded()
-            // Shown apart from this effect, which ends with what it just consumed.
-            scope.launch {
-                snackbars.currentSnackbarData?.dismiss()
-                val result = snackbars.showSnackbar("Draft discarded", "Undo", duration = SnackbarDuration.Short)
-                if (result == SnackbarResult.ActionPerformed) viewModel.undoDiscard(discarded)
-            }
+            // Apart from this effect, which ends with what it just consumed. Its Undo opens the sheet again, which only this
+            // page has.
+            scope.launch { if (messages.show(DraftDiscarded)) viewModel.undoDiscard(discarded) }
         }
     }
     val sheet = state.sheet ?: return

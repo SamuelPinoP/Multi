@@ -1,18 +1,17 @@
 package com.example.multi
 
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.collectTyped
 import com.example.multi.ui.home.HomeActions
 import com.example.multi.ui.home.HomeMessage
@@ -26,20 +25,19 @@ import com.example.multi.ui.navigation.Section
 import com.example.multi.ui.planner.PlannerSuggestion
 import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.util.SignInOfferPreferences
-import kotlinx.coroutines.launch
 
 /**
  * The Home tab: today at a glance (#760). It only renders: [HomeViewModel]
  * reads the events, tasks, notes, chats and goals, and the app's one
  * [TasksViewModel] opens a task in its sheet, starts one (#904) and checks one
- * off, with its Undo on the shell's [snackbars]. An event opens on the Calendar
+ * off, with its Undo in the shell's [messages]. An event opens on the Calendar
  * tab (#826), and a note or a chat in its own section.
  */
 @Composable
 fun HomeDestination(
     navigator: Navigator,
     tasks: TasksViewModel,
-    snackbars: SnackbarHostState,
+    messages: Messages,
 ) {
     val context = LocalContext.current
     val viewModel: HomeViewModel = viewModel(
@@ -63,20 +61,12 @@ fun HomeDestination(
     val scrollState = rememberScrollState()
     ScrollsToTopOnReselect(scrollState)
 
-    val scope = rememberCoroutineScope()
     uiState.message?.let { message ->
         LaunchedEffect(message) {
             viewModel.consumeMessage()
-            // Shown apart from this effect, so the next message doesn't cut its action short.
-            scope.launch {
-                snackbars.currentSnackbarData?.dismiss()
-                when (message) {
-                    is HomeMessage.Added -> {
-                        val result = snackbars.showSnackbar("Task added", "Edit", duration = SnackbarDuration.Short)
-                        if (result == SnackbarResult.ActionPerformed) tasks.openTask(message.task)
-                    }
-                    is HomeMessage.Error -> snackbars.showSnackbar(message.text)
-                }
+            when (message) {
+                is HomeMessage.Added -> messages.say(Message("Task added", message.task.title, action = "Edit")) { tasks.openTask(message.task) }
+                is HomeMessage.Error -> messages.say(Message(message.text, kind = MessageKind.ERROR))
             }
         }
     }

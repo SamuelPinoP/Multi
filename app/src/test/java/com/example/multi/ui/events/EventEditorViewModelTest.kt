@@ -118,7 +118,7 @@ class EventEditorViewModelTest {
 
         val camping = Event(id = 3, title = "Camping", description = "With Ana", date = "2026-12-07", address = "The lake")
         assertEquals(listOf(dentist, party, camping), events.currentEvents)
-        assertEquals(EventEditorMessage.Saved(camping, isMoved = true), message)
+        assertEquals(EventEditorMessage.Saved(camping, isNew = true, isMoved = true), message)
         assertEquals(setOf(dentist.id), reminders.scheduled.keys)
     }
 
@@ -244,7 +244,7 @@ class EventEditorViewModelTest {
 
         val moved = dentist.copy(title = "Dr. Ruiz", description = "Bring the card", date = "2026-12-21", address = null)
         assertEquals(moved, saved)
-        assertEquals(EventEditorMessage.Saved(moved, isMoved = true), message)
+        assertEquals(EventEditorMessage.Saved(moved, isNew = false, isMoved = true), message)
         assertEquals(mapOf(1L to moved), reminders.scheduled)
         assertNull(sheet)
     }
@@ -269,7 +269,7 @@ class EventEditorViewModelTest {
         viewModel.save()
         advanceUntilIdle()
 
-        assertEquals(EventEditorMessage.Saved(dentist.copy(title = "Dr. Ruiz"), isMoved = false), message)
+        assertEquals(EventEditorMessage.Saved(dentist.copy(title = "Dr. Ruiz"), isNew = false, isMoved = false), message)
     }
 
     @Test
@@ -427,7 +427,7 @@ class EventEditorViewModelTest {
     }
 
     @Test
-    fun discard_throwsItAway_andUndoBringsItBack() {
+    fun discard_throwsItAway_andUndoBringsItBack() = runTest(dispatcher) {
         viewModel.openEvent(dentist)
         change { copy(title = "Dr. Ruiz") }
         viewModel.discard()

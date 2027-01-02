@@ -107,10 +107,10 @@ internal class ChatActions(
  * of its own above the tabs, so the AI bar doesn't show here.
  *
  * @param box what's typed in it: a new message, or the new text of one that is there.
- * @param snackbar the shell's, which shows above the box here.
+ * @param aboveBox the shell's messages, which show above the box here.
  */
 @Composable
-internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, snackbar: @Composable () -> Unit) {
+internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, aboveBox: @Composable () -> Unit) {
     val messages = state.messages
     if (state.chats.availability != ChatAvailability.ON) return NoChats(state.chats.availability, actions.onSignIn)
     if (state.isGone) {
@@ -147,7 +147,7 @@ internal fun ChatScreen(state: ChatUiState, box: ChatBox, actions: ChatActions, 
                 }
             }
         }
-        snackbar()
+        aboveBox()
         if (state.problem != null && !messages.isNullOrEmpty()) {
             NotUpToDate(state.problem, actions.onRetry, Modifier.padding(start = 18.dp, end = 8.dp))
         }
@@ -472,7 +472,7 @@ private fun ChatScreenPreview() {
             ),
             box = ChatBox("On it"),
             actions = ChatActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, FilePickers({}, {}), {}, { false }, {}, {}),
-            snackbar = {},
+            aboveBox = {},
         )
     }
 }

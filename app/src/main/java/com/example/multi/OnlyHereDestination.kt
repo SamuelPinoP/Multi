@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.ShellViewModel
 import com.example.multi.ui.onlyhere.OnlyHereActions
@@ -17,11 +18,11 @@ import com.example.multi.util.openAddressInMaps
 /**
  * What is only on this phone (#908), opened from Settings and the AI Multi
  * page. It only renders: the list and deleting go through
- * [OnlyHereViewModel], adding through the [shell], and [say] tells the person
- * what was done, in the shell's snackbar.
+ * [OnlyHereViewModel], adding through the [shell], and the shell's [messages]
+ * tell the person what was done.
  */
 @Composable
-fun OnlyHereDestination(navigator: Navigator, shell: ShellViewModel, say: (String) -> Unit) {
+fun OnlyHereDestination(navigator: Navigator, shell: ShellViewModel, messages: Messages) {
     val context = LocalContext.current
     val factory = remember { OnlyHereViewModel.factory(context) } ?: return
     val viewModel: OnlyHereViewModel = viewModel(factory = factory)
@@ -29,7 +30,7 @@ fun OnlyHereDestination(navigator: Navigator, shell: ShellViewModel, say: (Strin
     state.message?.let { message ->
         LaunchedEffect(message) {
             viewModel.consumeMessage()
-            say(message)
+            messages.say(message)
         }
     }
     val actions = remember(viewModel, shell) {

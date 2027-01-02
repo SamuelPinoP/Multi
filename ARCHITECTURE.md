@@ -71,6 +71,18 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   Each one is a window of its own, and Android can't blur behind a window on
   every phone, so the windows below blur and shade themselves
   (`ui/theme/PageBehind.kt`).
+* **A short message**, such as "Task completed" with Undo, goes to the `Messages`
+  (`ui/components/Messages.kt`) that the shell gives each destination. `say()`
+  shows it also after the person has gone to another page, and does its action
+  there, as on the web. So an Undo must work once the page's ViewModel is gone:
+  it's a `suspend` function that asks a repository, not a coroutine of
+  `viewModelScope`. `show()` waits for the answer and goes with the page, for
+  what only makes sense there. The shell draws the messages over the tabs, the AI
+  bar and the keyboard. A page with a box of its own at the bottom puts
+  `FloatingMessages` over it. So does a sheet, whose window covers the shell's:
+  with the shell's messages if it may close meanwhile, and otherwise with its own
+  (`rememberMessages()`). `DialogsTest` keeps Material's snackbar and Android's
+  toasts out.
 * **`Navigator`** is how a screen opens another or goes back. It only acts
   while its screen is the one in front, so a double tap opens one screen.
 * **Sections.** `Section` names the parts of the app: the four tabs (Home,
@@ -92,7 +104,7 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   Calendar tab is one page (#761): a link to a day, or a new event to fill
   in, takes its place instead of opening over it.
 * **The shell** (`MultiApp`) holds what the sections share: the tab bar, the
-  menu, the snackbars, the theme and where the AI bar rests
+  menu, the messages, the theme and where the AI bar rests
   (`ShellViewModel`), the task sheet that the + opens over any screen
   (`TaskSheetHost`), and the [AI bar](#ai-bar) above the tabs, with the chat
   it shares with the AI page (`AssistantViewModel`). One
@@ -259,7 +271,7 @@ of one changed, Compose 1.7 drew what comes after it with the files that the not
 had before (#907).
 `NoteTools` is under the page, right above the keyboard. The shell shows neither
 the tabs nor the AI bar on a note (`hasTabs` in `MultiApp.kt`), and puts its
-snackbars above the tools.
+messages above the tools.
 
 ⋯ says when the note was last edited (#762). `edited` is the note's
 `updatedAt` as it was read, the time of a save that changed its title or text,
@@ -447,7 +459,7 @@ repository decides `completedAt` as AI Multi does: now when a task becomes done,
 unchanged while it stays done, and cleared when it is open again. The sheet
 keeps what is typed in it until it's saved or discarded, the new task's and
 each task's apart, also when the app closes ([Drafts](#drafts)). A deleted task
-stays in the [Trash](#trash) for 30 days, and the snackbar's Undo brings it back.
+stays in the [Trash](#trash) for 30 days, and the message's Undo brings it back.
 
 ### Trash
 
@@ -524,7 +536,7 @@ which did what was said right away.
   tap beside the panel does nothing, so no words are lost by accident.
 * **What was heard** goes to `AiBarViewModel.hear()`, which puts it in the box
   with the editors' `dictate()`. When nothing was, `notHeard()` has the page's or
-  the open bar's snackbar say why. No sound goes to AI Multi: only Android's
+  the open bar's messages say why. No sound goes to AI Multi: only Android's
   recognizer hears it, as in the editors.
 * **Words that may still change are gray.** `settled()` counts the whole words
   that came the same twice in a row, and the panel shows the rest `muted`.
@@ -598,10 +610,10 @@ the way to add something without it: "Add it on this phone instead".
   field or a button. While the page's keyboard is all the way up, the bar
   steps aside with the tabs, and the space with it. While it comes or goes,
   both are there behind it and nothing moves (#1005): the page adds only what
-  the bar needs above the keyboard. Snackbars show above the bar.
+  the bar needs above the keyboard. Messages show above the bar.
 * **Open,** it is a sheet over the page (`AiBarSheetHost`, `AiBarSheet`),
   which ⌄, Back and a swipe down close, keeping the text. What went wrong
-  while saving shows in the sheet's own snackbar, since the sheet covers the
+  while saving shows in the sheet's own messages, since the sheet covers the
   page's.
 * **The box shows each letter at once.** Its text goes to the ViewModel and
   comes back from its state. Collected with `collectAsStateWithLifecycle()`
@@ -749,7 +761,7 @@ and the sync:
   knows as the tabs do: a field there has the focus and the keyboard is up.
   Closing it is no answer: it comes back the next time the person opens the app.
 * **What became of their yes:** "Added 7 items. This phone and the web now
-  match.", once, in a snackbar. The sync keeps the number until that was told
+  match.", once, in a message. The sync keeps the number until that was told
   (`onAddedTold()`), also over a restart.
 
 **A page that needs an account** shows `NeedsAccount` to someone without one
@@ -835,7 +847,7 @@ sequenceDiagram
   ended, the tokens are deleted and the page says so; any other failure leaves
   the connection as it was. [Sync](#sync-with-ai-multi) has its own moments.
 * **An ending is told once** (#895), on whatever page is in front: `endToTell`
-  is true from then until the shell says it in a snackbar and calls
+  is true from then until the shell says it in a message and calls
   `endTold()`, also over a restart, since a sync that nobody sees can be what
   finds out.
 * **`EncryptedAccountStore`** keeps the tokens in SharedPreferences, encrypted

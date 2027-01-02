@@ -12,6 +12,7 @@ import com.example.multi.data.NotesRepository
 import com.example.multi.ui.voice.EventPrefill
 import com.example.multi.util.toDayOrNull
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.withContext
 
 /**
  * The event sheet, open.
@@ -53,8 +55,8 @@ data class EventSheet(
 
 /** What the event sheet tells the person after an action. */
 sealed interface EventEditorMessage {
-    /** [event] is saved, and [isMoved] says whether it's a new one or on another day than before. */
-    data class Saved(val event: Event, val isMoved: Boolean) : EventEditorMessage
+    /** [event] is saved: whether it's a new one, and whether that or its new day puts it where it wasn't before. */
+    data class Saved(val event: Event, val isNew: Boolean, val isMoved: Boolean) : EventEditorMessage
 
     /** [event] went to the trash; Undo brings it back with its reminder. */
     data class MovedToTrash(val event: Event) : EventEditorMessage
@@ -244,7 +246,7 @@ class EventEditorViewModel(
                 is SaveEventResult.Saved -> {
                     // Unless a new sheet for the next event is open already, and keeps its own text there.
                     if (_uiState.value.sheet?.box != sheet.box) drafts.drop(sheet.box)
-                    tell(EventEditorMessage.Saved(result.event, isMoved = result.event.date != sheet.event?.date))
+                    tell(EventEditorMessage.Saved(result.event, isNew = sheet.isNew, isMoved = result.event.date != sheet.event?.date))
                 }
                 SaveEventResult.ExactAlarmPermissionNeeded -> {
                     bringBack(sheet, error = null)
@@ -308,15 +310,17 @@ class EventEditorViewModel(
         }
     }
 
-    /** Undoes what [message] said was done. */
-    fun undo(message: EventEditorMessage) {
+    /** Undoes what [message] said was done, also once the page that this is for has closed. */
+    suspend fun undo(message: EventEditorMessage) {
         when (message) {
             is EventEditorMessage.DraftDiscarded -> {
                 // Kept for its sheet, and shown at once unless another sheet is open.
                 if (_uiState.value.sheet == null) open(message.sheet) else drafts.keep(message.sheet.box, message.sheet.changes)
             }
-            is EventEditorMessage.MovedToTrash -> launchCatching("Couldn't bring the event back") {
-                events.observeTrash().first().firstOrNull { it.id == message.event.id }?.let { restoreEvent(it, events, reminders) }
+            is EventEditorMessage.MovedToTrash -> withContext(NonCancellable) {
+                catching("Couldn't bring the event back") {
+                    events.observeTrash().first().firstOrNull { it.id == message.event.id }?.let { restoreEvent(it, events, reminders) }
+                }
             }
             else -> Unit
         }
@@ -329,14 +333,16 @@ class EventEditorViewModel(
     private fun tell(message: EventEditorMessage) = _uiState.update { it.copy(message = message) }
 
     private fun launchCatching(error: String, block: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                tell(EventEditorMessage.Error(error))
-            }
+        viewModelScope.launch { catching(error, block) }
+    }
+
+    private suspend fun catching(error: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            tell(EventEditorMessage.Error(error))
         }
     }
 

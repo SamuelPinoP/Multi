@@ -384,6 +384,16 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **The short messages at the bottom are AI Multi's** (#915), such as "Task
+  completed" with Undo. Each is a card with the web's icon, colors and size, and a
+  second line says what it's about. It stays 4 seconds, as on the web, and its time
+  stands still while your finger is on it or the app is out of sight. A swipe down
+  or to the right sends it off, and so does its ×. It goes along when you open
+  another page, and Undo works from there. A new one goes in front of those before
+  it. None covers the tabs, the AI bar, the keyboard or the box you type in, and
+  nothing on the page moves for it. A note that you delete on its own page can be
+  brought back with Undo too, and hiding the AI bar says where it went: "Moved to AI
+  page". With large text a message gets taller, and nothing in it is cut.
 * **Dialogs and menus are AI Multi's** (#915), at the web's sizes, in its colors and
   with its icons. A question, such as before something is deleted, has a mark that
   says what is at stake, and its answers are wide buttons, one under the other. A ⋯

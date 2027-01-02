@@ -1,10 +1,8 @@
 package com.example.multi
 
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
@@ -32,6 +30,7 @@ import com.example.multi.ui.aibar.AiBarUiState
 import com.example.multi.ui.aibar.PhoneCardActions
 import com.example.multi.ui.assistant.AssistantUiState
 import com.example.multi.ui.assistant.ChatActions
+import com.example.multi.ui.components.rememberMessages
 import com.example.multi.ui.events.EventEditorSheet
 import com.example.multi.ui.events.EventForm
 import com.example.multi.ui.events.EventSheet
@@ -124,7 +123,7 @@ class SheetStaysInPlaceTest {
             chat = AssistantUiState(),
             chatActions = ChatActions({ _, _ -> }, {}, {}, {}, {}, {}),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            snackbarHostState = remember { SnackbarHostState() },
+            messages = rememberMessages(),
             microphone = null,
             canMinimize = true,
             onType = {},

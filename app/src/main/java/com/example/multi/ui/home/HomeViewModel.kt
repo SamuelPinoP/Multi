@@ -85,7 +85,7 @@ data class QuickAddUiState(
     val canAdd: Boolean get() = title.isNotBlank()
 }
 
-/** What Home tells the person after the quick add line, in a snackbar. */
+/** What Home tells the person after the quick add line. */
 sealed interface HomeMessage {
     /** [task] was added; Edit opens it. */
     data class Added(val task: Task) : HomeMessage

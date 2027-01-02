@@ -7,6 +7,8 @@ import com.example.multi.data.attachments.FilesOf
 import com.example.multi.data.attachments.MissingReason
 import com.example.multi.data.sync.SyncProblem
 import com.example.multi.testutil.FakeAttachmentsRepository
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -47,12 +49,14 @@ class AttachmentsViewModelTest {
         advanceUntilIdle()
     }
 
-    private fun TestScope.messageAfter(viewModel: AttachmentsViewModel, action: AttachmentsViewModel.() -> Unit): String? {
+    private fun TestScope.messageAfter(viewModel: AttachmentsViewModel, action: AttachmentsViewModel.() -> Unit): Message? {
         viewModel.consumeMessage()
         viewModel.action()
         advanceUntilIdle()
         return viewModel.uiState.value.message
     }
+
+    private fun problem(text: String) = Message(text, kind = MessageKind.ERROR)
 
     @Test
     fun aPage_showsItsOwnFiles_andNeverAnotherOnes() = runTest(dispatcher) {
@@ -74,7 +78,7 @@ class AttachmentsViewModelTest {
     @Test
     fun filesThatCantBeRead_sayTheyCant() = runTest(dispatcher) {
         repository.fails = true
-        assertEquals("Couldn't load the attachments", open().uiState.value.message)
+        assertEquals(problem("Couldn't load the attachments"), open().uiState.value.message)
     }
 
     @Test
@@ -85,7 +89,7 @@ class AttachmentsViewModelTest {
 
         val message = messageAfter(viewModel) { add(listOf("tulips.jpg", "a.exe", "b.exe"), to = { note }, then = { isDone = true }) }
 
-        assertEquals("No a. 1 more couldn't be attached either.", message)
+        assertEquals(problem("No a. 1 more couldn't be attached either."), message)
         assertTrue(isDone)
         assertEquals(listOf("tulips.jpg"), viewModel.uiState.value.files.map { it.name })
     }
@@ -122,7 +126,7 @@ class AttachmentsViewModelTest {
         val viewModel = open()
         assertNull(messageAfter(viewModel) { get(roses) })
         repository.missing = MissingReason.Waiting
-        assertEquals("Waiting for a device that has this file", messageAfter(viewModel) { get(roses) })
+        assertEquals(problem("Waiting for a device that has this file"), messageAfter(viewModel) { get(roses) })
         assertEquals(listOf("get roses", "get roses"), repository.asked)
     }
 
@@ -162,7 +166,7 @@ class AttachmentsViewModelTest {
     fun removingAFileFromThePhone_saysSo_andAsksWhenItIsTheLast() = runTest(dispatcher) {
         repository.put(note, roses)
         val viewModel = open()
-        assertEquals("Removed “roses.jpg” from this phone.", messageAfter(viewModel) { removeFromPhone(roses) })
+        assertEquals(Message("Removed “roses.jpg” from this phone."), messageAfter(viewModel) { removeFromPhone(roses) })
 
         repository.last = setOf("roses")
         assertNull(messageAfter(viewModel) { removeFromPhone(roses) })
@@ -181,29 +185,29 @@ class AttachmentsViewModelTest {
     fun removingAFile_whenAiMultiCantSayWhetherItIsTheLast_leavesIt() = runTest(dispatcher) {
         val viewModel = open()
         repository.problem = FilesException(SyncProblem.Unreachable, "Offline")
-        assertEquals("Couldn't reach AI Multi. Check your connection, then try again.", messageAfter(viewModel) { removeFromPhone(roses) })
+        assertEquals(problem("Couldn't reach AI Multi. Check your connection, then try again."), messageAfter(viewModel) { removeFromPhone(roses) })
         repository.problem = FilesException(SyncProblem.Unavailable, "Not connected")
         assertEquals(
-            "This phone isn't connected to AI Multi, which knows whether another device has “roses.jpg”.",
+            problem("This phone isn't connected to AI Multi, which knows whether another device has “roses.jpg”."),
             messageAfter(viewModel) { removeFromPhone(roses) },
         )
         repository.problem = FilesException(SyncProblem.Failed, "Refused", words = "This project is read-only.")
-        assertEquals("This project is read-only.", messageAfter(viewModel) { removeFromPhone(roses) })
+        assertEquals(problem("This project is read-only."), messageAfter(viewModel) { removeFromPhone(roses) })
     }
 
     @Test
     fun whatFails_saysSo() = runTest(dispatcher) {
         val viewModel = open()
         repository.fails = true
-        assertEquals("Something went wrong with “roses.jpg”. Try again.", messageAfter(viewModel) { clearProblem(roses) })
+        assertEquals(problem("Something went wrong with “roses.jpg”. Try again."), messageAfter(viewModel) { clearProblem(roses) })
         var isDone = false
         assertEquals(
-            "Something went wrong. Try again.",
+            problem("Something went wrong. Try again."),
             messageAfter(viewModel) { add(listOf("tulips.jpg"), to = { note }, then = { isDone = true }) },
         )
         assertTrue("Nothing more is coming", isDone)
         assertEquals(
-            "Couldn't delete “roses.jpg”. Try again.",
+            problem("Couldn't delete “roses.jpg”. Try again."),
             messageAfter(viewModel) { delete(roses) },
         )
     }

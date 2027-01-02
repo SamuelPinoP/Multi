@@ -356,10 +356,10 @@ class TasksViewModelTest {
         assertEquals(TaskStatus.DONE to now, repository.currentTasks.single().let { it.status to it.completedAt })
         assertEquals(listOf(TaskSectionKind.DONE), viewModel.state.sections.map { it.kind })
         val message = viewModel.state.message
-        assertEquals(TasksMessage.Completed(1, TaskStatus.IN_PROGRESS), message)
+        assertEquals("As it was before", TaskStatus.IN_PROGRESS, (message as TasksMessage.Completed).task.status)
 
         viewModel.consumeMessage()
-        viewModel.undo(message!!)
+        viewModel.undo(message)
         advanceUntilIdle()
 
         assertEquals(TaskStatus.IN_PROGRESS to null, repository.currentTasks.single().let { it.status to it.completedAt })
@@ -407,7 +407,7 @@ class TasksViewModelTest {
         assertNull(viewModel.state.editor)
         assertEquals(listOf(2L), repository.currentTasks.map { it.id })
         assertEquals(listOf(1L), repository.currentTrash.map { it.task.id })
-        assertEquals(TasksMessage.MovedToTrash(1), viewModel.state.message)
+        assertEquals(1L, (viewModel.state.message as TasksMessage.MovedToTrash).task.id)
 
         viewModel.undo(viewModel.state.message!!)
         advanceUntilIdle()
@@ -444,7 +444,7 @@ class TasksViewModelTest {
         advanceUntilIdle()
         assertEquals(TasksMessage.Error("Couldn't move the task to the trash"), viewModel.state.message)
 
-        viewModel.undo(TasksMessage.MovedToTrash(1))
+        viewModel.undo(TasksMessage.MovedToTrash(task(1)))
         advanceUntilIdle()
         assertEquals(TasksMessage.Error("Couldn't bring the task back"), viewModel.state.message)
         assertEquals(listOf(task(1)), repository.currentTasks)
