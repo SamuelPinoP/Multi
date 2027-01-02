@@ -107,8 +107,6 @@ internal fun MessageCard(one: ShownMessage, messages: Messages, behind: Int, spr
     // How much shows of what is in the card. The card itself shows all the same.
     val contentAlpha = { maxOf(1 - one.depth.value, spread.value).coerceIn(0f, 1f) }
     val isOpen by remember { derivedStateOf { contentAlpha() > 0 } }
-    // What reaches out of the card has this too: Compose doesn't tell the card of a finger there.
-    val spreadsOut = Modifier.onTap(messages) { messages.spreadOut() }
     Box(
         modifier
             .graphicsLayer {
@@ -125,18 +123,17 @@ internal fun MessageCard(one: ShownMessage, messages: Messages, behind: Int, spr
             }
             .then(Modifier.saysItsPlace(one, messages, behind))
             .followsFinger(one)
-            .then(spreadsOut),
+            .spreadsOut(messages),
     ) {
         // The room between it and the next one is its own, as on the web: a finger there isn't beside them.
-        if (messages.isSpread) Box(Modifier.matchParentSize().offset(y = -MessageStep).followsFinger(one).then(spreadsOut))
+        if (messages.isSpread) Box(Modifier.matchParentSize().offset(y = -MessageStep).followsFinger(one).spreadsOut(messages))
         LookOf(
             message = one.message,
+            messages = messages,
             contentAlpha = contentAlpha,
             isOpen = isOpen,
-            onPutBack = { messages.putBack() }.takeIf { messages.isSpread },
             onAction = { one.close(isAction = true) },
             onClose = { one.close() },
-            close = spreadsOut,
         )
     }
 }
@@ -170,6 +167,26 @@ private fun Modifier.saysItsPlace(one: ShownMessage, messages: Messages, behind:
     else -> clearAndSetSemantics {}
 }
 
+/** Lets a screen reader put the [messages] behind the newest one again, while they're spread out. */
+private fun Modifier.canBePutBack(messages: Messages): Modifier = if (!messages.isSpread) {
+    this
+} else {
+    semantics {
+        customActions = listOf(
+            CustomAccessibilityAction("Show only the newest message") {
+                messages.putBack()
+                true
+            },
+        )
+    }
+}
+
+/**
+ * Spreads the [messages] out once the person taps on this, which is one of them. What reaches out of its card needs this too:
+ * Compose doesn't tell the card of a finger there.
+ */
+private fun Modifier.spreadsOut(messages: Messages): Modifier = onTap(messages) { messages.spreadOut() }
+
 /**
  * Puts the [messages] behind the newest one again once the person taps anywhere on this, which is what is around them, such as
  * the whole app or a sheet. A tap on them comes by here too, but then to themselves, and that has the last word.
@@ -195,39 +212,22 @@ private fun Modifier.onTap(key: Any, onTap: () -> Unit): Modifier = pointerInput
     }
 }
 
-/**
- * @param isOpen whether any of what is in the card shows. Otherwise, nothing in it takes a tap.
- * @param onPutBack puts all of them behind the newest one again, for a screen reader, while they're spread out.
- * @param close what else a tap on the × does.
- */
+/** @param isOpen whether any of what is in the card shows. Otherwise, nothing in it takes a tap. */
 @Composable
 private fun BoxScope.LookOf(
     message: Message,
+    messages: Messages,
     contentAlpha: () -> Float,
     isOpen: Boolean,
-    onPutBack: (() -> Unit)?,
     onAction: () -> Unit,
     onClose: () -> Unit,
-    close: Modifier = Modifier,
 ) {
-    val canBePutBack = if (onPutBack == null) {
-        Modifier
-    } else {
-        Modifier.semantics {
-            customActions = listOf(
-                CustomAccessibilityAction("Show only the newest message") {
-                    onPutBack()
-                    true
-                },
-            )
-        }
-    }
     if (message.link == null) {
-        WholeMessage(message, contentAlpha, isOpen, canBePutBack, onAction)
+        WholeMessage(message, messages, contentAlpha, isOpen, onAction)
         // It reaches out of the card, so it must be gone with what it's on: it would take the taps there.
-        if (isOpen) CloseButton(onClose, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = contentAlpha() }, close)
+        if (isOpen) CloseButton(messages, onClose, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = contentAlpha() })
     } else {
-        SmallMessage(message, message.link, contentAlpha, isOpen, canBePutBack, onAction, onClose)
+        SmallMessage(message, message.link, messages, contentAlpha, isOpen, onAction, onClose)
     }
 }
 
@@ -295,7 +295,7 @@ private fun Density.goesAlong(way: Float): Float = if (way > 0) way else way / (
 
 /** The icon of its kind, its words, and its action in `accent`. */
 @Composable
-private fun WholeMessage(message: Message, contentAlpha: () -> Float, isOpen: Boolean, words: Modifier, onAction: () -> Unit) {
+private fun WholeMessage(message: Message, messages: Messages, contentAlpha: () -> Float, isOpen: Boolean, onAction: () -> Unit) {
     val colors = MultiTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -321,7 +321,7 @@ private fun WholeMessage(message: Message, contentAlpha: () -> Float, isOpen: Bo
                 .weight(1f)
                 .padding(start = 7.dp)
                 .semantics(mergeDescendants = true) {}
-                .then(words),
+                .canBePutBack(messages),
         ) {
             Text(message.text, style = style(13f, lineHeight = 19.5f, weight = 500), color = colors.ink)
             if (message.detail != null) Text(message.detail, style = style(13f, lineHeight = 18.2f), color = colors.muted)
@@ -348,9 +348,9 @@ private fun WholeMessage(message: Message, contentAlpha: () -> Float, isOpen: Bo
 private fun SmallMessage(
     message: Message,
     link: MessageLink,
+    messages: Messages,
     contentAlpha: () -> Float,
     isOpen: Boolean,
-    words: Modifier,
     onAction: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -365,7 +365,14 @@ private fun SmallMessage(
             .heightIn(min = 36.dp)
             .padding(start = 13.dp, end = 5.dp),
     ) {
-        Text(message.text, style = style(13f, lineHeight = 19.5f), color = colors.muted, modifier = words.weight(1f, fill = false))
+        Text(
+            message.text,
+            style = style(13f, lineHeight = 19.5f),
+            color = colors.muted,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .canBePutBack(messages),
+        )
         Box(
             Modifier
                 .padding(start = 4.dp)
@@ -396,16 +403,16 @@ private fun SmallMessage(
     }
 }
 
-/** The × on the message's corner. A finger has more room for it than the circle: 48 dp, which also have [touch]. */
+/** The × on the message's corner. A finger has more room for it than the circle: 48 dp. The other [messages] stay as they are. */
 @Composable
-private fun CloseButton(onClick: () -> Unit, modifier: Modifier, touch: Modifier) {
+private fun CloseButton(messages: Messages, onClick: () -> Unit, modifier: Modifier) {
     val look = if (MultiTheme.colors.canvas.luminance() < 0.5f) CloseInDark else CloseInLight
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .offset(x = (-20).dp, y = (-20).dp)
             .size(48.dp)
-            .then(touch)
+            .spreadsOut(messages)
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = "Close message"
@@ -451,13 +458,14 @@ private const val FAST_DP_PER_MS = 0.11f
 @Preview(name = "Dark", showBackground = true, backgroundColor = 0xFF0E1514, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun MessagesPreview() {
+    val messages = rememberMessages()
     MultiTheme {
         Column(verticalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)) {
             listOf(
                 Message("Task completed", "Plan next week’s sprint", action = "Undo"),
                 Message("Couldn’t reach AI Multi. Check your connection, then try again.", kind = MessageKind.ERROR),
                 Message("Moved to", link = MessageLink("AI page") {}, action = "Undo"),
-            ).forEach { Box { LookOf(it, contentAlpha = { 1f }, isOpen = true, onPutBack = null, onAction = {}, onClose = {}) } }
+            ).forEach { Box { LookOf(it, messages, contentAlpha = { 1f }, isOpen = true, onAction = {}, onClose = {}) } }
         }
     }
 }
