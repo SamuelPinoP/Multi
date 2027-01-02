@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.AttachFile
@@ -76,7 +75,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -89,18 +87,19 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.R
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.attachments.filesCount
+import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.EmptyCard
 import com.example.multi.ui.components.LoadingCards
 import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.Message
 import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.components.Messages
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.PageError
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
-import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.components.rememberTakesLong
 import com.example.multi.ui.navigation.LocalPageChrome
@@ -335,22 +334,14 @@ internal fun NotesHeader(
             if (showsActions) {
                 MoreOptions(onImport = onImport, onOpenTrash = onOpenTrash)
                 if (canRecordVoiceNotes) NewVoiceNoteButton(onNewVoiceNote)
-                QuietButton(
+                MultiButton(
+                    text = "Note",
                     onClick = onNewNote,
-                    height = 36.dp,
-                    corners = 12.dp,
                     modifier = Modifier.padding(start = 4.dp),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = "Note",
-                        style = MultiTheme.typography.body.copy(fontSize = 13.5.sp, fontWeight = FontWeight(600)),
-                        // What TalkBack calls the button. On the button itself, this would take its click away.
-                        modifier = Modifier
-                            .padding(start = 6.dp)
-                            .clearAndSetSemantics { contentDescription = "New note" },
-                    )
-                }
+                    kind = ButtonKind.NEW,
+                    icon = R.drawable.ic_plus,
+                    says = "New note",
+                )
             }
         }
         if (summary != null) {

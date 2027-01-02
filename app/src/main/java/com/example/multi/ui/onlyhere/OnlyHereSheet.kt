@@ -1,15 +1,10 @@
 package com.example.multi.ui.onlyhere
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,7 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.multi.ui.account.WorkKind
+import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.DeleteForeverDialog
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.notes.noteTitle
 import com.example.multi.ui.tasks.SheetFrame
 import com.example.multi.ui.theme.MultiTheme
@@ -49,22 +46,18 @@ internal fun OnlyHereSheet(
         title = if (open.item.isOfAnotherAccount) "From another account" else "Only on this phone",
         onClose = onClose,
         buttons = { hideThen ->
-            OutlinedButton(
-                onClick = { deleting = true },
-                shape = MaterialTheme.shapes.small,
-                border = BorderStroke(1.dp, colors.line),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.danger),
-            ) { Text("Delete") }
+            MultiButton("Delete", onClick = { deleting = true }, kind = ButtonKind.DANGER)
             if (canAdd) {
-                Button(
+                MultiButton(
+                    text = "Add to my account",
                     onClick = {
                         hideThen {
                             onClose()
                             onAdd()
                         }
                     },
-                    shape = MaterialTheme.shapes.small,
-                ) { Text("Add to my account") }
+                    kind = ButtonKind.PRIMARY,
+                )
             }
         },
     ) { hideThen ->

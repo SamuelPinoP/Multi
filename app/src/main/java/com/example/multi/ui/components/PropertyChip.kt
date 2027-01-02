@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.example.multi.ui.theme.MultiTheme
 
 /**
- * DESIGN.md's property chip: 38 dp with 12 dp corners, an icon and a value,
+ * DESIGN.md's property chip: 38 dp with 8 dp corners, an icon and a value,
  * such as a task's due date, priority or status. A [set] value shows its icon
  * in `accent`; a [tone] other than neutral colors the icon and the value, such
  * as a Medium priority in `warning`. A tap opens its picker, and the chip sits
@@ -57,7 +57,7 @@ fun PropertyChip(
     iconTint: Color? = null,
 ) {
     val colors = MultiTheme.colors
-    val shape = MaterialTheme.shapes.small
+    val shape = MaterialTheme.shapes.extraSmall
     val toneColor = when (tone) {
         PillTone.Warning -> colors.warning
         PillTone.Danger -> colors.danger

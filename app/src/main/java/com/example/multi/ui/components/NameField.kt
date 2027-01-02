@@ -18,12 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -82,16 +78,7 @@ internal fun NameField(
         decorationBox = { field ->
             Box(
                 Modifier
-                    .drawBehind {
-                        if (!isFocused) return@drawBehind
-                        val ring = 4.dp.toPx()
-                        drawRoundRect(
-                            color = colors.accent.copy(alpha = 0.2f),
-                            topLeft = Offset(-ring, -ring),
-                            size = Size(size.width + 2 * ring, size.height + 2 * ring),
-                            cornerRadius = CornerRadius(12.dp.toPx() + ring),
-                        )
-                    }
+                    .fieldRing(isFocused, colors.accent.copy(alpha = 0.2f), width = 4.dp, corners = 12.dp)
                     .background(if (isFocused) colors.surface else colors.sunken, SHAPE)
                     .border(1.dp, if (isFocused) colors.accent else colors.line, SHAPE)
                     .padding(horizontal = 17.dp, vertical = 13.dp),

@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -43,21 +42,22 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.R
+import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.CouldNotLoad
 import com.example.multi.ui.components.EmptyLine
 import com.example.multi.ui.components.LoadingCards
 import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiMenu
-import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.components.dashedCard
 import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.theme.MultiTheme
+import java.time.LocalDate
 import org.burnoutcrew.reorderable.ReorderableItem
 import org.burnoutcrew.reorderable.detectReorderAfterLongPress
 import org.burnoutcrew.reorderable.rememberReorderableLazyListState
 import org.burnoutcrew.reorderable.reorderable
-import java.time.LocalDate
 
 /** What the person can do on Weekly Goals. */
 class WeeklyGoalsActions(
@@ -187,22 +187,14 @@ private fun Header(week: String, showsTitle: Boolean, actions: WeeklyGoalsAction
                 Spacer(Modifier.weight(1f))
             }
             MoreOptions(onAddMindset = actions.onNewMindset, onOpenCalendar = actions.onOpenCalendar)
-            QuietButton(
+            MultiButton(
+                text = "Goal",
                 onClick = actions.onNewGoal,
-                height = 36.dp,
-                corners = 12.dp,
                 modifier = Modifier.padding(start = 4.dp),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text(
-                    text = "Goal",
-                    style = MultiTheme.typography.body.copy(fontSize = 13.5.sp, fontWeight = FontWeight(600)),
-                    // What TalkBack calls the button. On the button itself, this would take its click away.
-                    modifier = Modifier
-                        .padding(start = 6.dp)
-                        .clearAndSetSemantics { contentDescription = "New goal" },
-                )
-            }
+                kind = ButtonKind.NEW,
+                icon = R.drawable.ic_plus,
+                says = "New goal",
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 10.dp)) {
             Text(

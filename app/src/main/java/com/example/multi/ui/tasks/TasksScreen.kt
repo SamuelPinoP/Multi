@@ -317,7 +317,7 @@ private val TaskStat.emptySubtitle: String
 @Composable
 private fun FilterButton(icon: ImageVector, text: String, description: String, active: Boolean, onClick: () -> Unit) {
     val colors = MultiTheme.colors
-    val shape = MaterialTheme.shapes.small
+    val shape = MaterialTheme.shapes.extraSmall
     val content = if (active) colors.accent else colors.ink
     Row(
         verticalAlignment = Alignment.CenterVertically,

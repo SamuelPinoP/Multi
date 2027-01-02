@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -82,18 +83,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.data.SearchWords
 import com.example.multi.ui.components.EmptyLine
+import com.example.multi.ui.components.fieldRing
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.TaskDetails
 import com.example.multi.ui.tasks.rowDueLabel
 import com.example.multi.ui.theme.MultiTheme
-import kotlinx.coroutines.delay
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 
 /** How much of what is typed or pasted Search's field takes: more than anyone looks for. */
 internal const val SEARCH_LENGTH = 200
 
 /**
- * DESIGN.md's search field (#765), in the top bar in place of a title. Its ×
+ * DESIGN.md's search field (#765), in the top bar in place of a title, with the
+ * web's corners and ring (`ui/index.tsx`'s fields, #1017). Its ×
  * empties it, and the keyboard's Search key only puts the keyboard away: the
  * results are there already.
  *
@@ -102,11 +105,12 @@ internal const val SEARCH_LENGTH = 200
 @Composable
 internal fun SearchField(text: String, onType: (String) -> Unit, focus: FocusRequester, modifier: Modifier = Modifier) {
     val colors = MultiTheme.colors
-    val shape = MaterialTheme.shapes.small
+    val shape = MaterialTheme.shapes.extraSmall
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val textStyle = MultiTheme.typography.rowTitle.copy(color = colors.ink)
     var value by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    var isFocused by remember { mutableStateOf(false) }
     fun change(typed: TextFieldValue) {
         val line = typed.text.take(SEARCH_LENGTH).replace(LINE_BREAK, ' ')
         value = typed.copy(text = line)
@@ -117,8 +121,9 @@ internal fun SearchField(text: String, onType: (String) -> Unit, focus: FocusReq
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
+            .fieldRing(isFocused, colors.accent.copy(alpha = 0.25f), width = 2.dp, corners = 8.dp)
             .background(colors.surface, shape)
-            .border(1.dp, colors.line, shape)
+            .border(1.dp, if (isFocused) colors.accent else colors.line, shape)
             .padding(start = 12.dp),
     ) {
         Icon(Icons.Default.Search, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
@@ -151,6 +156,7 @@ internal fun SearchField(text: String, onType: (String) -> Unit, focus: FocusReq
                 .fillMaxHeight()
                 .padding(horizontal = 10.dp)
                 .focusRequester(focus)
+                .onFocusChanged { isFocused = it.isFocused }
                 .semantics { contentDescription = "Search" },
         )
         if (value.text.isNotEmpty()) {

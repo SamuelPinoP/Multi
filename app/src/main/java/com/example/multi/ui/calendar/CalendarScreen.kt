@@ -47,15 +47,17 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.Event
+import com.example.multi.R
 import com.example.multi.Task
 import com.example.multi.dailyCompletion
 import com.example.multi.startOfWeek
+import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.CouldNotLoad
 import com.example.multi.ui.components.EmptyCard
 import com.example.multi.ui.components.LinkRow
 import com.example.multi.ui.components.LoadingCards
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiCard
-import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.components.rememberTakesLong
 import com.example.multi.ui.goals.GoalDone
 import com.example.multi.ui.goals.GoalsCalendarUiState
@@ -159,6 +161,7 @@ private fun Header(summary: String, showsTitle: Boolean, onNewEvent: () -> Unit)
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp),
     ) {
         if (showsTitle) {
@@ -173,14 +176,7 @@ private fun Header(summary: String, showsTitle: Boolean, onNewEvent: () -> Unit)
         } else {
             Summary(summary, Modifier.weight(1f))
         }
-        QuietButton(onClick = onNewEvent, height = 36.dp, corners = 12.dp) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Text(
-                text = "Event",
-                style = MultiTheme.typography.body.copy(fontSize = 13.5.sp, fontWeight = FontWeight(600)),
-                modifier = Modifier.padding(start = 6.dp),
-            )
-        }
+        MultiButton("Event", onNewEvent, kind = ButtonKind.NEW, icon = R.drawable.ic_plus)
     }
     if (showsTitle) Summary(summary, Modifier.padding(horizontal = 16.dp))
 }

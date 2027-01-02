@@ -13,20 +13,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,21 +34,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.multi.data.sync.ApartItem
 import com.example.multi.ui.account.WorkKind
+import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.EmptyCard
 import com.example.multi.ui.components.LoadingCards
-import com.example.multi.ui.components.QuietButton
+import com.example.multi.ui.components.LocalButtonHeight
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.notes.noteTitle
 import com.example.multi.ui.theme.MultiTheme
 
@@ -160,23 +158,20 @@ internal val ApartItem.name: String
 @Composable
 private fun Header(title: String?, text: String, onAddAll: (() -> Unit)?, onDeleteAll: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MultiTheme.colors
-    val button = MultiTheme.typography.body.copy(fontSize = 14.5.sp, fontWeight = FontWeight(600))
-    Column(modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)) {
+    Column(modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)) {
         if (title != null) {
             Text(title, style = MultiTheme.typography.cardTitle, color = colors.ink, modifier = Modifier.padding(bottom = 2.dp).semantics { heading() })
         }
         Text(text, style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp), color = colors.muted)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            if (onAddAll != null) {
-                Button(onClick = onAddAll, shape = MaterialTheme.shapes.small) { Text("Add all to my account", style = button) }
+        CompositionLocalProvider(LocalButtonHeight provides 38.dp) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(vertical = 12.dp),
+            ) {
+                if (onAddAll != null) MultiButton("Add all to my account", onAddAll, kind = ButtonKind.PRIMARY)
+                MultiButton("Delete all", onDeleteAll, kind = ButtonKind.DANGER)
             }
-            TextButton(
-                onClick = onDeleteAll,
-                shape = MaterialTheme.shapes.small,
-                colors = ButtonDefaults.textButtonColors(contentColor = colors.danger),
-                // On its own, its words start where the text above does.
-                modifier = if (onAddAll == null) Modifier.offset(x = (-12).dp) else Modifier,
-            ) { Text("Delete all", style = button) }
         }
     }
 }
@@ -232,14 +227,7 @@ private fun ItemRow(item: ApartItem, onOpen: () -> Unit, onAdd: (() -> Unit)?) {
 /** "Add", which TalkBack reads with the item's [title]: "Add Old packing list to my account". */
 @Composable
 private fun AddButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    QuietButton(onClick = onClick, modifier = modifier, height = 36.dp, corners = 12.dp) {
-        Text(
-            text = "Add",
-            style = MultiTheme.typography.body.copy(fontSize = 13.5.sp, fontWeight = FontWeight(600)),
-            // On the button itself, this would take its click away.
-            modifier = Modifier.clearAndSetSemantics { contentDescription = "Add $title to my account" },
-        )
-    }
+    MultiButton("Add", onClick, modifier, says = "Add $title to my account", isSmall = true)
 }
 
 /** The font scale from which a row's button goes under its text. */

@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -84,6 +85,7 @@ import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.SkeletonCards
 import com.example.multi.ui.components.SkeletonNumbers
+import com.example.multi.ui.components.fieldRing
 import com.example.multi.ui.components.rememberTyped
 import com.example.multi.ui.planner.PlannerSuggestion
 import com.example.multi.ui.tasks.ChoiceMenu
@@ -283,10 +285,15 @@ private fun QuickAddCard(text: String, quickAdd: QuickAddUiState, today: LocalDa
     var value by rememberTyped(text)
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     var pickingPriority by remember { mutableStateOf(false) }
+    var isFocused by remember { mutableStateOf(false) }
     val textStyle = MultiTheme.typography.rowTitle.copy(color = colors.ink)
     val dateName = quickAdd.dueDate?.let { DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.getDefault()).format(it) } ?: "none"
 
-    MultiCard(contentPadding = PaddingValues(0.dp)) {
+    MultiCard(
+        modifier = Modifier.fieldRing(isFocused, colors.accentSoft, width = 4.dp, corners = 16.dp),
+        line = if (isFocused) colors.accent else colors.line,
+        contentPadding = PaddingValues(0.dp),
+    ) {
         Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -320,6 +327,7 @@ private fun QuickAddCard(text: String, quickAdd: QuickAddUiState, today: LocalDa
                         .weight(1f)
                         .padding(start = 12.dp)
                         .focusRequester(focus)
+                        .onFocusChanged { isFocused = it.isFocused }
                         .semantics { contentDescription = QUICK_ADD_LABEL },
                 )
                 IconButton(

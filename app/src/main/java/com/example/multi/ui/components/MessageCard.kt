@@ -2,7 +2,6 @@ package com.example.multi.ui.components
 
 import android.content.res.Configuration
 import androidx.compose.animation.core.Ease
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,17 +42,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextStyle
@@ -68,100 +73,175 @@ import androidx.lifecycle.compose.currentStateAsState
 import com.example.multi.R
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * One of the messages that a [MessageHost] draws: how it comes and goes, and how a finger takes it away.
  *
- * @param behind how many newer ones are in front of it. Then only its top edge shows, and TalkBack doesn't find it.
- * @param isHeld whether a finger is on one of them, which gives all of them more time.
- * @param onGone called once it has left the screen.
+ * @param behind how many newer ones are in front of it. Then only its top edge shows, unless they're spread out.
+ * @param spread from 0, while each is behind the newer one, to 1, once each is above it.
+ * @param stands whether the time of all of them stands still: while a finger is on one of them, or while they're spread out.
  */
 @Composable
-internal fun MessageCard(one: ShownMessage, behind: Int, isHeld: Boolean, onGone: () -> Unit) {
+internal fun MessageCard(one: ShownMessage, messages: Messages, behind: Int, spread: State<Float>, stands: Boolean, modifier: Modifier) {
     DisposableEffect(one) {
         one.isDrawn = true
         onDispose {
             one.isDrawn = false
-            if (one.isLeaving) onGone()
+            if (one.isLeaving) messages.remove(one)
         }
     }
     LaunchedEffect(one.isLeaving) {
         if (one.isLeaving) {
             one.presence.animateTo(0f, tween(MultiMotion.DurationMessageOut, easing = Ease))
-            onGone()
+            messages.remove(one)
         } else {
             one.presence.animateTo(1f, tween(MultiMotion.DurationMessage, easing = Ease))
         }
     }
-    CountDown(one, isHeld)
-    val depth by animateFloatAsState(behind.toFloat(), tween(MultiMotion.DurationMessage, easing = Ease), label = "depth")
-    val showsContent by remember { derivedStateOf { depth < 1 } }
-    val isInFront = behind == 0 && !one.isLeaving
+    LaunchedEffect(behind) { one.depth.animateTo(behind.toFloat(), tween(MultiMotion.DurationMessage, easing = Ease)) }
+    CountDown(one, stands)
+    // How much shows of what is in the card. The card itself shows all the same.
+    val contentAlpha = { maxOf(1 - one.depth.value, spread.value).coerceIn(0f, 1f) }
+    val isOpen by remember { derivedStateOf { contentAlpha() > 0 } }
+    // What reaches out of the card has this too: Compose doesn't tell the card of a finger there.
+    val spreadsOut = Modifier.onTap(messages) { messages.spreadOut() }
     Box(
-        Modifier
+        modifier
             .graphicsLayer {
                 val away = one.sentTo?.let { Offset(it.x * size.width, it.y * size.height) } ?: Offset(0f, MessageGap.toPx())
                 val absence = 1 - one.presence.value
+                val back = one.depth.value * (1 - spread.value)
                 translationX = one.moved.value.x + away.x * absence
-                translationY = one.moved.value.y + away.y * absence - 14.dp.toPx() * depth
-                scaleX = 1 - 0.05f * depth
+                translationY = one.moved.value.y + away.y * absence - MessageStep.toPx() * back
+                scaleX = 1 - 0.05f * back
                 scaleY = scaleX
-                alpha = one.presence.value * (3 - depth).coerceIn(0f, 1f)
+                alpha = one.presence.value * (MOST_MESSAGES - one.depth.value).coerceIn(0f, 1f)
                 // Otherwise the shadow, which is around the card, would show only once the card is all there.
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }
-            .then(
-                if (isInFront) {
-                    Modifier.semantics {
-                        isTraversalGroup = true
-                        liveRegion = LiveRegionMode.Polite
-                        dismiss {
-                            one.close()
-                            true
-                        }
-                    }
-                } else {
-                    Modifier.clearAndSetSemantics {}
-                },
-            )
-            .followsFinger(one),
+            .then(Modifier.saysItsPlace(one, messages, behind))
+            .followsFinger(one)
+            .then(spreadsOut),
     ) {
+        // The room between it and the next one is its own, as on the web: a finger there isn't beside them.
+        if (messages.isSpread) Box(Modifier.matchParentSize().offset(y = -MessageStep).followsFinger(one).then(spreadsOut))
         LookOf(
             message = one.message,
-            contentAlpha = { (1 - depth).coerceIn(0f, 1f) },
+            contentAlpha = contentAlpha,
+            isOpen = isOpen,
+            onPutBack = { messages.putBack() }.takeIf { messages.isSpread },
             onAction = { one.close(isAction = true) },
-            // It reaches out of the card, so it must be gone with what it's on: it would take the taps there.
-            onClose = { one.close() }.takeIf { showsContent },
+            onClose = { one.close() },
+            close = spreadsOut,
         )
     }
 }
 
-/** @param contentAlpha how much shows of what is in the card. The card itself shows all the same. */
-@Composable
-private fun BoxScope.LookOf(message: Message, contentAlpha: () -> Float, onAction: () -> Unit, onClose: (() -> Unit)?) {
-    if (message.link == null) {
-        WholeMessage(message, contentAlpha, onAction)
-        if (onClose != null) CloseButton(onClose, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = contentAlpha() })
-    } else {
-        SmallMessage(message, message.link, contentAlpha, onAction, onClose = { onClose?.invoke() })
+/**
+ * What a screen reader finds of a message: all of it, once it shows. Of those behind the newest, it finds one button, which
+ * spreads them out.
+ */
+private fun Modifier.saysItsPlace(one: ShownMessage, messages: Messages, behind: Int): Modifier = when {
+    one.isLeaving -> clearAndSetSemantics {}
+    behind == 0 || messages.isSpread && behind < MOST_MESSAGES -> semantics {
+        isTraversalGroup = true
+        if (behind == 0) liveRegion = LiveRegionMode.Polite
+        dismiss {
+            one.close()
+            true
+        }
+    }
+    behind == 1 -> {
+        val count = messages.shown.size.coerceAtMost(MOST_MESSAGES)
+        clearAndSetSemantics {
+            role = Role.Button
+            contentDescription = "Show the last $count messages"
+            onClick {
+                messages.spreadOut()
+                true
+            }
+            traversalIndex = 1f
+        }
+    }
+    else -> clearAndSetSemantics {}
+}
+
+/**
+ * Puts the [messages] behind the newest one again once the person taps anywhere on this, which is what is around them, such as
+ * the whole app or a sheet. A tap on them comes by here too, but then to themselves, and that has the last word.
+ */
+internal fun Modifier.tapPutsBack(messages: Messages): Modifier = onTap(messages) { messages.putBack() }
+
+/** Calls [onTap] after each short touch here that didn't move, also one on a button, and leaves the touch to whatever it's for. */
+private fun Modifier.onTap(key: Any, onTap: () -> Unit): Modifier = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val isTap = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            var finger = down
+            while (finger.pressed) {
+                finger = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                // Android took the touch away, or the finger went somewhere.
+                if (finger.isConsumed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                    return@withTimeoutOrNull false
+                }
+            }
+            true
+        }
+        if (isTap == true) onTap()
     }
 }
 
-/** Closes [one] when its time is over. Its time stands still while it's [held][isHeld], and while the app isn't on the screen. */
+/**
+ * @param isOpen whether any of what is in the card shows. Otherwise, nothing in it takes a tap.
+ * @param onPutBack puts all of them behind the newest one again, for a screen reader, while they're spread out.
+ * @param close what else a tap on the × does.
+ */
 @Composable
-private fun CountDown(one: ShownMessage, isHeld: Boolean) {
+private fun BoxScope.LookOf(
+    message: Message,
+    contentAlpha: () -> Float,
+    isOpen: Boolean,
+    onPutBack: (() -> Unit)?,
+    onAction: () -> Unit,
+    onClose: () -> Unit,
+    close: Modifier = Modifier,
+) {
+    val canBePutBack = if (onPutBack == null) {
+        Modifier
+    } else {
+        Modifier.semantics {
+            customActions = listOf(
+                CustomAccessibilityAction("Show only the newest message") {
+                    onPutBack()
+                    true
+                },
+            )
+        }
+    }
+    if (message.link == null) {
+        WholeMessage(message, contentAlpha, isOpen, canBePutBack, onAction)
+        // It reaches out of the card, so it must be gone with what it's on: it would take the taps there.
+        if (isOpen) CloseButton(onClose, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = contentAlpha() }, close)
+    } else {
+        SmallMessage(message, message.link, contentAlpha, isOpen, canBePutBack, onAction, onClose)
+    }
+}
+
+/** Closes [one] when its time is over. Its time also stands still while the app isn't on the screen. */
+@Composable
+private fun CountDown(one: ShownMessage, stands: Boolean) {
     val wanted = one.message.millis.toLong()
     val millis = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
         wanted, containsIcons = true, containsText = true, containsControls = one.message.action != null,
     ) ?: wanted
     val app by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val stands = isHeld || !app.isAtLeast(Lifecycle.State.STARTED)
-    LaunchedEffect(one, stands, millis) {
-        if (stands) return@LaunchedEffect
+    val runs = !stands && app.isAtLeast(Lifecycle.State.STARTED)
+    LaunchedEffect(one, runs, millis) {
+        if (!runs) return@LaunchedEffect
         while (one.millisShown < millis) {
             delay(STEP_MS)
             one.millisShown += STEP_MS.toInt()
@@ -215,7 +295,7 @@ private fun Density.goesAlong(way: Float): Float = if (way > 0) way else way / (
 
 /** The icon of its kind, its words, and its action in `accent`. */
 @Composable
-private fun WholeMessage(message: Message, contentAlpha: () -> Float, onAction: () -> Unit) {
+private fun WholeMessage(message: Message, contentAlpha: () -> Float, isOpen: Boolean, words: Modifier, onAction: () -> Unit) {
     val colors = MultiTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -240,7 +320,8 @@ private fun WholeMessage(message: Message, contentAlpha: () -> Float, onAction: 
             modifier = Modifier
                 .weight(1f)
                 .padding(start = 7.dp)
-                .semantics(mergeDescendants = true) {},
+                .semantics(mergeDescendants = true) {}
+                .then(words),
         ) {
             Text(message.text, style = style(13f, lineHeight = 19.5f, weight = 500), color = colors.ink)
             if (message.detail != null) Text(message.detail, style = style(13f, lineHeight = 18.2f), color = colors.muted)
@@ -252,7 +333,7 @@ private fun WholeMessage(message: Message, contentAlpha: () -> Float, onAction: 
                     .padding(start = 6.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(colors.accent)
-                    .clickable(role = Role.Button, onClick = onAction)
+                    .clickable(enabled = isOpen, role = Role.Button, onClick = onAction)
                     .heightIn(min = 24.dp)
                     .padding(horizontal = 8.dp),
             ) {
@@ -264,7 +345,15 @@ private fun WholeMessage(message: Message, contentAlpha: () -> Float, onAction: 
 
 /** The web's message after the AI bar is hidden: "Moved to", the [link], and the action after a hairline. */
 @Composable
-private fun SmallMessage(message: Message, link: MessageLink, contentAlpha: () -> Float, onAction: () -> Unit, onClose: () -> Unit) {
+private fun SmallMessage(
+    message: Message,
+    link: MessageLink,
+    contentAlpha: () -> Float,
+    isOpen: Boolean,
+    words: Modifier,
+    onAction: () -> Unit,
+    onClose: () -> Unit,
+) {
     val colors = MultiTheme.colors
     val semibold = style(13f, lineHeight = 19.5f, weight = 600)
     Row(
@@ -276,12 +365,12 @@ private fun SmallMessage(message: Message, link: MessageLink, contentAlpha: () -
             .heightIn(min = 36.dp)
             .padding(start = 13.dp, end = 5.dp),
     ) {
-        Text(message.text, style = style(13f, lineHeight = 19.5f), color = colors.muted, modifier = Modifier.weight(1f, fill = false))
+        Text(message.text, style = style(13f, lineHeight = 19.5f), color = colors.muted, modifier = words.weight(1f, fill = false))
         Box(
             Modifier
                 .padding(start = 4.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .clickable(role = Role.Button) {
+                .clickable(enabled = isOpen, role = Role.Button) {
                     onClose()
                     link.onOpen()
                 },
@@ -298,7 +387,7 @@ private fun SmallMessage(message: Message, link: MessageLink, contentAlpha: () -
             Box(
                 Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable(role = Role.Button, onClick = onAction)
+                    .clickable(enabled = isOpen, role = Role.Button, onClick = onAction)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(message.action, style = semibold, color = colors.ink)
@@ -307,15 +396,16 @@ private fun SmallMessage(message: Message, link: MessageLink, contentAlpha: () -
     }
 }
 
-/** The × on the message's corner. A finger has more room for it than the circle: 48 dp. */
+/** The × on the message's corner. A finger has more room for it than the circle: 48 dp, which also have [touch]. */
 @Composable
-private fun CloseButton(onClick: () -> Unit, modifier: Modifier) {
+private fun CloseButton(onClick: () -> Unit, modifier: Modifier, touch: Modifier) {
     val look = if (MultiTheme.colors.canvas.luminance() < 0.5f) CloseInDark else CloseInLight
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .offset(x = (-20).dp, y = (-20).dp)
             .size(48.dp)
+            .then(touch)
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = "Close message"
@@ -367,7 +457,7 @@ private fun MessagesPreview() {
                 Message("Task completed", "Plan next week’s sprint", action = "Undo"),
                 Message("Couldn’t reach AI Multi. Check your connection, then try again.", kind = MessageKind.ERROR),
                 Message("Moved to", link = MessageLink("AI page") {}, action = "Undo"),
-            ).forEach { Box { LookOf(it, contentAlpha = { 1f }, onAction = {}, onClose = {}) } }
+            ).forEach { Box { LookOf(it, contentAlpha = { 1f }, isOpen = true, onPutBack = null, onAction = {}, onClose = {}) } }
         }
     }
 }

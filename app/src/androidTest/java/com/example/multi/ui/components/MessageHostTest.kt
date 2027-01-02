@@ -1,12 +1,16 @@
 package com.example.multi.ui.components
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,16 +28,20 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEqualTo
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.center
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -41,6 +49,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -78,14 +87,20 @@ class MessageHostTest {
     private val pressed = mutableListOf<String>()
 
     private val done = Message("Task completed", "Buy stamps", action = "Undo")
+    private val saved = Message("Event saved")
+    private val bank = Message("Moved to Trash", "Call the bank", action = "Undo")
 
     /** A message. The page that records says what it does in a place of its own. */
     private val card = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
     private val close = hasContentDescription("Close message")
     private fun button(text: String) = hasText(text) and hasClickAction()
 
-    /** A page of this [width] with the messages at its bottom. */
-    private fun show(width: Dp = 360.dp, fontScale: Float = 1f, vararg said: Message) {
+    /** The messages that can be read, of which [card] is the newest. */
+    private val cards = SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
+    private fun cardOf(message: Message) = cards and hasAnyDescendant(hasText(message.text))
+
+    /** A page of this [width] with the messages at its bottom, over what is [under] them. */
+    private fun show(width: Dp = 360.dp, fontScale: Float = 1f, vararg said: Message, under: @Composable () -> Unit = {}) {
         composeRule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 MultiTheme(darkTheme = false) {
@@ -93,8 +108,12 @@ class MessageHostTest {
                     Box(
                         Modifier
                             .requiredSize(width, 600.dp)
-                            .testTag("page"),
-                    ) { MessageHost(messages, Modifier.align(Alignment.BottomCenter)) }
+                            .testTag("page")
+                            .tapPutsBack(messages),
+                    ) {
+                        under()
+                        MessageHost(messages, Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             }
         }
@@ -164,23 +183,38 @@ class MessageHostTest {
         for (message in listOf(done, long, small)) {
             say(message)
             composeRule.waitForIdle()
-            val around = boundsOf(card)
-            val texts = listOfNotNull(message.text, message.detail, message.action, message.link?.name)
-            for (text in texts) {
-                val node = composeRule.onNode(hasText(text) and hasAnyAncestor(card), useUnmergedTree = true)
-                val laidOut = mutableListOf<TextLayoutResult>()
-                node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laidOut) }
-                // Not hasVisualOverflow: it says so of any words narrower than the room they have.
-                assertFalse("“$text” is cut", laidOut.single().let { it.didOverflowHeight || it.isLineEllipsized(it.lineCount - 1) })
-                val words = node.getUnclippedBoundsInRoot()
-                assertTrue(
-                    "“$text” at $words leaves the message at $around",
-                    words.left >= around.left && words.top >= around.top && words.right <= around.right && words.bottom <= around.bottom,
-                )
-            }
+            assertNothingIsCut(message)
             composeRule.onNode(button(checkNotNull(message.action))).performClick()
             composeRule.waitForIdle()
             assertGone()
+        }
+
+        listOf(done, long, small).forEach(::say)
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText("Moved to")).performClick()
+        composeRule.waitForIdle()
+        listOf(done, long, small).forEach(::assertNothingIsCut)
+        val (oldest, middle, newest) = listOf(done, long, small).map { boundsOf(cardOf(it)) }
+        (newest.top - middle.bottom).assertIsEqualTo(14.dp, "the room over the newest one", 1.dp)
+        (middle.top - oldest.bottom).assertIsEqualTo(14.dp, "the room over the middle one", 1.dp)
+    }
+
+    private fun assertNothingIsCut(message: Message) {
+        val around = boundsOf(cardOf(message))
+        for (text in listOfNotNull(message.text, message.detail, message.action, message.link?.name)) {
+            val inIt = SemanticsMatcher("in the message “${message.text}”") { node ->
+                generateSequence(node.parent) { it.parent }.any { cardOf(message).matches(it) }
+            }
+            val node = composeRule.onNode(hasText(text) and inIt, useUnmergedTree = true)
+            val laidOut = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laidOut) }
+            // Not hasVisualOverflow: it says so of any words narrower than the room they have.
+            assertFalse("“$text” is cut", laidOut.single().let { it.didOverflowHeight || it.isLineEllipsized(it.lineCount - 1) })
+            val words = node.getUnclippedBoundsInRoot()
+            assertTrue(
+                "“$text” at $words leaves the message at $around",
+                words.left >= around.left && words.top >= around.top && words.right <= around.right && words.bottom <= around.bottom,
+            )
         }
     }
 
@@ -312,23 +346,220 @@ class MessageHostTest {
         assertEquals(emptyList<String>(), pressed)
     }
 
-    /** The one in front is all that a person can read and press, by sight and with TalkBack. */
+    /** The one in front is all that a person can read and press, by sight and with TalkBack, until they spread them out. */
     @Test
     fun severalMessages_areBehindTheNewest_andComeUpOnceItHasGone() {
-        show(said = arrayOf(Message("Moved to Trash", "Call the bank", action = "Undo"), Message("Event saved"), done))
+        show(said = arrayOf(bank, saved, done))
         composeRule.onNode(card).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         composeRule.onNode(hasText("Event saved")).assertDoesNotExist()
         composeRule.onNode(hasText("Moved to Trash")).assertDoesNotExist()
 
-        composeRule.onNode(close).performClick()
+        // Without a tap, as when their time is over.
+        composeRule.onNode(card).performSemanticsAction(SemanticsActions.Dismiss)
         composeRule.waitForIdle()
         composeRule.onNode(hasText("Event saved")).assertExists()
-        composeRule.onNode(close).performClick()
+        composeRule.onNode(hasText("Moved to Trash")).assertDoesNotExist()
+        composeRule.onNode(card).performSemanticsAction(SemanticsActions.Dismiss)
         composeRule.waitForIdle()
         composeRule.onNode(button("Undo")).performClick()
         composeRule.waitForIdle()
         assertEquals("The oldest one's own", listOf("Undo Moved to Trash"), pressed)
         assertGone()
+    }
+
+    private fun tapOn(message: Message) {
+        composeRule.onNode(hasText(message.text)).performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun assertReadable(vararg which: Message) {
+        composeRule.onAllNodes(cards).assertCountEquals(which.size)
+        which.forEach { composeRule.onNode(cardOf(it)).assertExists() }
+    }
+
+    @Test
+    fun aTapOnSeveral_spreadsThemOut_eachAsTallAsWhatItSays() {
+        show(said = arrayOf(bank, saved, done))
+        tapOn(done)
+
+        assertReadable(bank, saved, done)
+        val page = boundsOf(hasTestTag("page"))
+        val (oldest, middle, newest) = listOf(bank, saved, done).map { boundsOf(cardOf(it)) }
+        newest.bottom.assertIsEqualTo(page.bottom, "the newest one's bottom", 1.dp)
+        (newest.top - middle.bottom).assertIsEqualTo(14.dp, "the room over the newest one", 1.dp)
+        (middle.top - oldest.bottom).assertIsEqualTo(14.dp, "the room over the middle one", 1.dp)
+        oldest.height.assertIsEqualTo(73.7.dp, "the height of two lines", 1.dp)
+        middle.height.assertIsEqualTo(53.5.dp, "the height of one line", 1.dp)
+        for (one in listOf(oldest, middle, newest)) {
+            (one.left - page.left).assertIsEqualTo(16.dp, "the room at its left", 1.dp)
+            one.width.assertIsEqualTo(328.dp, "its width", 1.dp)
+        }
+    }
+
+    @Test
+    fun spreadOut_eachHasItsOwnActionAndX() {
+        show(said = arrayOf(bank, saved, done))
+        tapOn(done)
+        composeRule.onAllNodes(close).assertCountEquals(3)
+
+        composeRule.onNode(button("Undo") and hasAnyAncestor(cardOf(bank))).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("Undo Moved to Trash"), pressed)
+        assertReadable(saved, done)
+
+        composeRule.onNode(close and hasAnyAncestor(cardOf(saved))).performClick()
+        composeRule.waitForIdle()
+        assertReadable(done)
+        assertEquals("The × does nothing else", listOf("Undo Moved to Trash"), pressed)
+    }
+
+    /** As on the web: the others are there to read, and come down into the room of the one that has gone. */
+    @Test
+    fun closingTheNewestOne_spreadsTheOthersOut() {
+        show(said = arrayOf(bank, saved, done))
+        // On the part of the × that is out of the message.
+        composeRule.onNode(close).performTouchInput { click(Offset(6.dp.toPx(), 6.dp.toPx())) }
+        composeRule.waitForIdle()
+        assertReadable(bank, saved)
+        boundsOf(cardOf(saved)).bottom.assertIsEqualTo(boundsOf(hasTestTag("page")).bottom, "the bottom of the newest one left", 1.dp)
+    }
+
+    @Test
+    fun aTapBesideThem_putsThemBack_andStillPressesWhatIsThere() {
+        show(said = arrayOf(bank, saved, done)) { Text("Beside", Modifier.clickable { pressed += "Beside" }) }
+        tapOn(done)
+        assertReadable(bank, saved, done)
+        composeRule.onNode(button("Beside")).performClick()
+        composeRule.waitForIdle()
+        assertReadable(done)
+        composeRule.onNode(close).assertExists() // Only its own.
+        assertEquals(listOf("Beside"), pressed)
+    }
+
+    @Test
+    fun scrollingThePage_leavesThemSpreadOut() {
+        val page = ScrollState(0)
+        show(said = arrayOf(bank, saved, done)) {
+            Column(Modifier.fillMaxSize().verticalScroll(page)) { repeat(40) { Text("Line $it", Modifier.height(48.dp)) } }
+        }
+        tapOn(done)
+        composeRule.onNode(hasTestTag("page")).performTouchInput {
+            swipe(Offset(centerX, 200.dp.toPx()), Offset(centerX, 80.dp.toPx()), 400)
+        }
+        composeRule.waitForIdle()
+        assertTrue("The page went up", page.value > 0)
+        assertReadable(bank, saved, done)
+    }
+
+    /** As on the web: a finger that misses one by a little mustn't reach what is under them. */
+    @Test
+    fun aTapBetweenTwo_isOnThem() {
+        show(said = arrayOf(bank, saved, done)) { Box(Modifier.fillMaxSize().clickable { pressed += "the page" }) }
+        tapOn(done)
+        val between = boundsOf(cardOf(done)).top - boundsOf(hasTestTag("page")).top - 7.dp
+        composeRule.onNode(hasTestTag("page")).performTouchInput { click(Offset(centerX, between.toPx())) }
+        composeRule.waitForIdle()
+        assertReadable(bank, saved, done)
+        assertEquals(emptyList<String>(), pressed)
+    }
+
+    @Test
+    fun aFingerThatMovesOne_orStaysOnIt_doesNotSpreadThemOut() {
+        show(said = arrayOf(bank, saved, done))
+        drag(y = 20.dp, millis = 1_000)
+        assertReadable(done)
+        composeRule.onNode(card).performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        assertReadable(done)
+    }
+
+    /** Its button is there, behind the newest one, and a finger has more room for it than it shows. */
+    @Test
+    fun aTapOnTheEdgeOfAnOlderOne_spreadsThemOut_andDoesNotPressItsButton() {
+        show(said = arrayOf(Message("Draft discarded", action = "Undo"), Message("Goal saved", action = "Undo")))
+        val page = boundsOf(hasTestTag("page"))
+        val undo = boundsOf(button("Undo"))
+        val edge = DpOffset((undo.left + undo.right) / 2 - page.left, boundsOf(card).top - page.top - 2.dp)
+        composeRule.onNode(hasTestTag("page")).performTouchInput { click(Offset(edge.x.toPx(), edge.y.toPx())) }
+        composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), pressed)
+        composeRule.onAllNodes(cards).assertCountEquals(2)
+    }
+
+    @Test
+    fun whileTheyAreSpreadOut_theirTimeStandsStill() {
+        show { Text("Beside", Modifier.clickable {}) }
+        pass(0)
+        say(bank)
+        say(done)
+        pass(2_000)
+        composeRule.onNode(hasText(done.text)).performTouchInput { click() }
+        pass(20_000)
+        assertReadable(bank, done)
+        composeRule.onNode(button("Beside")).performTouchInput { click() }
+        pass(1_500)
+        composeRule.onNode(cardOf(done)).assertExists()
+        pass(1_000)
+        assertGone()
+    }
+
+    @Test
+    fun oneThatIsLeftAlone_goesAfterItsTime_andTheNextIsInFrontOfIt() {
+        show()
+        pass(0)
+        say(bank)
+        say(done)
+        pass(500)
+        composeRule.onNode(close).performTouchInput { click() }
+        pass(1_000)
+        assertReadable(bank)
+        say(saved)
+        pass(1_000)
+        assertReadable(saved)
+        pass(4_000)
+        assertGone()
+    }
+
+    /** There's room for three, as on the web. Where the next one would be, a finger reaches the page. */
+    @Test
+    fun ofFour_theNewestThreeShow_andTheOldestOnceOneHasGone() {
+        val goal = Message("Goal saved", action = "Undo")
+        show(said = arrayOf(goal, bank, saved, done)) { Box(Modifier.fillMaxSize().clickable { pressed += "the page" }) }
+        tapOn(done)
+        assertReadable(bank, saved, done)
+        composeRule.onNode(close and hasAnyAncestor(cardOf(saved))).performClick()
+        composeRule.waitForIdle()
+        assertReadable(goal, bank, done)
+
+        say(saved)
+        composeRule.waitForIdle()
+        assertReadable(bank, done, saved)
+        val over = boundsOf(cardOf(bank)).top - boundsOf(hasTestTag("page")).top - 40.dp
+        composeRule.onNode(hasTestTag("page")).performTouchInput { click(Offset(centerX, over.toPx())) }
+        composeRule.waitForIdle()
+        assertEquals(listOf("the page"), pressed)
+        assertReadable(saved)
+    }
+
+    /** It can't tap beside them: what it presses there, it presses without a finger. */
+    @Test
+    fun talkBack_canReadThemAll_andPutThemBack() {
+        show(said = arrayOf(bank, saved, done))
+        composeRule.onNode(hasContentDescription("Show the last 3 messages"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertReadable(bank, saved, done)
+        composeRule.onNode(card).assert(cardOf(done)) // The only one that it says by itself.
+        composeRule.onNode(hasContentDescription("Show the last 3 messages")).assertDoesNotExist()
+
+        val words = composeRule.onNode(hasText(bank.text)).assertTextEquals("Moved to Trash", "Call the bank").fetchSemanticsNode()
+        val putBack = words.config[SemanticsActions.CustomActions].single()
+        assertEquals("Show only the newest message", putBack.label)
+        composeRule.runOnUiThread { putBack.action() }
+        composeRule.waitForIdle()
+        assertReadable(done)
+        assertFalse(SemanticsActions.CustomActions in composeRule.onNode(hasText(done.text)).fetchSemanticsNode().config)
     }
 
     @Test

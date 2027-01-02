@@ -115,6 +115,7 @@ import com.example.multi.ui.components.MessageHost
 import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.rememberMessages
+import com.example.multi.ui.components.tapPutsBack
 import com.example.multi.ui.notes.NOTE_TOOLS_HEIGHT
 import com.example.multi.ui.projects.ProjectsViewModel
 import com.example.multi.ui.search.startNewSearch
@@ -282,7 +283,11 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     // page that's gone still had the focus, and the tabs would step aside for the next sheet's keyboard.
     val focusManager = LocalFocusManager.current
     DisposableEffect(controller) {
-        val inFrontChanged = NavController.OnDestinationChangedListener { _, _, _ -> focusManager.clearFocus() }
+        val inFrontChanged = NavController.OnDestinationChangedListener { _, _, _ ->
+            focusManager.clearFocus()
+            // Or they would stay spread out over the next page, when it comes without a tap, as with the back gesture or TalkBack.
+            messages.putBack()
+        }
         controller.addOnDestinationChangedListener(inFrontChanged)
         onDispose { controller.removeOnDestinationChangedListener(inFrontChanged) }
     }
@@ -330,6 +335,7 @@ private fun Shell(first: FirstScreen, links: Flow<Screen>, shell: ShellViewModel
     val hasAiBar = inFront?.hasAiBar != false || pages.shown?.hasAiBar == true
 
     ModalNavigationDrawer(
+        modifier = Modifier.tapPutsBack(messages),
         drawerState = drawerState,
         // Only to close it: from the edge, the swipe is Android's Back.
         gesturesEnabled = drawerState.isOpen,

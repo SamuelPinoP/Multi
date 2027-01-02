@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -66,7 +67,8 @@ fun ColorDot(color: String?, modifier: Modifier = Modifier, size: Dp = 8.dp) {
 /**
  * DESIGN.md's label chip, as AI Multi's: 24 dp tall with full corners, a
  * `line` border on `surface`, an 8 dp dot in the label's color and the name in
- * `ink`.
+ * `ink`. It's 160 dp wide at most, or more with larger text, and a name that is
+ * longer ends with "…".
  */
 @Composable
 fun LabelChip(label: Label, modifier: Modifier = Modifier) {
@@ -76,18 +78,19 @@ fun LabelChip(label: Label, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .heightIn(min = 24.dp)
+            .widthIn(max = with(LocalDensity.current) { 160.dp * (12.sp.toDp() / 12.dp) })
             .border(1.dp, colors.line, CircleShape)
             .background(colors.surface, CircleShape)
-            .padding(horizontal = 9.dp),
+            .padding(horizontal = 11.dp),
     ) {
         ColorDot(label.color)
         Text(
             text = label.name,
-            style = MultiTheme.typography.small.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight(550)),
+            style = MultiTheme.typography.small.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight(500)),
             color = colors.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 160.dp),
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }

@@ -2,7 +2,6 @@ package com.example.multi.ui.trash
 
 import android.content.res.Configuration
 import android.text.format.DateFormat
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,12 +21,8 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sell
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,8 +44,10 @@ import com.example.multi.Project
 import com.example.multi.Task
 import com.example.multi.TaskPriority
 import com.example.multi.TrashedEvent
+import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.LabelChip
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.Pill
 import com.example.multi.ui.components.PillTone
 import com.example.multi.ui.components.labelColor
@@ -87,21 +84,17 @@ internal fun TrashItemSheet(
         title = "Deleted ${item.kind.noun.lowercase()}",
         onClose = onClose,
         buttons = { hideThen ->
-            OutlinedButton(
-                onClick = { deleting = true },
-                shape = MaterialTheme.shapes.small,
-                border = BorderStroke(1.dp, colors.line),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.danger),
-            ) { Text("Delete forever") }
-            Button(
+            MultiButton("Delete forever", onClick = { deleting = true }, kind = ButtonKind.DANGER)
+            MultiButton(
+                text = "Restore",
                 onClick = {
                     hideThen {
                         onClose()
                         onRestore()
                     }
                 },
-                shape = MaterialTheme.shapes.small,
-            ) { Text("Restore") }
+                kind = ButtonKind.PRIMARY,
+            )
         },
     ) { hideThen ->
         TrashItemDetails(item, now, onOpenMaps)
