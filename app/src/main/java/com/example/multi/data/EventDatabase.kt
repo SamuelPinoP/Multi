@@ -20,6 +20,7 @@ import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteQuery
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import com.example.multi.DailyCompletionDao
 import com.example.multi.DailyCompletionEntity
 import com.example.multi.Event
@@ -916,17 +917,22 @@ abstract class EventDatabase : RoomDatabase() {
             }
         }
 
+        /** Test hook: what [getInstance] gives from now on, or null for the app's own again. */
+        internal fun setInstance(database: EventDatabase?) = synchronized(this) { INSTANCE = database }
+
         /**
          * Builds the database the way the app opens it. There is deliberately no
-         * `fallbackToDestructiveMigration()`: a missing migration must stop the
-         * app instead of silently deleting every note, event and goal. Only
-         * databases from before [FIRST_MIGRATABLE_VERSION], for which no
-         * migrations were ever written, still start over, as they always have.
+         * `fallbackToDestructiveMigration()`: with a missing migration, the
+         * pages must say that they can't load (#1018) instead of the app
+         * silently deleting every note, event and goal. Only databases from
+         * before [FIRST_MIGRATABLE_VERSION], for which no migrations were ever
+         * written, still start over, as they always have.
          */
         internal fun build(context: Context, name: String): EventDatabase =
             Room.databaseBuilder(context, EventDatabase::class.java, name)
                 .addMigrations(*ALL_MIGRATIONS)
                 .fallbackToDestructiveMigrationFrom(*(1 until FIRST_MIGRATABLE_VERSION).toList().toIntArray())
+                .openHelperFactory { OpenTogether(FrameworkSQLiteOpenHelperFactory().create(it)) }
                 .build()
     }
 }
