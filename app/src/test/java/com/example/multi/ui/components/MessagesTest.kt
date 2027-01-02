@@ -87,6 +87,32 @@ class MessagesTest {
         assertEquals(listOf("Task completed"), messages.texts())
     }
 
+    /** As on the web: one that is alone has nothing to be spread out from, and the next one goes in front of it. */
+    @Test
+    fun onlySeveral_areSpreadOut_andNotTheLastOneLeft() = runTest {
+        val messages = Messages(backgroundScope)
+        messages.say(done)
+        runCurrent()
+        messages.spreadOut()
+        assertFalse(messages.isSpread)
+
+        messages.say(saved)
+        messages.say(saved.copy(text = "Goal saved"))
+        runCurrent()
+        messages.spreadOut()
+        assertTrue(messages.isSpread)
+
+        messages.takeAway("Event saved")
+        runCurrent()
+        assertTrue("Two are left", messages.isSpread)
+        messages.takeAway("Goal saved")
+        runCurrent()
+        assertFalse("One is left", messages.isSpread)
+        messages.say(saved)
+        runCurrent()
+        assertFalse(messages.isSpread)
+    }
+
     @Test
     fun whatIsntSoAnyMore_isTakenAway() = runTest {
         val messages = Messages(backgroundScope)

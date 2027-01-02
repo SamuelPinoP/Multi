@@ -71,6 +71,9 @@ the shell that every screen shares, with the tabs, the + and the menu (#758).
   Each one is a window of its own, and Android can't blur behind a window on
   every phone, so the windows below blur and shade themselves
   (`ui/theme/PageBehind.kt`).
+* **A button** is a `MultiButton` (`ui/components/MultiButton.kt`), on a page as
+  in a dialog, so that all of them look as the web's do (#1017). `DialogsTest`
+  keeps Material's out, apart from the few sheets with a design of their own.
 * **A short message**, such as "Task completed" with Undo, goes to the `Messages`
   (`ui/components/Messages.kt`) that the shell gives each destination. `say()`
   shows it also after the person has gone to another page, and does its action

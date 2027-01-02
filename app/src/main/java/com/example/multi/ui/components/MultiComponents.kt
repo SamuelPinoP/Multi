@@ -58,6 +58,7 @@ fun MultiCard(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     selected: Boolean = false,
+    line: Color = if (selected) MultiTheme.colors.accent else MultiTheme.colors.line,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable () -> Unit,
 ) {
@@ -66,7 +67,7 @@ fun MultiCard(
         color = if (selected) colors.accentSoft else colors.surface,
         contentColor = colors.ink,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, if (selected) colors.accent else colors.line),
+        border = BorderStroke(1.dp, line),
         modifier = modifier.fillMaxWidth(),
     ) {
         if (title == null) {
@@ -158,9 +159,10 @@ fun SectionHeader(
 }
 
 /* ============================================================================
- * Pill: DESIGN.md's chip. 24 dp tall with 8 dp corners and 12 sp text. A
- * neutral chip has a `line` border; the other tones fill it with their soft
- * color. A chip with [onClick] has a 48 dp touch target.
+ * Pill: DESIGN.md's chip. 24 dp tall with round ends and 12 sp text, as the
+ * web's (#1017). A neutral chip has a `line` border; the other tones fill it
+ * with their soft color, and their words are bolder. A chip with [onClick] has
+ * a 48 dp touch target.
  * ========================================================================= */
 
 enum class PillTone {
@@ -192,7 +194,7 @@ fun Pill(
         PillTone.Warning -> colors.warningSoft to colors.warning
         PillTone.Danger -> colors.dangerSoft to colors.danger
     }
-    val shape = MaterialTheme.shapes.extraSmall
+    val shape = CircleShape
     val target = if (onClick == null) {
         modifier
     } else {
@@ -211,7 +213,7 @@ fun Pill(
         Row(
             modifier = Modifier
                 .defaultMinSize(minHeight = 24.dp)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -223,7 +225,7 @@ fun Pill(
                 style = MultiTheme.typography.small.copy(
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
-                    fontWeight = FontWeight(550),
+                    fontWeight = FontWeight(if (tone == PillTone.Neutral) 550 else 600),
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

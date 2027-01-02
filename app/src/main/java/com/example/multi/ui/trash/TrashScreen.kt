@@ -21,13 +21,10 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Replay
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -56,12 +52,13 @@ import com.example.multi.Task
 import com.example.multi.TrashedEvent
 import com.example.multi.TrashedNote
 import com.example.multi.TrashedTask
+import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.CouldNotLoad
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.Loading
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.PageError
-import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.components.SegmentedControl
 import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.theme.MultiTheme
@@ -248,29 +245,25 @@ private fun Header(showsTitle: Boolean, emptyText: String, onEmpty: (() -> Unit)
                 if (onEmpty != null) EmptyButton(emptyText, onEmpty)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val isBeside = !showsTitle && onEmpty != null
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = if (isBeside) Modifier.heightIn(min = 48.dp) else Modifier,
+        ) {
             Text(
                 text = "Deleted items stay $TRASH_DAYS days, then they’re gone for good.",
                 style = MultiTheme.typography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
                 color = colors.muted,
                 modifier = Modifier.weight(1f),
             )
-            if (!showsTitle && onEmpty != null) EmptyButton(emptyText, onEmpty)
+            if (isBeside) EmptyButton(emptyText, onEmpty)
         }
     }
 }
 
 @Composable
-private fun EmptyButton(text: String, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.small,
-        colors = ButtonDefaults.textButtonColors(contentColor = MultiTheme.colors.danger),
-        contentPadding = PaddingValues(horizontal = 8.dp),
-    ) {
-        Text(text, style = MultiTheme.typography.body.copy(fontSize = 14.5.sp, fontWeight = FontWeight(600)))
-    }
-}
+private fun EmptyButton(text: String, onClick: () -> Unit) = MultiButton(text, onClick, kind = ButtonKind.DANGER, isSmall = true)
 
 /**
  * A deleted item: its kind's icon in a `sunken` box, its title, its kind and
@@ -336,17 +329,7 @@ private fun TrashRow(item: TrashItem, daysLeft: Int, onOpen: () -> Unit, onResto
 /** "Restore", which TalkBack reads with the item's [title]: "Restore Piano lessons". */
 @Composable
 private fun RestoreButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    QuietButton(onClick = onClick, modifier = modifier, height = 36.dp, corners = 12.dp) {
-        Icon(Icons.Outlined.Replay, contentDescription = null, modifier = Modifier.size(15.dp))
-        Text(
-            text = "Restore",
-            style = MultiTheme.typography.body.copy(fontSize = 13.5.sp, fontWeight = FontWeight(600)),
-            // On the button itself, this would take its click away.
-            modifier = Modifier
-                .padding(start = 6.dp)
-                .clearAndSetSemantics { contentDescription = "Restore $title" },
-        )
-    }
+    MultiButton("Restore", onClick, modifier, says = "Restore $title", isSmall = true)
 }
 
 /** The font scale from which a row's button goes under its text. */

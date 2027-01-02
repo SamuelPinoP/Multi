@@ -13,17 +13,22 @@ import androidx.compose.ui.platform.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
@@ -76,7 +81,8 @@ class MessagePlacesTest {
 
     private val message = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and hasAnyDescendant(hasText("Task completed"))
     private val undo = hasText("Undo") and hasClickAction()
-    private val homeTab = hasText("Home") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+    private val isTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+    private val homeTab = hasText("Home") and isTab
     private val aiBar = hasContentDescription("Ask AI Multi") and hasClickAction() and !hasSetTextAction()
     private val chatBox = hasContentDescription("Ask AI Multi") and hasSetTextAction()
 
@@ -218,6 +224,47 @@ class MessagePlacesTest {
         composeRule.onNode(undo).performClick()
         composeRule.waitUntil(TIMEOUT_MS) { runBlocking { tasks.observeTasks().first() }.none { it.isDone } }
         composeRule.onNode(message).assertDoesNotExist()
+    }
+
+    /** A message that can be read: only the newest one, until a tap spreads them out (#1017). */
+    private val readable = SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and hasAnyDescendant(hasContentDescription("Close message"))
+
+    private fun assertReadable(count: Int) {
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(readable).assertCountEquals(count)
+    }
+
+    /** A tap on a tab both opens its page and puts them back. */
+    @Test
+    fun severalMessages_spreadOutOnATap_overTheAiBar_andAreBehindEachOtherOnTheNextPage() {
+        checkOffATask()
+        val stamps = runBlocking { tasks.observeTasks().first() }.single { it.isDone }
+        runBlocking { tasks.insert(Task(title = "Call the bank", dueDate = LocalDate.now())) }
+        val ring = hasContentDescription("Mark done")
+        waitFor(ring)
+        composeRule.onNode(ring).performClick()
+        waitFor(hasContentDescription("Show the last 2 messages"))
+        val newest = hasText("Call the bank") and hasAnyAncestor(readable)
+
+        composeRule.onNode(newest).performClick()
+        assertReadable(2)
+        assertOver(23.dp, boundsOf(aiBar).top, "the AI bar")
+        composeRule.onNode(hasText("Tasks") and isTab).performClick()
+        waitFor(hasText("Tasks") and isTab and isSelected())
+        assertReadable(1)
+
+        // Without a tap, as with the back gesture or TalkBack.
+        composeRule.onNode(newest).performClick()
+        assertReadable(2)
+        composeRule.onNode(hasText("Calendar") and isTab).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText("Calendar") and isTab and isSelected())
+        assertReadable(1)
+
+        composeRule.onNode(newest).performClick()
+        assertReadable(2)
+        composeRule.onNode(undo and hasAnyAncestor(readable and hasAnyDescendant(hasText("Buy stamps")))).performClick()
+        composeRule.waitUntil(TIMEOUT_MS) { runBlocking { tasks.observeTasks().first() }.filter { !it.isDone }.map { it.id } == listOf(stamps.id) }
+        assertReadable(1)
     }
 
     private companion object {

@@ -1,7 +1,6 @@
 package com.example.multi.ui.assistant
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -24,12 +23,8 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,7 +41,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.multi.data.assistant.AssistantProblem
@@ -56,6 +50,9 @@ import com.example.multi.data.assistant.ProposalState
 import com.example.multi.data.assistant.ProposalStep
 import com.example.multi.data.assistant.StepChoice
 import com.example.multi.data.assistant.choices
+import com.example.multi.ui.components.ButtonKind
+import com.example.multi.ui.components.DialogButtonRow
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.theme.MultiTheme
 import java.time.LocalDate
@@ -143,34 +140,23 @@ private fun PendingChanges(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
             )
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
-        ) {
-            OutlinedButton(
+        DialogButtonRow(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp)) {
+            MultiButton(
+                text = if (running?.isApplying == false) "Cancelling…" else "Cancel",
                 onClick = onCancel,
                 enabled = running == null && canWrite,
-                shape = MaterialTheme.shapes.small,
-                border = BorderStroke(1.dp, colors.line),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
-            ) { Text(if (running?.isApplying == false) "Cancelling…" else "Cancel") }
-            Button(
+            )
+            MultiButton(
+                text = when {
+                    running?.isApplying == true -> "Applying…"
+                    steps.size == 1 -> "Apply"
+                    picked == steps.size -> "Apply all $picked"
+                    else -> "Apply $picked of ${steps.size}"
+                },
                 onClick = onApply,
+                kind = ButtonKind.PRIMARY,
                 enabled = picked > 0 && running == null && canWrite,
-                shape = MaterialTheme.shapes.small,
-            ) {
-                Text(
-                    text = when {
-                        running?.isApplying == true -> "Applying…"
-                        steps.size == 1 -> "Apply"
-                        picked == steps.size -> "Apply all $picked"
-                        else -> "Apply $picked of ${steps.size}"
-                    },
-                    textAlign = TextAlign.Center, // Large letters put it on two lines.
-                )
-            }
+            )
         }
     }
 }

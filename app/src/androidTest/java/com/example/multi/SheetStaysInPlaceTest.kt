@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -144,7 +143,7 @@ class SheetStaysInPlaceTest {
         val window = (node.root as ViewRootForTest).view.rootView
         return composeRule.runOnIdle {
             val keyboard = ViewCompat.getRootWindowInsets(window)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
-            val place = node.layoutInfo.coordinates.boundsInWindow()
+            val place = node.boundsInWindow
             place.height == node.size.height.toFloat() && place.bottom <= window.height - keyboard
         }
     }

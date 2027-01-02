@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.example.multi.ui.components.QuietButton
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.theme.MultiMotion
 import com.example.multi.ui.theme.MultiTheme
 import com.kizitonwose.calendar.compose.CalendarState
@@ -61,14 +61,14 @@ import com.kizitonwose.calendar.compose.weekcalendar.rememberWeekCalendarState
 import com.kizitonwose.calendar.core.DayPosition
 import com.kizitonwose.calendar.core.OutDateStyle
 import com.kizitonwose.calendar.core.daysOfWeek
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
 /** What a day of the calendar shows under its number: [dots] for its events and tasks, [goals] for the goals done on it. */
 data class DayMarks(val description: String, val dots: DayDots = DayDots(0, 0), val goals: Int = 0)
@@ -242,9 +242,7 @@ private fun CalendarHead(
                     liveRegion = LiveRegionMode.Polite
                 },
         )
-        QuietButton(onClick = onToday, height = 32.dp, corners = 16.dp) {
-            Text("Today", style = MultiTheme.typography.body.copy(fontSize = 13.5.sp, fontWeight = FontWeight(550)))
-        }
+        MultiButton("Today", onToday, isSmall = true, isRound = true)
         IconButton(onClick = onPrevious) {
             Icon(Icons.Default.ChevronLeft, contentDescription = "Previous $turns", tint = colors.ink)
         }

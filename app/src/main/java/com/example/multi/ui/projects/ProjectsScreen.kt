@@ -63,6 +63,7 @@ import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.SegmentedControl
 import com.example.multi.ui.components.rememberMessages
+import com.example.multi.ui.components.tapPutsBack
 import com.example.multi.ui.tasks.ColorSwatches
 import com.example.multi.ui.tasks.EditorSheet
 import com.example.multi.ui.tasks.LINE_BREAK
@@ -108,7 +109,7 @@ fun ProjectsScreen(
         }
     }
 
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().tapPutsBack(messages)) {
         if (state.isLoading || state.loadFailed || state.isEmpty) {
             Column(
                 Modifier

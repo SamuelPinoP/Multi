@@ -1,6 +1,5 @@
 package com.example.multi.ui.tasks
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,21 +24,18 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Sell
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +69,7 @@ import com.example.multi.TaskStatus
 import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.CalendarDialog
 import com.example.multi.ui.components.FloatingMessages
+import com.example.multi.ui.components.LocalButtonHeight
 import com.example.multi.ui.components.MenuChoice
 import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.MultiButton
@@ -81,19 +78,20 @@ import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.PropertyChip
 import com.example.multi.ui.components.labelColor
 import com.example.multi.ui.components.rememberTyped
+import com.example.multi.ui.components.tapPutsBack
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.Dictation
 import com.example.multi.ui.voice.DictationResults
 import com.example.multi.ui.voice.ListeningPanel
 import com.example.multi.ui.voice.MicrophoneButton
 import com.example.multi.ui.voice.withDictation
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * DESIGN.md's editor sheet for a task: its title and description, the due
@@ -202,8 +200,8 @@ fun TaskEditorSheet(
         onClose = onClose,
         onMoveToTrash = if (current.isNew) null else onMoveToTrash,
         headerActions = { if (dictation != null) MicrophoneButton(dictation) },
+        messages = messages,
         aboveFooter = {
-            if (messages != null) FloatingMessages(messages)
             if (dictation != null) ListeningPanel(dictation, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         },
     ) { hideThen ->
@@ -287,8 +285,9 @@ fun TaskEditorSheet(
  * DESIGN.md's editor sheet, such as a task's or a project's: a `raised` sheet
  * with rounded top corners and a drag handle, its [title], any
  * [headerActions], Move to the trash when there is [onMoveToTrash], and ×;
- * then the scrolling [content] and what goes [aboveFooter]; then Discard and
- * the primary button, [saveText], enabled when it [canSave].
+ * then the scrolling [content], the app's [messages] over its end, and what
+ * goes [aboveFooter]; then Discard and the primary button, [saveText], enabled
+ * when it [canSave].
  *
  * Closing it with ×, Back, a swipe down or a tap outside calls [onClose],
  * which keeps what was typed: the footer says so. [onSave], [onDiscard] and
@@ -305,6 +304,7 @@ internal fun EditorSheet(
     onClose: () -> Unit,
     onMoveToTrash: (() -> Unit)? = null,
     headerActions: @Composable RowScope.() -> Unit = {},
+    messages: Messages? = null,
     aboveFooter: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.(hideThen: (action: () -> Unit) -> Unit) -> Unit,
 ) {
@@ -320,20 +320,12 @@ internal fun EditorSheet(
                 }
             }
         },
+        messages = messages,
         aboveFooter = aboveFooter,
         footerNote = "Closing keeps your draft.",
         buttons = { hideThen ->
-            OutlinedButton(
-                onClick = { hideThen(onDiscard) },
-                shape = MaterialTheme.shapes.small,
-                border = BorderStroke(1.dp, colors.line),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
-            ) { Text("Discard") }
-            Button(
-                onClick = { hideThen(onSave) },
-                enabled = canSave,
-                shape = MaterialTheme.shapes.small,
-            ) { Text(saveText) }
+            MultiButton("Discard", onClick = { hideThen(onDiscard) })
+            MultiButton(saveText, onClick = { hideThen(onSave) }, kind = ButtonKind.PRIMARY, enabled = canSave)
         },
         content = content,
     )
@@ -341,8 +333,9 @@ internal fun EditorSheet(
 
 /**
  * What DESIGN.md's sheets share, in a [MultiSheet]: the [title], any
- * [headerActions] and ×; then the scrolling [content] and what goes
- * [aboveFooter]; then, under a hairline, the [footerNote] and the [buttons].
+ * [headerActions] and ×; then the scrolling [content], the app's [messages]
+ * over its end, and what goes [aboveFooter]; then, under a hairline, the
+ * [footerNote] and the [buttons].
  *
  * Closing it with ×, Back, a swipe down or a tap outside calls [onClose]. What
  * a part hands to the function it's given runs once the sheet has slid away.
@@ -353,6 +346,7 @@ internal fun SheetFrame(
     title: String,
     onClose: () -> Unit,
     headerActions: @Composable RowScope.(hideThen: (action: () -> Unit) -> Unit) -> Unit = {},
+    messages: Messages? = null,
     aboveFooter: @Composable ColumnScope.() -> Unit = {},
     footerNote: String? = null,
     buttons: @Composable (hideThen: (action: () -> Unit) -> Unit) -> Unit,
@@ -374,7 +368,7 @@ internal fun SheetFrame(
     }
 
     MultiSheet(onDismissRequest = { leave(onClose) }, sheetState = sheetState) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().then(if (messages == null) Modifier else Modifier.tapPutsBack(messages))) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -400,6 +394,7 @@ internal fun SheetFrame(
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
             ) { content { action -> hideThen(action) } }
+            if (messages != null) FloatingMessages(messages)
             aboveFooter()
 
             HorizontalDivider(color = colors.line)
@@ -422,8 +417,10 @@ internal fun SheetFrame(
                             .align(Alignment.CenterVertically),
                     )
                 }
-                FlowRow(horizontalArrangement = arrangement, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    buttons { action -> hideThen(action) }
+                CompositionLocalProvider(LocalButtonHeight provides 38.dp) {
+                    FlowRow(horizontalArrangement = arrangement, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        buttons { action -> hideThen(action) }
+                    }
                 }
             }
         }

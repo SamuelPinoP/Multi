@@ -1,7 +1,6 @@
 package com.example.multi.ui.aibar
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -31,13 +30,9 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,14 +70,18 @@ import com.example.multi.ui.assistant.Bubble
 import com.example.multi.ui.assistant.ChatActions
 import com.example.multi.ui.assistant.ChatBody
 import com.example.multi.ui.assistant.NewChatButton
+import com.example.multi.ui.components.ButtonKind
+import com.example.multi.ui.components.DialogButtonRow
 import com.example.multi.ui.components.FloatingMessages
 import com.example.multi.ui.components.MenuItem
 import com.example.multi.ui.components.Messages
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.MultiSheet
 import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.components.rememberTyped
+import com.example.multi.ui.components.tapPutsBack
 import com.example.multi.ui.tasks.DueDateChip
 import com.example.multi.ui.tasks.LINE_BREAK
 import com.example.multi.ui.tasks.OPEN_DELAY_MS
@@ -90,9 +89,9 @@ import com.example.multi.ui.tasks.PriorityChip
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.VoiceTarget
 import com.example.multi.util.formatTime
-import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * The AI bar open (#759): a sheet over the page, up to the status bar, with
@@ -133,7 +132,8 @@ internal fun AiBarSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .tapPutsBack(messages),
         ) {
             Header(
                 title = if (hasAssistant) chat.assistant.chat.title ?: AiBarWords.ASSISTANT.label else AiBarWords.PHONE.label,
@@ -394,24 +394,9 @@ private fun ItemCard(
                     modifier = Modifier.padding(top = 10.dp),
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 14.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onEdit,
-                    enabled = !isSaving,
-                    shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, colors.line),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.ink),
-                ) { Text("Edit") }
-                Button(
-                    onClick = onSave,
-                    enabled = item.canSave && !isSaving,
-                    shape = MaterialTheme.shapes.small,
-                ) { Text("Save $kind") }
+            DialogButtonRow(Modifier.padding(top = 18.dp, bottom = 4.dp)) {
+                MultiButton("Edit", onEdit, enabled = !isSaving)
+                MultiButton("Save $kind", onSave, kind = ButtonKind.PRIMARY, enabled = item.canSave && !isSaving)
             }
         }
     }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +23,7 @@ import com.example.multi.ui.aibar.AiBarUiState
 import com.example.multi.ui.aibar.AiBarWords
 import com.example.multi.ui.aibar.Composer
 import com.example.multi.ui.components.EmptyCard
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.theme.MultiTheme
 
 /**
@@ -106,12 +106,14 @@ internal fun ColumnScope.ChatBody(
     }
     aboveBox()
     if (isFree && bar.canSend) {
-        TextButton(
+        MultiButton(
+            text = "Add it on this phone instead",
             onClick = onAddOnPhone,
             modifier = Modifier
                 .align(Alignment.End)
-                .padding(end = 8.dp),
-        ) { Text("Add it on this phone instead") }
+                .padding(horizontal = 16.dp, vertical = 7.dp),
+            isSmall = true,
+        )
     }
     Composer(
         // While it's being answered, the question is in the chat.

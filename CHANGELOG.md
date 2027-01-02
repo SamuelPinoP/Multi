@@ -384,6 +384,17 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
   what was typed.
 
 ### Changed
+* **Chips, buttons and text fields look the same on every page** (#1017), as on the
+  web. Chips are round. There is one kind of button, where there used to be three:
+  Restore in Trash, Today and + Event in Calendar, and what is at the bottom of a
+  sheet or in the chat with the AI all look like the buttons of the dialogs. The
+  line to add a task on Home and the field in Search have AI Multi's ring around
+  them while you type.
+* **A tap on the messages at the bottom shows all of them** (#1017), when there's
+  more than one. They spread out over each other, up to three, each with its own
+  Undo and its own ×, and stay as long as you need. A tap anywhere else puts them
+  back behind the newest one. TalkBack has a button for it: "Show the last 3
+  messages".
 * **Pages that are loading, empty or couldn't be loaded look as on the web** (#915),
   in its words, its sizes and its colors. An empty page says what goes there, in a
   card with a dashed line, and its button starts the first one: a note, a project,

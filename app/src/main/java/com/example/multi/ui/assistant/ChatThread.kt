@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,8 +45,9 @@ import com.example.multi.data.assistant.Proposal
 import com.example.multi.data.assistant.ProposalState
 import com.example.multi.ui.aibar.AiBarViewModel
 import com.example.multi.ui.aibar.Spark
+import com.example.multi.ui.components.ButtonKind
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiCard
-import com.example.multi.ui.components.QuietButton
 import com.example.multi.ui.theme.MultiTheme
 import java.time.LocalDate
 
@@ -257,7 +257,7 @@ private fun NoticeCard(notice: Notice, actions: ChatActions) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 TextButton(onClick = actions.onNotNow) { Text("Not now") }
-                Button(onClick = { actions.onAgree(notice) }, shape = MaterialTheme.shapes.small) { Text("Agree and send") }
+                MultiButton("Agree and send", onClick = { actions.onAgree(notice) }, kind = ButtonKind.PRIMARY, isSmall = true)
             }
         }
     }
@@ -288,10 +288,11 @@ internal fun ChatIntro(onSuggest: (String) -> Unit, modifier: Modifier = Modifie
                 color = MultiTheme.colors.ink,
                 textAlign = TextAlign.Center,
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                SUGGESTIONS.forEach { suggestion ->
-                    QuietButton(onClick = { onSuggest(suggestion) }, height = 40.dp, corners = 20.dp) { Text(suggestion) }
-                }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SUGGESTIONS.forEach { suggestion -> MultiButton(suggestion, onClick = { onSuggest(suggestion) }, isRound = true) }
             }
         }
     }

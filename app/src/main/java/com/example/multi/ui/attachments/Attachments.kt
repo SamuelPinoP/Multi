@@ -14,15 +14,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +48,7 @@ import com.example.multi.data.attachments.FilesOf
 import com.example.multi.data.attachments.MAX_FILES
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.menuGround
 import com.example.multi.ui.theme.MultiTheme
@@ -69,7 +68,13 @@ internal fun AttachmentsSection(item: FilesOf, viewModel: AttachmentsViewModel) 
     val pickers = rememberFilePickers { picked -> viewModel.add(picked, to = { item }) }
     Column {
         HorizontalDivider(color = colors.line)
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp),
+        ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
@@ -92,10 +97,7 @@ internal fun AttachmentsSection(item: FilesOf, viewModel: AttachmentsViewModel) 
                 }
             }
             AddFiles(pickers, align = Alignment.End) { _, onClick ->
-                TextButton(onClick = onClick) {
-                    Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(17.dp))
-                    Text("Add files")
-                }
+                MultiButton("Add files", onClick, icon = R.drawable.ic_paperclip, isSmall = true)
             }
         }
         AttachmentsStrip(files, viewModel, canEdit = true, margin = 16.dp, modifier = Modifier.padding(bottom = 14.dp))
