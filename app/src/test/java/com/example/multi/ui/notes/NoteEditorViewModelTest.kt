@@ -2,6 +2,7 @@ package com.example.multi.ui.notes
 
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.multi.Event
@@ -17,6 +18,7 @@ import com.example.multi.ui.trash.TrashKind
 import com.example.multi.ui.trash.TrashMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -416,6 +418,23 @@ class NoteEditorViewModelTest {
             ),
             repository.currentTrash,
         )
+    }
+
+    /** With Undo in the message that says it, which the person can press once the page has closed. */
+    @Test
+    fun undoingMoveToTrash_bringsTheNoteBackAsTyped_afterTheEditorIsGone() = runTest(dispatcher) {
+        val repository = repositoryWith(groceries)
+        val viewModel = openEditor(repository, argsFor(groceries))
+        assertNull(viewModel.inTrash)
+        viewModel.onContentChange("Milk. Eggs. Bread", 17)
+        viewModel.moveToTrash()
+        advanceUntilIdle()
+        assertEquals("Groceries", viewModel.inTrash?.header)
+        viewModel.viewModelScope.cancel() // As when its page has closed.
+
+        assertTrue(viewModel.undoMoveToTrash())
+        assertEquals(listOf(7L to "Milk. Eggs. Bread"), repository.currentNotes.map { it.id to it.content })
+        assertTrue(repository.currentTrash.isEmpty())
     }
 
     @Test

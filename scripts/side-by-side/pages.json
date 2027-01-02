@@ -14,6 +14,14 @@
     "app": { "screen": "home", "steps": [{ "scroll": 10000 }] }
   },
   {
+    "id": "message",
+    "name": "The message after a task is checked off on Home",
+    "states": ["full"],
+    "last": "The task is done then, on the other pages too.",
+    "web": { "path": "/", "steps": [{ "tap": "Complete Fix the signup form on Safari" }, { "message": "Task completed" }] },
+    "app": { "screen": "home", "steps": [{ "tap": "Mark done" }, { "message": "Task completed" }] }
+  },
+  {
     "id": "menu",
     "name": "The menu",
     "states": ["full", "signed-out"],

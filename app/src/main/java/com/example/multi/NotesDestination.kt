@@ -91,6 +91,9 @@ import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.attachments.filesCount
 import com.example.multi.ui.components.EmptyState
 import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.Pill
@@ -114,7 +117,6 @@ import com.example.multi.util.formatDuration
 import com.example.multi.util.shareNotesAsDocx
 import com.example.multi.util.shareNotesAsPdf
 import com.example.multi.util.shareNotesAsTxt
-import com.example.multi.util.showModernToast
 import com.example.multi.util.spokenDuration
 
 /** Opens note [id], or the file that it is, [fileUri], in the app that the phone opens such a file with. */
@@ -136,7 +138,7 @@ private val SELECTION_BAR_SPACE = 88.dp
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NotesDestination(navigator: Navigator) {
+fun NotesDestination(navigator: Navigator, messages: Messages) {
     val context = LocalContext.current
     val viewModel: NotesViewModel = viewModel(
         factory = NotesViewModel.factory(
@@ -185,8 +187,8 @@ fun NotesDestination(navigator: Navigator) {
     }
     uiState.errorMessage?.let { message ->
         LaunchedEffect(message) {
-            context.showModernToast(message)
             viewModel.consumeError()
+            messages.say(Message(message, kind = MessageKind.ERROR))
         }
     }
 

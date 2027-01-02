@@ -196,7 +196,7 @@ class HomeTest {
         val ring = hasContentDescription("Mark done")
         closeKeyboardOver(ring)
         composeRule.onNode(ring).tap()
-        waitFor(hasText("Task done"))
+        waitFor(hasText("Task completed"))
         waitUntilGone(called)
         composeRule.waitUntil(TIMEOUT_MS) { savedTasks().single().isDone }
         waitFor(number("Done this week: 1"))

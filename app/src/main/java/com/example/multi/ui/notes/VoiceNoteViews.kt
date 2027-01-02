@@ -28,7 +28,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -75,7 +74,6 @@ import com.example.multi.ui.navigation.LeaveEffect
 import com.example.multi.ui.theme.MultiTheme
 import com.example.multi.ui.voice.MicrophoneReason
 import com.example.multi.ui.voice.rememberMicrophoneAccess
-import com.example.multi.util.showModernToast
 import com.example.multi.util.timeOfDay
 import java.io.File
 
@@ -256,7 +254,6 @@ private fun PlayedRecording(
 ) {
     val context = LocalContext.current
     val state by player.state.collectAsStateWithLifecycle()
-    val message by player.message.collectAsStateWithLifecycle()
     val type = soundType(fileName)
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type)) { uri ->
         val resolver = context.applicationContext.contentResolver
@@ -264,12 +261,6 @@ private fun PlayedRecording(
     }
     // Also when only its recording goes, as when another device deletes it.
     LeaveEffect { player.pause() }
-    message?.let { text ->
-        LaunchedEffect(text) {
-            context.showModernToast(text)
-            player.consumeMessage()
-        }
-    }
     AudioPlayerCard(
         state = state,
         onToggle = { player.toggle() },

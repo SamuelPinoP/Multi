@@ -140,10 +140,11 @@ export async function takeAppPictures(serial, sessions, goals, pictures, folder,
   const problems = {};
   for (const [group, all] of groups) {
     const { state, theme } = all[0];
-    await reset();
     // The app follows the phone's theme, as the web's pages follow the browser's: a page that shows the choice has "System" on both.
     const night = `cmd uimode night ${theme === "dark" ? "yes" : "no"}`;
     await adb(["-s", serial, "shell", `${night}; pm clear ${APP} && pm grant ${APP} android.permission.POST_NOTIFICATIONS; pm grant ${APP} android.permission.RECORD_AUDIO`]);
+    // Only now: until it was cleared, the app could still send what the pictures before changed.
+    await reset();
     const plan = {
       now: Date.parse(sessions.now),
       width: WIDTH * DENSITY,

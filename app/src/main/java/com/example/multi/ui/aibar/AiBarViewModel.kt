@@ -32,7 +32,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.util.Locale
 
-/** What the AI bar tells the person in a snackbar, after Save or when nothing could be heard. */
+/** What the AI bar tells the person after Save, or when nothing could be heard. */
 sealed interface AiBarMessage {
     /** What was sent was saved, as a [target]. */
     data class Saved(val target: VoiceTarget) : AiBarMessage

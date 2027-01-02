@@ -1,0 +1,373 @@
+package com.example.multi.ui.components
+
+import android.content.res.Configuration
+import androidx.compose.animation.core.Ease
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import com.example.multi.R
+import com.example.multi.ui.theme.MultiMotion
+import com.example.multi.ui.theme.MultiTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
+
+/**
+ * One of the messages that a [MessageHost] draws: how it comes and goes, and how a finger takes it away.
+ *
+ * @param behind how many newer ones are in front of it. Then only its top edge shows, and TalkBack doesn't find it.
+ * @param isHeld whether a finger is on one of them, which gives all of them more time.
+ * @param onGone called once it has left the screen.
+ */
+@Composable
+internal fun MessageCard(one: ShownMessage, behind: Int, isHeld: Boolean, onGone: () -> Unit) {
+    DisposableEffect(one) {
+        one.isDrawn = true
+        onDispose {
+            one.isDrawn = false
+            if (one.isLeaving) onGone()
+        }
+    }
+    LaunchedEffect(one.isLeaving) {
+        if (one.isLeaving) {
+            one.presence.animateTo(0f, tween(MultiMotion.DurationMessageOut, easing = Ease))
+            onGone()
+        } else {
+            one.presence.animateTo(1f, tween(MultiMotion.DurationMessage, easing = Ease))
+        }
+    }
+    CountDown(one, isHeld)
+    val depth by animateFloatAsState(behind.toFloat(), tween(MultiMotion.DurationMessage, easing = Ease), label = "depth")
+    val showsContent by remember { derivedStateOf { depth < 1 } }
+    val isInFront = behind == 0 && !one.isLeaving
+    Box(
+        Modifier
+            .graphicsLayer {
+                val away = one.sentTo?.let { Offset(it.x * size.width, it.y * size.height) } ?: Offset(0f, MessageGap.toPx())
+                val absence = 1 - one.presence.value
+                translationX = one.moved.value.x + away.x * absence
+                translationY = one.moved.value.y + away.y * absence - 14.dp.toPx() * depth
+                scaleX = 1 - 0.05f * depth
+                scaleY = scaleX
+                alpha = one.presence.value * (3 - depth).coerceIn(0f, 1f)
+                // Otherwise the shadow, which is around the card, would show only once the card is all there.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
+            .then(
+                if (isInFront) {
+                    Modifier.semantics {
+                        isTraversalGroup = true
+                        liveRegion = LiveRegionMode.Polite
+                        dismiss {
+                            one.close()
+                            true
+                        }
+                    }
+                } else {
+                    Modifier.clearAndSetSemantics {}
+                },
+            )
+            .followsFinger(one),
+    ) {
+        LookOf(
+            message = one.message,
+            contentAlpha = { (1 - depth).coerceIn(0f, 1f) },
+            onAction = { one.close(isAction = true) },
+            // It reaches out of the card, so it must be gone with what it's on: it would take the taps there.
+            onClose = { one.close() }.takeIf { showsContent },
+        )
+    }
+}
+
+/** @param contentAlpha how much shows of what is in the card. The card itself shows all the same. */
+@Composable
+private fun BoxScope.LookOf(message: Message, contentAlpha: () -> Float, onAction: () -> Unit, onClose: (() -> Unit)?) {
+    if (message.link == null) {
+        WholeMessage(message, contentAlpha, onAction)
+        if (onClose != null) CloseButton(onClose, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = contentAlpha() })
+    } else {
+        SmallMessage(message, message.link, contentAlpha, onAction, onClose = { onClose?.invoke() })
+    }
+}
+
+/** Closes [one] when its time is over. Its time stands still while it's [held][isHeld], and while the app isn't on the screen. */
+@Composable
+private fun CountDown(one: ShownMessage, isHeld: Boolean) {
+    val wanted = one.message.millis.toLong()
+    val millis = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+        wanted, containsIcons = true, containsText = true, containsControls = one.message.action != null,
+    ) ?: wanted
+    val app by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val stands = isHeld || !app.isAtLeast(Lifecycle.State.STARTED)
+    LaunchedEffect(one, stands, millis) {
+        if (stands) return@LaunchedEffect
+        while (one.millisShown < millis) {
+            delay(STEP_MS)
+            one.millisShown += STEP_MS.toInt()
+        }
+        one.close()
+    }
+}
+
+/**
+ * Lets a finger take [one] away, as on the web: it goes along to the right and down, and hardly the other ways. Let go far
+ * enough or fast enough, it leaves that way. Otherwise it comes back.
+ */
+@Composable
+private fun Modifier.followsFinger(one: ShownMessage): Modifier {
+    val scope = rememberCoroutineScope()
+    return pointerInput(one) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            one.isHeld = true
+            try {
+                var isAcross = false
+                val start = awaitTouchSlopOrCancellation(down.id) { change, over ->
+                    isAcross = abs(over.x) > abs(over.y)
+                    change.consume()
+                } ?: return@awaitEachGesture
+                var way = 0f
+                var millis = 1L
+                val isLetGo = drag(start.id) { change ->
+                    way += change.positionChange().let { if (isAcross) it.x else it.y }
+                    millis = change.uptimeMillis - down.uptimeMillis
+                    change.consume()
+                    val to = goesAlong(way).let { if (isAcross) Offset(it, 0f) else Offset(0f, it) }
+                    scope.launch { one.moved.snapTo(to) }
+                }
+                val moved = goesAlong(way).toDp().value
+                if (isLetGo && (abs(moved) >= FAR_DP || abs(moved) / millis > FAST_DP_PER_MS)) {
+                    one.sentTo = if (isAcross) Offset(sign(moved), 0f) else Offset(0f, sign(moved))
+                    one.close()
+                } else {
+                    scope.launch { one.moved.animateTo(Offset.Zero, tween(MultiMotion.DurationMessage, easing = Ease)) }
+                }
+            } finally {
+                one.isHeld = false
+            }
+        }
+    }
+}
+
+/** How far a message goes when the finger goes [way] pixels. */
+private fun Density.goesAlong(way: Float): Float = if (way > 0) way else way / (1.5f + abs(way).toDp().value / 20)
+
+/** The icon of its kind, its words, and its action in `accent`. */
+@Composable
+private fun WholeMessage(message: Message, contentAlpha: () -> Float, onAction: () -> Unit) {
+    val colors = MultiTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .raisedCard(12.dp)
+            .graphicsLayer { alpha = contentAlpha() }
+            .padding(start = 13.dp, top = 17.dp, end = 17.dp, bottom = 17.dp),
+    ) {
+        // The web's icon is a little larger than the place it has.
+        Icon(
+            painterResource(message.kind.icon),
+            contentDescription = null,
+            tint = colors.ink,
+            modifier = Modifier
+                .size(width = 20.dp, height = 16.dp)
+                .requiredSize(20.dp),
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 7.dp)
+                .semantics(mergeDescendants = true) {},
+        ) {
+            Text(message.text, style = style(13f, lineHeight = 19.5f, weight = 500), color = colors.ink)
+            if (message.detail != null) Text(message.detail, style = style(13f, lineHeight = 18.2f), color = colors.muted)
+        }
+        if (message.action != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.accent)
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .heightIn(min = 24.dp)
+                    .padding(horizontal = 8.dp),
+            ) {
+                Text(message.action, style = style(12f, lineHeight = 18f, weight = 500), color = colors.accentInk)
+            }
+        }
+    }
+}
+
+/** The web's message after the AI bar is hidden: "Moved to", the [link], and the action after a hairline. */
+@Composable
+private fun SmallMessage(message: Message, link: MessageLink, contentAlpha: () -> Float, onAction: () -> Unit, onClose: () -> Unit) {
+    val colors = MultiTheme.colors
+    val semibold = style(13f, lineHeight = 19.5f, weight = 600)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxHeight()
+            .raisedCard(10.dp)
+            .graphicsLayer { alpha = contentAlpha() }
+            .heightIn(min = 36.dp)
+            .padding(start = 13.dp, end = 5.dp),
+    ) {
+        Text(message.text, style = style(13f, lineHeight = 19.5f), color = colors.muted, modifier = Modifier.weight(1f, fill = false))
+        Box(
+            Modifier
+                .padding(start = 4.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(role = Role.Button) {
+                    onClose()
+                    link.onOpen()
+                },
+        ) {
+            Text(link.name, style = semibold, color = colors.accent)
+        }
+        if (message.action != null) {
+            Box(
+                Modifier
+                    .padding(start = 10.dp, end = 8.dp)
+                    .size(width = 1.dp, height = 16.dp)
+                    .background(colors.line),
+            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(message.action, style = semibold, color = colors.ink)
+            }
+        }
+    }
+}
+
+/** The × on the message's corner. A finger has more room for it than the circle: 48 dp. */
+@Composable
+private fun CloseButton(onClick: () -> Unit, modifier: Modifier) {
+    val look = if (MultiTheme.colors.canvas.luminance() < 0.5f) CloseInDark else CloseInLight
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .offset(x = (-20).dp, y = (-20).dp)
+            .size(48.dp)
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = "Close message"
+                // After what the message says, though it's over it.
+                traversalIndex = 1f
+            },
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_message_close),
+            contentDescription = null,
+            tint = look.ink,
+            modifier = Modifier
+                .size(20.dp)
+                .background(look.ground, CircleShape)
+                .border(1.dp, look.line, CircleShape)
+                .padding(4.dp),
+        )
+    }
+}
+
+private class CloseLook(val ground: Color, val line: Color, val ink: Color)
+
+// The grays of the web's toast library, which aren't among the design's colors.
+private val CloseInLight = CloseLook(ground = Color.White, line = Color(0xFFEDEDED), ink = Color(0xFF171717))
+private val CloseInDark = CloseLook(ground = Color.Black, line = Color(0xFF333333), ink = Color(0xFFFCFCFC))
+
+/** The phone's own letters, as on the web: its messages are the one part that isn't in Geist. */
+@Composable
+private fun style(size: Float, lineHeight: Float, weight: Int = 400): TextStyle = MultiTheme.typography.secondary.copy(
+    fontFamily = FontFamily.Default,
+    fontSize = size.sp,
+    lineHeight = lineHeight.sp,
+    fontWeight = FontWeight(weight),
+)
+
+private const val STEP_MS = 100L
+
+// From here on, a message that is let go leaves.
+private const val FAR_DP = 45f
+private const val FAST_DP_PER_MS = 0.11f
+
+@Preview(name = "Light", showBackground = true, backgroundColor = 0xFFF6F8F7)
+@Preview(name = "Dark", showBackground = true, backgroundColor = 0xFF0E1514, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun MessagesPreview() {
+    MultiTheme {
+        Column(verticalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)) {
+            listOf(
+                Message("Task completed", "Plan next week’s sprint", action = "Undo"),
+                Message("Couldn’t reach AI Multi. Check your connection, then try again.", kind = MessageKind.ERROR),
+                Message("Moved to", link = MessageLink("AI page") {}, action = "Undo"),
+            ).forEach { Box { LookOf(it, contentAlpha = { 1f }, onAction = {}, onClose = {}) } }
+        }
+    }
+}

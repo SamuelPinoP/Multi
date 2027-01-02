@@ -1,7 +1,6 @@
 package com.example.multi
 
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,6 +17,9 @@ import com.example.multi.ui.calendar.CalendarActions
 import com.example.multi.ui.calendar.CalendarScreen
 import com.example.multi.ui.calendar.CalendarView
 import com.example.multi.ui.calendar.CalendarViewModel
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.events.EventEditorHost
 import com.example.multi.ui.events.EventEditorViewModel
 import com.example.multi.ui.goals.GoalsCalendarUiState
@@ -29,7 +31,6 @@ import com.example.multi.ui.navigation.ScrollsToTopOnReselect
 import com.example.multi.ui.navigation.ShellViewModel
 import com.example.multi.ui.tasks.TasksViewModel
 import com.example.multi.util.LastCalendarPreferences
-import com.example.multi.util.showModernToast
 import kotlinx.coroutines.flow.drop
 
 /**
@@ -37,7 +38,7 @@ import kotlinx.coroutines.flow.drop
  * event sheet over them. It only renders: [CalendarViewModel] owns the page,
  * [EventEditorViewModel] the sheet, and the app's one [TasksViewModel] opens a
  * task in its sheet and checks one off. [screen] says what it opens with; what
- * the sheet and the tasks tell the person shows in the shell's [snackbars].
+ * the sheet and the tasks tell the person shows in the shell's [messages].
  */
 @Composable
 fun CalendarDestination(
@@ -45,7 +46,7 @@ fun CalendarDestination(
     navigator: Navigator,
     tasks: TasksViewModel,
     shell: ShellViewModel,
-    snackbars: SnackbarHostState,
+    messages: Messages,
 ) {
     val context = LocalContext.current
     val viewModel: CalendarViewModel = viewModel(
@@ -87,8 +88,8 @@ fun CalendarDestination(
     LaunchedEffect(state.view) { LastCalendarPreferences.setLastView(context, state.view) }
     state.errorMessage?.let { message ->
         LaunchedEffect(message) {
-            context.showModernToast(message)
             viewModel.consumeError()
+            messages.say(Message(message, kind = MessageKind.ERROR))
         }
     }
 
@@ -116,7 +117,7 @@ fun CalendarDestination(
         }
     }
 
-    val goals = if (state.view == CalendarView.GOALS) goalsDone() else null
+    val goals = if (state.view == CalendarView.GOALS) goalsDone(messages) else null
     SegmentPage(
         title = "Calendar",
         onBack = navigator::back,
@@ -136,7 +137,7 @@ fun CalendarDestination(
         viewModel = editor,
         today = state.today,
         noteTitles = state.noteTitles,
-        snackbars = snackbars,
+        messages = messages,
         onMoved = { viewModel.showDayOf(it) },
         onOpenNote = { navigator.open(Screen.Note(it)) },
     )
@@ -147,7 +148,7 @@ private const val CALENDAR_ITEM = 1
 
 /** The goals done each day. Their ViewModel starts the new week when it's made, so that's only once the Goals view shows. */
 @Composable
-private fun goalsDone(): GoalsCalendarUiState {
+private fun goalsDone(messages: Messages): GoalsCalendarUiState {
     val context = LocalContext.current
     val viewModel: GoalsCalendarViewModel = viewModel(
         factory = GoalsCalendarViewModel.factory(ServiceLocator.provideWeeklyGoalsRepository(context)),
@@ -155,8 +156,8 @@ private fun goalsDone(): GoalsCalendarUiState {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     state.errorMessage?.let { message ->
         LaunchedEffect(message) {
-            context.showModernToast(message)
             viewModel.consumeError()
+            messages.say(Message(message, kind = MessageKind.ERROR))
         }
     }
     return state

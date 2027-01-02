@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -147,8 +149,12 @@ class SubtasksTest {
         waitFor(hasText("Edit subtask"))
         composeRule.onNode(hasContentDescription("Move to the trash")).tap()
         waitFor(progress("1 of 1 done"))
-        waitFor(hasText("Undo"))
-        composeRule.onNode(hasText("Undo") and hasClickAction()).tap()
+        val undo = hasText("Undo") and hasClickAction()
+        waitFor(undo)
+        composeRule.waitForIdle()
+        val (message, button) = listOf(undo, save).map { composeRule.onNode(it).fetchSemanticsNode().boundsInRoot }
+        assertTrue("$message covers Save, which is at $button", message.bottom < button.top - with(composeRule.density) { 24.dp.toPx() })
+        composeRule.onNode(undo).tap()
         waitFor(progress("1 of 2 done"))
 
         composeRule.onNode(hasContentDescription("Close")).tap()

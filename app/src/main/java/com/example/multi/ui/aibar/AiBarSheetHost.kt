@@ -1,28 +1,29 @@
 package com.example.multi.ui.aibar
 
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.multi.ui.assistant.AssistantViewModel
 import com.example.multi.ui.assistant.rememberChatActions
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.MessageLink
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.collectTyped
+import com.example.multi.ui.components.rememberMessages
 import com.example.multi.util.requestExactAlarmPermission
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
  * The AI bar's sheet, over whatever screen is in front, while the bar is
- * open and not hidden (#759). Also shows in [snackbarHostState] what was
- * saved, and that the bar was hidden, with Undo.
+ * open and not hidden (#759). Also says in [messages] what was saved, and
+ * where the chat is once the bar was hidden, with Undo.
  *
  * @param chat the chat with AI Multi's assistant (#766), which the bar shows when there is one.
  * @param microphone the bar's (#899), or null on a phone that can't turn speech into text.
@@ -37,7 +38,7 @@ fun AiBarSheetHost(
     chat: AssistantViewModel,
     microphone: AiBarMicrophone?,
     place: AiBarPlace,
-    snackbarHostState: SnackbarHostState,
+    messages: Messages,
     onPlace: (AiBarPlace) -> Unit,
     onEdit: (AiBarItem) -> Unit,
     onOpenPage: () -> Unit,
@@ -47,23 +48,17 @@ fun AiBarSheetHost(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // The sheet's own, since it covers the page's: what went wrong while saving or listening shows over it.
-    val sheetSnackbars = remember { SnackbarHostState() }
+    val sheetMessages = rememberMessages()
 
     state.message?.let { message ->
         LaunchedEffect(message) {
             viewModel.consumeMessage()
             when (message) {
                 AiBarMessage.AlarmPermissionNeeded -> context.requestExactAlarmPermission()
-                // Shown apart from this effect, so the next message doesn't cut it short.
-                is AiBarMessage.Error -> scope.launch {
-                    val snackbars = if (state.isOpen) sheetSnackbars else snackbarHostState
-                    snackbars.currentSnackbarData?.dismiss()
-                    snackbars.showSnackbar(message.text)
-                }
-                is AiBarMessage.Saved -> scope.launch {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(message.target.noun().replaceFirstChar { it.uppercase() } + " saved")
-                }
+                is AiBarMessage.Error ->
+                    (if (state.isOpen) sheetMessages else messages).say(Message(message.text, kind = MessageKind.ERROR))
+                is AiBarMessage.Saved ->
+                    messages.say(Message(message.target.noun().replaceFirstChar { it.uppercase() } + " saved"))
             }
         }
     }
@@ -79,7 +74,7 @@ fun AiBarSheetHost(
             chat = chatState,
             chatActions = rememberChatActions(viewModel, chat),
             sheetState = sheetState,
-            snackbarHostState = sheetSnackbars,
+            messages = sheetMessages,
             microphone = microphone,
             canMinimize = place == AiBarPlace.BAR,
             onType = viewModel::type,
@@ -108,11 +103,7 @@ fun AiBarSheetHost(
                 val before = place
                 onPlace(AiBarPlace.HIDDEN)
                 viewModel.close()
-                scope.launch {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    val result = snackbarHostState.showSnackbar("AI bar hidden", "Undo", duration = SnackbarDuration.Short)
-                    if (result == SnackbarResult.ActionPerformed) onPlace(before)
-                }
+                messages.say(Message("Moved to", link = MessageLink("AI page", onOpenPage), action = "Undo", millis = 6_000)) { onPlace(before) }
             },
             onClose = viewModel::close,
         )

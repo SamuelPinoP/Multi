@@ -3,6 +3,8 @@ package com.example.multi.ui.notes
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import com.example.multi.testutil.FakeAudioPlayer
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -210,7 +212,7 @@ class NotePlayerViewModelTest {
         viewModel.saveCopy(file) { copy }
         advanceUntilIdle()
         assertArrayEquals(byteArrayOf(1, 2, 3), copy.toByteArray())
-        assertEquals("Sound saved", viewModel.message.value)
+        assertEquals(Message("Sound saved"), viewModel.message.value)
 
         viewModel.consumeMessage()
         assertNull(viewModel.message.value)
@@ -218,7 +220,7 @@ class NotePlayerViewModelTest {
         // The folder it was to go to is gone.
         viewModel.saveCopy(file) { null }
         advanceUntilIdle()
-        assertEquals("The sound couldn’t be saved", viewModel.message.value)
+        assertEquals(Message("The sound couldn’t be saved", kind = MessageKind.ERROR), viewModel.message.value)
     }
 
     @Test

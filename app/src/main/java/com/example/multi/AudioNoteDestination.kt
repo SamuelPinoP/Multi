@@ -73,6 +73,8 @@ import com.example.multi.data.RecordingPause
 import com.example.multi.data.joinWords
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.components.DeleteForeverDialog
+import com.example.multi.ui.components.FloatingMessages
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.notes.AudioNoteViewModel
@@ -98,7 +100,7 @@ import com.example.multi.util.spokenDuration
  * @param screen what was said before to the AI bar, and the note that gets the recording, if there's one already.
  */
 @Composable
-fun AudioNoteDestination(screen: Screen.AudioNote, navigator: Navigator) {
+fun AudioNoteDestination(screen: Screen.AudioNote, navigator: Navigator, messages: Messages) {
     val context = LocalContext.current
     val viewModel: AudioNoteViewModel = viewModel(
         factory = AudioNoteViewModel.factory(
@@ -135,11 +137,16 @@ fun AudioNoteDestination(screen: Screen.AudioNote, navigator: Navigator) {
                 viewModel.discard()
                 navigator.back()
             },
+            aboveButtons = { FloatingMessages(messages) },
         )
     }
 }
 
-/** The recording page's content: the voice note that records or is saved, or Record, with the choice of older phones over it. */
+/**
+ * The recording page's content: the voice note that records or is saved, or Record, with the choice of older phones over it.
+ *
+ * @param aboveButtons the shell's messages, which show above the buttons of a voice note that records.
+ */
 @Composable
 internal fun AudioNotePage(
     state: AudioNoteState,
@@ -154,10 +161,16 @@ internal fun AudioNotePage(
     onResume: () -> Unit,
     onStop: () -> Unit,
     onDiscard: () -> Unit,
+    aboveButtons: @Composable () -> Unit = {},
 ) {
     val recording = state as? AudioNoteState.Recording
     if (recording == null && state !is AudioNoteState.Saving) {
-        ReadyToRecord((state as? AudioNoteState.Failed)?.let(::audioNoteProblem), mode, modes, before, onChoose, onRecord)
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                ReadyToRecord((state as? AudioNoteState.Failed)?.let(::audioNoteProblem), mode, modes, before, onChoose, onRecord)
+            }
+            aboveButtons()
+        }
         return
     }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
@@ -202,6 +215,8 @@ internal fun AudioNotePage(
                         .padding(start = 8.dp, end = 24.dp, bottom = 16.dp),
                 )
             }
+            // Over the words: a window that is wider than high has them on that side.
+            Box(Modifier.align(Alignment.BottomCenter)) { aboveButtons() }
         } else {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -216,6 +231,7 @@ internal fun AudioNotePage(
                         .fillMaxWidth()
                         .padding(start = 24.dp, top = 26.dp, end = 24.dp, bottom = 16.dp),
                 )
+                aboveButtons()
                 buttons(Modifier)
             }
         }

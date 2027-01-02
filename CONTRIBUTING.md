@@ -436,17 +436,21 @@ menu:
 * `path` is the web's address of the page, and `screen` the app's route of it
   ([`Screen.kt`](app/src/main/java/com/example/multi/ui/navigation/Screen.kt)).
 * `steps` are what to do there first: `tap` something by its name, `type` text,
-  `scroll` by so many dp, or `wait` for some words. The check waits for each page
-  by itself: on the web until AI Multi has answered everything that the page
-  asked for, and in the app until its database has nothing to do, no circle turns
-  and nothing moves. When a step opens another page of the web, add a `wait` for
-  words that only that page has, as `task` does. If they don't come, the picture
-  counts as one that couldn't be opened, and never gets the number of another
-  page.
+  `scroll` by so many dp, `wait` for some words, or `message` for a message at
+  the bottom with these words, which then stays for its picture. The check waits
+  for each page by itself: on the web until AI Multi has answered everything
+  that the page asked for, and in the app until its database has nothing to do,
+  no circle turns and nothing moves. When a step opens another page of the web,
+  add a `wait` for words that only that page has, as `task` does. If they don't
+  come, the picture counts as one that couldn't be opened, and never gets the
+  number of another page.
 * `"sounds": true`, for a page with the players of voice notes: the sounds of the
   made-up recordings are on the phone and in the browser then, as silence of the
   right length ([`sound.mjs`](scripts/side-by-side/sound.mjs)). AI Multi itself
   keeps no sounds.
+* `"last"`, with the reason, for a page that changes what others show, such as one
+  that checks off a task. It comes after them, and the database is put back before
+  it. What any other page of the web sends never arrives.
 * In place of a page that an app doesn't have, name its issue:
   `"app": { "missing": "https://github.com/SamuelPinoP/Multi/issues/946" }`.
   When you build that page, put its `screen` there.

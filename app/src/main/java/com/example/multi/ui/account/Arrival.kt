@@ -22,7 +22,7 @@ enum class ComingWork { COMING, FAILED }
 /** Whether the [items] that are only on this phone go to the account of the person with this [name] and [email]. */
 data class WorkQuestion(val name: String?, val email: String?, val accountId: String?, val items: ItemCounts)
 
-/** What the person hears once about what they add to their account, as the snackbar has it. */
+/** What the person hears once about what they add to their account. */
 sealed interface AddNews {
     val text: String
 

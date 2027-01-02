@@ -25,10 +25,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,9 +52,14 @@ import com.example.multi.Project
 import com.example.multi.ProjectStatus
 import com.example.multi.Task
 import com.example.multi.ui.components.ColorDot
+import com.example.multi.ui.components.DraftDiscarded
 import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.FloatingMessages
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.SegmentedControl
+import com.example.multi.ui.components.rememberMessages
 import com.example.multi.ui.tasks.ColorSwatches
 import com.example.multi.ui.tasks.EditorSheet
 import com.example.multi.ui.tasks.LINE_BREAK
@@ -68,13 +68,12 @@ import com.example.multi.ui.tasks.PlainTextField
 import com.example.multi.ui.tasks.label
 import com.example.multi.ui.theme.MultiTheme
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * The projects page: the projects by status, Active, Completed and Archived,
  * each with its color, how many of its tasks are open and its chat on AI
  * Multi, if it has one (#858); the New project button; the sheet of the
- * project being written; and the snackbar that offers Undo.
+ * project being written; and the message that offers Undo.
  */
 @Composable
 fun ProjectsScreen(
@@ -92,22 +91,16 @@ fun ProjectsScreen(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = MultiTheme.colors
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    val messages = rememberMessages()
 
     state.message?.let { message ->
         LaunchedEffect(message) {
             onMessageShown()
-            // Shown apart from this effect, so the next message doesn't cut its Undo short.
-            scope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                val result = when (message) {
-                    is ProjectsMessage.DraftDiscarded ->
-                        snackbarHostState.showSnackbar("Draft discarded", "Undo", duration = SnackbarDuration.Short)
-                    is ProjectsMessage.Error -> snackbarHostState.showSnackbar(message.text)
-                }
-                if (result == SnackbarResult.ActionPerformed) onUndo(message)
+            val said = when (message) {
+                is ProjectsMessage.DraftDiscarded -> DraftDiscarded
+                is ProjectsMessage.Error -> Message(message.text, kind = MessageKind.ERROR)
             }
+            messages.say(said) { onUndo(message) }
         }
     }
 
@@ -154,9 +147,9 @@ fun ProjectsScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(bottom = 16.dp),
         ) {
-            SnackbarHost(snackbarHostState)
+            FloatingMessages(messages)
             if (!state.isEmpty && !state.isLoading) {
                 ExtendedFloatingActionButton(
                     onClick = onNewProject,
@@ -166,7 +159,7 @@ fun ProjectsScreen(
                     shape = MaterialTheme.shapes.small,
                     containerColor = colors.accent,
                     contentColor = colors.accentInk,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         }

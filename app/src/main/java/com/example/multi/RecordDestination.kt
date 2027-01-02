@@ -10,13 +10,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,6 +28,9 @@ import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.calendar.DayHeader
 import com.example.multi.ui.components.DeleteForeverDialog
 import com.example.multi.ui.components.EmptyState
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.goals.PastGoalCard
 import com.example.multi.ui.goals.PastWeek
 import com.example.multi.ui.goals.RecordUiState
@@ -37,27 +38,24 @@ import com.example.multi.ui.goals.RecordViewModel
 import com.example.multi.ui.goals.weekDates
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.theme.MultiTheme
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
  * Past weeks (#763), a page over Weekly Goals: how each goal did, week by
  * week, the newest first. [RecordViewModel] owns them. What goes wrong shows
- * in the shell's [snackbars].
+ * in the shell's [messages].
  */
 @Composable
-fun RecordDestination(navigator: Navigator, snackbars: SnackbarHostState) {
+fun RecordDestination(navigator: Navigator, messages: Messages) {
     val context = LocalContext.current
     val viewModel: RecordViewModel = viewModel(
         factory = RecordViewModel.factory(ServiceLocator.provideWeeklyGoalsRepository(context)),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     state.errorMessage?.let { message ->
         LaunchedEffect(message) {
             viewModel.consumeError()
-            // Shown apart from this effect, which ends with the error it just consumed.
-            scope.launch { snackbars.showSnackbar(message) }
+            messages.say(Message(message, kind = MessageKind.ERROR))
         }
     }
     SegmentPage(title = "Past weeks", onBack = navigator::back, isLoading = state.isLoading) {

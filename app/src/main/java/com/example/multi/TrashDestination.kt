@@ -12,23 +12,24 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 import com.example.multi.ui.trash.TrashActions
 import com.example.multi.ui.trash.TrashScreen
 import com.example.multi.ui.trash.TrashViewModel
-import com.example.multi.ui.trash.text
+import com.example.multi.ui.trash.toMessage
 import com.example.multi.util.openAddressInMaps
 
 /**
  * The Trash (#764), in the menu, and over the notes list from its ⋯ with only
  * the notes at first ([Screen.Trash.kind]). It only renders: the list and
- * every change go through [TrashViewModel], and [say] tells the person what
- * was done, in the shell's snackbar.
+ * every change go through [TrashViewModel], and the shell's [messages] tell the
+ * person what was done.
  */
 @Composable
-fun TrashDestination(screen: Screen.Trash, navigator: Navigator, say: (String) -> Unit) {
+fun TrashDestination(screen: Screen.Trash, navigator: Navigator, messages: Messages) {
     val context = LocalContext.current
     val viewModel: TrashViewModel = viewModel(
         factory = TrashViewModel.factory(
@@ -42,7 +43,7 @@ fun TrashDestination(screen: Screen.Trash, navigator: Navigator, say: (String) -
     state.message?.let { message ->
         LaunchedEffect(message) {
             viewModel.consumeMessage()
-            say(message.text)
+            messages.say(message.toMessage())
         }
     }
 

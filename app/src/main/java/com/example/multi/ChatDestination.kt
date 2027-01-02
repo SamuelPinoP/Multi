@@ -1,8 +1,6 @@
 package com.example.multi
 
 import android.os.Build
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +19,10 @@ import com.example.multi.ui.chats.ChatActions
 import com.example.multi.ui.chats.ChatScreen
 import com.example.multi.ui.chats.ChatViewModel
 import com.example.multi.ui.chats.title
+import com.example.multi.ui.components.FloatingMessages
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.collectTyped
 import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
@@ -30,11 +32,10 @@ import com.example.multi.ui.navigation.Screen
  * A project's chat (#858), opened from Chats, Projects or a notification.
  * While it's on the screen, its new messages come by themselves.
  *
- * @param snackbars the shell's, which the page shows above its box.
- * @param say tells the person what didn't work, in one of them.
+ * @param messages the shell's, which the page shows above its box.
  */
 @Composable
-fun ChatDestination(screen: Screen.Chat, navigator: Navigator, snackbars: SnackbarHostState, say: (String) -> Unit) {
+fun ChatDestination(screen: Screen.Chat, navigator: Navigator, messages: Messages) {
     val context = LocalContext.current
     val viewModel: ChatViewModel = viewModel(
         factory = ChatViewModel.factory(
@@ -50,7 +51,7 @@ fun ChatDestination(screen: Screen.Chat, navigator: Navigator, snackbars: Snackb
     uiState.message?.let { message ->
         LaunchedEffect(message) {
             viewModel.consumeMessage()
-            say(message)
+            messages.say(Message(message, kind = MessageKind.ERROR))
         }
     }
     if (uiState.chats.availability == ChatAvailability.ON) AskForNotifications()
@@ -69,7 +70,7 @@ fun ChatDestination(screen: Screen.Chat, navigator: Navigator, snackbars: Snackb
                 onCopy = { message ->
                     clipboard.setText(AnnotatedString(message.text))
                     // From Android 13 on, Android shows what was copied.
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) say("Copied")
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) messages.say(Message("Copied"))
                 },
                 onEdit = viewModel::edit,
                 onDelete = viewModel::delete,
@@ -80,11 +81,11 @@ fun ChatDestination(screen: Screen.Chat, navigator: Navigator, snackbars: Snackb
                 onGetFile = viewModel::getFile,
                 onOpenFile = { file ->
                     viewModel.onFileOpened(file)
-                    if (!context.open(file)) say("No app on this phone can open “${file.name}”.")
+                    if (!context.open(file)) messages.say(Message("No app on this phone can open “${file.name}”.", kind = MessageKind.ERROR))
                 },
                 onViewFile = viewModel::onFileOpened,
             ),
-            snackbar = { SnackbarHost(snackbars) },
+            aboveBox = { FloatingMessages(messages) },
         )
     }
 }

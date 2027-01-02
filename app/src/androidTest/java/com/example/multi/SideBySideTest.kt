@@ -24,6 +24,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.core.graphics.Insets
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -171,6 +172,12 @@ class SideBySideTest {
                 // What comes after that would make the page longer.
                 stillPicture()
                 scroll(step.getInt(what))
+            }
+            "message" -> {
+                val message = hasText(words)
+                composeRule.waitUntil("the page says \"$words\"", TIMEOUT_MS) { composeRule.onAllNodes(message).fetchSemanticsNodes().isNotEmpty() }
+                // Its time stands still while a finger is on it.
+                composeRule.onNode(message).performTouchInput { down(center) }
             }
             else -> error("There's no step \"$what\"")
         }

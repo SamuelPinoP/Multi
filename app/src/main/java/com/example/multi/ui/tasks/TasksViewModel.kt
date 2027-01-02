@@ -105,13 +105,13 @@ data class TaskDraft(
     }
 }
 
-/** What the task list tells the person after an action, in a snackbar. */
+/** What the task list tells the person after an action. */
 sealed interface TasksMessage {
-    /** [taskId] was checked off; Undo gives it back its [previousStatus]. */
-    data class Completed(val taskId: Long, val previousStatus: TaskStatus) : TasksMessage
+    /** [task] was checked off; Undo gives it back the status it has here. */
+    data class Completed(val task: Task) : TasksMessage
 
-    /** [taskId] went to the trash; Undo brings it back. */
-    data class MovedToTrash(val taskId: Long) : TasksMessage
+    /** [task] went to the trash; Undo brings it back. */
+    data class MovedToTrash(val task: Task) : TasksMessage
 
     /** Discard threw away what was typed in [sheet]; Undo opens it again. */
     data class DraftDiscarded(val sheet: TaskSheet) : TasksMessage
@@ -459,7 +459,7 @@ class TasksViewModel(
         leaveSheet()
         launchCatching("Couldn't move the task to the trash") {
             repository.moveToTrash(task.id)
-            message.value = TasksMessage.MovedToTrash(task.id)
+            message.value = TasksMessage.MovedToTrash(task)
         }
     }
 
@@ -468,7 +468,7 @@ class TasksViewModel(
         if (task.isDone) {
             setStatus(task.id, TaskStatus.TODO)
         } else {
-            setStatus(task.id, TaskStatus.DONE) { message.value = TasksMessage.Completed(task.id, task.status) }
+            setStatus(task.id, TaskStatus.DONE) { message.value = TasksMessage.Completed(task) }
         }
     }
 
@@ -484,9 +484,9 @@ class TasksViewModel(
     /** Undoes what [message] said was done. */
     fun undo(message: TasksMessage) {
         when (message) {
-            is TasksMessage.Completed -> setStatus(message.taskId, message.previousStatus)
+            is TasksMessage.Completed -> setStatus(message.task.id, message.task.status)
             is TasksMessage.MovedToTrash -> launchCatching("Couldn't bring the task back") {
-                repository.restore(message.taskId)
+                repository.restore(message.task.id)
             }
             is TasksMessage.DraftDiscarded -> bringBack(message.sheet)
             is TasksMessage.Error -> Unit

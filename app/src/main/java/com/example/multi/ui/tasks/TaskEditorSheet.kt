@@ -34,8 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -74,7 +72,9 @@ import com.example.multi.TaskPriority
 import com.example.multi.TaskStatus
 import com.example.multi.ui.components.ButtonKind
 import com.example.multi.ui.components.CalendarDialog
+import com.example.multi.ui.components.FloatingMessages
 import com.example.multi.ui.components.MenuChoice
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.MultiButton
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.MultiSheet
@@ -118,7 +118,7 @@ import java.util.Locale
  * stops listening.
  *
  * @param saved the task being edited as it's saved, or null for a new one.
- * @param snackbars what was done to a subtask shows here, above the footer.
+ * @param messages what was done to a subtask shows here, above the footer.
  * @param attachments draws the files on the saved task (#865).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -138,7 +138,7 @@ fun TaskEditorSheet(
     saved: Task? = null,
     family: TaskFamily = TaskFamily(emptyList(), emptyList()),
     subtaskActions: SubtaskActions? = null,
-    snackbars: SnackbarHostState? = null,
+    messages: Messages? = null,
     attachments: @Composable (Task) -> Unit = {},
 ) {
     val colors = MultiTheme.colors
@@ -203,7 +203,7 @@ fun TaskEditorSheet(
         onMoveToTrash = if (current.isNew) null else onMoveToTrash,
         headerActions = { if (dictation != null) MicrophoneButton(dictation) },
         aboveFooter = {
-            if (snackbars != null) SnackbarHost(snackbars)
+            if (messages != null) FloatingMessages(messages)
             if (dictation != null) ListeningPanel(dictation, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         },
     ) { hideThen ->

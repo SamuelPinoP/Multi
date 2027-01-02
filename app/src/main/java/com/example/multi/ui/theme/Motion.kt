@@ -23,6 +23,10 @@ object MultiMotion {
      */
     const val DurationMedium = 240
 
+    /** 400 ms: a message coming in, and moving back or up as others come and go. It leaves in [DurationMessageOut]. */
+    const val DurationMessage = 400
+    const val DurationMessageOut = 200
+
     /** Material's emphasized curve: a quick start that settles gently. */
     val EasingEmphasized: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 }

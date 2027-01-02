@@ -52,7 +52,7 @@ sealed interface WeeklyGoalsCard {
     }
 }
 
-/** What the Weekly Goals screen tells the person in a snackbar. */
+/** What the Weekly Goals screen tells the person. */
 sealed interface WeeklyGoalsMessage {
     /** A goal just reached its target. The screen also throws confetti. */
     data object GoalCompleted : WeeklyGoalsMessage

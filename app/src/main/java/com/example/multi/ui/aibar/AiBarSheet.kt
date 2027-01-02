@@ -39,8 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,7 +75,9 @@ import com.example.multi.ui.assistant.Bubble
 import com.example.multi.ui.assistant.ChatActions
 import com.example.multi.ui.assistant.ChatBody
 import com.example.multi.ui.assistant.NewChatButton
+import com.example.multi.ui.components.FloatingMessages
 import com.example.multi.ui.components.MenuItem
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.components.MultiCard
 import com.example.multi.ui.components.MultiMenu
 import com.example.multi.ui.components.MultiSheet
@@ -103,7 +103,7 @@ import java.util.Locale
  * On a phone that is connected to AI Multi, it has the chat with AI Multi's
  * assistant (#766). Otherwise, before Send, it says what the bar does. After
  * it, it shows what was sent, and the card of the task, event or note it
- * makes, which Save saves and Edit opens in its editor. [snackbarHostState] is
+ * makes, which Save saves and Edit opens in its editor. The [messages] are
  * the sheet's own, for what went wrong while it was saved, or while the
  * [microphone] listened.
  */
@@ -114,7 +114,7 @@ internal fun AiBarSheet(
     chat: AssistantUiState,
     chatActions: ChatActions,
     sheetState: SheetState,
-    snackbarHostState: SnackbarHostState,
+    messages: Messages,
     microphone: AiBarMicrophone?,
     canMinimize: Boolean,
     onType: (String) -> Unit,
@@ -156,7 +156,7 @@ internal fun AiBarSheet(
                     onAddOnPhone = onAddOnPhone,
                     phoneCard = item?.let { { PhoneCard(state, it, card) } },
                     microphone = microphone,
-                    aboveBox = { SnackbarHost(snackbarHostState) },
+                    aboveBox = { FloatingMessages(messages) },
                 )
                 return@Column
             }
@@ -171,7 +171,7 @@ internal fun AiBarSheet(
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) { PhoneCard(state, item, card) }
             }
-            SnackbarHost(snackbarHostState)
+            FloatingMessages(messages)
             Composer(
                 text = if (item == null) state.text else "",
                 label = AiBarWords.PHONE.label,

@@ -2,13 +2,11 @@ package com.example.multi
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -17,6 +15,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.multi.di.ServiceLocator
 import com.example.multi.ui.calendar.CalendarView
+import com.example.multi.ui.components.Message
+import com.example.multi.ui.components.MessageKind
+import com.example.multi.ui.components.Messages
 import com.example.multi.ui.goals.CONFETTI_MS
 import com.example.multi.ui.goals.GoalConfetti
 import com.example.multi.ui.goals.GoalEditorHost
@@ -32,17 +33,16 @@ import com.example.multi.ui.navigation.LocalPageChrome
 import com.example.multi.ui.navigation.Navigator
 import com.example.multi.ui.navigation.Screen
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * Weekly Goals (#763): the week's goals and mindsets, with their sheets over
  * them. It only renders: [WeeklyGoalsViewModel] owns the page and
  * [GoalEditorViewModel] the sheets. With [Screen.WeeklyGoals.goalId], that
  * goal's sheet opens once the goals load. What the page tells the person
- * shows in the shell's [snackbars].
+ * shows in the shell's [messages].
  */
 @Composable
-fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator, snackbars: SnackbarHostState) {
+fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator, messages: Messages) {
     val context = LocalContext.current
     val viewModel: WeeklyGoalsViewModel = viewModel(
         factory = WeeklyGoalsViewModel.factory(
@@ -66,17 +66,12 @@ fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator, sna
         opened = true
     }
 
-    val scope = rememberCoroutineScope()
     var showConfetti by remember { mutableStateOf(false) }
     state.message?.let { message ->
         LaunchedEffect(message) {
             viewModel.consumeMessage()
             if (message == WeeklyGoalsMessage.GoalCompleted) showConfetti = true
-            // Shown apart from this effect, which ends with the message it just consumed.
-            scope.launch {
-                snackbars.currentSnackbarData?.dismiss()
-                snackbars.showSnackbar(message.text())
-            }
+            messages.say(message.toMessage())
         }
     }
     LaunchedEffect(showConfetti) {
@@ -112,7 +107,7 @@ fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator, sna
     }
     GoalEditorHost(
         viewModel = editor,
-        snackbars = snackbars,
+        messages = messages,
         onSave = { viewModel.save(it) },
         onDelete = { viewModel.delete(it) },
     )
@@ -127,10 +122,10 @@ fun WeeklyGoalsDestination(screen: Screen.WeeklyGoals, navigator: Navigator, sna
     }
 }
 
-private fun WeeklyGoalsMessage.text(): String = when (this) {
-    WeeklyGoalsMessage.GoalCompleted -> "Goal completed!"
-    WeeklyGoalsMessage.MindsetSaved -> "Mindset saved"
-    WeeklyGoalsMessage.MindsetDeleted -> "Mindset deleted"
-    WeeklyGoalsMessage.DescriptionSaved -> "Description saved"
-    is WeeklyGoalsMessage.Error -> text
+private fun WeeklyGoalsMessage.toMessage(): Message = when (this) {
+    WeeklyGoalsMessage.GoalCompleted -> Message("Goal completed!")
+    WeeklyGoalsMessage.MindsetSaved -> Message("Mindset saved")
+    WeeklyGoalsMessage.MindsetDeleted -> Message("Mindset deleted")
+    WeeklyGoalsMessage.DescriptionSaved -> Message("Description saved")
+    is WeeklyGoalsMessage.Error -> Message(text, kind = MessageKind.ERROR)
 }

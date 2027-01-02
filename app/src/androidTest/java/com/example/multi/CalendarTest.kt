@@ -269,7 +269,7 @@ class CalendarTest {
         waitUntilGone(hasText("Remind me at"))
 
         tap("Save event")
-        waitFor(hasText("Event saved"))
+        waitFor(hasText("Event created"))
         waitFor(hasText(dayTitle(tomorrow, today)))
         waitFor(hasContentDescription("Piano lesson, all day, reminder at ", substring = true) and hasClickAction())
         val saved = savedEvents().single()
